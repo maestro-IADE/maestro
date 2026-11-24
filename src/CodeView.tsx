@@ -3,7 +3,8 @@ import { DiffEditor, Editor } from "@monaco-editor/react";
 import { languageOf, monaco, OPTIONS } from "./monaco";
 import { ipc } from "./ipc";
 import { isLightTheme, useSettings } from "./settings";
-import { fileKey, useStore } from "./store";
+import { fileKey, samePath, useStore } from "./store";
+import { SendComments, useDiffCommenting } from "./DiffCommenting";
 import { RichText } from "./nodes/AgentNode";
 import { X } from "./icons";
 import { ask, askDiscardEdits } from "./ui/Confirm";
@@ -15,7 +16,7 @@ type Doc ={ text: string; mtime: number; head: string; missing: boolean };
  * A worktree file in Monaco over the stage: edit and save, or compare with HEAD. Follows the agent's edits on disk.
  * One per file tab; the ones not on screen stay mounted (hidden) so switching tabs keeps unsaved edits.
  */
-export default function CodeView({ groupId, base, rel, diff, active }: { groupId: string; base: string; rel: string; diff: boolean; active: boolean }) {
+export default function CodeView({ groupId, base, rel, diff, against, active }: { groupId: string; base: string; rel: string; diff: boolean; against?: string; active: boolean }) {
   const openEditor = useStore((s) => s.openEditor);
   const closeTab = useStore((s) => s.closeTab);
   const setFileDirty = useStore((s) => s.setFileDirty);
@@ -35,6 +36,11 @@ export default function CodeView({ groupId, base, rel, diff, active }: { groupId
   const isMd = /\.(md|markdown|mdx)$/i.test(rel);
   const [preview, setPreview] = useState(isMd && !diff); // Markdown opens rendered; 편집 switches to the source
   const ed = useRef<monaco.editor.ICodeEditor | null>(null); // the editable one (the right side of a diff)
+  // line comments on the diff's right side, when this is an agent's folder (DiffCommenting.tsx)
+  const [diffEd, setDiffEd] = useState<monaco.editor.ICodeEditor | null>(null);
+  const owner = useStore((s) => s.worktrees.find((w) => samePath(w.path, base))?.root ?? s.repos.find((r) => samePath(r.root, base))?.root ?? null);
+  const commenting = useDiffCommenting(diff ? diffEd : null, owner ? base : null, rel);
+  useEffect(() => void (!diff && setDiffEd(null)), [diff]);
   const saved = useRef(""); // text on disk as last read or written
   const draft = useRef<string | null>(null); // carries unsaved edits across an edit ↔ diff switch
   const mtime = useRef(0);
@@ -49,7 +55,8 @@ export default function CodeView({ groupId, base, rel, diff, active }: { groupId
 
   const load = async () => {
     try {
-      const head = await ipc.fileAtHead(base, rel);
+      // the left side: HEAD, or where the branch left the base (the 변경 panel's 브랜치 전체)
+      const head = await (against ? ipc.fileAtRev(base, against, rel) : ipc.fileAtHead(base, rel));
       const f = await ipc.readTextFile(base, rel).catch((e) => {
         // deleted in the worktree: still worth comparing with HEAD
         if (head) return { text: "", mtime: 0, missing: true };
@@ -113,6 +120,13 @@ export default function CodeView({ groupId, base, rel, diff, active }: { groupId
     }, 2000);
     return () => clearInterval(t);
   }, [base, rel]);
+  // the other diff range (HEAD ↔ the whole branch): only the left side is read again, unsaved edits stay
+  const firstAgainst = useRef(against);
+  useEffect(() => {
+    if (against === firstAgainst.current) return;
+    firstAgainst.current = against;
+    void (against ? ipc.fileAtRev(base, against, rel) : ipc.fileAtHead(base, rel)).then((head) => setDoc((d) => (d ? { ...d, head } : d)), (e) => setErr(String(e)));
+  }, [against]);
 
   const mount = (e: monaco.editor.IStandaloneCodeEditor) => {
     ed.current = e;
@@ -165,7 +179,7 @@ export default function CodeView({ groupId, base, rel, diff, active }: { groupId
   const setMode = async (m: typeof mode) => {
     if (m !== "preview" && shared && !(await okToEdit(full, shared, builtin !== "none"))) return;
     setPreview(m === "preview");
-    openEditor({ base, rel, diff: m === "diff" });
+    openEditor({ base, rel, diff: m === "diff", ...(against ? { against } : {}) });
   };
   // a built-in file back to what Maestro ships; unsaved edits go too
   const reset = async () => {
@@ -193,6 +207,7 @@ export default function CodeView({ groupId, base, rel, diff, active }: { groupId
         </span>
         <span className="spacer" />
         {builtin === "edited" && <button className="cv-reset" onClick={reset}>기본값으로</button>}
+        {owner && <SendComments agent={base} root={owner} />}
         <span className="seg">
           <button data-on={mode === "edit" || undefined} onClick={() => setMode("edit")}>편집</button>
           {isMd && <button data-on={mode === "preview" || undefined} onClick={() => setMode("preview")}>미리보기</button>}
@@ -208,17 +223,21 @@ export default function CodeView({ groupId, base, rel, diff, active }: { groupId
         </div>
       )}
       {err && <div className="err small wrap cv-err">{err}</div>}
+      {commenting.pop}
       <div className="cv-body">
         {!doc ? null : diff ? (
           <DiffEditor
             original={doc.head}
             modified={draft.current ?? doc.text}
             language={languageOf(rel)}
-            originalModelPath={`inmemory://head/${groupId}/${rel}`}
+            originalModelPath={`inmemory://${against ?? "head"}/${groupId}/${rel}`}
             modifiedModelPath={uri}
             theme={theme}
-            options={{ ...OPTIONS, readOnly: doc.missing, originalEditable: false }}
-            onMount={(d) => mount(d.getModifiedEditor())}
+            options={{ ...OPTIONS, readOnly: doc.missing, originalEditable: false, glyphMargin: !!owner }}
+            onMount={(d) => {
+              mount(d.getModifiedEditor());
+              setDiffEd(d.getModifiedEditor());
+            }}
           />
         ) : preview ? (
           // Monaco has no Markdown viewer: rendered like agent replies, from the unsaved text if there is one

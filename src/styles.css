@@ -765,6 +765,15 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .tree-dir { color: var(--mae-text); }
 .changes { display: flex; flex-direction: column; min-height: 100%; }
 .changes-err { padding: 4px 12px; }
+/* 작업 중 | 브랜치 전체, under the source line */
+.seg.chg-range { flex: none; align-self: flex-start; margin: 0 12px 4px; }
+/* commit, push and hand-in under the changes */
+.git-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--mae-border); }
+.git-commit { display: flex; gap: 6px; min-width: 0; }
+.git-commit > input { flex: 1; min-width: 0; }
+.git-commit > button { flex: none; }
+.git-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.git-acts > button { display: inline-flex; align-items: center; gap: 4px; }
 .change-row { gap: 6px; padding: 0 8px 0 12px; }
 .chg-code { flex: none; width: 16px; text-align: center; font: 600 var(--fs-micro) var(--mae-mono); color: var(--mae-warn); }
 .chg-code[data-kind="add"] { color: var(--mae-add); }
@@ -797,6 +806,17 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 /* 기본값으로 (a built-in 문서·런북 file that was changed): as tall as the mode switch beside it */
 .cv-reset { flex: none; height: 24px; padding: 0 8px; font-size: 12px; }
 .cv-dirty { color: var(--mae-text-2); }
+/* line comments in 변경 비교 (DiffCommenting.tsx): + under the pointer, a dot on a noted line, a tint on that line */
+.monaco-editor .cmt-add, .monaco-editor .cmt-mark { cursor: pointer; }
+.monaco-editor .cmt-add::before { content: "+"; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px 0 0 2px; border-radius: 4px; font: 600 12px/1 var(--mae-mono); color: var(--mae-on-accent); background: var(--mae-accent); }
+.monaco-editor .cmt-mark::before { content: ""; display: block; width: 8px; height: 8px; margin: 6px 0 0 6px; border-radius: 50%; background: var(--mae-accent); }
+.monaco-editor .cmt-line { background: color-mix(in srgb, var(--mae-accent) 10%, transparent); }
+.cmt-pop { position: fixed; z-index: 60; width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
+.cmt-pop textarea { resize: vertical; min-height: 56px; font: inherit; }
+.cmt-acts { display: flex; align-items: center; gap: 6px; }
+.cmt-acts > .spacer { flex: 1; }
+.cmt-send { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.cmt-send > button.primary { height: 24px; padding: 0 8px; font-size: 12px; }
 .cv-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; background: color-mix(in srgb, var(--mae-warn) 14%, transparent); border-bottom: 1px solid var(--mae-border); }
 .cv-banner span { flex: 1; }
 .cv-err { padding: 6px 10px; }

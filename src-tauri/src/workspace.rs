@@ -9,11 +9,15 @@
 //!
 //! Also here: unsaved editor text per file (so a file tab keeps its edits in whatever window it moves to), and a
 //! pool of hidden, already-loaded windows, so popping a tab out shows a window at once instead of booting a webview.
+//!
+//! The state is kept in `~/.maestro/workspace.json` (a moment after each change, and once more as the app closes),
+//! so splits, tabs and pop-out windows come back when the app starts again (`restore`, `reopen_windows`).
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -25,6 +29,54 @@ pub struct Workspace {
     /// hidden windows that finished loading, ready to show
     pool: Mutex<Vec<String>>,
     next_window: AtomicU64,
+    /// `~/.maestro/workspace.json`, once `restore` has run (nothing is written before)
+    file: Mutex<Option<PathBuf>>,
+    /// a change not written to the file yet (the saver writes it a moment later)
+    dirty: AtomicBool,
+    /// the app is closing: windows going away now are not the user closing them, so nothing is written any more
+    closing: AtomicBool,
+    /// pop-out windows brought back at start, each shown once its page has loaded
+    reopening: Mutex<Vec<String>>,
+}
+
+/// The format of `workspace.json` this build writes and reads.
+const FILE_VERSION: u64 = 1;
+/// How long after a change the file is written (a burst of changes, like a divider dragged, writes once).
+const SAVE_AFTER: Duration = Duration::from_millis(800);
+
+/// The pop-out window labels (`ws-N`) a state has, and the highest N among them.
+fn popouts(state: &Value) -> (Vec<String>, u64) {
+    let labels: Vec<String> = state.get("windows").and_then(Value::as_object).map(|w| w.keys().filter(|l| l.starts_with("ws-")).cloned().collect()).unwrap_or_default();
+    let top = labels.iter().filter_map(|l| l.strip_prefix("ws-")?.parse::<u64>().ok()).max().unwrap_or(0);
+    (labels, top)
+}
+
+/// A saved state as it can be used again: an object with `windows`, `groups` and `parked` (else nothing), without
+/// the windows whose layout names a group it doesn't have (a file cut short or edited by hand), and without the
+/// groups no window shows.
+fn usable(mut state: Value) -> Option<Value> {
+    let ok = |k: &str| state.get(k).is_some_and(Value::is_object);
+    if !(ok("windows") && ok("groups") && ok("parked")) {
+        return None;
+    }
+    let groups: HashSet<String> = state["groups"].as_object().unwrap().keys().cloned().collect();
+    state["windows"].as_object_mut().unwrap().retain(|_, w| {
+        let mut ids = HashSet::new();
+        if let Some(l) = w.get("layout") {
+            layout_groups(l, &mut ids);
+        }
+        !ids.is_empty() && ids.is_subset(&groups) && w.get("focus").and_then(Value::as_str).is_some_and(|f| ids.contains(f))
+    });
+    let mut shown = HashSet::new();
+    for w in state["windows"].as_object().unwrap().values() {
+        layout_groups(&w["layout"], &mut shown);
+    }
+    state["groups"].as_object_mut().unwrap().retain(|id, _| shown.contains(id));
+    Some(state)
+}
+
+fn workspace_file(home: &Path) -> PathBuf {
+    home.join(".maestro").join("workspace.json")
 }
 
 #[derive(Serialize, Clone)]
@@ -74,20 +126,98 @@ impl Workspace {
         let _ = app.emit("workspace://state", Snapshot { state: state.clone(), version });
     }
 
-    /// A window closed: it and the groups only it showed are gone.
+    /// A window closed: it and the groups only it showed are gone. The main window going closes the app (and the
+    /// pop-outs with it), so the state is written first, with every window still in it, and not after.
     pub fn window_closed(&self, app: &AppHandle, label: &str) {
+        if label == "main" {
+            self.app_closing();
+        }
         self.pool.lock().unwrap().retain(|l| l != label);
+        self.reopening.lock().unwrap().retain(|l| l != label);
         let mut s = self.state.lock().unwrap();
         if drop_window(&mut s.0, label) {
             s.1 += 1;
             Self::publish(app, &s.0, s.1);
+            self.dirty.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// The app is about to close: what is on screen now is written, and nothing after.
+    pub fn app_closing(&self) {
+        if !self.closing.swap(true, Ordering::SeqCst) {
+            self.write();
+        }
+    }
+
+    /// Reads `~/.maestro/workspace.json` (before any window asks for the state). A file that can't be used is left
+    /// as it is and the app starts with a fresh workspace (the next change writes over it).
+    pub fn restore(&self, home: &Path) {
+        let path = workspace_file(home);
+        if let Ok(Some(v)) = crate::durable::read_json::<Value>(&path, FILE_VERSION) {
+            if let Some(v) = usable(v) {
+                let (_, top) = popouts(&v);
+                self.next_window.store(top, Ordering::Relaxed);
+                *self.state.lock().unwrap() = (v, 0);
+            }
+        }
+        *self.file.lock().unwrap() = Some(path);
+    }
+
+    /// Writes the state if it changed since the last write, unless the app is closing (`app_closing` wrote it).
+    fn save_now(&self) {
+        if !self.closing.load(Ordering::SeqCst) {
+            self.write();
+        }
+    }
+
+    fn write(&self) {
+        if !self.dirty.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let Some(path) = self.file.lock().unwrap().clone() else { return };
+        let state = self.state.lock().unwrap().0.clone();
+        if !state.is_null() {
+            let _ = crate::durable::write_json(&path, &state, FILE_VERSION);
+        }
+    }
+
+    /// Writes changes a moment after they're made, until the app closes.
+    pub fn start_saver(app: AppHandle) {
+        std::thread::spawn(move || loop {
+            std::thread::sleep(SAVE_AFTER);
+            let ws = app.state::<Workspace>();
+            if ws.closing.load(Ordering::SeqCst) {
+                return;
+            }
+            ws.save_now();
+        });
+    }
+
+    /// The pop-out windows of a restored state, built again under their own labels; each shows once its page has
+    /// loaded (`ws_window_ready`). In a thread: building a window off the main thread hands the work to the loop.
+    pub fn reopen_windows(app: AppHandle) {
+        let ws = app.state::<Workspace>();
+        let (labels, _) = popouts(&ws.state.lock().unwrap().0);
+        if labels.is_empty() {
+            return;
+        }
+        *ws.reopening.lock().unwrap() = labels.clone();
+        std::thread::spawn(move || {
+            for label in labels {
+                let _ = Workspace::build(&app, &label);
+            }
+        });
     }
 
     /// A hidden window, loading in the background (its page reports in with `ws_window_ready`).
     fn warm(app: &AppHandle, ws: &Workspace) -> Result<String, String> {
         let label = format!("ws-{}", ws.next_window.fetch_add(1, Ordering::Relaxed) + 1);
-        tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html?ws=1".into()))
+        Self::build(app, &label)?;
+        Ok(label)
+    }
+
+    fn build(app: &AppHandle, label: &str) -> Result<(), String> {
+        tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html?ws=1".into()))
             .title("Maestro")
             .inner_size(1100.0, 760.0)
             .min_inner_size(480.0, 320.0)
@@ -96,7 +226,7 @@ impl Workspace {
             .disable_drag_drop_handler() // HTML5 drag and drop (tabs, file attachments), as in the main window
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(label)
+        Ok(())
     }
 }
 
@@ -114,6 +244,7 @@ pub fn ws_commit(app: AppHandle, ws: State<Workspace>, state: Value, base: u64) 
     }
     *s = (state, base + 1);
     Workspace::publish(&app, &s.0, s.1);
+    ws.dirty.store(true, Ordering::SeqCst);
     Commit { ok: true, version: s.1, state: None }
 }
 
@@ -131,9 +262,20 @@ pub fn ws_draft_get(ws: State<Workspace>, key: String) -> Option<String> {
     ws.drafts.lock().unwrap().get(&key).cloned()
 }
 
-/// A hidden window's page has loaded: it can be handed a group and shown at once.
+/// A hidden window's page has loaded: it can be handed a group and shown at once. A pop-out brought back at start
+/// shows now instead.
 #[tauri::command]
 pub fn ws_window_ready(window: tauri::Window, ws: State<Workspace>) {
+    let back = {
+        let mut r = ws.reopening.lock().unwrap();
+        let had = r.iter().any(|l| l == window.label());
+        r.retain(|l| l != window.label());
+        had
+    };
+    if back {
+        let _ = window.show();
+        return;
+    }
     let mut pool = ws.pool.lock().unwrap();
     if !pool.iter().any(|l| l == window.label()) {
         pool.push(window.label().to_string());
@@ -195,5 +337,45 @@ mod tests {
         assert!(drop_window(&mut s, "ws-1"));
         assert_eq!(s["groups"].as_object().unwrap().keys().collect::<Vec<_>>(), ["a", "b"]);
         assert!(!drop_window(&mut s, "ws-1"));
+    }
+
+    #[test]
+    fn a_saved_workspace_comes_back_without_what_it_cant_show() {
+        let s = json!({
+            "windows": {
+                "main": { "layout": { "dir": "row", "children": [{ "group": "a" }, { "group": "b" }] }, "focus": "b" },
+                "ws-3": { "layout": { "group": "c" }, "focus": "c" },
+                // names a group the file doesn't have: dropped, and its own group with it
+                "ws-7": { "layout": { "dir": "col", "children": [{ "group": "d" }, { "group": "gone" }] }, "focus": "d" }
+            },
+            "groups": { "a": {}, "b": {}, "c": {}, "d": {}, "lost": {} },
+            "parked": { "/p": { "tabs": [] } }
+        });
+        let v = usable(s).unwrap();
+        assert_eq!(v["windows"].as_object().unwrap().keys().collect::<Vec<_>>(), ["main", "ws-3"]);
+        assert_eq!(v["groups"].as_object().unwrap().keys().collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(popouts(&v), (vec!["ws-3".to_string()], 3));
+        assert!(usable(json!({ "windows": {} })).is_none());
+        assert!(usable(json!([1, 2])).is_none());
+    }
+
+    #[test]
+    fn the_workspace_is_written_until_the_app_closes_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("maestro-ws-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".maestro")).unwrap();
+        let ws = Workspace::default();
+        ws.restore(&dir);
+        let state = json!({ "windows": { "main": { "layout": { "group": "a" }, "focus": "a" } }, "groups": { "a": { "id": "a", "tabs": [] } }, "parked": {} });
+        *ws.state.lock().unwrap() = (state.clone(), 4);
+        ws.dirty.store(true, Ordering::SeqCst);
+        ws.app_closing();
+        // closing: what the windows going away change is not written
+        ws.state.lock().unwrap().0["groups"] = json!({});
+        ws.dirty.store(true, Ordering::SeqCst);
+        ws.save_now();
+        let back = Workspace::default();
+        back.restore(&dir);
+        assert_eq!(back.state.lock().unwrap().0, state);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -4,7 +4,7 @@ area: editor
 status: done
 files: [src/CodeView.tsx, src/sharedDocs.ts, src/ui/Confirm.tsx, src/monaco.ts, src/App.tsx, src/store.ts, src/RightPanel.tsx, src/settings/GeneralSection.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css]
 related: [features/editor/file-explorer.md, features/editor/drag-attach.md, features/ui/stage-tabs.md, features/orchestration/merge-request.md]
-updated: 2026-11-19
+updated: 2026-11-25
 ---
 
 # 코드 편집기와 diff 뷰
@@ -21,7 +21,8 @@ updated: 2026-11-19
 - **모드 전환:** 위쪽 "편집 / 변경 비교"로 바꿔요. 저장 안 한 편집은 전환해도 남아요.
 - **Maestro 문서·런북:** `~/.maestro`의 런북·페르소나·문서를 `편집`이나 `변경 비교`로 바꾸면 처음 한 번 확인 창이 떠요(앱이 켜져 있는 동안 파일마다). 기본 제공 파일이 넣어 둔 글과 다르면 머리줄 모드 전환 왼쪽에 `기본값으로`가 보여요. → [문서와 페르소나](../orchestration/library-and-personas.md)
 - **마크다운 미리보기:** `.md`/`.markdown`/`.mdx`는 "미리보기" 모드가 더 있고, 처음 열면 미리보기로 열려요(변경 탭에서 열면 변경 비교). 채팅 답변과 같은 렌더러로 표, 목록, 코드 블록을 그려요. 저장 안 한 편집이 있으면 그 내용으로 보여 줘요. Monaco에는 마크다운 뷰어가 없어서 따로 붙였어요.
-- **변경 비교:** 왼쪽이 HEAD, 오른쪽이 지금 파일이에요. 오른쪽은 고칠 수 있어요.
+- **변경 비교:** 왼쪽이 HEAD, 오른쪽이 지금 파일이에요. 오른쪽은 고칠 수 있어요. 변경 탭의 "브랜치 전체"에서 열면 왼쪽이 브랜치가 기준 브랜치에서 갈라진 커밋이에요(탭의 `against`). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
+- **줄 코멘트:** 에이전트 파일의 변경 비교에서 줄 번호를 눌러 코멘트를 남기고, 머리줄 `코멘트 N개 보내기`로 한 번에 보내요. → [diff 줄 코멘트](diff-comments.md)
   - 새 파일은 왼쪽이 비어 보여요.
   - 지워진 파일은 오른쪽이 비고 읽기 전용이에요.
 - **저장:** Ctrl+S로 해요(저장 버튼은 없어요). 저장 안 했으면 파일 이름 옆에 ●가 떠요.
@@ -76,6 +77,7 @@ updated: 2026-11-19
 
 ## 결정 기록
 
+- 2026-11-25: 비교 기준(`against`)과 줄 코멘트를 더했어요. 범위를 바꾸면 왼쪽만 다시 읽어 저장 안 한 편집이 남아요.
 - **VS Code 전체 대신 Monaco:** Orca도 `monaco-editor`와 `@monaco-editor/react`를 써요. code-server 같은 VS Code 전체는 수백 MB에 Node 서버까지 필요해서 버렸어요.
 - **CodeMirror 6 대신 Monaco:** 더 가볍지만, 에이전트 작업 검토에 핵심인 diff 뷰가 기본으로 들어 있어서 Monaco를 골랐어요.
 - **미니맵 끔:** 에이전트 작업을 검토하는 용도라 코드를 훑어 다닐 필요가 적어요.

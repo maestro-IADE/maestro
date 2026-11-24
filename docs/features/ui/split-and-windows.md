@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src-tauri/src/workspace.rs, src/store.ts, src/layout.ts, src/Workspace.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/App.tsx, src/main.tsx, src/CodeView.tsx, src-tauri/src/main.rs, src-tauri/capabilities/default.json, src/styles.css]
 related: [features/ui/stage-tabs.md, features/ui/window-frame.md, features/editor/code-editor.md, features/agents/away-stop.md, architecture/overview.md]
-updated: 2026-11-20
+updated: 2026-11-25
 ---
 
 # 워크스페이스
@@ -51,9 +51,16 @@ updated: 2026-11-20
 - 새 창은 보여 줄 게 없어지면(마지막 탭이 빠지거나, 메인으로 돌아가면) 저절로 닫혀요. ×로 닫으면 그 탭들은 사라져요.
 - 메인 창을 닫으면 앱이 끝나요.
 
+**다시 켜면 그대로**
+- 앱을 껐다 켜면 분할, 탭 묶음, 각 묶음의 탭, 새 창이 끌 때 모습 그대로 돌아와요. 새 창은 다시 떠요(위치와 크기는 운영체제가 정해요).
+- 그 사이 지운 프로젝트의 묶음과 탭은 빠지고, 없어진 에이전트의 탭도 빠져요(그 프로젝트를 읽은 뒤에. 읽지 못한 프로젝트의 탭은 남겨 둬요).
+- 새 창을 ×로 닫으면 그 탭들은 다음에도 없어요. 메인 창을 닫아 앱을 끄면 새 창들도 같이 기억돼요.
+
 ## 구현
 
 **백엔드**(workspace.rs)
+- 저장과 복원: `restore(home)`이 setup에서 `workspace.json`을 읽어(`usable`: `windows`·`groups`·`parked`가 있고, 레이아웃이 없는 묶음을 가리키는 창은 빼요) 버전 0으로 넣어요. `start_saver`가 바뀐 표시(`dirty`, `ws_commit`과 `window_closed`)를 0.8초마다 써요. `app_closing`(메인 창 `Destroyed`, `RunEvent::ExitRequested`)은 한 번 쓰고 `closing`을 세워 그 뒤 쓰기를 막아요. `reopen_windows`가 `ws-N` 창을 같은 이름으로 다시 만들고(`next_window`를 가장 큰 N으로), 그 창 페이지가 `ws_window_ready`를 부르면 풀에 넣지 않고 보여 줘요.
+- 정리(store.ts, 메인 창만): `loadRepos`가 `withoutProjects`(없는 프로젝트의 묶음·`parked`)와, 에이전트를 다 읽은 뒤 `withoutGoneAgents`(읽은 프로젝트의 없어진 에이전트 탭)를 적용해요.
 - `Workspace { state: (Value, version), drafts, pool }`
 - 상태 모양: `{ windows: { <창 이름>: { layout, focus } }, groups: { <id>: Group }, parked: { <루트>: { tabs, path, editor } } }`
 - 명령
@@ -107,7 +114,8 @@ updated: 2026-11-20
 
 ## 제약과 알려진 문제
 
-- 워크스페이스 상태는 메모리에만 있어서, 앱을 다시 켜면 분할과 새 창은 사라져요. 마지막에 닫은 프로젝트의 탭과 마지막 위치는 남아요.
+- 다시 켤 때 창 위치와 크기, 저장 안 한 편집(`drafts`), 문서·런북 보드가 어느 쪽이었는지(`systemView`), 뒤로/앞으로 기록은 돌아오지 않아요.
+- 다시 켜서 되살리는 것은 화면에서 확인하지 않았어요(2026-11-25).
 - 창 밖에 놓은 위치 계산과 창 사이 끌기는 WebView2의 드래그 동작에 기대요. 화면에서 확인하지 않았어요.
 - 사이드바에서 끌기는 화면에서 확인하지 않았어요. 사이드바는 메인 창에만 있지만, 새 창 위로 끌어 놓아도 같은 상태를 고치니 그 창에서 열릴 거예요(확인 안 함).
 - 문서·런북 보드는 창마다 `systemView` 하나라, `런북`을 끌어 놓으면 같은 창에 이미 열린 문서 보드도 런북으로 바뀌어요.
@@ -116,6 +124,7 @@ updated: 2026-11-20
 
 ## 결정 기록
 
+- 2026-11-25 (사용자: "123다 구현해봐", MVP 남은 것 3 = 껐다 켜도 분할·탭 복원): 백엔드가 가진 상태 한 벌을 `~/.maestro/workspace.json`에 써요(바뀐 뒤 0.8초, `durable::write_json`). 규칙은 그대로 TS에 있고 백엔드는 읽고 쓰기만 해요. 메인 창이 닫히면(`Destroyed`, `ExitRequested`) 새 창들이 아직 들어 있는 상태를 마지막으로 한 번 쓰고 그 뒤로는 쓰지 않아요. 앱이 꺼지며 창이 하나씩 사라질 때마다 빈 상태가 저장되는 것을 막으려는 것이에요. 쓸 수 없는 파일은 그냥 두고 새 워크스페이스로 시작해요(창 배치는 경고할 만큼 중요하지 않아요).
 - 2026-11-20 (사용자: "왼쪽 사이드 바를 끌어서도 분할보기를 할 수 있게 해줘."): 에이전트 줄, 프로젝트 머리, 문서·런북 줄을 끌 수 있게 했어요. 탭 끌기와 같은 끌기 데이터(`application/x-maestro-tab`)를 써서 놓을 자리 미리보기와 탭 줄 놓기가 그대로 동작해요. 사이드바 줄은 옮기는 게 아니라 여는 것이라 아무것도 빠지지 않아요. 창 밖에 놓아 새 창을 띄우는 것은 넣지 않았어요(요청 밖).
 
 - 2026-11-13 (UI 구조 재구성 단계 6): 탭 줄 오른쪽의 새 창(↗) 버튼을 묶음 메뉴 "이 묶음을 새 창으로"로 옮겼어요. 탭 줄 버튼을 레이아웃 전환 · 분할 · 메뉴 셋으로 줄였어요. 묶음째 새 창으로 보내는 일은 드물고, 탭 끌기와 우클릭은 그대로 한 번이에요.

@@ -351,6 +351,11 @@ pub fn verified(text: &str) -> Option<String> {
 }
 
 /// The `[maestro] 병합 …` note for the conductor. `outcome` None: the user rejected (with `reason`, if given).
+/// The user asked from the worker's own menu or 변경 panel (no Lead): the card and the note are the worker's own.
+pub fn by_user(req: &MergeRequest) -> bool {
+    key(&req.maestro_path) == key(&req.worker_path)
+}
+
 pub fn merge_note(req: &MergeRequest, outcome: Option<&Outcome>, reason: Option<&str>) -> String {
     let (name, p) = (&req.worker_name, &req.plan);
     match outcome {
@@ -363,10 +368,11 @@ pub fn merge_note(req: &MergeRequest, outcome: Option<&Outcome>, reason: Option<
             s
         }
         Some(Outcome::Stale { now }) => format!(
-            "[maestro] 병합하지 않음: 요청 뒤 기준 브랜치({base})가 바뀌었어요 ({} → {}). 워커가 자기 워크트리에서 최신 기준 브랜치({base})를 합치거나 rebase하고 다시 확인한 뒤 maestro merge-request로 다시 요청하세요.",
+            "[maestro] 병합하지 않음: 요청 뒤 기준 브랜치({base})가 바뀌었어요 ({} → {}). 워커가 자기 워크트리에서 최신 기준 브랜치({base})를 합치거나 rebase하고 다시 확인한 뒤 {again}.",
             sha7(&p.base_sha),
             sha7(now),
-            base = p.base
+            base = p.base,
+            again = if by_user(req) { "사용자에게 다시 병합을 부탁하세요" } else { "maestro merge-request로 다시 요청하세요" }
         ),
         Some(Outcome::Conflict { files }) => format!(
             "[maestro] 병합 충돌로 취소: 워커 '{name}' → {base}. 충돌 파일: {}. 프로젝트 폴더는 원래 상태로 돌렸어요. 워커 워크트리에서 기준 브랜치({base})를 합쳐 충돌을 푼 뒤 다시 요청하세요.",

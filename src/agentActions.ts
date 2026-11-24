@@ -86,3 +86,16 @@ export function openInWindow(w: Worktree) {
   const from = useStore.getState().focus;
   if (from) s.popOutTab({ kind: "wt", path: w.path }, from).catch(s.setError);
 }
+
+/**
+ * Hands a worker's work in without a Lead (docs/features/orchestration/merge-request.md "사용자가 직접"): a merge
+ * request, or a PR in PR mode, whose card comes up on the agent's own screen, decided there like a Lead's.
+ */
+export async function requestMerge(w: Worktree) {
+  try {
+    await ipc.requestMerge(w.root, w.path);
+    useStore.getState().select(w.path, true);
+  } catch (e) {
+    useStore.getState().setError(String(e));
+  }
+}

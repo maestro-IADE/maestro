@@ -36,7 +36,7 @@ related:
   - reference/tauri-commands.md
   - reference/events.md
   - reference/storage-layout.md
-updated: 2026-11-13
+updated: 2026-11-25
 ---
 
 # 병합 요청 (maestro merge-request와 앱 병합, 명령 가드)
@@ -46,6 +46,9 @@ updated: 2026-11-13
 워커 브랜치를 기준 브랜치에 합치는 일은 에이전트가 아니라 앱이 해요(PRD D4). 지휘자(Lead)는 검증을 마친 뒤 `maestro merge-request --to <워커> --verified "…"`로 요청만 하고, 사용자가 Lead 블록의 병합 카드에서 승인하면 Maestro(Rust)가 프로젝트 폴더에서 `git merge --no-ff`로 합쳐요. 프로젝트의 병합 방식이 "PR"이면(R6, 설정 > 프로젝트) 승인은 대신 브랜치를 푸시하고 `gh`로 PR을 만들어요. 이 문서는 기본인 "로컬" 방식을 다루고, PR 방식은 [PR 모드](pr-mode.md)를 보세요. 로컬 방식의 결과(병합, 거부, 기준 브랜치가 바뀜, 충돌)는 `[maestro] 병합 …` 메모로 지휘자에게 가요. Claude Code 에이전트는 명령 가드(`guard.rs`, `PreToolUse` 훅)가 기준 브랜치에서의 `git merge`, 모든 `git push`, 되돌리기 어려운 git 명령을 실행 전에 막아요.
 
 ## 동작
+
+**요청 (사용자가 직접, Lead 없이)**
+- 변경 탭 아래 `병합`/`PR 만들기` 버튼이나 에이전트 메뉴 `병합·PR 요청`으로 워커의 요청을 사용자가 직접 만들어요. 확인하는 것과 카드는 아래 Lead 요청과 같고, 카드와 결과 메모가 그 워커 자신에게 가요(`maestro_path` = 그 워커). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
 
 **요청 (지휘자)**
 - `maestro merge-request <워커>` 또는 `maestro merge-request --to <워커> [--verified "확인한 내용과 결과"]`. 워커는 이름·브랜치·폴더 이름·경로 중 하나예요(`feat/x` 같은 브랜치도 그대로 써요).
@@ -180,6 +183,7 @@ updated: 2026-11-13
 
 ## 결정 기록
 
+- 2026-11-25 (MVP "Lead 없이 작업 마무리"): 사용자가 워커의 병합 요청을 직접 만들 수 있게 했어요(`request_merge`, `control::new_merge_request`). 요청자를 그 워커로 두어 카드·메모·철회 규칙을 바꾸지 않고 그대로 썼어요.
 - 합치기·푸시를 프롬프트가 아니라 코드로 막아요(D4). 프롬프트만으로 막은 도구에서 강제 푸시·무단 푸시 사례가 있었어요(ade-discipline-comparison 보고서).
 - `--no-ff`: Nimbalyst·Orca와 같고, 병합 커밋이 남아 "합쳐졌나" 판정(R1의 `check_discard`)이 정확해요. 합친 뒤 워커 브랜치는 기준의 조상이라 워크트리가 깨끗하게 폐기되고 `branch -d`도 돼요.
 - 브랜치 이름이 아니라 기록한 tip SHA를 합쳐요. 사용자가 본 것과 합쳐지는 것이 같아야 해서예요.

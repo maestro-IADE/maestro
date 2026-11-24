@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/StageTabs.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src/shortcuts.ts, src/ui/Menu.tsx, src/status.tsx, src/ui/Confirm.tsx, src/store.ts, src/App.tsx, src/CodeView.tsx, src/RightPanel.tsx, src/Sidebar.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/styles.css]
 related: [features/ui/window-frame.md, features/ui/shortcuts.md, features/canvas/two-level-canvas.md, features/editor/code-editor.md, features/ui/side-panels.md, features/ui/split-and-windows.md]
-updated: 2026-11-14
+updated: 2026-11-25
 ---
 
 # 가운데 화면 탭
@@ -130,13 +130,14 @@ updated: 2026-11-14
 
 ## 제약과 알려진 문제
 
-- 탭 목록과 뒤로/앞으로 기록은 앱을 다시 켜면 사라져요. 마지막 워크트리 탭 하나만 고정 탭으로 다시 생겨요.
+- 뒤로/앞으로 기록은 앱을 다시 켜면 사라져요. 탭 목록은 돌아와요. → [워크스페이스](split-and-windows.md) "다시 켜면 그대로"
 - Ctrl+1…9는 채팅 입력창에 포커스가 있으면 동작하지 않아요(입력칸은 키를 그대로 받아요).
 - 마우스 뒤로/앞으로 버튼은 아직 연결하지 않았어요.
 - 화면에서 확인하지 않았어요.
 
 ## 결정 기록
 
+- 2026-11-25: 탭 목록이 앱을 다시 켜도 남아요(워크스페이스 상태를 `workspace.json`에 저장). 예전에는 마지막 워크트리 탭 하나만 다시 생겼어요.
 - 2026-11-19: 영역 탭을 더했어요(사용자 요청 "새 탭을 켜서 들어가는 흐름"). 새 탭 종류 대신 에이전트 탭(`kind: "wt"`)에 `zone`을 붙이고, 묶음의 `zone`으로 지금 보이는 것이 영역 탭인지 가려요(`groupView`, `activeTab`, `openArea`).
 
 - 2026-11-13 (리뷰 수정): 닫기 버튼을 `:focus-within`과 `[data-menu-open]`에서도 보이게 했어요. 닫기는 진짜 `<button>`이라 Tab이 모든 탭의 닫기에 오는데, `opacity: 0`이 전역 `:focus-visible` 테두리까지 숨겨 포커스가 어디 있는지 보이지 않았어요. 사이드바 행과 같은 덮개 규칙이에요.

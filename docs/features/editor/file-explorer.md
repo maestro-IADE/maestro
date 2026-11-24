@@ -4,7 +4,7 @@ area: editor
 status: done
 files: [src/RightPanel.tsx, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
 related: [features/editor/code-editor.md, features/editor/drag-attach.md, features/ui/side-panels.md, features/ui/system-tab.md, reference/settings-keys.md]
-updated: 2026-11-17
+updated: 2026-11-25
 ---
 
 # 오른쪽 패널
@@ -47,6 +47,7 @@ updated: 2026-11-17
   - 앞 읽기가 아직 안 끝났으면 4초 읽기는 건너뛰어요. 그 사이에 들어온 다른 읽기(상태 변경, 포커스, 새로고침)는 앞 읽기가 끝난 뒤 한 번만 해요.
   - 패널을 숨겨 두면 읽지 않아요.
 - 개수는 파일 탭을 보고 있어도 머리에 보여요(4초 읽기만 변경 탭이 보일 때예요).
+- 기준 브랜치가 아닌 브랜치에서는 출처 줄 아래 `작업 중 | 브랜치 전체`로 비교 범위를 골라요. 목록 아래에는 할 일이 있을 때만 커밋·푸시·병합(PR) 막대가 보여요. → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
 - 파일과 폴더를 끌어서 첨부할 수 있어요. → [드래그 첨부](drag-attach.md)
 - 이미지(png, jpg, gif, webp, svg)나 HTML 파일을 캔버스로 끌어 놓으면 그 파일을 보여 주는 보기 블록이 생겨요. → [보기 블록](../canvas/view-block.md)
 
@@ -81,6 +82,7 @@ updated: 2026-11-17
 
 ## 결정 기록
 
+- 2026-11-25: 변경 탭에 비교 범위 전환과 커밋·푸시·병합 막대를 더했어요. 이유는 [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)의 결정 기록에 있어요.
 - 2026-11-17 (사용자: "파일 새로 생긴 게 목록에 잘 안 뜨는 거 같은데?"): 파일 트리가 폴더를 펼칠 때 한 번만 읽어서, 에이전트가 만든 파일이 접었다 펴기 전에는 보이지 않았어요. 변경 목록과 같은 때(상태 변경, 창 포커스, 작업 중 4초, 새로고침 버튼)에 펼친 폴더를 다시 읽게 했어요. 운영체제 파일 감시(notify)는 큰 저장소에서 이벤트가 쏟아지고 백엔드 상태가 늘어서 쓰지 않았어요.
 - 2026-11-13 (리뷰 수정): 트리 아이콘을 손으로 옮겨 적은 경로에서 icons.tsx의 Lucide 컴포넌트로 바꿨어요. 다시 만든 패널 머리와 소스 줄은 Lucide `Folder`·`File`을 쓰는데 트리만 따로 적은 경로라 아이콘 집합이 둘이었어요.
 - 2026-11-13 (리뷰 수정): 변경 행에 키보드 포커스만 있을 때도 행과 덮개에 hover 면을 칠해요. 덮개는 `background: inherit`인데 행이 `:focus-within`에서 면이 없어, Tab으로 [비교]·[열기]에 오면 버튼이 투명한 면으로 파일 이름과 폴더 글자 위에 그려졌어요.

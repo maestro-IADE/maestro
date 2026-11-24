@@ -443,27 +443,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let key = merge_target(r, &arg("to"))?;
             let w = target(app, &state, &root, &key)?;
             check_merge_caller(me.is_maestro && crate::is_root(&root, &me.path), crate::is_root(&root, &w.path))?;
-            let home = home(app)?;
-            let mode = crate::project::merge_mode(&home, &root);
-            let base = base_branch(app, &root);
-            let tools = crate::github::Tools::system();
-            let opts = crate::pr::plan_opts(&tools, &app.state::<crate::pr::Prs>(), &root, &base, &w.path, mode);
-            let plan = worktree::plan_merge_with(&root, &base, &w.path, &opts)?;
-            let mut req = crate::merge::MergeRequest {
-                id: 0,
-                root: root.clone(),
-                maestro_path: me.path.clone(),
-                worker_path: w.path.clone(),
-                worker_name: w.name.clone().unwrap_or(w.branch.clone()),
-                verified: crate::merge::verified(&arg("verified")),
-                requested_at: crate::merge::now_ms(),
-                plan,
-                pr: None,
-                pr_draft: None,
-            };
-            if mode.is_pr() {
-                req.pr_draft = Some(crate::pr::draft(&tools, &req, &home));
-            }
+            let req = new_merge_request(app, &root, &me.path, &w, &arg("verified"))?;
+            let mode = req.plan.mode;
             let (branch, base, commits, files, open_pr) = (req.plan.branch.clone(), req.plan.base.clone(), req.plan.commit_count, req.plan.file_count, req.plan.existing_pr);
             let (id, replaced) = app.state::<crate::merge::Merges>().insert(app, req);
             // answered now: the user decides whenever they look at the card
@@ -709,6 +690,34 @@ fn merge_target(route: &str, to: &str) -> Result<String, String> {
         return Err("합칠 워커를 지정해 주세요: maestro merge-request --to <워커>".into());
     }
     Ok(key.to_string())
+}
+
+/// A merge request for worker `w` of project `root`, planned now in the project's merge mode (and, in PR mode,
+/// with the title and body the card starts from). `requester`'s panel shows the card and gets the result note: the
+/// Lead that asked, or the worker itself when the user asked from its own menu (`request_merge`).
+pub(crate) fn new_merge_request(app: &AppHandle, root: &str, requester: &str, w: &WorktreeInfo, verified: &str) -> Result<crate::merge::MergeRequest, String> {
+    let home = home(app)?;
+    let mode = crate::project::merge_mode(&home, root);
+    let base = base_branch(app, root);
+    let tools = crate::github::Tools::system();
+    let opts = crate::pr::plan_opts(&tools, &app.state::<crate::pr::Prs>(), root, &base, &w.path, mode);
+    let plan = worktree::plan_merge_with(root, &base, &w.path, &opts)?;
+    let mut req = crate::merge::MergeRequest {
+        id: 0,
+        root: root.to_string(),
+        maestro_path: requester.to_string(),
+        worker_path: w.path.clone(),
+        worker_name: w.name.clone().unwrap_or(w.branch.clone()),
+        verified: crate::merge::verified(verified),
+        requested_at: crate::merge::now_ms(),
+        plan,
+        pr: None,
+        pr_draft: None,
+    };
+    if mode.is_pr() {
+        req.pr_draft = Some(crate::pr::draft(&tools, &req, &home));
+    }
+    Ok(req)
 }
 
 /// Only the project's Maestro asks for merges, and never for the project folder itself.

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { RelFile, Relation } from "./relations";
-import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
+import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
 
@@ -84,6 +84,8 @@ export const ipc = {
   writeTextFile: (base: string, rel: string, text: string, expected: number, force = false) => invoke<number>("write_text_file", { base, rel, text, expected, force }),
   fileMtime: (base: string, rel: string) => invoke<number>("file_mtime", { base, rel }),
   fileAtHead: (base: string, rel: string) => invoke<string>("file_at_head", { base, rel }),
+  /** the file at commit `rev` ("" when it isn't there) */
+  fileAtRev: (base: string, rev: string, rel: string) => invoke<string>("file_at_rev", { base, rev, rel }),
   /** the projects on screen in this window, and after how many minutes away the others' idle agents stop (0 = never) */
   /** the blocks selected on agent `owner`'s canvas, for `maestro selection` */
   /** what the agent `owner` drew with `maestro draw` since its canvas last took it */
@@ -216,6 +218,16 @@ export const ipc = {
   discardWorktree: (projectRoot: string, worktreePath: string, branch: string, choice: DiscardChoice) =>
     invoke<string | null>("discard_worktree", { projectRoot, worktreePath, branch, choice }),
   listDir: (path: string) => invoke<Array<{ name: string; isDir: boolean }>>("list_dir", { path }),
+  /** where an agent's branch stands: what a commit or a push would do */
+  gitState: (projectRoot: string, path: string) => invoke<GitState>("git_state", { projectRoot, path }),
+  /** every file the branch changes against the base (its commits and what isn't committed); mergeBase null on the base */
+  branchChanges: (projectRoot: string, path: string) => invoke<{ mergeBase: string | null; files: Array<{ code: string; path: string }> }>("branch_changes", { projectRoot, path }),
+  /** commits everything not committed yet; the new commit's short id */
+  gitCommit: (projectRoot: string, path: string, message: string) => invoke<string>("git_commit", { projectRoot, path, message }),
+  /** pushes the branch to its remote (never forced) and sets it as upstream */
+  gitPush: (path: string) => invoke<string>("git_push", { path }),
+  /** a merge request (PR mode: a PR) for this agent from the user, its card on the agent's own panel */
+  requestMerge: (projectRoot: string, path: string) => invoke<number>("request_merge", { projectRoot, path }),
   gitStatus: (worktreePath: string) => invoke<Array<{ code: string; path: string }>>("git_status", { worktreePath }),
   loadCanvas: (projectRoot: string, key: string) => invoke<string | null>("load_canvas_state", { projectRoot, key }),
   saveCanvas: (projectRoot: string, key: string, stateJson: string) => invoke<void>("save_canvas_state", { projectRoot, key, stateJson }),

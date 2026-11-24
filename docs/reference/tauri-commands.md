@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs]
 related: [architecture/overview.md, reference/events.md, reference/storage-layout.md, architecture/runtime-events.md]
-updated: 2026-11-24
+updated: 2026-11-25
 ---
 
 # Tauri 명령 목록
@@ -154,6 +154,7 @@ updated: 2026-11-24
 | `write_text_file` | `writeTextFile` | `base`, `rel`, `text`, `expected`, `force` (기본 `false`) | `number` (새 mtime) | 읽었을 때의 mtime(`expected`)과 다르면 `"CHANGED"`로 거절(`force`면 덮어씀) |
 | `file_mtime` | `fileMtime` | `base`, `rel` | `number` | 파일 mtime(ms). 없으면 `0`. 편집기가 폴링해요 |
 | `file_at_head` | `fileAtHead` | `base`, `rel` | `string` | HEAD 시점의 파일 내용(diff용). 새 파일이면 `""` |
+| `file_at_rev` | `fileAtRev` | `base`, `rev`, `rel` | `string` | 커밋 `rev` 시점의 파일 내용(브랜치 전체 비교). 없으면 `""`. 철자 검사는 `file_at_head`와 같고, `-`로 시작하거나 `:`이 든 rev는 거절 |
 
 `read_text_file`, `write_text_file`, `file_mtime`은 `inside()`로 `rel`이 `base` 밖(`..`, 절대 경로, 밖으로 나가는 링크)이면 거절해요. `file_at_head`는 철자만 검사해요(절대 경로나 `..` 거절).
 
@@ -163,6 +164,11 @@ updated: 2026-11-24
 |---|---|---|---|---|
 | `list_dir` | `listDir` | `path` | `{ name, isDir }[]` | 폴더 목록(`.git` 제외, 폴더 먼저, 이름순) |
 | `git_status` | `gitStatus` | `worktreePath` | `{ code, path }[]` | 변경된 파일 목록 |
+| `git_state` | `gitState` | `projectRoot`, `path` | `GitState` | 브랜치·upstream·원격·ahead/behind·커밋 안 한 파일 수·기준 브랜치·merge-base·기준에 없는 커밋 수·진행 중 git 작업 → [커밋·푸시](../features/worktrees/commit-push.md) |
+| `branch_changes` | `branchChanges` | `projectRoot`, `path` | `{ mergeBase, files }` | merge-base와 지금 폴더 사이의 파일(커밋 + 커밋 안 한 것 + 새 파일 `?`). 기준 위면 `mergeBase: null` |
+| `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 쓰기는 가드가 막아요 |
+| `git_push` | `gitPush` | `path` | `string` | 브랜치를 원격에 푸시(강제 안 함, `-u`), 비밀번호 창 없음 |
+| `request_merge` | `requestMerge` | `projectRoot`, `path` | `number` | 사용자가 직접 만드는 병합 요청(PR 모드는 PR). 요청자 = 그 워커 → [병합 요청](../features/orchestration/merge-request.md) |
 
 ## 자리 비움
 

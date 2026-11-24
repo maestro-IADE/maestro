@@ -1959,6 +1959,78 @@ async fn git_status(worktree_path: String) -> Result<Vec<FileChange>, String> {
     Ok(worktree::status(&worktree_path)?.into_iter().map(|(code, path)| FileChange { code, path }).collect())
 }
 
+// ---------- the 변경 panel's buttons: commit, push, the whole branch's diff, finishing an agent's work ----------
+
+/// Where an agent's branch stands (what a commit or a push would do), against the project's base branch.
+#[tauri::command]
+async fn git_state(app: AppHandle, project_root: String, path: String) -> Result<worktree::GitState, String> {
+    let base = base_branch(&app, &project_root);
+    tauri::async_runtime::spawn_blocking(move || worktree::git_state(&path, &base)).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BranchChanges {
+    /// where the branch left the base; None on the base itself (then there is no branch to show)
+    merge_base: Option<String>,
+    files: Vec<FileChange>,
+}
+
+/// Every file the agent's branch changes against the base: its commits and what isn't committed yet.
+#[tauri::command]
+async fn branch_changes(app: AppHandle, project_root: String, path: String) -> Result<BranchChanges, String> {
+    let base = base_branch(&app, &project_root);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(mb) = worktree::git_state(&path, &base)?.merge_base else { return Ok(BranchChanges { merge_base: None, files: vec![] }) };
+        let files = worktree::branch_changes(&path, &mb)?.into_iter().map(|(code, path)| FileChange { code, path }).collect();
+        Ok(BranchChanges { merge_base: Some(mb), files })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The file at commit `rev` for the diff view; "" when it isn't there (new on the branch).
+#[tauri::command]
+async fn file_at_rev(base: String, rev: String, rel: String) -> Result<String, String> {
+    if Path::new(&rel).is_absolute() || rel.split(['/', '\\']).any(|s| s == "..") {
+        return Err(format!("{rel}: 워크트리 밖의 파일이에요"));
+    }
+    Ok(worktree::show_rev(&base, &rev, &rel).unwrap_or_default())
+}
+
+/// Commits everything the agent hasn't (the user's button). The agent's own git writes wait meanwhile (the guard).
+#[tauri::command]
+async fn git_commit(app: AppHandle, project_root: String, path: String, message: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let merges = app.state::<merge::Merges>();
+        let _lock = merges.commit_lock(&path, &project_root);
+        let sha = worktree::commit_changes(&path, &message)?;
+        let _ = app.emit("maestro://worktrees", &project_root);
+        Ok(sha)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Pushes the agent's branch to its remote (never forced; the user's button: agents can't push).
+#[tauri::command]
+async fn git_push(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || worktree::push_branch(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// The user finishes an agent's work from its own menu, no Lead needed: a merge request (in PR mode, a PR) for that
+/// agent, shown on its own panel and decided there like one a Lead made. The result note goes to the agent.
+#[tauri::command]
+async fn request_merge(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String) -> Result<u64, String> {
+    if is_root(&project_root, &path) {
+        return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
+    }
+    let key = crate::util::path_key(&path);
+    let w = worktree_infos(&app, &state, &project_root)?.into_iter().find(|w| crate::util::path_key(&w.path) == key).ok_or("이 프로젝트에 없는 에이전트예요")?;
+    let req = control::new_merge_request(&app, &project_root, &w.path, &w, "")?;
+    Ok(app.state::<merge::Merges>().insert(&app, req).0)
+}
+
 
 // ---------- code editor ----------
 
@@ -2275,6 +2347,10 @@ fn main() {
             app.manage(server);
             app.manage(merge::Merges::load(&home(app.handle())?));
             app.manage(pr::Prs::load(&home(app.handle())?));
+            // splits, tabs and pop-out windows as they were when the app last closed (workspace.json)
+            app.state::<workspace::Workspace>().restore(&home(app.handle())?);
+            workspace::Workspace::start_saver(app.handle().clone());
+            workspace::Workspace::reopen_windows(app.handle().clone());
             // PR mode: requests and merges left mid-way are reconciled (reads only), then CI is polled
             let h = app.handle().clone();
             std::thread::spawn(move || {
@@ -2404,6 +2480,12 @@ fn main() {
             discard_worktree,
             list_dir,
             git_status,
+            git_state,
+            branch_changes,
+            file_at_rev,
+            git_commit,
+            git_push,
+            request_merge,
             workspace::ws_get,
             workspace::ws_commit,
             workspace::ws_draft_set,
@@ -2422,6 +2504,8 @@ fn main() {
         .expect("failed to build Maestro")
         .run(|app, event| match event {
             // no orphan agents after the window closes
+            // the layout is written as it is before the windows close (workspace.json)
+            tauri::RunEvent::ExitRequested { .. } => app.state::<workspace::Workspace>().app_closing(),
             tauri::RunEvent::Exit => {
                 // in parallel: each kill waits for taskkill
                 let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().cloned().collect();

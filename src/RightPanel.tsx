@@ -3,9 +3,11 @@ import { ipc } from "./ipc";
 import { SYSTEM_ROOT, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { CaretIcon, File, Files, FileText, Folder, FolderOpen, GitBranch, GitCompare, ListCollapse, RefreshIcon } from "./icons";
+import { ArrowUp, CaretIcon, File, Files, FileText, Folder, FolderOpen, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, RefreshIcon } from "./icons";
+import { samePath } from "./attention";
+import { isImeComposing } from "./ime";
 import { changeCode, parseRightTab, RIGHT_TAB_KEY, splitPath, type RightTab } from "./rightPanelModel";
-import type { AgentStatus } from "./types";
+import type { AgentStatus, GitState, MergeMode } from "./types";
 
 export const DRAG_MIME = "application/x-maestro-path";
 
@@ -43,6 +45,12 @@ export function RightPanel({ visible }: { visible: boolean }) {
   const [treeKey, setTreeKey] = useState(0);
   const base = wt?.path ?? repo?.root ?? null;
   const changes = useChanges(repo ? base : null, wt?.status, visible, tab === "changes");
+  // 작업 중 (what isn't committed, against HEAD) or 브랜치 전체 (everything since the branch left the base)
+  const [range, setRange] = useState<"work" | "branch">("work");
+  const onChanges = visible && tab === "changes";
+  const git = useGitState(repo?.root ?? null, repo ? base : null, changes.files, onChanges);
+  const whole = useBranchChanges(repo?.root ?? null, repo ? base : null, changes.files, onChanges && range === "branch");
+  useEffect(() => setRange("work"), [base]);
   const [tick, bump] = useTreeTick(repo ? base : null, wt?.status, visible, tab === "files");
 
   if (activeRoot === SYSTEM_ROOT)
@@ -97,9 +105,31 @@ export function RightPanel({ visible }: { visible: boolean }) {
           <Tree key={`${base}#${treeKey}`} base={base} rel="" depth={0} />
         </TreeTick.Provider>
       </div>
+      {tab === "changes" && git.state?.mergeBase && (
+        <div className="seg chg-range">
+          <button data-on={range === "work" || undefined} onClick={() => setRange("work")}>작업 중</button>
+          <button data-on={range === "branch" || undefined} onClick={() => setRange("branch")}>브랜치 전체</button>
+        </div>
+      )}
       <div className="rp-body" hidden={tab !== "changes"}>
-        <Changes path={base} files={changes.files} err={changes.err} />
+        {range === "branch" && git.state?.mergeBase ? (
+          <Changes path={base} files={whole.files} err={whole.err} against={whole.mergeBase ?? undefined} />
+        ) : (
+          <Changes path={base} files={changes.files} err={changes.err} />
+        )}
       </div>
+      {tab === "changes" && git.state && (
+        <GitBar
+          root={repo.root}
+          path={base}
+          state={git.state}
+          worker={!!wt && !samePath(wt.path, repo.root)}
+          onDone={() => {
+            changes.refresh(true);
+            git.refresh();
+          }}
+        />
+      )}
     </aside>
   );
 }
@@ -280,8 +310,144 @@ function TreeIcon({ kind }: { kind: keyof typeof TREE_ICONS }) {
   return <I className="tree-icon" data-kind={kind} size={14} />;
 }
 
-/** The change rows: the status letter, the file name, then its folder; 비교 and 열기 cover the row's end on hover. */
-function Changes({ path, files, err }: { path: string; files: FileChange[] | null; err: string }) {
+/**
+ * Where the folder's branch stands (`git_state`), read again whenever its changes list is and after the bar's
+ * buttons. Only while the changes tab is on screen.
+ */
+function useGitState(root: string | null, path: string | null, files: FileChange[] | null, on: boolean) {
+  const [state, setState] = useState<GitState | null>(null);
+  const at = useRef(path);
+  at.current = path;
+  const refresh = () => {
+    const p = at.current;
+    if (!root || !p) return;
+    ipc.gitState(root, p).then((s) => at.current === p && setState(s), () => at.current === p && setState(null));
+  };
+  useEffect(() => setState(null), [path]);
+  useEffect(() => {
+    if (on) refresh();
+  }, [on, path, files]);
+  return { state, refresh };
+}
+
+/** 브랜치 전체: the files the branch changes since it left the base, read when shown and whenever the changes are. */
+function useBranchChanges(root: string | null, path: string | null, files: FileChange[] | null, on: boolean) {
+  const [got, setGot] = useState<{ files: FileChange[] | null; mergeBase: string | null; err: string }>({ files: null, mergeBase: null, err: "" });
+  const at = useRef(path);
+  at.current = path;
+  useEffect(() => setGot({ files: null, mergeBase: null, err: "" }), [path]);
+  useEffect(() => {
+    if (!on || !root || !path) return;
+    const p = path;
+    ipc.branchChanges(root, p).then(
+      (r) => at.current === p && setGot({ files: r.files, mergeBase: r.mergeBase, err: "" }),
+      (e) => at.current === p && setGot((g) => ({ ...g, err: String(e) })),
+    );
+  }, [on, root, path, files]);
+  return got;
+}
+
+/**
+ * Under the changes: commit everything not committed (a message, Enter), push the branch, and for a worker, hand
+ * its work in (a merge request, or a PR in PR mode) without a Lead: the card comes up on the agent's own screen.
+ * Each shows only when it has something to do.
+ */
+function GitBar({ root, path, state, worker, onDone }: { root: string; path: string; state: GitState; worker: boolean; onDone: () => void }) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState<"" | "commit" | "push" | "merge">("");
+  const [said, setSaid] = useState("");
+  const [mode, setMode] = useState<MergeMode>("local");
+  useEffect(() => {
+    let live = true;
+    ipc.projectMergeMode(root).then((m) => live && setMode(m), () => {});
+    return () => void (live = false);
+  }, [root]);
+  useEffect(() => setSaid(""), [path]);
+  const run = async (what: typeof busy, act: () => Promise<string>) => {
+    setBusy(what);
+    setSaid("");
+    try {
+      setSaid(await act());
+      onDone();
+    } catch (e) {
+      useStore.getState().setError(String(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  const commit = () =>
+    message.trim() &&
+    run("commit", async () => {
+      const sha = await ipc.gitCommit(root, path, message);
+      setMessage("");
+      return `${sha} 커밋했어요`;
+    });
+  const push = () => run("push", () => ipc.gitPush(path));
+  const finish = () =>
+    run("merge", async () => {
+      await ipc.requestMerge(root, path);
+      // the card is on the agent's own screen
+      useStore.getState().select(path, true);
+      return mode === "pr" ? "PR 카드를 올렸어요" : "병합 카드를 올렸어요";
+    });
+  const canPush = !!state.branch && !!state.remote && (state.ahead > 0 || !state.upstream) && state.behind === 0;
+  const canFinish = worker && state.toBase > 0;
+  if (!state.dirty && !canPush && !canFinish && !said && !state.busy && !state.behind) return null;
+  const blocked = !!state.busy || !!busy;
+
+  return (
+    <div className="git-bar">
+      {state.busy && <div className="muted small">git {state.busy} 진행 중</div>}
+      {state.dirty > 0 && (
+        <div className="git-commit">
+          <input
+            value={message}
+            placeholder="커밋 메시지"
+            aria-label="커밋 메시지"
+            disabled={blocked}
+            onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !isImeComposing(e)) {
+                e.preventDefault();
+                void commit();
+              }
+            }}
+          />
+          <button className="primary" disabled={blocked || !message.trim()} onClick={() => void commit()}>
+            {busy === "commit" ? "커밋 중…" : "커밋"}
+          </button>
+        </div>
+      )}
+      {(canPush || canFinish || state.behind > 0) && (
+        <div className="git-acts">
+          {state.branch && state.remote && (
+            <button
+              disabled={blocked || !canPush}
+              title={state.behind > 0 ? `${state.upstream}에 여기 없는 커밋이 ${state.behind}개 있어요` : `${state.remote}/${state.branch}`}
+              onClick={() => void push()}
+            >
+              <ArrowUp size={14} />
+              {busy === "push" ? "푸시 중…" : state.ahead > 0 ? `푸시 ${state.ahead}` : "푸시"}
+            </button>
+          )}
+          {canFinish && (
+            <button disabled={blocked || state.dirty > 0} title={state.dirty > 0 ? "먼저 커밋하세요" : `${state.base}에 커밋 ${state.toBase}개`} onClick={() => void finish()}>
+              {mode === "pr" ? <GitPullRequest size={14} /> : <GitMerge size={14} />}
+              {mode === "pr" ? "PR 만들기" : "병합"}
+            </button>
+          )}
+        </div>
+      )}
+      {said && <div className="muted small ellipsis" title={said}>{said}</div>}
+    </div>
+  );
+}
+
+/**
+ * The change rows: the status letter, the file name, then its folder; 비교 and 열기 cover the row's end on hover.
+ * `against`: the 브랜치 전체 list, compared with where the branch left the base instead of HEAD.
+ */
+function Changes({ path, files, err, against }: { path: string; files: FileChange[] | null; err: string; against?: string }) {
   const editor = useStore((s) => s.editor);
   const openEditor = useStore((s) => s.openEditor);
 
@@ -292,13 +458,13 @@ function Changes({ path, files, err }: { path: string; files: FileChange[] | nul
       {files?.map((f) => {
         const c = changeCode(f.code);
         const { name, dir } = splitPath(f.path);
-        const diff = (pin = false) => openEditor({ base: path, rel: f.path, diff: true }, pin);
+        const diff = (pin = false) => openEditor({ base: path, rel: f.path, diff: true, ...(against ? { against } : {}) }, pin);
         return (
           <div
             key={f.path}
             className="change-row"
             data-selected={(editor?.base === path && editor.rel === f.path) || undefined}
-            title={`${f.path}\n눌러서 HEAD와 비교`}
+            title={`${f.path}\n눌러서 ${against ? "기준 브랜치와" : "HEAD와"} 비교`}
             onClick={() => diff()}
             onDoubleClick={() => diff(true)}
           >

@@ -527,3 +527,26 @@ export type PtySnapshot = { dataB64: string; seq: number; epoch: number; termina
 export type PtyDataPayload = { worktreePath: string; dataB64: string; seq: number; epoch: number };
 /** "pty://exit": the process under this key ended with this exit code (settings' setup terminals close on 0). */
 export type PtyExitPayload = { worktreePath: string; code: number };
+
+/** Where an agent's branch stands, for the 변경 panel's commit and push (worktree.rs `GitState`). */
+export type GitState = {
+  /** null: detached */
+  branch: string | null;
+  /** e.g. "origin/feat/x"; null: never pushed */
+  upstream: string | null;
+  /** where a push goes; null: the repo has no remote */
+  remote: string | null;
+  /** commits a push would send */
+  ahead: number;
+  /** upstream commits not here */
+  behind: number;
+  /** files not committed */
+  dirty: number;
+  base: string;
+  /** where the branch left the base; null on the base */
+  mergeBase: string | null;
+  /** commits the base lacks */
+  toBase: number;
+  /** a git operation under way (merge, rebase …) */
+  busy: string | null;
+};

@@ -1083,6 +1083,157 @@ pub(crate) fn is_rev(dir: &str, arg: &str) -> bool {
     !arg.starts_with('-') && git(Path::new(dir), &["rev-parse", "--verify", "--quiet", &format!("{arg}^{{commit}}")]).is_ok()
 }
 
+// ---------- the user's own commit and push, and the branch-wide diff (the 변경 panel's buttons) ----------
+
+/// Where a folder's branch stands, for the 변경 panel: what a commit and a push would do.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitState {
+    /// None: detached (nothing to push)
+    pub branch: Option<String>,
+    /// its upstream, e.g. "origin/feat/x" (None: never pushed)
+    pub upstream: Option<String>,
+    /// the remote a push goes to (None: the repo has no remote)
+    pub remote: Option<String>,
+    /// commits a push would send: ahead of the upstream, or (never pushed) the ones the base lacks
+    pub ahead: u64,
+    /// upstream commits not here (a push would be refused until they are taken)
+    pub behind: u64,
+    /// files with uncommitted changes (untracked included)
+    pub dirty: usize,
+    /// the project's base branch
+    pub base: String,
+    /// where this branch left the base (None: on the base itself, or no common commit)
+    pub merge_base: Option<String>,
+    /// commits this branch has that the base lacks
+    pub to_base: u64,
+    /// a git operation under way (merge, rebase …): no commit or push now
+    pub busy: Option<&'static str>,
+}
+
+fn count(dir: &Path, range: &str) -> u64 {
+    git(dir, &["rev-list", "--count", range]).ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// The remote a push from `dir` goes to: the branch's own, else `origin`, else the only one.
+fn push_remote(dir: &Path, branch: &str) -> Option<String> {
+    if let Ok(r) = git(dir, &["config", "--get", &format!("branch.{branch}.remote")]) {
+        if !r.is_empty() && r != "." {
+            return Some(r);
+        }
+    }
+    let remotes = git(dir, &["remote"]).ok()?;
+    let list: Vec<&str> = remotes.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if list.contains(&"origin") {
+        Some("origin".into())
+    } else if list.len() == 1 {
+        Some(list[0].to_string())
+    } else {
+        None
+    }
+}
+
+pub fn git_state(path: &str, base: &str) -> Result<GitState, String> {
+    let dir = Path::new(path);
+    let branch = head_branch(path);
+    let upstream = git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).ok().filter(|u| !u.is_empty());
+    let on_base = branch.as_deref() == Some(base);
+    let merge_base = if on_base { None } else { git(dir, &["merge-base", base, "HEAD"]).ok() };
+    let to_base = if merge_base.is_some() { count(dir, &format!("{base}..HEAD")) } else { 0 };
+    let (ahead, behind) = match &upstream {
+        Some(_) => (count(dir, "@{upstream}..HEAD"), count(dir, "HEAD..@{upstream}")),
+        None => (if on_base { count(dir, "HEAD") } else { to_base }, 0),
+    };
+    Ok(GitState {
+        remote: branch.as_deref().and_then(|b| push_remote(dir, b)),
+        branch,
+        upstream,
+        ahead,
+        behind,
+        dirty: status(path)?.len(),
+        base: base.to_string(),
+        merge_base,
+        to_base,
+        busy: in_progress(dir)?,
+    })
+}
+
+/// The files that differ between where the branch left the base (`merge_base`) and the folder now: its commits and
+/// its uncommitted changes together, untracked files included. (git's letter, path) like `status`.
+pub fn branch_changes(path: &str, merge_base: &str) -> Result<Vec<(String, String)>, String> {
+    let dir = Path::new(path);
+    let names = git_raw(dir, &["diff", "-z", "--no-color", "--no-ext-diff", "--name-status", "-M", merge_base])?;
+    let mut out = vec![];
+    let mut it = names.split('\0');
+    while let Some(st) = it.next().filter(|s| !s.is_empty()) {
+        let code = st[..1].to_string();
+        if code == "R" || code == "C" {
+            it.next();
+        }
+        out.push((code, it.next().unwrap_or("").to_string()));
+    }
+    for (code, p) in status(path)? {
+        if code == "??" && !out.iter().any(|(_, q)| q == &p) {
+            out.push(("?".into(), p));
+        }
+    }
+    Ok(out)
+}
+
+/// A file's content at commit `rev` (`rel` relative to `path`); Err when it isn't there.
+pub fn show_rev(path: &str, rev: &str, rel: &str) -> Result<String, String> {
+    if rev.starts_with('-') || rev.contains(':') {
+        return Err("잘못된 커밋이에요".into());
+    }
+    git_raw(Path::new(path), &["show", &format!("{rev}:./{}", rel.replace('\\', "/"))])
+}
+
+/// The commit message as given: trimmed, not empty.
+pub fn check_message(message: &str) -> Result<String, String> {
+    let m = message.trim();
+    if m.is_empty() {
+        return Err("커밋 메시지를 적어 주세요".into());
+    }
+    Ok(m.to_string())
+}
+
+/// Commits everything in `path` that isn't committed (untracked files too, ignored ones not) as one commit with
+/// `message`; the new commit's short id. Signed as Maestro when the repo has no git identity. Hooks run.
+pub fn commit_changes(path: &str, message: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let message = check_message(message)?;
+    if let Some(op) = in_progress(dir)? {
+        return Err(format!("git {op}이(가) 진행 중이라 커밋하지 않았어요"));
+    }
+    if status(path)?.is_empty() {
+        return Err("커밋할 변경이 없어요".into());
+    }
+    git(dir, &["add", "-A"])?;
+    let mut args: Vec<&str> = identity_args(dir, &[]);
+    args.extend(["commit", "-q", "-m", &message]);
+    git(dir, &args)?;
+    git(dir, &["rev-parse", "--short", "HEAD"])
+}
+
+/// Pushes `path`'s branch to its remote (never forced) and makes that its upstream; what was sent, in a line.
+/// No password prompt in a hidden terminal: git fails instead (a credential helper still works).
+pub fn push_branch(path: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let branch = head_branch(path).ok_or("브랜치가 아니라(detached HEAD) 푸시할 수 없어요")?;
+    let remote = push_remote(dir, &branch).ok_or("푸시할 원격 저장소가 없어요 (git remote add로 먼저 추가하세요)")?;
+    if let Some(op) = in_progress(dir)? {
+        return Err(format!("git {op}이(가) 진행 중이라 푸시하지 않았어요"));
+    }
+    let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0"))];
+    match git_out(dir, &env, &["push", "--porcelain", "-u", &remote, &format!("refs/heads/{branch}:refs/heads/{branch}")])? {
+        (0, _, _) => Ok(format!("{remote}/{branch}에 푸시했어요")),
+        (_, out, err) if out.contains("[rejected]") || err.contains("non-fast-forward") || err.contains("fetch first") => {
+            Err(format!("{remote}/{branch}에 여기 없는 커밋이 있어 푸시하지 않았어요. 먼저 받아서(pull) 합친 뒤 다시 푸시하세요"))
+        }
+        (_, _, err) => Err(format!("푸시 실패: {}", err.trim())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1123,6 +1274,43 @@ mod tests {
         }
         git(d, &["add", "-A"]).unwrap();
         git(d, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", message]).unwrap();
+    }
+
+    #[test]
+    fn the_user_commits_and_pushes_a_worker_and_sees_its_whole_branch() {
+        let (dir, root, wt) = repo_with_worktree("vcs");
+        let remote = norm(&dir.join("remote.git"));
+        git(Path::new(&root), &["init", "--bare", "-b", "main", &remote]).unwrap();
+        git(Path::new(&root), &["remote", "add", "origin", &remote]).unwrap();
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.branch.as_deref(), st.upstream.as_deref(), st.remote.as_deref(), st.ahead, st.dirty), (Some("wt"), None, Some("origin"), 0, 0));
+        assert!(st.merge_base.is_some() && st.busy.is_none());
+        assert!(commit_changes(&wt, "x").unwrap_err().contains("변경이 없어요"));
+        std::fs::write(Path::new(&wt).join("a.txt"), "a2
+").unwrap();
+        std::fs::write(Path::new(&wt).join("b.txt"), "b
+").unwrap();
+        assert_eq!(git_state(&wt, "main").unwrap().dirty, 2);
+        assert!(commit_changes(&wt, "  ").unwrap_err().contains("메시지"));
+        commit_changes(&wt, "  두 파일  ").unwrap();
+        assert_eq!(git(Path::new(&wt), &["log", "-1", "--format=%s"]).unwrap(), "두 파일");
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.dirty, st.to_base, st.ahead), (0, 1, 1));
+        // the whole branch: the commit and what isn't committed yet
+        std::fs::write(Path::new(&wt).join("c.txt"), "c
+").unwrap();
+        let mb = st.merge_base.unwrap();
+        let mut ch = branch_changes(&wt, &mb).unwrap();
+        ch.sort();
+        assert_eq!(ch, [("?".to_string(), "c.txt".to_string()), ("A".into(), "b.txt".into()), ("M".into(), "a.txt".into())]);
+        assert_eq!(show_rev(&wt, &mb, "a.txt").unwrap(), "a
+");
+        assert!(show_rev(&wt, "--output=x", "a.txt").is_err());
+        // pushed: it has an upstream and nothing ahead
+        assert!(push_branch(&wt).unwrap().contains("origin/wt"));
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.upstream.as_deref(), st.ahead, st.behind), (Some("origin/wt"), 0, 0));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

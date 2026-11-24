@@ -59,8 +59,9 @@ export const SYSTEM_ROOT = "maestro:system";
  * A tab: an agent (its worktree), or a file. An agent's tab with `zone` is one of its canvas's areas opened as a tab of
  * its own (zones.md "새 탭에서 열기"): the canvas, gone into that area; `zoneName` is what the tab says.
  */
-export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean }) & { preview?: boolean };
-type Editor = { base: string; rel: string; diff: boolean };
+export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean; against?: string }) & { preview?: boolean };
+/** `against`: the commit a diff compares with (the whole branch, from where it left the base); none: HEAD. */
+type Editor = { base: string; rel: string; diff: boolean; against?: string };
 /**
  * A tab group: one project (`root`), its tabs, and what it shows (`path`: the agent under the stage, null = the
  * project; `editor`: the file over it). Groups sit in a window's split layout; layouts are not a project's.
@@ -322,7 +323,7 @@ const withTab = (list: StageTab[], tab: StageTab, pin: boolean): StageTab[] => {
 
 /** What a group shows once `tab` opens in it. */
 const showing = (g: Group, tab: StageTab): Group =>
-  tab.kind === "file" ? { ...g, editor: { base: tab.base, rel: tab.rel, diff: tab.diff } } : { ...g, path: tab.path, editor: null, zone: tab.zone ?? null };
+  tab.kind === "file" ? { ...g, editor: { base: tab.base, rel: tab.rel, diff: tab.diff, ...(tab.against ? { against: tab.against } : {}) } } : { ...g, path: tab.path, editor: null, zone: tab.zone ?? null };
 
 /** `g` without `tab`; if it was on screen, its neighbour (or the project) is shown instead. */
 const withoutTab = (g: Group, tab: StageTab): Group => {
@@ -355,7 +356,7 @@ export const barTabs = (g: Group, s: Pick<Store, "repos" | "worktrees">): Array<
 /** Goes to a tab of the focused group (null: its project's own), keeping it as lasting or preview as it is. */
 export function openTab(t: StageTab | null) {
   const s = useStore.getState();
-  if (t?.kind === "file") return s.openEditor({ base: t.base, rel: t.rel, diff: t.diff }, !t.preview);
+  if (t?.kind === "file") return s.openEditor({ base: t.base, rel: t.rel, diff: t.diff, ...(t.against ? { against: t.against } : {}) }, !t.preview);
   if (t?.zone) return s.openArea(t.path, t.zone, t.zoneName ?? "", !t.preview);
   s.select(t?.path ?? null, !t?.preview);
 }
@@ -421,6 +422,43 @@ function routeTo(ws: WS, root: string | null): WS {
   const away = f.root ? { ...ws.parked, [f.root]: { tabs: f.tabs, path: f.path, editor: f.editor } } : ws.parked;
   const [parked, back] = unpark(away, root);
   return { ...putGroup(ws, { ...f, root, ...back }), parked };
+}
+
+/**
+ * `ws` without the projects not in `roots` (a workspace saved before they were removed): their groups close and
+ * their remembered tabs go; the system tab stays. Unchanged when nothing is gone.
+ */
+export function withoutProjects(ws: WS, roots: string[], spare: string): WS {
+  const gone = (r: string | null) => !!r && r !== SYSTEM_ROOT && !roots.includes(r);
+  const ids = Object.keys(ws.groups).filter((id) => gone(ws.groups[id].root));
+  const parkedGone = Object.keys(ws.parked).filter(gone);
+  if (!ids.length && !parkedGone.length) return ws;
+  let next: WS = { ...ws, parked: { ...ws.parked } };
+  for (const r of parkedGone) delete next.parked[r];
+  for (const id of ids) if (next.groups[id]) next = removeGroup(next, id, spare);
+  // main's last group can't close: it moves on to another project (or none)
+  for (const id of Object.keys(next.groups).filter((id) => gone(next.groups[id].root))) next = putGroup(next, { ...next.groups[id], root: roots[0] ?? null });
+  return next;
+}
+
+/**
+ * `ws` without the agent tabs of the projects in `read` whose worktree isn't in `alive` any more (a workspace saved
+ * before they were discarded). Unchanged when nothing is gone.
+ */
+export function withoutGoneAgents(ws: WS, read: string[], alive: string[]): WS {
+  let changed = false;
+  const clean = <T extends Parked>(g: T, root: string | null): T => {
+    if (!root || !read.includes(root)) return g;
+    const gone = (p: string) => !alive.some((a) => same(a, p));
+    const tabs = g.tabs.filter((t) => t.kind !== "wt" || !gone(t.path));
+    const path = g.path && gone(g.path) ? null : g.path;
+    if (tabs.length === g.tabs.length && path === g.path) return g;
+    changed = true;
+    return { ...g, tabs, path };
+  };
+  const groups = Object.fromEntries(Object.entries(ws.groups).map(([id, g]) => [id, clean(g, g.root)]));
+  const parked = Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, clean(p, r)]));
+  return changed ? { ...ws, groups, parked } : ws;
 }
 
 /**
@@ -658,6 +696,8 @@ export const useStore = create<Store>((set, get) => ({
     // an unreadable groups.json leaves the projects ungrouped (and says so) rather than hiding them
     const repoGroups = await ipc.listGroups().catch((e) => (get().setError(e), [] as RepoGroup[]));
     set({ ready: true, repos, repoGroups });
+    // a workspace brought back from the last run (workspace.json) loses the projects removed since
+    if (!IS_WINDOW) apply((ws) => withoutProjects(ws, repos.map((r) => r.root), newGroupId()));
     // the main window starting with no project (a fresh start) goes back to where you were
     if (!IS_WINDOW && !get().activeRoot) {
       const last = savedLocation();
@@ -678,6 +718,12 @@ export const useStore = create<Store>((set, get) => ({
       .map((res, i) => (res.status === "rejected" ? `${repos[i].name}: ${res.reason}` : ""))
       .filter(Boolean);
     if (failed.length) get().setError(`에이전트를 읽지 못한 프로젝트가 있어요\n${failed.join("\n")}`);
+    // and the tabs of agents gone since (only of the projects read just now: one that failed keeps its tabs)
+    if (!IS_WINDOW) {
+      const read = repos.filter((r) => !failed.some((f) => f.startsWith(`${r.name}: `))).map((r) => r.root);
+      const alive = [...get().worktrees.map((w) => w.path), ...repos.map((r) => r.root)];
+      apply((ws) => withoutGoneAgents(ws, read, alive));
+    }
   },
   addRepo: async (path) => {
     const repo = await ipc.addRepo(path);

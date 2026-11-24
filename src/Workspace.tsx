@@ -393,6 +393,7 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
                   base={t.base}
                   rel={t.rel}
                   diff={t.diff}
+                  against={t.against}
                   active={!!group.editor && group.editor.base === t.base && group.editor.rel === t.rel}
                 />
               ))}
