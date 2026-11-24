@@ -27,7 +27,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("stop", "--to 워커  (내 워커의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 워커는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 워커(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 워커를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
     ("selection", "사용자가 내 캔버스에서 지금 선택한 블록과 선 (에이전트, 문서, 프롬프트 블록, 그린 구조: 블록·영역과 그 화살표, 선: from·to·relation·label·body, 질문 블록: 질문·보기·답. by가 user면 사용자가 직접 놓은 질문)"),
     ("canvas", "[--brief true]  (내 캔버스를 읽어요: 영역·블록(id, 본문, 위치. 단계·상태가 있는 영역은 mode, steps|states, current, 그 안의 것은 있는 때 in_steps|in_states)·화살표(관계, 라벨)·다른 블록(에이전트, 문서, 프롬프트)과 선, 내 워커들의 상태(phase: running|asking|failed|merge-pending|idle|off)와 완료 보고(## 보고 블록, 없으면 null), 그림 검사(lint). 마지막으로 저장된 캔버스라 방금 그린 것은 잠시 뒤 보여요. --brief true면 본문은 첫 줄만)"),
-    ("draw", "--file 구조.json [--say 설명]  (내 캔버스에 구조를 그려요. {\"layout\"?:\"grid|flow|tree\", \"areas\":[{\"title\",\"in\"?,\"layout\"?,\"color\"?,\"steps\"?|\"states\"?,\"step\"?|\"state\"?,\"stack\"?}], \"blocks\":[{\"title\",\"body\"?,\"area\"?,\"color\"?,\"step\"?|\"state\"?}], \"arrows\":[{\"from\",\"to\",\"label\"?,\"as\"?,\"body\"?,\"step\"?|\"state\"?}], \"relations\"?:[{\"name\",\"pattern\"?,\"head\"?,\"color\"?,\"description\"?,\"extends\"?}]}. 영역·블록의 color = 테두리 색(blue|green|amber|red|violet|teal): 함께 묶이는 것에 같은 색을 줘요. 영역에 steps(단계 수나 이름 목록: 순서대로 넘기는 타임라인) 또는 states(상태 이름 목록: 이름으로 고르는 상황)를 주면 단계·상태가 있는 영역이 돼요(둘 중 하나만). 그 안의 블록·영역·화살표에 step(1부터 세는 번호, 여러 개면 목록) 또는 state(이름)를 주면 그때만 보이고, 안 주면 늘 보여요. 영역에 stack: true를 주면 묶음이 돼요: 든 블록이 준 순서대로 세로 한 줄로 붙어 하나로 읽혀요(여러 조각이 한 덩어리일 때. steps/states와 함께는 못 써요). 좌표는 주지 않아요: layout이 배치를 정해요(grid = 줄지어, flow = 화살표 방향으로 왼쪽→오른쪽 단계, tree = 위→아래 단계). 옆으로 길어지면 앱이 아래로 이어요(한 줄은 블록 네 개쯤, 긴 flow는 아래로 꺾여 되돌아와요). 새 그림은 캔버스의 빈 자리에 놓여요(위부터, 왼쪽부터). 맨 위 layout은 맨 바깥 영역·블록, 영역의 layout은 그 안. 같은 이름은 고쳐 써요. as = 선의 관계 이름(없는 이름은 기본 모양으로 선언돼요), label = 선 위 짧은 동사구, body = 긴 설명. 답의 lint에 무시된 칸·겹친 이름·이어지지 않은 블록 같은 검사 결과가 와요)"),
+    ("draw", "--file 구조.json | --json '구조 JSON' [--say 설명]  (내 캔버스에 구조를 그려요. --json: 파일 대신 JSON 글을 바로 줘요. {\"layout\"?:\"grid|flow|tree\", \"areas\":[{\"title\",\"in\"?,\"layout\"?,\"color\"?,\"steps\"?|\"states\"?,\"step\"?|\"state\"?,\"stack\"?}], \"blocks\":[{\"title\",\"body\"?,\"area\"?,\"color\"?,\"step\"?|\"state\"?}], \"arrows\":[{\"from\",\"to\",\"label\"?,\"as\"?,\"body\"?,\"step\"?|\"state\"?}], \"relations\"?:[{\"name\",\"pattern\"?,\"head\"?,\"color\"?,\"description\"?,\"extends\"?}]}. 영역·블록의 color = 테두리 색(blue|green|amber|red|violet|teal): 함께 묶이는 것에 같은 색을 줘요. 영역에 steps(단계 수나 이름 목록: 순서대로 넘기는 타임라인) 또는 states(상태 이름 목록: 이름으로 고르는 상황)를 주면 단계·상태가 있는 영역이 돼요(둘 중 하나만). 그 안의 블록·영역·화살표에 step(1부터 세는 번호, 여러 개면 목록) 또는 state(이름)를 주면 그때만 보이고, 안 주면 늘 보여요. 영역에 stack: true를 주면 묶음이 돼요: 든 블록이 준 순서대로 세로 한 줄로 붙어 하나로 읽혀요(여러 조각이 한 덩어리일 때. steps/states와 함께는 못 써요). 좌표는 주지 않아요: layout이 배치를 정해요(grid = 줄지어, flow = 화살표 방향으로 왼쪽→오른쪽 단계, tree = 위→아래 단계). 옆으로 길어지면 앱이 아래로 이어요(한 줄은 블록 네 개쯤, 긴 flow는 아래로 꺾여 되돌아와요). 새 그림은 캔버스의 빈 자리에 놓여요(위부터, 왼쪽부터). 맨 위 layout은 맨 바깥 영역·블록, 영역의 layout은 그 안. 같은 이름은 고쳐 써요. as = 선의 관계 이름(없는 이름은 기본 모양으로 선언돼요), label = 선 위 짧은 동사구, body = 긴 설명. 답의 lint에 무시된 칸·겹친 이름·이어지지 않은 블록 같은 검사 결과가 와요)"),
     ("show", "--file 파일 [--title 제목] [--say 설명]  (내 폴더의 이미지(png·jpg·gif·webp·svg)나 HTML 파일을 내 캔버스에 보기 블록으로 띄워요. 차트, 화면 캡처, 만든 페이지처럼 그림으로 봐야 하는 결과를 보여 줄 때 써요. 상대 경로는 내 폴더 기준. 파일을 다시 쓰면 블록이 스스로 다시 읽어요. HTML은 한 파일로 완결돼야 해요(옆 파일을 상대 경로로 못 불러요). 10MB까지. 답: shown(경로), kind(image|html). 치울 때는 erase --view 파일)"),
     ("erase", "--title 이름 | --from 이름 --to 이름 | --question 질문id | --view 파일 | --file 지울것.json | --all true  (--view: 그 파일(또는 제목)의 보기 블록.) (내 캔버스에서 그린 것을 지워요. --title: 그 이름의 블록이나 영역(영역 안의 것은 남아 한 단계 바깥으로), --from/--to: 그 화살표, --question: 그 질문 블록(ask가 준 id, 또는 질문 글 그대로. 묶음의 id(set)를 주면 묶음 전체. 답을 적용한 뒤 치울 때 써요), --file: {\"areas\":[이름], \"blocks\":[이름], \"arrows\":[{\"from\",\"to\"}], \"questions\":[id]}, --all true: 캔버스의 그림·질문·보기 블록 전부(그린 블록·영역·화살표, 질문 블록과 묶음, 보기 블록. 답을 기다리는 질문도 지워지고 그 답은 오지 않아요: 답의 unanswered가 그 수예요). 에이전트·문서·프롬프트 블록과 그 선은 지우지 않아요. 사용자는 Ctrl+Z로 되돌릴 수 있어요)"),
     ("ask", "[--in chat] [--say 설명] --title 질문 [--choices \"보기1|보기2|…\"] [--multi true] [--other true] [--suggest true] [--body 설명] | --file 질문들.json  (--file: 질문 여러 개를 한 묶음으로 물어요. {\"title\"?: 묶음 이름, \"questions\": [{\"title\", \"choices\"?: [보기…], \"multi\"?, \"other\"?, \"body\"?}, …]} 2~10개. 사용자가 하나씩 넘기며 답하고 마지막에 한 번에 보내서, 답이 메모 하나로 와요. 물을 것이 둘 이상이면 따로따로 묻지 말고 이걸 써요. 답의 set이 묶음 id예요.) (사용자에게 묻는 질문 블록을 내 캔버스에 놓아요. --choices가 있으면 객관식(보기 2~8개, | 로 나눔, --multi true면 여러 개 고르기, --other true면 '기타' 글칸도), 없으면 주관식. 사용자가 답하면 [maestro] 질문 … 답 메모로 와요. 물은 뒤에는 답이 필요 없는 일만 하거나 턴을 끝내세요. 답을 적용했으면 maestro erase --question <id>로 그 질문을 치워요. --in chat: 캔버스가 아니라 채팅에 선택지로 띄워요(번호가 붙은 보기와 '직접 입력'). 어떻게 진행할지 고르게 할 때 써요: 첫 보기는 '그대로 진행', 그 뒤에 Maestro로 할 수 있는 다른 흐름을 권해요. 답하면 선택지는 저절로 사라져요. --suggest true: Maestro의 방식을 권하는 선택지라는 표시예요. 채팅에서 일반 질문과 다르게 '추천'으로 보여요. 묶음(--file)은 캔버스에만 놓여요)"),
@@ -39,6 +39,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation list", "이 프로젝트의 관계(선의 종류): 내장(지휘·지시·참조·기본 관계)과 선언된 것, 각자의 뜻과 모양. 새로 선언하기 전에 먼저 보고 다시 써요"),
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
+    ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
     ("merge-request", "워커 | --to 워커 [--verified \"확인한 내용과 결과\"]  (Lead 전용: 워커 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요)"),
 ];
 
@@ -106,6 +107,12 @@ pub fn discarded(app: &AppHandle, owner: &str, n: u64, what: &str) -> Result<(),
     let state = app.state::<AppState>();
     let (root, me) = locate(app, &state, owner)?;
     tell(app, &root, &me.path, &format!("discard:{n}"), &note)
+}
+
+/// The routes a drawing helper's token opens (helper.rs): reading and drawing on the canvas of the agent it draws
+/// for, nothing that asks the user, reaches another agent, changes a branch or starts another helper.
+pub(crate) fn helper_may(route: &str) -> bool {
+    matches!(route, "help" | "whoami" | "canvas" | "draw" | "show" | "erase" | "say" | "focus" | "tidy" | "step" | "state" | "relation/list" | "relation/define")
 }
 
 pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Result<Value, String> {
@@ -303,7 +310,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(json!({ "defined": id, "relations": crate::relations::listing(&f) }))
         }
         "draw" => {
-            let (mut spec, raw) = drawing(&me.path, &arg("file"))?;
+            let (mut spec, raw) = if arg("json").is_empty() { drawing(&me.path, &arg("file"))? } else { drawing_text(&arg("json"))? };
             // checked against the canvas as last saved and the relations before this drawing declares any
             let saved = saved_canvas(app, &root, &me);
             let nodes = crate::canvas::nodes_of(&saved, &|_| None);
@@ -380,6 +387,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(json!({ "asked": id, "kind": kind, "note": "캔버스에 질문 블록을 놓았어요. 사용자가 답하면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <이 id>`로 질문 블록을 치우세요" }))
         }
         // a line on its own (canvas-controls.md "안내"): what the user is looking at, said on the canvas
+        "draw-helper" => {
+            crate::helper::start(app, &root, &me.path, &arg("brief"))?;
+            Ok(json!({ "started": true, "model": crate::helper::MODEL, "note": "그리기 도우미가 그리기 시작했어요. 하던 일을 계속하세요. 끝나면 [maestro] 그리기 도우미 메모로 와요" }))
+        }
         "say" => {
             let text = crate::canvas::check_say(&arg("text"))?.ok_or("--text 로 한 줄 설명을 주세요 (`maestro say --text \"…\"`)")?;
             enqueue(app, &state, &me.path, &None, &tag, json!({ "say": text }));
@@ -972,6 +983,12 @@ fn drawing(caller: &str, file: &str) -> Result<(Value, Value), String> {
     let p = Path::new(file);
     let p = if p.is_absolute() { p.to_path_buf() } else { Path::new(caller).join(p) };
     let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", worktree::norm(&p)))?;
+    drawing_text(&text)
+}
+
+/// A drawing given as JSON text (`maestro draw --json '…'`, what a drawing helper uses: it writes no files), checked
+/// as `drawing` checks a file.
+fn drawing_text(text: &str) -> Result<(Value, Value), String> {
     let spec: Value = serde_json::from_str(&text).map_err(|e| format!("구조 JSON을 읽지 못했어요: {e}"))?;
     let list = |k: &str| spec[k].as_array().cloned().unwrap_or_default();
     let (areas, blocks, arrows) = (list("areas"), list("blocks"), list("arrows"));
@@ -1320,7 +1337,7 @@ fn deliver(app: &AppHandle, state: &AppState, root: &str, path: &str, text: &str
 }
 
 /// The agent's conversation as the same common events the chat view shows (`maestro read`, worker-done notes).
-fn history_of(app: &AppHandle, root: &str, path: &str) -> Option<Vec<events::RuntimeEvent>> {
+pub(crate) fn history_of(app: &AppHandle, root: &str, path: &str) -> Option<Vec<events::RuntimeEvent>> {
     let meta = files(app, root, path).ok()?.read_meta()?;
     let home = home(app).ok()?;
     let live = app.state::<AppState>().get(path);
@@ -1529,6 +1546,9 @@ mod tests {
         put(r#"{"blocks":[{"title":"API","area":"서버"}]}"#);
         assert!(drawing(&caller, "s.json").unwrap_err().contains("서버"));
         assert!(drawing(&caller, "").is_err());
+        // the same drawing as text (`--json`)
+        assert_eq!(drawing_text("{\"blocks\":[{\"title\":\"a\"}]}").unwrap().0["blocks"][0]["title"], "a");
+        assert!(drawing_text("not json").is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 

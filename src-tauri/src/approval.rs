@@ -224,6 +224,13 @@ impl Approvals {
         format!("{:016x}{:016x}", self.agent_key.0.hash_one(&p), self.agent_key.1.hash_one(&p))
     }
 
+    /// The `/api` token of the drawing helper of the agent in `path` (helper.rs): the same caller, the canvas
+    /// routes only (`control::helper_may`).
+    pub fn helper_token(&self, path: &str) -> String {
+        let p = format!("helper:{}", token_path(path));
+        format!("{:016x}{:016x}", self.agent_key.0.hash_one(&p), self.agent_key.1.hash_one(&p))
+    }
+
     pub fn pending(&self) -> Vec<Approval> {
         self.inner.lock().unwrap().pending.values().map(|p| p.approval.clone()).collect()
     }
@@ -313,8 +320,15 @@ impl Approvals {
         // the maestro CLI: caller's worktree in a header, and that worktree's own token (control.rs)
         if let Some(route) = path.strip_prefix("/api/") {
             let caller = headers.get("x-maestro-worktree").cloned().unwrap_or_default();
-            if headers.get("x-maestro-token") != Some(&self.agent_token(&caller)) {
-                return respond(&mut stream, 403, &json!({ "error": "토큰이 맞지 않아요" }).to_string());
+            let token = headers.get("x-maestro-token");
+            if token != Some(&self.agent_token(&caller)) {
+                // a drawing helper: its agent's canvas only
+                if token != Some(&self.helper_token(&caller)) {
+                    return respond(&mut stream, 403, &json!({ "error": "토큰이 맞지 않아요" }).to_string());
+                }
+                if !crate::control::helper_may(route) {
+                    return respond(&mut stream, 403, &json!({ "error": "그리기 도우미는 캔버스를 읽고 그리는 명령만 쓸 수 있어요" }).to_string());
+                }
             }
             let input: Value = serde_json::from_slice(&body).unwrap_or_default();
             return match crate::control::handle(app, route, &caller, &input) {
@@ -572,6 +586,9 @@ mod tests {
         // another run: other tokens
         let b = Approvals { agent_key: (RandomState::new(), RandomState::new()), ..a.clone() };
         assert_ne!(t, b.agent_token("C:/p/wt"));
+        // the drawing helper's token is its own, not the agent's
+        assert_ne!(a.helper_token("C:/p/wt"), t);
+        assert_eq!(a.helper_token("c:\\P\\WT\\"), a.helper_token("C:/p/wt"));
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod events;
 mod exec;
 mod github;
 mod guard;
+mod helper;
 mod library;
 mod memory;
 mod merge;
