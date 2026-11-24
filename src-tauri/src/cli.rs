@@ -320,7 +320,11 @@ pub fn offered(list: &[(String, String)]) -> Vec<ModelChoice> {
         (parts.next().is_none() && !family.is_empty()).then(|| (family.to_string(), (major, minor)))
     };
     let mut best: Vec<(String, (u32, u32), usize)> = vec![];
-    for (i, (_, name)) in list.iter().enumerate() {
+    for (i, (id, name)) in list.iter().enumerate() {
+        // (the CLI's "default" is named by the model it runs, `claude::models_in`; it is 기본 in the pickers, not a model)
+        if id == "default" {
+            continue;
+        }
         let Some((family, v)) = parsed(name) else { continue };
         match best.iter_mut().find(|b| b.0 == family) {
             Some(b) if v > b.1 => (b.1, b.2) = (v, i),
@@ -472,6 +476,9 @@ mod tests {
         let later = offered(&[("a".into(), "Opus 5.9".into()), ("b".into(), "Opus 5.10".into()), ("c".into(), "Opus 5".into())]);
         assert_eq!(later.iter().filter(|m| m.listed).map(|m| m.id.as_str()).collect::<Vec<_>>(), ["b"]);
         assert!(offered(&[]).is_empty());
+        // "default" named by the model it runs keeps that name but is never offered as a model of its own
+        let named = offered(&[("default".into(), "Opus 5.5".into()), ("opus".into(), "Opus 5.5".into())]);
+        assert_eq!(named.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.listed)).collect::<Vec<_>>(), [("default", "Opus 5.5", false), ("opus", "Opus 5.5", true)]);
     }
 
     #[test]

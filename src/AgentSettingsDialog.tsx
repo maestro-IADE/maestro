@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, BranchSelect, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, permissionOf, permissionsFor, suggestOf, useModels } from "./agents";
+import { AgentLogo, BranchSelect, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
 import { copyText } from "./agentActions";
 import { Copy, Settings2 } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
@@ -59,6 +59,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
     if (maestro) ipc.listBranches(wt.root).then(setBranches).catch(() => setBranches([]));
   }, [maestro, wt.root]);
   const models = useModels(wt.adapterId ?? "");
+  const cliDefault = useCliDefault(wt.adapterId ?? "");
   const perms = permissionsFor(wt.adapterId);
   const [busy, setBusy] = useState<"" | "save" | "restart">("");
   const [err, setErr] = useState("");
@@ -181,7 +182,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           <label className="field">
             <span className="field-label">모델</span>
             <select ref={modelRef} value={model} disabled={!models || locked} onChange={(e) => setModel(e.target.value)}>
-              <option value="">기본</option>
+              <option value="">{cliDefault ? `기본 · ${cliDefault}` : "기본"}</option>
               {model && !models?.some(([v]) => v === model) && <option value={model}>{model}</option>}
               {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>

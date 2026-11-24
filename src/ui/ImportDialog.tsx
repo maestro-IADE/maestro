@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AGENTS, AgentLogo, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionsFor, useModels } from "../agents";
+import { AGENTS, AgentLogo, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionsFor, useCliDefault, useModels } from "../agents";
 import { useSettings } from "../settings";
 import { useStore } from "../store";
 
@@ -86,6 +86,7 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
     setModel("");
   };
   const models = useModels(agent);
+  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const attaching = attach && picked.length > 0;
   const blocker = attaching && cli ? agentBlocker(agent, cli, disabledAgents) : "";
@@ -182,7 +183,7 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
               <label className="field">
                 <span className="field-label">모델</span>
                 <select value={model} disabled={!models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : "CLI 기본값"})</option>
+                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
                   {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
               </label>

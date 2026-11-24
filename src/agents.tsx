@@ -136,6 +136,30 @@ export const modelsOnce = (id: string): Promise<ModelChoice[]> => {
   return p;
 };
 
+/**
+ * The model the CLI runs when it is given none: its `default` entry, which the backend names by that model
+ * (`claude::models_in`: the user's own setting, else what the account's default resolves to). None when the CLI
+ * didn't say (an older CLI's "Default (recommended)", another agent).
+ */
+export const defaultName = (list: ModelChoice[] | null | undefined): string | undefined => {
+  const label = list?.find((m) => m.id === "default")?.label;
+  return label && !/^default\b/i.test(label) ? label : undefined;
+};
+
+/** `defaultName` of an agent's models, once they are known (asked once per run of the app, `modelsOnce`). */
+export function useCliDefault(id: string): string | undefined {
+  const [name, setName] = useState<string>();
+  useEffect(() => {
+    setName(undefined);
+    let live = true;
+    void modelsOnce(id).then((m) => live && setName(defaultName(m))).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return name;
+}
+
 export function useModels(id: string) {
   const [models, setModels] = useState<Array<[string, string]> | null>(null);
   useEffect(() => {

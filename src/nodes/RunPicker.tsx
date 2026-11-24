@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { changeAgent, restartDue, restartIfDue, useRestartDue } from "../agentActions";
-import { agentDef, effortLabel, modelsOnce, permissionOf, permissionsFor, SUGGEST_LEVELS, SUGGEST_NAMES, suggestOf } from "../agents";
+import { agentDef, defaultName, effortLabel, modelsOnce, permissionOf, permissionsFor, SUGGEST_LEVELS, SUGGEST_NAMES, suggestOf } from "../agents";
 import { Check } from "../icons";
 import type { Worktree } from "../store";
 import type { ModelChoice } from "../types";
@@ -140,13 +140,16 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
   const items = (now: string, list: Array<[string, string]>, pick: (v: string) => void): MenuItem[] =>
     list.map(([v, label]) => ({ label, icon: v === now ? <Check size={14} /> : undefined, onSelect: () => v !== now && pick(v) }));
   const savedModel = wt?.model ?? "";
+  // 기본 = no model given: named by what the CLI then runs, when it says
+  const cliDefault = defaultName(names);
+  const base: [string, string] = ["", cliDefault ? `기본 · ${cliDefault}` : "기본"];
   // (a model saved from before that the list doesn't offer is still listed, as what is picked)
   const offered = (names ?? []).filter((m) => m.listed || m.id === savedModel).map((m): [string, string] => [m.id, m.label]);
   const models: Array<[string, string]> = savedModel && !offered.some(([v]) => v === savedModel) ? [[savedModel, savedModel], ...offered] : offered;
   const model = (el: Element) => {
     if (!wt) return;
     // one kind of choice: a plain menu
-    if (!efforts.length) return openMenu(el, [...items(savedModel, [["", "기본"], ...models], (m) => void changeAgent(wt, { model: m })), ...(names ? [] : [{ label: "불러오는 중…", disabled: true, onSelect: () => {} }])], { minWidth: 180, corner });
+    if (!efforts.length) return openMenu(el, [...items(savedModel, [base, ...models], (m) => void changeAgent(wt, { model: m })), ...(names ? [] : [{ label: "불러오는 중…", disabled: true, onSelect: () => {} }])], { minWidth: 180, corner });
     open(el, "model");
   };
   const perm = (el: Element) => {
@@ -170,7 +173,7 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
     : at.kind === "model"
       ? {
           label: "모델과 추론 수준",
-          left: { name: "모델", list: [["", "기본"], ...(names ? models : [])], now: savedModel, wait: !names },
+          left: { name: "모델", list: [base, ...(names ? models : [])], now: savedModel, wait: !names },
           right: { name: "추론 수준", list: [["", "기본"], ...efforts.map((e): [string, string] => [e, effortLabel(e)])], now: wt?.effort ?? "" },
         }
       : {
@@ -183,7 +186,7 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
     wt && at && cols
       ? createPortal(<RunPanel key={at.kind} at={at.el} label={cols.label} left={cols.left} right={cols.right} corner={corner} onClose={(picked) => closed(at.kind, picked)} />, document.body)
       : null;
-  const modelName = wt?.model ? (names?.find((m) => m.id === wt.model)?.label ?? wt.model) : "기본 모델";
+  const modelName = wt?.model ? (names?.find((m) => m.id === wt.model)?.label ?? wt.model) : cliDefault ? `기본 · ${cliDefault}` : "기본 모델";
   // (the level beside the model's name; none shown while it is the CLI's own)
   const effortName = wt?.effort && efforts.length ? effortLabel(wt.effort) : "";
   return { due, model, perm, suggestNow, modelName, effortName, levels: efforts.length > 0, panel };

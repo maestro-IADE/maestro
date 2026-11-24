@@ -5,7 +5,7 @@ import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
 import { ChevronDown, GitBranch, Plus } from "./icons";
-import { AGENTS, AgentLogo, BranchSelect, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, suggestOf, useModels } from "./agents";
+import { AGENTS, AgentLogo, BranchSelect, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
 import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
 
@@ -45,6 +45,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
     setModel("");
   };
   const models = useModels(agent);
+  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const blocker = cli ? agentBlocker(agent, cli, disabledAgents) : ""; // cli null = still checking
   const login = !blocker && cli?.agents.find((c) => c.id === agent)?.status === "loginRequired";
@@ -216,7 +217,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
               <label className="field">
                 <span className="field-label">모델</span>
                 <select value={model} disabled={busy || !models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : "CLI 기본값"})</option>
+                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
                   {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
               </label>
