@@ -2,7 +2,7 @@
 title: 오른쪽 패널 (파일, 변경)
 area: editor
 status: done
-files: [src/RightPanel.tsx, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
+files: [src/RightPanel.tsx, src-tauri/src/fileops.rs, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
 related: [features/editor/code-editor.md, features/editor/drag-attach.md, features/ui/side-panels.md, features/ui/system-tab.md, reference/settings-keys.md]
 updated: 2026-11-25
 ---
@@ -33,6 +33,14 @@ updated: 2026-11-25
 - 변경 탭을 보고 돌아와도 펼친 폴더가 그대로예요(두 탭 모두 그려 두고 하나만 보여요). 다른 에이전트로 바꾸거나 "모두 접기"를 누르면 처음 상태로 돌아가요.
 - **다시 읽는 때**(펼친 폴더 모두, 펼친 상태는 그대로): 에이전트 상태가 바뀔 때(턴이 끝났거나 시작했을 때), 창이 포커스를 받을 때, 머리의 "새로고침"(`RotateCw`), 파일 탭이 보이고 그 에이전트가 작업 중이면 4초마다. 그래서 에이전트가 만들거나 지운 파일이 늦어도 턴이 끝날 때 보여요. 목록이 그대로면 다시 그리지 않아요. 패널을 숨기면 읽지 않아요.
 
+**만들기·이름 바꾸기·지우기**
+- 머리의 `FilePlus`(새 파일)·`FolderPlus`(새 폴더) 버튼은 맨 위 폴더에 만들어요. 줄 우클릭 메뉴의 새 파일·새 폴더는 폴더면 그 안, 파일이면 그 옆에 만들어요. 빈 곳 우클릭에도 있어요.
+- 이름 칸이 그 폴더 맨 위에 생겨요(접혀 있으면 펼쳐요). Enter로 만들고, Esc나 빈 칸에서 나가면 취소예요. 적어 둔 채 나가도 만들어요. 새 파일은 바로 고정 탭으로 열려요.
+- 이름 바꾸기(메뉴, F2): 그 줄의 이름이 칸으로 바뀌고 확장자 앞까지 골라져 있어요. 같은 폴더 안에서만 바꿔요. 열린 탭은 새 이름을 따라가요(그 아래 파일들도). 저장하지 않은 파일이 그 안에 있으면(다른 창이나 기억된 탭의 것도) 바꾸지 않고 알려요.
+- 휴지통으로 이동(메뉴, Delete): 확인 창(빨강, 처음 포커스는 취소)을 거쳐 운영체제 휴지통으로 옮겨요. 영구 삭제는 하지 않아요. 휴지통에 넣기에 너무 크면 Windows가 영구 삭제를 따로 물어요. 그 파일(폴더면 그 안 파일)의 탭은 모든 창에서 닫혀요. 저장하지 않은 편집이 있으면(다른 창이나 기억된 탭의 것도) 확인 창에 목록이 보여요. 이름 칸 안의 우클릭은 시스템 편집 메뉴예요.
+- 이름 규칙: 폴더 없이 이름 하나, `< > : " | ? *`, 끝의 `.`이나 빈칸, Windows 장치 이름(CON, NUL, COM1 …), `.git`(`.git.`도)은 안 돼요. Windows에서는 끝이 `.`이나 빈칸인 기존 파일(WSL 등에서 만든 것)을 바꾸거나 지우지 않아요(Windows가 다른 파일로 읽어서). 경로가 260자를 넘으면 휴지통으로 옮기지 못해요. 같은 이름이 있으면 "같은 이름이 이미 있어요"(대소문자만 바꾸는 이름 바꾸기는 돼요). 트리가 보여 주는 폴더 밖이나 `.git` 안은 바꿀 수 없어요.
+- 줄을 누르면 키보드 포커스가 그 줄에 가서 F2·Delete·메뉴 키가 그 줄에 적용돼요.
+
 **변경 탭**
 - 행 높이 24(안쪽 0 8 0 12): 상태 글자 상자 16(10px 고정폭 600) → 6 → 파일 이름(12px 진한 글자) → 6 → 폴더(11px 흐린 글자, 넘치면 말줄임). 이름과 폴더는 따로 그려서 긴 경로에서도 이름이 먼저 보여요. 마우스를 올리면 전체 경로가 떠요.
 - 상태 글자: `M` 수정·`R` 이름 바뀜·`T` 형식 바뀜(경고색), `A` 추가·`C` 복사·`U` 추적 안 됨(초록), `D` 삭제(빨강), `!` 충돌(오류색). 글자 위 툴팁이 그 뜻이에요.
@@ -55,6 +63,8 @@ updated: 2026-11-25
 - 포커스된 묶음이 [시스템](../ui/system-tab.md)(문서·런북)을 보고 있으면 가운데에 "문서와 런북에는 파일 트리가 없어요"가 보여요. 머리 자리(32px)는 비워 둬서 위 선은 그대로 이어져요.
 
 ## 구현
+
+- 만들기·이름 바꾸기·지우기: `src-tauri/src/fileops.rs` `check_name`·`create`·`rename`·`trash`(`folder`/`entry`가 트리의 폴더 안인지, `.git`이 아닌지 봐요; `entry`는 부모 폴더의 실제 경로 + 이름이라 링크 자체를 가리켜요). 화면은 `RightPanel.tsx` `TreeCtx`(`naming`), `NameBox`·`NewEntryRow`·`RenameBox`, `trashEntry`, 스토어 `renameFiles`·`forgetFiles`. 시험: `fileops::tests`(이름, 만들기, 이름 바꾸기, 폴더 밖), 손으로 도는 `trash_moves_a_file_to_the_os_trash`(실제 휴지통에 빈 파일 하나).
 
 - `RightPanel({ visible })`(RightPanel.tsx). `visible`은 App.tsx의 `showRight`(오른쪽 패널 보임)예요. 탭은 `useState(readTab)` + `localStorage`(`RIGHT_TAB_KEY`, 읽기·쓰기 모두 try/catch).
 - `useChanges(path, status, visible, onTab)`: 변경 목록 상태(`files`, `err`)와 `refresh(queue)`.
@@ -81,6 +91,9 @@ updated: 2026-11-25
 - 앱 화면은 타입 검사만 했고, 실제 화면은 사용자가 확인해요.
 
 ## 결정 기록
+
+- 2026-11-25 (같은 날, 검토 반영): 대소문자만 다른 이름이 따로 있는 디스크(Linux 등)에서 그 파일을 덮어쓰던 것(이름 비교 대신 디스크가 같은 파일이라고 하는지로), `\\?\` 앞붙이를 떼면서 끝이 `.`인 이름이 다른 파일을 가리키거나 네트워크 드라이브(`\\?\UNC\…`)가 상대 경로가 되던 것, 다른 창의 저장 안 한 편집을 못 보던 것, 이름 칸 우클릭이 줄 메뉴를 열어 이름을 바꿔 버리던 것, 느린 만들기가 끝나면서 새로 연 칸을 닫던 것을 고쳤어요.
+- 2026-11-25 (사용자: "우측 패널에서 파일과 폴더를 만들거나 지우는 거 정도는 할 수 있어야 할 거 같은데?"): 만들기·이름 바꾸기·휴지통 이동을 더했어요(`fileops.rs`, `create_entry`·`rename_entry`·`trash_entry`). 지우기는 영구 삭제 대신 휴지통이에요(Windows는 `SHFileOperationW`에 되돌리기 플래그, 이미 잠금 파일에 있던 `windows-sys`라 새로 받는 것 없음; macOS Finder, Linux `gio trash`). 링크를 지우면 링크만 지우고 가리키는 곳은 건드리지 않아요. 이름 칸은 문서 패널의 새 문서 칸과 같은 규칙(Enter, Esc, 한글 조합)이에요.
 
 - 2026-11-25: 변경 탭에 비교 범위 전환과 커밋·푸시·병합 막대를 더했어요. 이유는 [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)의 결정 기록에 있어요.
 - 2026-11-17 (사용자: "파일 새로 생긴 게 목록에 잘 안 뜨는 거 같은데?"): 파일 트리가 폴더를 펼칠 때 한 번만 읽어서, 에이전트가 만든 파일이 접었다 펴기 전에는 보이지 않았어요. 변경 목록과 같은 때(상태 변경, 창 포커스, 작업 중 4초, 새로고침 버튼)에 펼친 폴더를 다시 읽게 했어요. 운영체제 파일 감시(notify)는 큰 저장소에서 이벤트가 쏟아지고 백엔드 상태가 늘어서 쓰지 않았어요.

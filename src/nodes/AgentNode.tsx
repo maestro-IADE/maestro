@@ -414,6 +414,7 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
       ...(wt.status !== "TERMINATED" ? [{ label: "슬립", icon: <Moon size={14} />, onSelect: () => void turnOffAgent(wt) }] : []),
       { label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => openInSplit(wt) },
       { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => openInWindow(wt) },
+      { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(wt.path) },
       ...(!wt.isMaestro ? [{ label: "병합·PR 요청", icon: <GitMerge size={14} />, onSelect: () => void requestMerge(wt) }] : []),
       { label: "브랜치 이름 복사", icon: <GitBranch size={14} />, onSelect: () => copyText(wt.branch) },
       { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(wt.path) },

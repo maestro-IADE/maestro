@@ -90,6 +90,21 @@
   --fs-body: 12px;    /* tabs, file rows, header text, buttons */
   --fs-meta: 11px;    /* branches, paths, counts, chips, subheads */
   --fs-micro: 10px;   /* figures and key caps only, never Korean */
+  /* controls (docs/features/ui/themes-and-motion.md "입력 요소"): a desktop tool's, not a web page's. Fields are a
+     step lighter than whatever they sit on (a see-through tint of the text colour, so one value fits a panel, a block
+     and the chat), with a hairline; buttons are raised greys, the primary one a stronger grey, never a solid fill of
+     the ink colour; focus is a thin ring of the text colour, close to the control. All from the text colour, so every
+     theme (light ones too) gets them without its own values. */
+  --h-control: 28px;     /* buttons, fields, selects, segmented controls (4px padding + 18px line + 2px border) */
+  --h-control-lg: 32px;  /* the same in dialogs */
+  --mae-field: color-mix(in srgb, var(--mae-text) 5%, transparent);
+  --mae-btn: color-mix(in srgb, var(--mae-text) 7%, transparent);
+  --mae-btn-hover: color-mix(in srgb, var(--mae-text) 11%, transparent);
+  --mae-primary: color-mix(in srgb, var(--mae-text) 16%, transparent);
+  --mae-primary-hover: color-mix(in srgb, var(--mae-text) 22%, transparent);
+  --mae-focus: color-mix(in srgb, var(--mae-text) 50%, transparent);
+  /* native parts (a select's list, a checkbox, the date picker) drawn for a dark page; light themes say light */
+  color-scheme: dark;
 }
 
 /* 그래파이트: a true neutral grey ramp (no tint at all), a few steps lighter than 블랙, the upper steps a little wider
@@ -175,6 +190,7 @@
 /* both light themes share the light-surface colours for errors, diffs, toasts and shadows: semantic colours a step
    darker so they read on white, hairlines a little stronger (10%), shadows neutral, soft and small */
 [data-theme="light"], [data-theme="ivory"], [data-theme="stone"], [data-theme="custom-light"] {
+  color-scheme: light;
   --mae-modal-ring: rgb(0 0 0 / .08);
   --mae-edge: color-mix(in srgb, var(--mae-text) 32%, var(--mae-canvas, var(--mae-bg)));
   --mae-grid: color-mix(in srgb, var(--mae-text) 6%, transparent);
@@ -287,22 +303,35 @@ html, body, #root { height: 100%; margin: 0; }
 b, strong { font-weight: 500; }
 body { background: var(--mae-bg); color: var(--mae-text); font: 13px/1.5 var(--mae-font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* a button: 28 tall from its padding around one 1.5 line of its own text (not a fixed height or line, so a button
+   that wraps still grows and what's inside keeps its own lines), a raised grey with a hairline; hover a step up; no
+   movement on press (a desktop button changes colour, it doesn't shrink) */
 button {
-  background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); padding: 4px 12px; cursor: pointer;
-  transition: background-color var(--mae-color) var(--mae-color-ease), border-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease);
+  background: var(--mae-btn); border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); padding: calc((var(--h-control) - 2px - 1.5em) / 2) 12px; cursor: pointer;
+  transition: background-color var(--mae-color) var(--mae-color-ease), border-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease);
 }
-button:hover:not(:disabled) { background: var(--mae-hover); }
-button:active:not(:disabled) { transform: scale(.98); }
-:focus-visible { outline: 2px solid var(--mae-text-2); outline-offset: 2px; }
+button:hover:not(:disabled) { background: var(--mae-btn-hover); }
+/* keyboard focus: a thin ring of the text colour just outside the control */
+:focus-visible { outline: 1px solid var(--mae-focus); outline-offset: 1px; }
 button:disabled { opacity: .5; cursor: default; }
-button.primary { background: var(--mae-accent); border-color: var(--mae-accent); color: var(--mae-on-accent); font-weight: 500; }
-button.primary:hover:not(:disabled) { background: var(--mae-accent); filter: brightness(1.1); }
-button.danger:hover { color: var(--mae-err); border-color: var(--mae-err); }
+/* the one action that matters here: a stronger grey and medium weight, the same in every theme */
+button.primary { background: var(--mae-primary); border-color: var(--mae-line-strong); color: var(--mae-text); font-weight: 500; }
+button.primary:hover:not(:disabled) { background: var(--mae-primary-hover); }
+button.danger:hover:not(:disabled) { color: var(--mae-err); border-color: color-mix(in srgb, var(--mae-err) 60%, transparent); }
 button.icon { background: none; border: none; padding: 0 6px; font-size: 16px; line-height: 20px; color: var(--mae-muted); }
 button.icon:hover { color: var(--mae-text); background: var(--mae-hover); }
 button.icon > svg, button.link > svg { vertical-align: middle; }
-input, select, textarea { background: var(--mae-bg); border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); padding: 4px 8px; transition: border-color var(--mae-color) var(--mae-color-ease); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--mae-text-2); }
+/* a field: a step lighter than what it sits on, a hairline that firms up on hover and turns to the focus colour while
+   typing; 28 tall for one line (inputs and selects), the placeholder in the muted text */
+input, select, textarea { background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); padding: 4px 8px; transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease); }
+input, select { line-height: 18px; }
+select { height: var(--h-control); padding-block: 0; cursor: pointer; }
+:is(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--mae-line-strong); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--mae-focus); }
+:is(input, textarea)::placeholder { color: var(--mae-muted); opacity: 1; }
+:is(input, select, textarea):disabled { opacity: .5; cursor: default; }
+/* a checkbox or radio: the system's own box at 14px in the ink colour, none of the field's padding or fill */
+input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--mae-text-2); vertical-align: middle; cursor: pointer; }
 .muted { color: var(--mae-muted); }
 .small { font-size: 12px; }
 .err { color: var(--mae-err); }
@@ -763,6 +792,10 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .tree-icon[data-kind="folder"], .tree-icon[data-kind="open"] { color: var(--mae-text-2); }
 .tree-row > :last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tree-dir { color: var(--mae-text); }
+.tree-row:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--mae-focus); }
+/* the name being typed (a new file or folder, a new name): the row's height, the field's look */
+.tree-row[data-naming] { cursor: default; }
+.tree-name-input { flex: 1; min-width: 0; height: 20px; padding: 0 6px; font-size: var(--fs-body); border-radius: var(--mae-r-badge); }
 .changes { display: flex; flex-direction: column; min-height: 100%; }
 .changes-err { padding: 4px 12px; }
 /* 작업 중 | 브랜치 전체, under the source line */
@@ -808,15 +841,15 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .cv-dirty { color: var(--mae-text-2); }
 /* line comments in 변경 비교 (DiffCommenting.tsx): + under the pointer, a dot on a noted line, a tint on that line */
 .monaco-editor .cmt-add, .monaco-editor .cmt-mark { cursor: pointer; }
-.monaco-editor .cmt-add::before { content: "+"; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px 0 0 2px; border-radius: 4px; font: 600 12px/1 var(--mae-mono); color: var(--mae-on-accent); background: var(--mae-accent); }
-.monaco-editor .cmt-mark::before { content: ""; display: block; width: 8px; height: 8px; margin: 6px 0 0 6px; border-radius: 50%; background: var(--mae-accent); }
-.monaco-editor .cmt-line { background: color-mix(in srgb, var(--mae-accent) 10%, transparent); }
+.monaco-editor .cmt-add::before { content: "+"; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px 0 0 2px; border-radius: var(--mae-r-badge); font: 500 12px/1 var(--mae-mono); color: var(--mae-text); background: var(--mae-primary); box-shadow: inset 0 0 0 1px var(--mae-line-strong); }
+.monaco-editor .cmt-mark::before { content: ""; display: block; width: 8px; height: 8px; margin: 6px 0 0 6px; border-radius: 50%; background: var(--mae-text-2); }
+.monaco-editor .cmt-line { background: color-mix(in srgb, var(--mae-text) 6%, transparent); }
 .cmt-pop { position: fixed; z-index: 60; width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .cmt-pop textarea { resize: vertical; min-height: 56px; font: inherit; }
 .cmt-acts { display: flex; align-items: center; gap: 6px; }
 .cmt-acts > .spacer { flex: 1; }
 .cmt-send { flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.cmt-send > button.primary { height: 24px; padding: 0 8px; font-size: 12px; }
+.cmt-send > button.primary { height: 24px; padding: 0 8px; font-size: var(--fs-body); line-height: 1; }
 .cv-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; background: color-mix(in srgb, var(--mae-warn) 14%, transparent); border-bottom: 1px solid var(--mae-border); }
 .cv-banner span { flex: 1; }
 .cv-err { padding: 6px 10px; }
@@ -831,8 +864,8 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .canvas-tools > button, .canvas-tools .ct-icon { flex: none; display: inline-flex; align-items: center; gap: 6px; height: var(--icon-btn-lg); padding: 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; color: var(--mae-text-2); font-size: var(--fs-body); white-space: nowrap; }
 .canvas-tools > button:hover:not(:disabled), .canvas-tools .ct-icon:hover { background: var(--mae-hover); color: var(--mae-text); }
 .canvas-tools > button[data-on], .canvas-tools .ct-icon[data-on] { background: var(--mae-selected); color: var(--mae-text); }
-.canvas-tools > button.primary { background: var(--mae-accent); color: var(--mae-on-accent); font-weight: 500; }
-.canvas-tools > button.primary:hover:not(:disabled) { background: var(--mae-accent); color: var(--mae-on-accent); filter: brightness(1.1); }
+.canvas-tools > button.primary { background: var(--mae-primary); color: var(--mae-text); font-weight: 500; }
+.canvas-tools > button.primary:hover:not(:disabled) { background: var(--mae-primary-hover); color: var(--mae-text); }
 .canvas-tools > button > svg { flex: none; }
 .canvas-tools .ct-icon { justify-content: center; width: var(--icon-btn-lg); padding: 0; color: var(--mae-muted); }
 .canvas-tools .ct-caret { margin-left: -2px; color: var(--mae-muted); }
@@ -911,6 +944,7 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .md hr { border: 0; border-top: 1px solid var(--mae-border); margin: 12px 0; }
 .md-link { color: var(--mae-text); text-decoration: underline; text-decoration-color: var(--mae-line-strong); text-underline-offset: 2px; cursor: help; }
 .md input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: middle; }
+.md input[type="checkbox"]:disabled { opacity: 1; cursor: default; }
 .md img { max-width: 100%; height: auto; }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
 .tool[data-error] { border-color: color-mix(in srgb, var(--mae-err) 50%, transparent); }
@@ -985,6 +1019,11 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .xterm-host .xterm-viewport { background: transparent !important; } /* xterm paints it inline; let the host's background show */
 .xterm-host { flex: 1; min-height: 0; padding: 6px 4px 4px 8px; background: var(--mae-bg); cursor: text; }
 /* the chat runtime holds the conversation (or the terminal waits for its turn to end) */
+/* a terminal tab (TermView.tsx): over the stage like a file, every one mounted, the hidden ones not drawn */
+.term-view { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--mae-bg); }
+.term-view[hidden] { display: none; }
+.term-bar { display: flex; align-items: center; gap: 8px; }
+.term-bar > .spacer { flex: 1; }
 .xterm-bar { padding: 4px 10px; border-bottom: 1px solid var(--mae-border); background: var(--mae-panel); cursor: auto; }
 .xterm-bar button.link, .switch-note button.link { color: inherit; }
 /* an agent seen on the terminal for now, the app's 에이전트 보기 being the chat (AgentNode.tsx ViewBand) */
@@ -1112,11 +1151,11 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the message box (AgentNode.tsx Composer): one rounded box. The attached files on top, the message (grows with its
    lines up to a cap), then the tool row: + (no ring) on the left, and on the right the model and the permission mode
    as quiet chips, stop while it works and send */
-.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: 16px; background: var(--mae-bg); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
-.composer-box:focus-within { border-color: color-mix(in srgb, var(--mae-text) 32%, transparent); }
+.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-field); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
+.composer-box:focus-within { border-color: var(--mae-focus); }
 .composer-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composer-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.composer-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-width: 0; max-width: 200px; padding: 0 6px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--mae-text-2); font-size: 12px; line-height: 1; white-space: nowrap; }
+.composer-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-width: 0; max-width: 200px; padding: 0 6px 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; color: var(--mae-text-2); font-size: 12px; line-height: 1; white-space: nowrap; }
 .composer-chip:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
 .composer-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .composer-chip > :not(.composer-chip-label) { flex: none; }
@@ -1134,12 +1173,12 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .composer-box textarea { flex: none; width: 100%; box-sizing: border-box; min-width: 0; field-sizing: content; min-height: 24px; max-height: 160px; padding: 0 6px; border: 0; border-radius: 0; background: none; line-height: 1.5; resize: none; overflow-y: auto; }
 .composer-box textarea:focus { border: 0; }
 .composer .chips { padding: 2px 4px; }
-.composer-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-line-strong); background: none; color: var(--mae-text-2); }
-.composer-btn:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
+.composer-btn { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: var(--mae-r-item); border: 1px solid var(--mae-line-strong); background: none; color: var(--mae-text-2); }
+.composer-btn:hover:not(:disabled) { background: var(--mae-btn-hover); color: var(--mae-text); }
 .composer-btn.plain { border-color: transparent; color: var(--mae-muted); }
-.composer-btn.send { border-color: transparent; background: var(--mae-accent); color: var(--mae-on-accent); }
-.composer-btn.send:hover:not(:disabled) { background: var(--mae-accent); color: var(--mae-on-accent); filter: brightness(1.1); }
-.composer-btn.send:disabled { background: var(--mae-selected); color: var(--mae-muted); }
+.composer-btn.send { border-color: var(--mae-line-strong); background: var(--mae-primary); color: var(--mae-text); }
+.composer-btn.send:hover:not(:disabled) { background: var(--mae-primary-hover); color: var(--mae-text); }
+.composer-btn.send:disabled { border-color: var(--mae-border); background: none; color: var(--mae-muted); opacity: 1; }
 .composer-btn.send[aria-busy] { opacity: .6; }
 button.link { background: none; border: none; padding: 0; text-align: left; text-decoration: underline; }
 
@@ -1271,14 +1310,16 @@ button:where(:has(> svg.lucide)) { display: inline-flex; align-items: center; ju
 .wt-card-attn > .attn-row { flex: 1; min-width: 0; }
 
 .node-prompt { width: 336px; border-color: var(--mae-line-strong); } /* 14 × grid */
-.seg { display: inline-flex; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); overflow: hidden; }
-.seg button { border: none; border-radius: 0; padding: 2px 8px; background: none; color: var(--mae-muted); }
-.seg button:active:not(:disabled) { transform: none; }
-.seg button[data-on] { background: var(--mae-selected); color: var(--mae-text); }
+/* a segmented control: a track the field's colour, the chosen part a raised grey inside it (the track's radius less
+   its 2px inset); 28 tall like a button */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); background: var(--mae-field); overflow: hidden; }
+.seg button { border: none; border-radius: var(--mae-r-badge); padding: 0 8px; line-height: 22px; background: none; color: var(--mae-muted); }
+.seg button:hover:not(:disabled, [data-on]) { background: var(--mae-btn); color: var(--mae-text-2); }
+.seg button[data-on] { background: var(--mae-primary); color: var(--mae-text); }
 /* the tab bar's 채팅 | 캔버스 pair: icon buttons, the one on screen lit */
 .layout-seg { flex: none; height: var(--icon-btn); }
 .layout-seg button { display: grid; place-items: center; width: 28px; padding: 0; }
-.layout-seg button:hover:not([data-on]) { background: var(--mae-hover); color: var(--mae-text); }
+.layout-seg button:hover:not([data-on]) { background: var(--mae-btn); color: var(--mae-text); }
 .node-prompt { position: relative; } /* holds its drop zone */
 .node-prompt textarea { margin: 8px; resize: vertical; }
 .node-prompt footer { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; }
@@ -1521,7 +1562,7 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .tm-node { position: absolute; left: 12%; top: 16%; width: 54%; height: 46%; display: flex; flex-direction: column; gap: 4px; padding: 6px; box-sizing: border-box; background: var(--mae-node); border: 1px solid var(--mae-line-strong); border-radius: 4px; }
 .tm-node > i { width: 64%; height: 4px; border-radius: 2px; background: var(--mae-text); }
 .tm-node > i + i { width: 86%; background: var(--mae-muted); }
-.tm-btn { position: absolute; right: 8%; bottom: 14%; width: 28%; height: 10px; border-radius: 3px; background: var(--mae-accent); }
+.tm-btn { position: absolute; right: 8%; bottom: 14%; width: 28%; height: 10px; border-radius: 3px; background: var(--mae-primary); box-shadow: inset 0 0 0 1px var(--mae-line-strong); }
 /* the palette editor: the big preview on the left, the three choices on the right, import/export under both */
 .theme-editor { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; padding: 16px; }
 .theme-editor-fields { display: grid; gap: 12px; align-content: start; min-width: 0; }
@@ -1593,8 +1634,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .agent-bar-panel > .agent-bar { width: 100%; }
 .bar-button { width: var(--h-chrome); height: var(--h-chrome); padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text); box-shadow: var(--mae-shadow); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease), box-shadow var(--mae-color) var(--mae-color-ease); }
 .bar-button:hover { border-color: var(--mae-line-strong); background: var(--mae-hover); }
-.bar-button:active { transform: scale(.98); }
+.bar-button:active { background: var(--mae-selected); }
 .bar-button[data-on] { border-color: var(--mae-text-2); background: var(--mae-selected); }
+button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--mae-text) 18%, var(--mae-node)); }
 /* open: the agent's bare mark; on hover a faint chrome sheen (a soft light band across a cool metal tint) */
 .bar-button { position: relative; overflow: hidden; isolation: isolate; }
 .bar-button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; pointer-events: none;
@@ -1886,7 +1928,7 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 /* what a view block shows, over its box in the picture: the image fitted, the page at the block's size scaled down */
 .mini-view { position: absolute; overflow: hidden; pointer-events: none; border-radius: 0 0 3px 3px; }
 .mini-view > img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
-.mini-view > iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
+.mini-view > iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; color-scheme: normal; }
 .canvas-mini rect { fill: var(--mae-node); stroke: var(--mae-border); stroke-width: 1; }
 .canvas-mini rect[data-kind="area"] { fill: color-mix(in srgb, var(--mae-text) 4%, transparent); stroke-dasharray: 4 3; }
 .canvas-mini rect[data-kind="question"] { stroke: var(--mae-accent); }
@@ -1944,7 +1986,7 @@ button.zone-more { position: absolute; top: 2px; right: 36px; width: 28px; heigh
 .node-view > header button.icon { width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 6px; }
 .view-body { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--mae-text) 3%, transparent); }
 .view-body > img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; user-select: none; }
-.view-body > iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.view-body > iframe { width: 100%; height: 100%; border: 0; background: #fff; color-scheme: normal; }
 .view-body > p { margin: 0; padding: 12px; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
 .view-body > p.view-note { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: var(--mae-node); border: 1px solid var(--mae-border); color: var(--mae-muted); }
 
@@ -2053,7 +2095,7 @@ button.zone-more { position: absolute; top: 2px; right: 36px; width: 28px; heigh
 .zone-phase-list button.icon { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 6px; }
 /* the number of a step or state: pressed, the area shows that one (the one showing is filled) */
 .zone-phase-go { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; font: 500 12px/1 var(--mae-mono); background: none; border: 1px solid var(--mae-border); color: var(--mae-muted); }
-li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: transparent; color: var(--mae-on-accent); }
+li[data-on] > .zone-phase-go { background: var(--mae-primary); border-color: var(--mae-line-strong); color: var(--mae-text); }
 
 /* the 런북 panel under the canvas island: 자동 on top, then each playbook; the one in use is marked */
 .book-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px; }

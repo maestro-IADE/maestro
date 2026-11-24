@@ -30,6 +30,7 @@ import {
   FolderOpen as LFolderOpen,
   FolderGit2 as LFolderGit2,
   FolderPlus as LFolderPlus,
+  FilePlus as LFilePlus,
   Frame as LFrame,
   Layers as LLayers,
   Link as LLink,
@@ -105,6 +106,7 @@ export const CloseIcon = icon(LX, 16);
 export const Plus = icon(LPlus);
 export const X = icon(LX);
 export const FolderPlus = icon(LFolderPlus);
+export const FilePlus = icon(LFilePlus);
 export const Frame = icon(LFrame);
 export const Layers = icon(LLayers);
 export const ImageIcon = icon(LImage);

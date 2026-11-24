@@ -16,6 +16,7 @@ mod dev;
 mod durable;
 mod events;
 mod exec;
+mod fileops;
 mod github;
 mod guard;
 mod helper;
@@ -31,6 +32,7 @@ mod pty;
 mod relations;
 mod runtime;
 mod stream;
+mod term;
 mod transcript;
 mod tui_wait;
 mod usage;
@@ -55,6 +57,8 @@ pub(crate) struct AppState {
     starting: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// lowercased worktree path → lowercased project root, for agents (setup terminals have none)
     roots: Mutex<HashMap<String, String>>,
+    /// terminal tabs' shells: `term:<id>` → the folder it runs in (term.rs)
+    terms: Mutex<HashMap<String, String>>,
     away: Mutex<Away>,
     /// lowercased worktree path → the blocks the user selected on that agent's canvas (`maestro selection`)
     pub(crate) selection: Mutex<HashMap<String, serde_json::Value>>,
@@ -188,7 +192,7 @@ fn set_view_default(state: State<AppState>, view: String) -> Result<(), String> 
 /// The agents (no setup terminals) whose process runs, by key.
 fn agents_on(state: &AppState) -> Vec<(String, Arc<Agent>)> {
     state.agents.lock().unwrap().iter()
-        .filter(|(k, a)| !k.starts_with("setup:") && a.alive())
+        .filter(|(k, a)| !k.starts_with("setup:") && !k.starts_with("term:") && a.alive())
         .map(|(k, a)| (k.clone(), a.clone()))
         .collect()
 }
@@ -1629,6 +1633,53 @@ fn setup_stop(state: State<AppState>, id: String) {
     }
 }
 
+/// A terminal tab's shell (term.rs): started in `cwd`, or the one already running for that tab. Its key is what the
+/// tab's XTerm reads and writes through the pty_* commands.
+#[tauri::command]
+async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String) -> Result<String, String> {
+    term::check_id(&id)?;
+    let key = term::key(&id);
+    // one start at a time per terminal (two views of one tab, a dev build's double effect): the second sees the first
+    let lock = state.start_lock(&key);
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if state.get(&key).is_some_and(|a| a.alive()) {
+        return Ok(key);
+    }
+    if !Path::new(&cwd).is_dir() {
+        return Err(format!("폴더가 없어요: {cwd}"));
+    }
+    let a = Agent::run(app.clone(), &key, &term::shell_argv(), Path::new(&cwd), &[])?;
+    state.agents.lock().unwrap().insert(key.clone(), Arc::new(a));
+    state.terms.lock().unwrap().insert(key.clone(), cwd);
+    Ok(key)
+}
+
+/// A terminal tab is gone (closed, its window closed, its agent discarded): its shell stops. Off the main thread,
+/// and the agents map is not held while the shell's process tree is killed.
+#[tauri::command]
+async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let key = term::key(&id);
+    state.terms.lock().unwrap().remove(&key);
+    let gone = state.agents.lock().unwrap().remove(&key);
+    if let Some(a) = gone {
+        a.kill();
+    }
+    Ok(())
+}
+
+/// Stops the terminals running in `folder` or under it (before the folder is deleted); whether there were any.
+fn stop_terms_under(state: &AppState, folder: &str) -> bool {
+    let keys = term::under(&state.terms.lock().unwrap(), folder);
+    for k in &keys {
+        state.terms.lock().unwrap().remove(k);
+        let gone = state.agents.lock().unwrap().remove(k);
+        if let Some(a) = gone {
+            a.kill();
+        }
+    }
+    !keys.is_empty()
+}
+
 #[tauri::command]
 async fn cli_status(recheck: Option<bool>) -> Result<cli::CliStatus, String> {
     let recheck = recheck.unwrap_or(false);
@@ -1885,6 +1936,11 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
     let mut saved = None;
     // the Maestro, or a worktree made outside Maestro: never touch the folder or its branch
     if owns_folder(&app, &project_root, &worktree_path)? {
+        // terminal tabs open in it (or under it) hold the folder on Windows: they stop before it goes (the tabs go with
+        // the agent's, store.ts `remove`). A folder that stays (the Lead's project folder, an outside worktree) keeps them
+        if stop_terms_under(&state, &worktree_path) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let keep_branch = files(&app, &project_root, &worktree_path)?.read_meta().is_some_and(|m| m.keep_branch);
         let heads = app.state::<pr::Prs>().merged_heads(&worktree_path, &branch);
         saved = worktree::discard(&project_root, &worktree_path, &branch, &base_branch(&app, &project_root), keep_branch, choice, &heads)?;
@@ -2044,6 +2100,24 @@ fn inside(base: &str, rel: &str) -> Result<PathBuf, String> {
         return Err(format!("{rel}: 워크트리 밖의 파일이에요"));
     }
     Ok(p)
+}
+
+/// The file tree's 새 파일 / 새 폴더: `name` in folder `dir` of `base` (fileops.rs); its path relative to `base`.
+#[tauri::command]
+async fn create_entry(base: String, dir: String, name: String, is_dir: bool) -> Result<String, String> {
+    fileops::create(&base, &dir, &name, is_dir)
+}
+
+/// The file tree's 이름 바꾸기, in the same folder; the new path relative to `base`.
+#[tauri::command]
+async fn rename_entry(base: String, rel: String, name: String) -> Result<String, String> {
+    fileops::rename(&base, &rel, &name)
+}
+
+/// The file tree's 휴지통으로 이동: a file or folder to the OS trash (never deleted for good).
+#[tauri::command]
+async fn trash_entry(base: String, rel: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || fileops::trash(&base, &rel)).await.map_err(|e| e.to_string())?
 }
 
 fn mtime(p: &Path) -> u64 {
@@ -2295,7 +2369,8 @@ fn login_shell_path(shell: &str, secs: f64) -> Option<String> {
     marked_path(&exec::run(cmd).stdout).map(String::from)
 }
 
-/// A second launch brings the running window forward (the pop-out `ws-*` windows, hidden while pre-warmed, are left).
+/// A second launch, or a click on an OS notification, brings the running window forward (the pop-out `ws-*` windows,
+/// hidden while pre-warmed, are left).
 fn focus_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -2347,6 +2422,21 @@ fn main() {
             app.manage(server);
             app.manage(merge::Merges::load(&home(app.handle())?));
             app.manage(pr::Prs::load(&home(app.handle())?));
+            // a click on an OS notification (ui/useOsNotify.ts) brings the app forward, and one about an agent opens it.
+            // Registered before any toast goes out: the plugin tracks a toast's click only while a handler exists
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let h = app.handle().clone();
+                let _ = app.notification().on_action(move |a| {
+                    if a.action_id() != "tap" {
+                        return;
+                    }
+                    focus_main(&h);
+                    if let Some(path) = a.notification().and_then(|n| n.extra().get("path")).and_then(|v| v.as_str()) {
+                        let _ = h.emit_to("main", "maestro://notify-open", path);
+                    }
+                });
+            }
             // splits, tabs and pop-out windows as they were when the app last closed (workspace.json)
             app.state::<workspace::Workspace>().restore(&home(app.handle())?);
             workspace::Workspace::start_saver(app.handle().clone());
@@ -2450,6 +2540,8 @@ fn main() {
             usage_report,
             setup_start,
             setup_stop,
+            term_start,
+            term_stop,
             agent_catalog,
             agent_models,
             launch_preview,
@@ -2483,6 +2575,9 @@ fn main() {
             git_state,
             branch_changes,
             file_at_rev,
+            create_entry,
+            rename_entry,
+            trash_entry,
             git_commit,
             git_push,
             request_merge,

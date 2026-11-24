@@ -1,7 +1,7 @@
 // OS 알림 (src/osNotify.ts): which changes become notices, their words, the setting's levels, what is dropped as no
 // longer true, and how a burst folds into one. Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { askedAfter, asksIn, askText, coalesce, DONE_TEXT, heldAfter, live, loaded, newAsks, notices, summaryText, SUMMARY_TITLE, waitingAsks, type Asked, type Notice, type NotifyAgent, type NotifySnap } from "../src/osNotify.ts";
+import { askedAfter, asksIn, askText, coalesce, toasts, DONE_TEXT, heldAfter, live, loaded, newAsks, notices, summaryText, SUMMARY_TITLE, waitingAsks, type Asked, type Notice, type NotifyAgent, type NotifySnap } from "../src/osNotify.ts";
 import { attentionItems } from "../src/attention.ts";
 import { reasonText, rowMeta } from "../src/sidebarModel.ts";
 import type { AttentionItem } from "../src/attention.ts";
@@ -148,6 +148,9 @@ deepStrictEqual(coalesce([done("C:\\w\\a1"), wait("c:/w/a1")]), [{ title: "c:/w/
 deepStrictEqual(coalesce([wait("C:\\w\\a1"), done("C:\\w\\a1")]), [{ title: "C:\\w\\a1", body: "승인 대기" }], "in either order");
 deepStrictEqual(coalesce([done("C:\\w\\a1"), done("C:\\w\\a1")]), [{ title: "C:\\w\\a1", body: DONE_TEXT }]);
 deepStrictEqual(coalesce([wait("C:\\w\\a1"), done("C:\\w\\a2"), wait("C:\\w\\a2")]), [{ title: SUMMARY_TITLE, body: "에이전트 2개가 기다려요" }]);
+// toasts: the same, a toast about one agent carrying its folder (a click opens it), the summary none
+deepStrictEqual(toasts([done("C:\\w\\a1"), wait("c:/w/a1")]), [{ title: "c:/w/a1", body: "승인 대기", path: "c:/w/a1" }]);
+deepStrictEqual(toasts([wait("C:\\w\\a1"), wait("C:\\w\\a2")]).map((t) => t.path), [undefined]);
 // the summary says what they are: all waits, all done, or both counts
 deepStrictEqual(coalesce([done("C:\\w\\a1"), done("C:\\w\\a2"), done("C:\\A")]), [{ title: SUMMARY_TITLE, body: "에이전트 3개가 작업을 끝냈어요" }], "all done");
 deepStrictEqual(coalesce([wait("C:\\w\\a1"), wait("C:\\A"), done("C:\\w\\a2")]), [{ title: SUMMARY_TITLE, body: "기다림 2 · 끝남 1" }], "mixed");

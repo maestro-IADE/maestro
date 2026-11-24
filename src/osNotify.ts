@@ -252,6 +252,14 @@ export function live(pending: Notice[], now: NotifySnap, level: OsNotify): Notic
  * and once that leaves more than one agent, a single summary instead that says how many wait and how many are done.
  */
 export function coalesce(pending: Notice[]): Array<{ title: string; body: string }> {
+  return toasts(pending).map(({ title, body }) => ({ title, body }));
+}
+
+/**
+ * `coalesce` with, on a toast about one agent, that agent's folder (`path`): a click on it opens that agent (main.rs
+ * `on_action` → `maestro://notify-open`). The summary has none: a click only brings the app forward.
+ */
+export function toasts(pending: Notice[]): Array<{ title: string; body: string; path?: string }> {
   const byAgent = new Map<string, Notice>();
   for (const n of pending) {
     const k = norm(n.path);
@@ -263,5 +271,5 @@ export function coalesce(pending: Notice[]): Array<{ title: string; body: string
     const waits = list.filter((n) => n.kind === "wait").length;
     return [{ title: SUMMARY_TITLE, body: summaryText(waits, list.length - waits) }];
   }
-  return list.map(({ title, body }) => ({ title, body }));
+  return list.map(({ title, body, path }) => ({ title, body, path }));
 }

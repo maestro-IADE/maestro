@@ -79,10 +79,13 @@ export function XTerm({ root = "", path, start, takeOver }: { root?: string; pat
     const unRuntime = takeOver
       ? listen<AgentRuntimePayload>("agent://runtime", (e) => same(e.payload.worktreePath) && setChatOwns(e.payload.runtime === "acp"))
       : null;
+    // a view already gone by then (unmounted at once, as a dev build's double effect does) starts nothing: two starts
+    // of one terminal at the same moment would race
     unlisten
-      .then(() => (start ? start() : ipc.ensureAgent(root, path)))
-      .then(() => resync(-1))
-      .then(() => !disposed && term.focus())
+      .then(() => {
+        if (disposed) return;
+        return (start ? start() : ipc.ensureAgent(root, path)).then(() => resync(-1)).then(() => !disposed && term.focus());
+      })
       .catch(setError);
 
     // xterm auto-answers cursor-position queries; the backend already answers them (agent.rs), and a second

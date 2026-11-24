@@ -373,6 +373,16 @@ impl PtyRuntime {
         for k in host_session_env(std::env::vars().map(|(k, _)| k)) {
             cmd.env_remove(k);
         }
+        // a terminal tab's shell (term.rs) is the user's own: no agent's Maestro access, even when Maestro itself was
+        // started by an agent (a dev build run from the installed app) and inherited it
+        if key.starts_with("term:") {
+            for k in crate::term::AGENT_ENV {
+                cmd.env_remove(k);
+            }
+            if let Some(path) = crate::term::path_without_cli(std::env::var_os("PATH")) {
+                cmd.env("PATH", path);
+            }
+        }
         let started = crate::agent::now_ms();
         let child = pair.slave.spawn_command(cmd).map_err(|e| format!("에이전트 실행 실패: {e}"))?;
         drop(pair.slave);

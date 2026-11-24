@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/osNotify.ts, src/asked.ts, src/ui/useOsNotify.ts, src/chatAsks.ts, src/canvasGate.ts, src/Canvas.tsx, src/Workspace.tsx, src/store.ts, src/settings.ts, src/settings/GeneralSection.tsx, src/sidebarModel.ts, src/attention.ts, src-tauri/src/main.rs, src-tauri/Cargo.toml, src-tauri/capabilities/default.json, package.json, scripts/os-notify-check.ts, src/DevNotifyTest.tsx, src/devNotify.ts, scripts/dev-notify-check.ts]
 related: [features/ui/attention.md, features/ui/window-frame.md, features/ui/dev-tools.md, features/ui/settings-dialog.md, reference/settings-keys.md, features/ui/side-panels.md, features/agents/chat-choices.md, features/canvas/question-block.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md]
-updated: 2026-11-24
+updated: 2026-11-25
 ---
 
 # OS 알림
@@ -46,6 +46,8 @@ Maestro 창에 포커스가 하나도 없을 때, 에이전트가 사용자를 �
 
 ## 구현
 
+- 클릭: `main.rs` setup의 `notification().on_action` → `focus_main` + `emit_to("main", "maestro://notify-open", path)`. 보낼 때 `deliver`가 `extra: { path }`를 붙여요(`osNotify.ts` `toasts`: 에이전트 하나짜리 알림만 `path`, 요약은 없음; `coalesce`는 예전 모양 그대로).
+
 - **순수 모델** `src/osNotify.ts`(`import type`만):
   - `notices(before, after, level, reason)`: 두 번의 스토어 모습(`NotifySnap = { items, asks, agents, projects, held }`, `NotifyAgent`에 `workers`) 사이의 알림거리 `Notice[]`(`{ path, kind: "wait" | "done", title, body, ids }`). 기다림은 `before.items`에 없던 id의 확인할 일 중 PR이 아닌 것과 `before.asks`에 없던 id의 질문(목록에 있는 에이전트의 것만)을 에이전트(`item.path`, 병합 요청은 Lead)별로 묶어 하나씩, `ids`는 그 새 항목과 질문의 id(턴 끝은 빈 목록). 본문은 새 항목이 있으면 `reason(agent, 새 항목들)`(없으면 첫 항목의 `title`), 질문뿐이면 첫 질문의 `text`. 턴 끝은 `level === "all"`일 때 `before`에서 RUNNING이고 지금 IDLE인 에이전트 중 이번에 기다림 알림이 없고 `done(a, after)`인 것. 경로는 대소문자·슬래시·끝 슬래시를 무시해요(attention.ts `samePath`와 같은 규칙, 복사).
   - `done(a, s)`(내보내지 않음): 꺼지지 않은(TERMINATED가 아닌) 다른 에이전트의 `workers`에 `a`가 있으면 거짓(워커), `a`에게 `s.held`에 든 기다림(`s.items`나 `s.asks`에 아직 있는 것)이 있으면 거짓, `a`의 워커를 아래로 따라가며(워커의 워커까지, 같은 경로는 한 번) RUNNING이거나 `s.held`에 든 기다림이 있으면 거짓.
@@ -78,7 +80,7 @@ Maestro 창에 포커스가 하나도 없을 때, 에이전트가 사용자를 �
 
 - 앱을 켜서 실제 알림을 띄워 보지 않았어요. 타입 검사, 빌드, 순수 함수 시험, `cargo test`만 했어요. 알림 모양, 알림 센터의 앱 이름·아이콘, 포커스 판정은 확인 안 됨이에요. 질문 알림과 워커 규칙(2026-11-24 리뷰 반영)도 순수 함수 시험과 빌드만 했어요. 개발용 시험의 "OS 알림 시험"으로 띄워 볼 수 있지만, 그 시험도 아직 돌려 보지 않았어요.
 - 개발 빌드(`npm run tauri dev`)에서는 Windows 알림의 보낸 이가 "Windows PowerShell"로 보여요. 플러그인이 Maestro의 앱 id를 실행 파일이 `target\debug`·`target\release` 밖에 있을 때만 붙여서예요(플러그인 코드 기준). 설치된 앱의 이름·아이콘은 확인 안 됨이에요.
-- 알림을 눌렀을 때 어떻게 되는지(창이 앞으로 오는지)는 운영체제에 맡겨요. 확인 안 됨.
+- 알림을 누르면 메인 창이 앞으로 오고(최소화돼 있으면 풀고), 에이전트 하나에 대한 알림이면 그 에이전트 탭이 열려요. 여러 에이전트를 묶은 요약 알림은 창만 앞으로 와요. Windows에서는 알림이 화면에 떠 있는 동안 누른 것만 받아요. 알림 센터로 넘어간 뒤에 누르면 아무 일도 없어요(플러그인이 그 클릭을 전하지 않아요). 실제로 눌러 보지는 않았어요.
 - 앱을 켜고 다 불러오기 전(보통 몇 초, 프로젝트가 많으면 더)에 정말 새로 생긴 일도 알리지 않아요. 이미 기다리던 일과 구별할 수 없어서예요. 작업 표시줄 깜박임은 이 구별이 없어서 그때 깜박일 수 있어요.
 - 모든 알림이 2초 늦게 떠요(묶기 위해서).
 - 권한을 거절하면 앱을 다시 켤 때까지 다시 묻지 않아요. 운영체제가 거절을 기억하면 다시 켜도 묻지 않을 수 있어요.
@@ -92,13 +94,15 @@ Maestro 창에 포커스가 하나도 없을 때, 에이전트가 사용자를 �
 
 ## 결정 기록
 
+- 2026-11-25 (사용자: "앱을 나가 있다가 os알림을 누르면 앱으로 넘어가지 않음"): 알림 클릭을 받는 처리가 없어서 플러그인이 알림을 "추적하지 않음"으로 보냈고, 클릭이 버려졌어요. `main.rs` setup에서 `notification().on_action`을 등록해요(첫 알림 전에 있어야 추적돼요). `tap`이면 `focus_main`(최소화 풀기 → 보이기 → 포커스)하고, 알림에 실린 에이전트 폴더(`extra.path`, `osNotify.ts` `toasts`)가 있으면 메인 창에 `maestro://notify-open`을 보내 그 에이전트를 열어요(`Workspace.tsx`). JS 쪽 `onAction`과 창 권한을 여는 길보다, 뒤에 있는 웹뷰가 느려도 동작하는 Rust 쪽을 골랐어요.
+
 - 2026-11-24 (사용자: 새 프로젝트의 워커가 모두 신뢰 확인에서 멈춘 실행 뒤 "방법 찾아봐", 제안 뒤 "응, 고쳐줘"): 프로젝트 신뢰 확인도 기다림으로 알려요("신뢰 대기"). Lead가 화면 없이 만든 워커가 신뢰 확인에서 멈추면 사용자는 그 워커를 열어 보기 전에는 알 수 없었고, 팀 전체가 그 답을 기다려요. 새 글을 만들지 않고 확인할 일 목록과 사이드바 행의 말을 그대로 써요. 워커의 것도 알리는 것은 승인과 같은 이유예요: 사람만 풀 수 있어요. → [확인할 일](attention.md)
 - 2026-11-24: OS 알림을 더했어요. 창 밖 신호가 작업 표시줄 깜박임 하나라서, 다른 일을 하다 보면 어느 에이전트가 왜 기다리는지 창을 열어 봐야 알았어요. 내놓을 준비를 하며 백그라운드에서 돌려 두는 쓰임을 채우려고 Tauri 공식 알림 플러그인을 썼어요.
 - 알림 조건은 "메인 창에 포커스가 없을 때"보다 한 걸음 좁게, Maestro 창이 하나도 포커스를 갖지 않을 때로 했어요. 분리 창에서 일하는 동안 메인 창 몫의 알림이 뜨면 소음이라서예요. 보내는 쪽은 메인 창 하나라 중복이 없어요.
 - 본문은 새 글을 만들지 않고 사이드바 행 둘째 줄의 말(`rowMeta` + `reasonText`)을 쓰되, 새로 온 항목만 넣어요. 알림은 무엇이 새로 왔는지를 말하는 것이라서, 이미 보이던 Bash 승인보다 새 Edit 승인을 말하는 편이 맞아요. 그래서 행과 다를 수 있어요("병합 요청 N"은 새 요청 수). 순수 모듈끼리는 서로 불러올 수 없어서 `notices`가 `reason` 함수를 받아요. 병합 요청은 확인할 일 목록과 같이 요청한 Lead의 것으로 세요(제목 Lead).
 - 묶기는 첫 알림부터 고정 2초 창이에요(새 알림이 와도 늘리지 않아요). 계속 바쁜 날에도 알림이 2초마다 많아야 하나라서, 쉬는 틈을 기다리는 방식보다 예측하기 쉬워요. (요약 문구는 아래 2026-11-24 리뷰 반영에서 바꿨어요.)
 - 보내기 직전에 다시 확인해요(`live`). Lead는 워커의 보고를 받으면 턴이 끝나자마자 다시 시작하고, 승인은 다른 곳에서 곧바로 답해질 수 있어서, 이미 지난 일을 알리는 걸 막아요.
-- 알림을 누르면 그 에이전트를 여는 기능은 넣지 않았어요. 데스크톱 플러그인의 클릭 처리가 운영체제마다 고르지 않아서 약속할 수 없어요.
+- (2026-11-25에 바뀜, 아래) 처음에는 알림을 누르면 그 에이전트를 여는 기능을 넣지 않았어요. 데스크톱 플러그인의 클릭 처리가 운영체제마다 고르지 않아서였어요.
 - 권한은 `notification:default` 대신 쓰는 명령 셋만 열었어요(예약·채널·액션은 쓰지 않아요).
 - 설정은 켜기/끄기 대신 [모두 | 기다릴 때만 | 끔]이에요. 턴 끝 알림은 에이전트가 많으면 잦아서, 기다림만 받고 싶은 경우를 따로 뒀어요.
 - 2026-11-24 (리뷰 반영): 앱을 켜는 동안 불러오는 것은 알리지 않아요(`loaded`, 스토어 `listed`). 병합 요청은 다시 켜도 남아서, 창이 뒤에 있는 채로 켜지거나 업데이트로 다시 켜지면 이미 알던 요청이 "병합 요청 N"이나 "에이전트 N개가 기다려요"로 또 떴고, 워크트리를 읽기 전이라 제목이 Lead 대신 워커 이름이었어요. 짧은 유예 시간 대신 실제로 다 불러왔는지(프로젝트 목록, 프로젝트마다 에이전트, 이미 기다리던 목록)를 봐요. 프로젝트가 많아 오래 걸려도 맞고, 빨리 끝나면 바로 알리기 시작해서예요. 한 번 다 불러오면 그대로라, 나중에 프로젝트를 더하는 동안 다른 에이전트 알림이 묻히지 않아요.

@@ -18,6 +18,10 @@ portable-pty = "0.9"
 base64 = "0.22"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 
+# the file tree's 휴지통으로 이동 (fileops.rs): the Recycle Bin through the shell, no extra download (in the lock already)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell"] }
+
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-process = "2"
 # registered first in main(): a second launch focuses the running window and exits

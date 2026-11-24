@@ -1,9 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ipc } from "./ipc";
-import { SYSTEM_ROOT, useStore } from "./store";
+import { fileKey, SYSTEM_ROOT, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowUp, CaretIcon, File, Files, FileText, Folder, FolderOpen, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, RefreshIcon } from "./icons";
+import { ArrowUp, CaretIcon, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Pencil, RefreshIcon, Trash2 } from "./icons";
+import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
+import { ask } from "./ui/Confirm";
+import { copyText } from "./agentActions";
 import { samePath } from "./attention";
 import { isImeComposing } from "./ime";
 import { changeCode, parseRightTab, RIGHT_TAB_KEY, splitPath, type RightTab } from "./rightPanelModel";
@@ -15,8 +18,14 @@ type FileChange = { code: string; path: string };
 
 const POLL_MS = 4000;
 
-/** Bumped to read every open folder of the file tree again (`useTreeTick`); open folders stay open. */
-const TreeTick = createContext(0);
+/**
+ * The file tree's shared state: `tick` is bumped to read every open folder again (`useTreeTick`; open folders stay
+ * open); `naming` is the name being typed: a new file or folder in folder `dir` ("" = the top), or a new name for `rel`.
+ */
+type Naming = { make: "file" | "folder"; dir: string } | { rename: string } | null;
+type TreeState = { base: string; tick: number; bump: () => void; naming: Naming; setNaming: Dispatch<SetStateAction<Naming>> };
+const TreeCtx = createContext<TreeState>({ base: "", tick: 0, bump: () => {}, naming: null, setNaming: () => {} });
+const parentOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
 
 function readTab(): RightTab {
   try {
@@ -52,6 +61,8 @@ export function RightPanel({ visible }: { visible: boolean }) {
   const whole = useBranchChanges(repo?.root ?? null, repo ? base : null, changes.files, onChanges && range === "branch");
   useEffect(() => setRange("work"), [base]);
   const [tick, bump] = useTreeTick(repo ? base : null, wt?.status, visible, tab === "files");
+  const [naming, setNaming] = useState<Naming>(null);
+  useEffect(() => setNaming(null), [base]);
 
   if (activeRoot === SYSTEM_ROOT)
     return (
@@ -82,6 +93,12 @@ export function RightPanel({ visible }: { visible: boolean }) {
         <span className="spacer" />
         {tab === "files" ? (
           <>
+            <button className="icon rp-act" title="새 파일" aria-label="새 파일" onClick={() => setNaming({ make: "file", dir: "" })}>
+              <FilePlus size={14} />
+            </button>
+            <button className="icon rp-act" title="새 폴더" aria-label="새 폴더" onClick={() => setNaming({ make: "folder", dir: "" })}>
+              <FolderPlus size={14} />
+            </button>
             <button className="icon rp-act" title="새로고침" aria-label="파일 새로고침" onClick={bump}>
               <RefreshIcon />
             </button>
@@ -100,10 +117,25 @@ export function RightPanel({ visible }: { visible: boolean }) {
         <span className="ellipsis">{wt ? wt.branch : `${repo.name} · 원본`}</span>
       </div>
       {/* both stay mounted, so the open folders survive a look at the changes */}
-      <div className="rp-body" hidden={tab !== "files"}>
-        <TreeTick.Provider value={tick}>
+      <div
+        className="rp-body"
+        hidden={tab !== "files"}
+        // the empty space under the tree: making things at the top, reading again, folding
+        onContextMenu={(e) => {
+          if ((e.target as Element).closest(".tree-row, input")) return;
+          e.preventDefault();
+          openMenu(pointOf(e), [
+            { label: "새 파일…", icon: <FilePlus size={14} />, onSelect: () => setNaming({ make: "file", dir: "" }) },
+            { label: "새 폴더…", icon: <FolderPlus size={14} />, onSelect: () => setNaming({ make: "folder", dir: "" }) },
+            "sep",
+            { label: "새로고침", onSelect: bump },
+            { label: "모두 접기", onSelect: () => setTreeKey((k) => k + 1) },
+          ]);
+        }}
+      >
+        <TreeCtx.Provider value={{ base, tick, bump, naming, setNaming }}>
           <Tree key={`${base}#${treeKey}`} base={base} rel="" depth={0} />
-        </TreeTick.Provider>
+        </TreeCtx.Provider>
       </div>
       {tab === "changes" && git.state?.mergeBase && (
         <div className="seg chg-range">
@@ -229,7 +261,8 @@ const sameList = (a: Entry[] | null, b: Entry[]) => !!a && a.length === b.length
 function Tree({ base, rel, depth }: { base: string; rel: string; depth: number }) {
   const [items, setItems] = useState<Entry[] | null>(null);
   const [err, setErr] = useState("");
-  const tick = useContext(TreeTick);
+  const { tick, naming } = useContext(TreeCtx);
+  const making = naming && "make" in naming && naming.dir === rel ? naming.make : null;
   useEffect(() => {
     let live = true;
     // read again on every tick: the rows keep their open state (keyed by name), only a changed list re-renders
@@ -247,6 +280,7 @@ function Tree({ base, rel, depth }: { base: string; rel: string; depth: number }
   if (!items) return null;
   return (
     <>
+      {making && <NewEntryRow dir={rel} kind={making} depth={depth} />}
       {items.map((it) => (
         <TreeItem key={it.name} base={base} rel={rel ? `${rel}/${it.name}` : it.name} name={it.name} isDir={it.isDir} depth={depth} />
       ))}
@@ -258,12 +292,46 @@ function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string
   const [open, setOpen] = useState(false);
   const editor = useStore((s) => s.editor);
   const openEditor = useStore((s) => s.openEditor);
+  const tree = useContext(TreeCtx);
+  const renaming = !!tree.naming && "rename" in tree.naming && tree.naming.rename === rel;
+  // a new file or folder being made in this folder: it opens to show the name row
+  const makingHere = !!tree.naming && "make" in tree.naming && tree.naming.dir === rel;
+  useEffect(() => void (makingHere && isDir && setOpen(true)), [makingHere]);
+  // new things go in this folder, or beside this file
+  const dir = isDir ? rel : parentOf(rel);
+  const menu = (at: MenuAt) =>
+    openMenu(at, [
+      { label: "새 파일…", icon: <FilePlus size={14} />, onSelect: () => tree.setNaming({ make: "file", dir }) },
+      { label: "새 폴더…", icon: <FolderPlus size={14} />, onSelect: () => tree.setNaming({ make: "folder", dir }) },
+      "sep",
+      { label: "이름 바꾸기", icon: <Pencil size={14} />, shortcut: "F2", onSelect: () => tree.setNaming({ rename: rel }) },
+      { label: "경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(`${base.replace(/\\/g, "/")}/${rel}`) },
+      { label: "상대 경로 복사", onSelect: () => copyText(rel) },
+      "sep",
+      { label: "휴지통으로 이동", icon: <Trash2 size={14} />, shortcut: "Delete", danger: true, onSelect: () => void trashEntry(base, rel, name, isDir, tree.bump) },
+    ] satisfies MenuItem[]);
   return (
     <>
       <div
         className="tree-row"
         style={{ paddingLeft: 8 + depth * 12 }}
-        draggable
+        tabIndex={-1}
+        draggable={!renaming}
+        onContextMenu={(e) => {
+          // in the rename box: its own (system) edit menu, and the box keeps the focus
+          if ((e.target as Element).closest("input")) return;
+          e.preventDefault();
+          menu(e.clientX || e.clientY ? pointOf(e) : e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (renaming) return;
+          if (e.key === "F2") tree.setNaming({ rename: rel });
+          else if (e.key === "Delete") void trashEntry(base, rel, name, isDir, tree.bump);
+          else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) menu(e.currentTarget);
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         data-selected={(!isDir && editor?.base === base && editor.rel === rel) || undefined}
         title={rel}
         // while a file is dragged, the places that take it light up (styles.css: data-dragging)
@@ -295,11 +363,172 @@ function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string
       >
         <span className="tree-caret caret" data-open={open || undefined}>{isDir && <CaretIcon size={12} />}</span>
         <TreeIcon kind={!isDir ? "file" : open ? "open" : "folder"} />
-        <span className={isDir ? "tree-dir" : ""}>{name}</span>
+        {renaming ? <RenameBox rel={rel} name={name} isDir={isDir} /> : <span className={isDir ? "tree-dir" : ""}>{name}</span>}
       </div>
       {isDir && open && <Tree base={base} rel={rel} depth={depth + 1} />}
     </>
   );
+}
+
+/**
+ * The name being typed in the tree: Enter makes or renames (an error keeps the box, said in a toast), Esc or leaving
+ * an empty box cancels, leaving a typed one keeps it. Korean is never cut mid-syllable (`isImeComposing`).
+ */
+function NameBox({ initial, select, onDone }: { initial: string; select?: [number, number]; onDone: (name: string | null) => Promise<boolean> }) {
+  const [text, setText] = useState(initial);
+  const busy = useRef(false);
+  // the name that was just refused: leaving the box with it cancels instead of asking again
+  const refused = useRef<string | null>(null);
+  const finish = async (name: string | null) => {
+    if (busy.current) return;
+    busy.current = true;
+    const ok = await onDone(name);
+    busy.current = false;
+    if (!ok) {
+      refused.current = name;
+      input.current?.focus();
+    }
+  };
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    if (select) el.setSelectionRange(select[0], select[1]);
+  }, []);
+  return (
+    <input
+      ref={input}
+      className="tree-name-input nokey"
+      value={text}
+      spellCheck={false}
+      aria-label="이름"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") void finish(null);
+        else if (e.key === "Enter" && !isImeComposing(e)) {
+          e.preventDefault();
+          void finish(text.trim() ? text : null);
+        }
+      }}
+      onBlur={() => void finish(text.trim() && text.trim() !== initial && text !== refused.current ? text : null)}
+    />
+  );
+}
+
+/** A row at the top of folder `dir` for the name of a new file or folder (from the menu or the head's buttons). */
+function NewEntryRow({ dir, kind, depth }: { dir: string; kind: "file" | "folder"; depth: number }) {
+  const tree = useContext(TreeCtx);
+  // this row's request: once answered it closes only itself (another box opened meanwhile stays)
+  const mine = tree.naming;
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
+  const done = async (name: string | null) => {
+    if (name === null) {
+      tree.setNaming((cur) => (cur === mine ? null : cur));
+      return true;
+    }
+    try {
+      const rel = await ipc.createEntry(tree.base, dir, name, kind === "folder");
+      tree.bump();
+      // a new file opens to be written, unless the panel has moved on (another agent, the box gone) meanwhile
+      if (kind === "file" && alive.current) useStore.getState().openEditor({ base: tree.base, rel, diff: false }, true);
+      tree.setNaming((cur) => (cur === mine ? null : cur));
+      return true;
+    } catch (e) {
+      useStore.getState().setError(String(e));
+      return false;
+    }
+  };
+  return (
+    <div className="tree-row" data-naming style={{ paddingLeft: 8 + depth * 12 }}>
+      <span className="tree-caret caret" />
+      <TreeIcon kind={kind === "file" ? "file" : "folder"} />
+      <NameBox initial="" onDone={done} />
+    </div>
+  );
+}
+
+/** The new name for `rel`, in place of its name (the part before the extension selected, as in VS Code). */
+function RenameBox({ rel, name, isDir }: { rel: string; name: string; isDir: boolean }) {
+  const tree = useContext(TreeCtx);
+  const dot = name.lastIndexOf(".");
+  const select: [number, number] = [0, !isDir && dot > 0 ? dot : name.length];
+  const mine = tree.naming;
+  const close = () => tree.setNaming((cur) => (cur === mine ? null : cur));
+  const done = async (next: string | null) => {
+    if (next === null || next.trim() === name) {
+      close();
+      return true;
+    }
+    const s = useStore.getState();
+    // unsaved edits under it (in any window, or in a project's remembered tabs) would be left behind by the new path
+    const unsaved = await unsavedUnder(tree.base, rel);
+    if (unsaved.length) {
+      s.setError("저장하지 않은 파일이 있어서 이름을 바꾸지 않았어요. 저장하거나 닫은 뒤 다시 하세요");
+      close();
+      return true;
+    }
+    try {
+      const to = await ipc.renameEntry(tree.base, rel, next);
+      s.renameFiles(tree.base, rel, to);
+      close();
+      tree.bump();
+      return true;
+    } catch (e) {
+      s.setError(String(e));
+      return false;
+    }
+  };
+  return <NameBox initial={name} select={select} onDone={done} />;
+}
+
+/**
+ * The files under `rel` in `base` with unsaved edits, wherever their tabs are: this window's (`dirtyFiles`), and the
+ * drafts the backend keeps for tabs in other windows and in projects' remembered tabs (`ws_draft_get`).
+ */
+async function unsavedUnder(base: string, rel: string): Promise<string[]> {
+  const s = useStore.getState();
+  const keys = new Set(s.dirtyFiles.filter((k) => underRel(k, base, rel)));
+  const tabs = [...Object.values(s.ws.groups), ...Object.values(s.ws.parked)].flatMap((g) => g.tabs);
+  const elsewhere = [...new Set(tabs.flatMap((t) => (t.kind === "file" ? [fileKey(t.base, t.rel)] : [])))].filter((k) => !keys.has(k) && underRel(k, base, rel));
+  const drafts = await Promise.all(elsewhere.map((k) => ipc.wsDraftGet(k).then((d) => (d != null ? k : null), () => null)));
+  for (const k of drafts) if (k) keys.add(k);
+  return [...keys].map((k) => k.slice(k.indexOf("|") + 1));
+}
+
+/** Whether file key `k` (store `fileKey`: "base|rel") is `rel` in `base` or a file under it. */
+const underRel = (k: string, base: string, rel: string) => {
+  const [b, r] = [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)];
+  return samePath(b, base) && (r === rel || r.startsWith(`${rel}/`));
+};
+
+/**
+ * 휴지통으로 이동: asked first (danger: 취소 has the focus), listing unsaved edits that would go with it; then the
+ * OS trash, the tabs of what went are closed and the tree read again.
+ */
+async function trashEntry(base: string, rel: string, name: string, isDir: boolean, bump: () => void) {
+  const s = useStore.getState();
+  const unsaved = await unsavedUnder(base, rel);
+  const body = isDir ? "안의 파일도 함께 옮겨요. 휴지통에서 되돌릴 수 있어요" : "휴지통에서 되돌릴 수 있어요";
+  const ok = await ask({
+    title: `'${name}'을(를) 휴지통으로 옮길까요?`,
+    body: unsaved.length ? `${body}. 저장하지 않은 편집 ${unsaved.length}개는 사라져요` : body,
+    list: unsaved.length ? unsaved : undefined,
+    confirm: "휴지통으로 이동",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await ipc.trashEntry(base, rel);
+    s.forgetFiles(base, rel);
+    bump();
+  } catch (e) {
+    s.setError(String(e));
+  }
 }
 
 // the file tree's 14px Lucide icons, like the panel head and the source line
@@ -390,7 +619,8 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
       useStore.getState().select(path, true);
       return mode === "pr" ? "PR 카드를 올렸어요" : "병합 카드를 올렸어요";
     });
-  const canPush = !!state.branch && !!state.remote && (state.ahead > 0 || !state.upstream) && state.behind === 0;
+  // something to send (a branch never pushed counts what the base lacks: an empty one isn't worth a remote branch)
+  const canPush = !!state.branch && !!state.remote && state.ahead > 0 && state.behind === 0;
   const canFinish = worker && state.toBase > 0;
   if (!state.dirty && !canPush && !canFinish && !said && !state.busy && !state.behind) return null;
   const blocked = !!state.busy || !!busy;

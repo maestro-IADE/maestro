@@ -84,6 +84,12 @@ export const ipc = {
   writeTextFile: (base: string, rel: string, text: string, expected: number, force = false) => invoke<number>("write_text_file", { base, rel, text, expected, force }),
   fileMtime: (base: string, rel: string) => invoke<number>("file_mtime", { base, rel }),
   fileAtHead: (base: string, rel: string) => invoke<string>("file_at_head", { base, rel }),
+  /** the file tree's 새 파일 / 새 폴더: `name` in folder `dir` of `base` ("" = `base`); its path relative to `base` */
+  createEntry: (base: string, dir: string, name: string, isDir: boolean) => invoke<string>("create_entry", { base, dir, name, isDir }),
+  /** the file tree's 이름 바꾸기, in the same folder; the new path relative to `base` */
+  renameEntry: (base: string, rel: string, name: string) => invoke<string>("rename_entry", { base, rel, name }),
+  /** the file tree's 휴지통으로 이동 (the OS trash, never for good) */
+  trashEntry: (base: string, rel: string) => invoke<void>("trash_entry", { base, rel }),
   /** the file at commit `rev` ("" when it isn't there) */
   fileAtRev: (base: string, rev: string, rel: string) => invoke<string>("file_at_rev", { base, rev, rel }),
   /** the projects on screen in this window, and after how many minutes away the others' idle agents stop (0 = never) */
@@ -129,6 +135,10 @@ export const ipc = {
   agentModels: (id: string) => invoke<ModelChoice[]>("agent_models", { id }),
   launchPreview: (id: string, permissionMode: string, model: string) => invoke<string>("launch_preview", { id, permissionMode, model }),
   setupStart: (id: string) => invoke<string>("setup_start", { id }),
+  /** a terminal tab's shell in `cwd` (started, or the one running); its pty key (`term:<id>`) */
+  termStart: (id: string, cwd: string) => invoke<string>("term_start", { id, cwd }),
+  /** a terminal tab is gone: its shell stops */
+  termStop: (id: string) => invoke<void>("term_stop", { id }),
   setupStop: (id: string) => invoke<void>("setup_stop", { id }),
   listApprovals: () => invoke<Approval[]>("list_approvals"),
   listTuiWaits: () => invoke<TuiWait[]>("list_tui_waits"),

@@ -164,6 +164,11 @@ updated: 2026-11-25
 |---|---|---|---|---|
 | `list_dir` | `listDir` | `path` | `{ name, isDir }[]` | 폴더 목록(`.git` 제외, 폴더 먼저, 이름순) |
 | `git_status` | `gitStatus` | `worktreePath` | `{ code, path }[]` | 변경된 파일 목록 |
+| `create_entry` | `createEntry` | `base`, `dir`, `name`, `isDir` | `string` | 파일 트리의 새 파일·새 폴더(이름 하나, 폴더 밖·`.git` 거절), 만든 것의 상대 경로 → [오른쪽 패널](../features/editor/file-explorer.md) |
+| `rename_entry` | `renameEntry` | `base`, `rel`, `name` | `string` | 같은 폴더 안 이름 바꾸기(같은 이름이 있으면 거절, 대소문자만은 됨), 새 상대 경로 |
+| `trash_entry` | `trashEntry` | `base`, `rel` | `void` | 운영체제 휴지통으로(영구 삭제 안 함; 링크는 링크만) |
+| `term_start` | `termStart` | `id`, `cwd` | `string` | 터미널 탭의 셸(이미 돌면 그것), PTY 키 `term:<id>` → [터미널 탭](../features/ui/terminal-tab.md) |
+| `term_stop` | `termStop` | `id` | `void` | 그 셸을 끝냄 |
 | `git_state` | `gitState` | `projectRoot`, `path` | `GitState` | 브랜치·upstream·원격·ahead/behind·커밋 안 한 파일 수·기준 브랜치·merge-base·기준에 없는 커밋 수·진행 중 git 작업 → [커밋·푸시](../features/worktrees/commit-push.md) |
 | `branch_changes` | `branchChanges` | `projectRoot`, `path` | `{ mergeBase, files }` | merge-base와 지금 폴더 사이의 파일(커밋 + 커밋 안 한 것 + 새 파일 `?`). 기준 위면 `mergeBase: null` |
 | `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 쓰기는 가드가 막아요 |
