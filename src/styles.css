@@ -1158,9 +1158,9 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the message box (AgentNode.tsx Composer): one rounded box. The attached files on top, the message (grows with its
    lines up to a cap), then the tool row: + (no ring) on the left, and on the right the model and the permission mode
    as quiet chips, stop while it works and send */
-/* the chat box: a field like the others (sunk, 10px corners for its size), square buttons; only the send button keeps
-   its own look, the accent circle with an arrow */
-.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-bg); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
+/* the chat box keeps a look of its own: 16px corners and its lighter ground (below the reading column rules); its
+   buttons follow the controls (square), except send, the accent circle with an arrow */
+.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: 16px; background: var(--mae-bg); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
 .composer-box:focus-within { border-color: var(--mae-focus); }
 .composer-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composer-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
