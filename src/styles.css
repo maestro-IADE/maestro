@@ -98,6 +98,8 @@
   --h-control-lg: 28px;  /* the same in dialogs */
   --mae-r-input: 4px;    /* their corners (a segmented control's inner part 3px) */
   --mae-field: color-mix(in srgb, var(--mae-bg) 70%, transparent);
+  /* the chat's message box: sunk less than a field (a big box the eye rests on) */
+  --mae-field-soft: color-mix(in srgb, var(--mae-bg) 40%, transparent);
   --mae-btn: color-mix(in srgb, var(--mae-text) 6%, transparent);
   --mae-btn-hover: color-mix(in srgb, var(--mae-text) 11%, transparent);
   /* a chosen part (a segmented control's): a raised grey */
@@ -809,6 +811,8 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 /* commit, push and hand-in under the changes */
 .git-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--mae-border); }
 .git-commit { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* the message and the commit a step taller than a panel's controls (28: something to write in, then the action) */
+.git-commit > :is(input, button) { height: var(--h-control-lg); }
 .git-commit > button { justify-content: center; }
 .git-acts { display: flex; flex-wrap: wrap; gap: 2px; }
 .git-acts > button { display: inline-flex; align-items: center; gap: 4px; }
@@ -1155,7 +1159,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
    as quiet chips, stop while it works and send */
 /* the chat box: a field like the others (sunk, 10px corners for its size), square buttons; only the send button keeps
    its own look, the accent circle with an arrow */
-.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-field); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
+.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-field-soft); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
 .composer-box:focus-within { border-color: var(--mae-focus); }
 .composer-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composer-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
