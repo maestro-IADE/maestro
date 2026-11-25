@@ -4,7 +4,7 @@ import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
 import { AgentLogo, BranchSelect, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
 import { copyText } from "./agentActions";
-import { Copy, Settings2 } from "./icons";
+import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
 import { agentPatch, type AgentFields } from "./agentForm";
 import type { Branch } from "./types";
@@ -154,6 +154,9 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         <h3 className="modal-title">
           <Settings2 size={16} />
           <span className="ellipsis">{title}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" disabled={!!busy} onClick={onClose}>
+            <X size={14} />
+          </button>
         </h3>
         {!maestro && (
           <label className="field">
@@ -243,7 +246,6 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           )}
           {phase.kind === "saved" ? (
             <>
-              <button type="button" autoFocus={!restartable} disabled={!!busy} onClick={onClose}>닫기</button>
               {restartable && (
                 <button type="button" className="primary" autoFocus disabled={!!busy} onClick={() => void restartNow()}>
                   {busy === "restart" ? "다시 시작하는 중…" : "지금 다시 시작"}
@@ -252,7 +254,6 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
             </>
           ) : (
             <>
-              <button type="button" disabled={!!busy || done} onClick={onClose}>취소</button>
               <button type="button" className={primary === "save" ? "primary" : undefined} disabled={!!busy || done || !changed} onClick={() => void save(false)}>
                 {busy === "save" ? "저장하는 중…" : "저장"}
                 {primary === "save" && <kbd className="keycap">Ctrl ↵</kbd>}

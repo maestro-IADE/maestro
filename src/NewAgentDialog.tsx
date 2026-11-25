@@ -4,7 +4,7 @@ import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
-import { ChevronDown, GitBranch, Plus } from "./icons";
+import { ChevronDown, GitBranch, Plus, X } from "./icons";
 import { AGENTS, AgentLogo, BranchSelect, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
 import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
@@ -163,6 +163,9 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         <h3 className="modal-title">
           <Plus size={16} />
           <span className="ellipsis">{title}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" disabled={busy} onClick={onClose}>
+            <X size={14} />
+          </button>
         </h3>
         {maestro && (
           <p className="dialog-lead">
@@ -316,8 +319,6 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         )}
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}
         <div className="dialog-foot">
-          <span className="spacer" />
-          <button type="button" disabled={busy} onClick={onClose}>취소</button>
           <button type="submit" className="primary" disabled={existingMaestro ? false : !canMake}>
             {existingMaestro ? "Lead 열기" : busy ? "만드는 중…" : "만들고 열기"}
             {!busy && <kbd className="keycap">Ctrl ↵</kbd>}

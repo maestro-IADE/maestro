@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { homeDir } from "@tauri-apps/api/path";
 import { ipc } from "../ipc";
 import { isImeComposing } from "../ime";
-import { ChevronDown, FolderPlus, Link } from "../icons";
+import { ChevronDown, FolderPlus, Link, X } from "../icons";
 import { defaultParent, expandHome, folderNameOk, joinPath, repoNameFromUrl, shortPath } from "../projectForm";
 import { useBodyKeys } from "./useBodyKeys";
 
@@ -154,6 +154,9 @@ function ProjectForm({ kind, onDone }: { kind: ProjectFormKind; onDone: (dir: st
         <h3 className="modal-title">
           {clone ? <Link size={16} /> : <FolderPlus size={16} />}
           <span className="ellipsis">{title}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" disabled={busy} onClick={() => onDone(null)}>
+            <X size={14} />
+          </button>
         </h3>
         {clone ? (
           <label className="field">
@@ -210,8 +213,6 @@ function ProjectForm({ kind, onDone }: { kind: ProjectFormKind; onDone: (dir: st
         </div>
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}
         <div className="dialog-foot">
-          <span className="spacer" />
-          <button type="button" disabled={busy} onClick={() => onDone(null)}>취소</button>
           <button type="submit" className="primary" disabled={!can}>
             {clone ? (busy ? "클론하는 중…" : "클론") : busy ? "만드는 중…" : "만들기"}
             {!busy && <kbd className="keycap">Ctrl ↵</kbd>}

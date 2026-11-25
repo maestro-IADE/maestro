@@ -654,6 +654,7 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
         <div className="git-acts">
           {state.branch && state.remote && (
             <button
+              className="ghost"
               disabled={blocked || !canPush}
               title={state.behind > 0 ? `${state.upstream}에 여기 없는 커밋이 ${state.behind}개 있어요` : `${state.remote}/${state.branch}`}
               onClick={() => void push()}
@@ -663,7 +664,7 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
             </button>
           )}
           {canFinish && (
-            <button disabled={blocked || state.dirty > 0} title={state.dirty > 0 ? "먼저 커밋하세요" : `${state.base}에 커밋 ${state.toBase}개`} onClick={() => void finish()}>
+            <button className="ghost" disabled={blocked || state.dirty > 0} title={state.dirty > 0 ? "먼저 커밋하세요" : `${state.base}에 커밋 ${state.toBase}개`} onClick={() => void finish()}>
               {mode === "pr" ? <GitPullRequest size={14} /> : <GitMerge size={14} />}
               {mode === "pr" ? "PR 만들기" : "병합"}
             </button>
