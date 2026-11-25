@@ -1156,12 +1156,13 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the message box (AgentNode.tsx Composer): one rounded box. The attached files on top, the message (grows with its
    lines up to a cap), then the tool row: + (no ring) on the left, and on the right the model and the permission mode
    as quiet chips, stop while it works and send */
-/* the chat box keeps a look of its own (not the controls' rules): 16px corners, round buttons, the accent circle to send */
-.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: 16px; background: var(--mae-bg); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
-.composer-box:focus-within { border-color: color-mix(in srgb, var(--mae-text) 32%, transparent); }
+/* the chat box: a field like the others (sunk, 10px corners for its size), square buttons; only the send button keeps
+   its own look, the accent circle with an arrow */
+.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-field); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
+.composer-box:focus-within { border-color: var(--mae-focus); }
 .composer-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composer-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.composer-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-width: 0; max-width: 200px; padding: 0 6px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--mae-text-2); font-size: 12px; line-height: 1; white-space: nowrap; }
+.composer-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-width: 0; max-width: 200px; padding: 0 6px 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; color: var(--mae-text-2); font-size: 12px; line-height: 1; white-space: nowrap; }
 .composer-chip:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
 .composer-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .composer-chip > :not(.composer-chip-label) { flex: none; }
@@ -1179,10 +1180,10 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .composer-box textarea { flex: none; width: 100%; box-sizing: border-box; min-width: 0; field-sizing: content; min-height: 24px; max-height: 160px; padding: 0 6px; border: 0; border-radius: 0; background: none; line-height: 1.5; resize: none; overflow-y: auto; }
 .composer-box textarea:focus { border: 0; }
 .composer .chips { padding: 2px 4px; }
-.composer-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-line-strong); background: none; color: var(--mae-text-2); }
-.composer-btn:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
+.composer-btn { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: var(--mae-r-item); border: 1px solid var(--mae-line-strong); background: none; color: var(--mae-text-2); }
+.composer-btn:hover:not(:disabled) { background: var(--mae-btn-hover); color: var(--mae-text); }
 .composer-btn.plain { border-color: transparent; color: var(--mae-muted); }
-.composer-btn.send { border-color: transparent; background: var(--mae-accent); color: var(--mae-on-accent); }
+.composer-btn.send { width: 30px; height: 30px; border-radius: 50%; border-color: transparent; background: var(--mae-accent); color: var(--mae-on-accent); }
 .composer-btn.send:hover:not(:disabled) { background: var(--mae-accent); color: var(--mae-on-accent); filter: brightness(1.1); }
 .composer-btn.send:disabled { background: var(--mae-selected); color: var(--mae-muted); }
 .composer-btn.send[aria-busy] { opacity: .6; }
