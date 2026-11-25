@@ -138,9 +138,11 @@ export function RightPanel({ visible }: { visible: boolean }) {
         </TreeCtx.Provider>
       </div>
       {tab === "changes" && git.state?.mergeBase && (
-        <div className="seg chg-range">
-          <button data-on={range === "work" || undefined} onClick={() => setRange("work")}>작업 중</button>
-          <button data-on={range === "branch" || undefined} onClick={() => setRange("branch")}>브랜치 전체</button>
+        <div className="chg-range">
+          <div className="seg">
+            <button data-on={range === "work" || undefined} onClick={() => setRange("work")}>작업 중</button>
+            <button data-on={range === "branch" || undefined} onClick={() => setRange("branch")}>브랜치 전체</button>
+          </div>
         </div>
       )}
       <div className="rp-body" hidden={tab !== "changes"}>

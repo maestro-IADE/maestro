@@ -798,8 +798,9 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .tree-name-input { flex: 1; min-width: 0; height: 20px; padding: 0 6px; font-size: var(--fs-body); border-radius: var(--mae-r-badge); }
 .changes { display: flex; flex-direction: column; min-height: 100%; }
 .changes-err { padding: 4px 12px; }
-/* 작업 중 | 브랜치 전체, under the source line */
-.seg.chg-range { flex: none; align-self: flex-start; margin: 0 12px 4px; }
+/* 작업 중 | 브랜치 전체, under the source line: in a row of its own (every child of the panel is as wide as the
+   panel, `.rightpanel > *`), the switch only as wide as its two parts */
+.chg-range { flex: none; padding: 0 12px 4px; }
 /* commit, push and hand-in under the changes */
 .git-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--mae-border); }
 .git-commit { display: flex; gap: 6px; min-width: 0; }
