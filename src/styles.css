@@ -98,8 +98,6 @@
   --h-control-lg: 28px;  /* the same in dialogs */
   --mae-r-input: 4px;    /* their corners (a segmented control's inner part 3px) */
   --mae-field: color-mix(in srgb, var(--mae-bg) 70%, transparent);
-  /* the chat's message box: sunk less than a field (a big box the eye rests on) */
-  --mae-field-soft: color-mix(in srgb, var(--mae-bg) 40%, transparent);
   --mae-btn: color-mix(in srgb, var(--mae-text) 6%, transparent);
   --mae-btn-hover: color-mix(in srgb, var(--mae-text) 11%, transparent);
   /* a chosen part (a segmented control's): a raised grey */
@@ -1012,8 +1010,11 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .agent-full .composer-box textarea { font-size: var(--chat-fs, 14px); min-height: 48px; max-height: 40vh; }
 .agent-full .composer-box { padding: 12px 10px 10px; }
 .composer textarea { font-family: var(--chat-font, inherit); }
-/* the message box is a field like any other (.composer-box: sunk a step toward --mae-bg over whatever it sits on, the
-   chat's ground or the canvas block); until 2026-11-25 it was a step lighter than its ground instead */
+/* the message box on the chat's ground: a step toward the text colour (lighter on dark themes, a faint well on light
+   ones), not sunk like the other fields (tried 2026-11-25, the user kept this). Full screen it sits on --mae-chat, on
+   the canvas's chat box on the block colour */
+.agent-full .composer-box { background: color-mix(in srgb, var(--mae-chat) 93%, var(--mae-text)); }
+.agent-bar .composer-box { background: color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)); }
 .agent-full .slash-menu { left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
 
 /* chat view while the agent's TUI starts */
@@ -1159,7 +1160,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
    as quiet chips, stop while it works and send */
 /* the chat box: a field like the others (sunk, 10px corners for its size), square buttons; only the send button keeps
    its own look, the accent circle with an arrow */
-.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-field-soft); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
+.composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-bg); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
 .composer-box:focus-within { border-color: var(--mae-focus); }
 .composer-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composer-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
@@ -1185,6 +1186,8 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .composer-btn:hover:not(:disabled) { background: var(--mae-btn-hover); color: var(--mae-text); }
 .composer-btn.plain { border-color: transparent; color: var(--mae-muted); }
 .composer-btn.send { width: 30px; height: 30px; border-radius: 50%; border-color: transparent; background: var(--mae-accent); color: var(--mae-on-accent); }
+/* a little air before send in the chat's row (8px from the ring or stop beside it, not the row's 4px) */
+.composer-row > .composer-btn.send { margin-left: 4px; }
 .composer-btn.send:hover:not(:disabled) { background: var(--mae-accent); color: var(--mae-on-accent); filter: brightness(1.1); }
 .composer-btn.send:disabled { background: var(--mae-selected); color: var(--mae-muted); }
 .composer-btn.send[aria-busy] { opacity: .6; }
