@@ -111,8 +111,8 @@ export const CHAT_LEADINGS = {
 /** the full screen's reading column */
 export const CHAT_WIDTHS = {
   narrow: { label: "좁게", px: 680 },
-  normal: { label: "보통", px: 820 },
-  wide: { label: "넓게", px: 1040 },
+  normal: { label: "보통", px: 760 },
+  wide: { label: "넓게", px: 920 },
 } as const;
 /** how wide your own message's bubble may grow, of the column */
 export const BUBBLE_WIDTHS = {

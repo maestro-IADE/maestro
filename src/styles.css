@@ -1004,7 +1004,7 @@ header.agent-head button.head-stop { display: inline-flex; align-items: center; 
 header.agent-head button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; }
 header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the reading column: --chat-width (설정 → 채팅) */
-.agent-full .messages, .agent-full .composer, .agent-full .approvals { padding-left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); padding-right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
+.agent-full .messages, .agent-full .composer, .agent-full .approvals { padding-left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); padding-right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
 .agent-full .messages { padding-top: 20px; padding-bottom: 64px; gap: 16px; font-size: var(--chat-fs, 14px); }
 .agent-full .composer { border-top: 0; padding-bottom: 16px; background: none; }
 .agent-full .composer-box textarea { font-size: var(--chat-fs, 14px); min-height: 48px; max-height: 40vh; }
@@ -1015,7 +1015,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
    the canvas's chat box on the block colour */
 .agent-full .composer-box { background: color-mix(in srgb, var(--mae-chat) 93%, var(--mae-text)); }
 .agent-bar .composer-box { background: color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)); }
-.agent-full .slash-menu { left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
+.agent-full .slash-menu { left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
 
 /* chat view while the agent's TUI starts */
 .boot { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; cursor: auto; animation: fade-in var(--mae-dur) var(--mae-ease); }
@@ -1066,7 +1066,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .tui-wait-band .approval-badge { flex: none; }
 .tui-wait-text { flex: 1; min-width: 0; }
 .tui-wait-band button { flex: none; }
-.agent-full .tui-wait-band { margin-left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); margin-right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
+.agent-full .tui-wait-band { margin-left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); margin-right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
 /* a conductor's merge request (MergeCard): same box as a tool approval, accent instead of warn */
 .merge-card { border-color: var(--mae-line-strong); background: var(--mae-panel); }
 .merge-card .approval-badge { color: var(--mae-text); }
