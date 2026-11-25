@@ -1008,11 +1008,8 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .agent-full .composer-box textarea { font-size: var(--chat-fs, 14px); min-height: 48px; max-height: 40vh; }
 .agent-full .composer-box { padding: 12px 10px 10px; }
 .composer textarea { font-family: var(--chat-font, inherit); }
-/* the message box on the chat's ground: a step toward the text colour (lighter on dark themes, a faint well on light
-   ones), not the darkest backdrop every other field uses. Full screen it sits on --mae-chat, on the canvas's chat box
-   on the block colour */
-.agent-full .composer-box { background: color-mix(in srgb, var(--mae-chat) 93%, var(--mae-text)); }
-.agent-bar .composer-box { background: color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)); }
+/* the message box is a field like any other (.composer-box: sunk a step toward --mae-bg over whatever it sits on, the
+   chat's ground or the canvas block); until 2026-11-25 it was a step lighter than its ground instead */
 .agent-full .slash-menu { left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
 
 /* chat view while the agent's TUI starts */
