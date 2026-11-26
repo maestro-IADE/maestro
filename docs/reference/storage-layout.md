@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src-tauri/src/main.rs, src-tauri/src/durable.rs, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/control.rs, src-tauri/src/approval.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/commands.rs, src/Canvas.tsx, src-tauri/src/claude.rs, src-tauri/src/transcript.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/acp_runtime.rs]
 related: [reference/tauri-commands.md, reference/settings-keys.md, architecture/overview.md, features/ui/add-project.md, features/agents/chat-runtime.md]
-updated: 2026-11-25
+updated: 2026-11-27
 ---
 
 # 디스크 저장 위치
@@ -55,7 +55,7 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
 | `…/agents/<워크트리 폴더>.json` | 에이전트 meta(`AgentMeta`, `version` 키 포함) | agent.rs `Files::new`, `write_meta()` (`durable::write_json`) |
 | `…/agents/maestro.json` | Lead(프로젝트 폴더 자체에서 도는 에이전트)의 meta | main.rs `files()` |
 | `…/agents/ext-<경로 id>.json` | Maestro 밖에서 만든 워크트리에 붙인 에이전트의 meta. `<경로 id>`는 소문자·`/`로 맞춘 경로의 FNV-1a 8자리 | main.rs `files()`, worktree.rs `path_id()` |
-| `…/agents/<이름>.settings.json` | Claude의 `--settings` 파일: `Bash(maestro:*)` 허용 + 명령 가드(`permissions.deny`와 `PreToolUse` 훅: `/pretool/…`, 실패하면 `exit 2`로 막음) + `PermissionRequest` 훅(로컬 서버 `/permission/…`로 curl) + 신호용 `Stop`·`SessionStart` 훅(`/hook/…`, `\|\| exit 0`, timeout 10초). 포트가 실행마다 바뀌어서 시작할 때마다 다시 써요 | approval.rs `write_settings()` (`ClaudeAgent::launch`, 카탈로그 `features.approval_hook`이 켜진 에이전트만) |
+| `…/agents/<이름>.settings.json` | Claude의 `--settings` 파일: `Bash(maestro:*)` 허용 + `PermissionRequest` 훅(로컬 서버 `/permission/…`로 curl) + 신호용 `Stop`·`SessionStart` 훅(`/hook/…`, `\|\| exit 0`, timeout 10초). `PreToolUse` 훅과 `permissions.deny`는 없어요(2026-11-27에 명령 가드와 함께 없앴어요). 포트가 실행마다 바뀌어서 시작할 때마다 다시 써요 | approval.rs `write_settings()` (`ClaudeAgent::launch`, 카탈로그 `features.approval_hook`이 켜진 에이전트만) |
 | `…/agents/<이름>.brief.md` | Claude의 `--append-system-prompt-file` 내용: `maestro` CLI 안내, Lead 역할·기준 브랜치, 워크트리 준비(준비 명령이 도는 동안, 복사하지 못한 파일), 페르소나, 참조 문서 목록. 시작할 때마다 다시 써요 | agent.rs `system_brief()` (`Agent::spawn`, Claude) |
 | `…/agents/<이름>.notes.json` | 이 에이전트가 꺼져 있거나 신뢰 확인 중이라 못 받은 워커 완료 메모와 병합 결과 메모(`[키, 메모]` 쌍의 JSON 배열, 오래된 순, 키마다 마지막 하나. 키는 워커 이름, `merge:<워커 경로>`, PR 모드의 `pr:<워커 경로>`, 병합 방식 변경의 `mode`, 워크트리 준비 명령 결과의 `setup:<워크트리 경로>`(그 워크트리 자신의 파일), 그리고 `maestro worktree create --prompt`가 보내지 못한 첫 지시의 `prompt:<만든 에이전트 경로>`. 첫 지시는 메모가 아니라 지시 글 그대로 새 워커 자신의 파일에 있어요. 상위의 `maestro stop` 멈춤 메모는 여기 두지 않아요: `.stop.json`). 다음에 시작되거나 준비되면(신뢰 확인 뒤, 늦게 뜬 시작·로그인 뒤, `agent_ready`, `maestro send` 앞) 붙여 넣고 지워요. 프로젝트에 Lead가 없을 때(폐기한 뒤) 지휘자에게 가는 PR 메모는 여기 쓰지 않고 버려요. meta와 따로 둔 이유는 meta를 통째로 다시 쓰는 곳이 많아서예요 | control.rs `pass_notes()` (`worker_done`, `Agent::deliver_kept_notes`) |
 | `…/agents/<이름>.stop.json` | 상위가 `maestro stop`으로 멈춘 이 에이전트에게 줄 멈춤 메모(`[키, 메모]` 쌍의 JSON 배열, 키는 `stop:<상위 경로>`, 상위마다 마지막 하나). 그 상위의 다음 `maestro send`만 꺼내서 지시 앞에 붙여 한 메시지로 보내고 지워요. `.notes.json`과 따로 둔 이유는 그 대기열을 시작·보기 열기·다시 시작·완료 메모가 스스로 비우는데, 멈춤 메모만 가면 지시 없는 턴이 돌아서예요 | control.rs `keep_stop_note()` (`stop`), `take_stop_note()` (`send`) |

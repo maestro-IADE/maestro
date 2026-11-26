@@ -1073,16 +1073,6 @@ pub fn show_at(root: &str, rev: &str, rel: &str) -> Result<String, String> {
     git_raw(Path::new(root), &["show", &format!("{rev}:{rel}")])
 }
 
-/// `git config --get alias.<name>` (the guard follows aliases).
-pub(crate) fn alias(dir: &str, name: &str) -> Option<String> {
-    git(Path::new(dir), &["config", "--get", &format!("alias.{name}")]).ok().filter(|a| !a.trim().is_empty())
-}
-
-/// Whether `arg` names a commit in `dir`'s repo.
-pub(crate) fn is_rev(dir: &str, arg: &str) -> bool {
-    !arg.starts_with('-') && git(Path::new(dir), &["rev-parse", "--verify", "--quiet", &format!("{arg}^{{commit}}")]).is_ok()
-}
-
 // ---------- the user's own commit and push, and the branch-wide diff (the 변경 panel's buttons) ----------
 
 /// Where a folder's branch stands, for the 변경 panel: what a commit and a push would do.

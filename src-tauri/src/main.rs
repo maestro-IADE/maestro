@@ -18,7 +18,6 @@ mod events;
 mod exec;
 mod fileops;
 mod github;
-mod guard;
 mod helper;
 mod library;
 mod memory;
@@ -2054,12 +2053,10 @@ async fn file_at_rev(base: String, rev: String, rel: String) -> Result<String, S
     Ok(worktree::show_rev(&base, &rev, &rel).unwrap_or_default())
 }
 
-/// Commits everything the agent hasn't (the user's button). The agent's own git writes wait meanwhile (the guard).
+/// Commits everything the agent hasn't (the user's button).
 #[tauri::command]
 async fn git_commit(app: AppHandle, project_root: String, path: String, message: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let merges = app.state::<merge::Merges>();
-        let _lock = merges.commit_lock(&path, &project_root);
         let sha = worktree::commit_changes(&path, &message)?;
         let _ = app.emit("maestro://worktrees", &project_root);
         Ok(sha)

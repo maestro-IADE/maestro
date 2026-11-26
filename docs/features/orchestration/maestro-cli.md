@@ -27,7 +27,7 @@ related:
   - reference/storage-layout.md
   - architecture/runtime-events.md
   - features/canvas/canvas-reading.md
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # maestro CLI (에이전트가 Maestro를 조작하는 명령)
@@ -110,7 +110,7 @@ updated: 2026-11-26
     - `keep_stop_note`는 멈춤 메모를 보관 메모 대기열(`.notes.json`)이 아닌 따로 된 파일(`Files::stops()` = `<meta>.stop.json`, `[키, 메모]` 쌍, `NOTES` 잠금 아래 `util::atomic_write`)에 보관만 해요. 지금 붙여 넣으면 멈춘 직후 새 턴이 시작되기 때문이에요. 키는 `stop:<호출자 경로 소문자>`(`stop_key`)라서 같은 호출자가 다시 멈추면 앞의 메모를 바꿔요. 이 파일은 `send`만 읽어요(`take_stop_note`): 시작, 보기 열기(`agent_ready`), 다시 시작, 신뢰 확인, 워커 완료 메모처럼 `.notes.json`을 비우는 때는 멈춤 메모를 붙이지 않아요. 메모 글(`stop_note`)은 늘 지시와 함께 가서 "아래 '…'의 지시를 따르세요"로 끝나요. 테스트: `a_stop_note_waits_for_the_next_instruction`.
     - 메모는 `interrupt`가 된 뒤에만 보관해요. `interrupt`가 실패하면 오류로 답하고 메모를 남기지 않아요.
   - 모르는 경로는 `"모르는 명령: …"` 오류예요.
-- 자동 허용: `Approvals::write_settings()`가 에이전트별 `--settings` 파일(`<meta>.settings.json`)에 `"permissions": { "allow": ["Bash(maestro:*)"] }`를 넣어요. `maestro` 명령마다 승인을 묻지 않게 해요. 같은 파일에 명령 가드(`PreToolUse` 훅과 `permissions.deny`)도 있어요. `maestro …` 명령은 가드가 보지 않아요(인자가 메시지라서). → [병합 요청](merge-request.md)
+- 자동 허용: `Approvals::write_settings()`가 에이전트별 `--settings` 파일(`<meta>.settings.json`)에 `"permissions": { "allow": ["Bash(maestro:*)"] }`를 넣어요. `maestro` 명령마다 승인을 묻지 않게 해요. 같은 파일에는 승인 훅(`PermissionRequest`)과 신호 훅(`Stop`·`SessionStart`)만 있고, `PreToolUse` 훅이나 `permissions.deny`는 없어요(2026-11-27에 명령 가드와 deny 목록을 없앴어요). → [승인](../agents/approvals.md)
 - 에이전트에게 주는 안내: `agent::system_brief()`의 `MAESTRO_HINT`가 Claude에는 `--append-system-prompt-file`(`<meta>.brief.md`)로, Antigravity에는 `--add-dir`로 넘긴 규칙 폴더(`<meta>.brief/AGENTS.md`)로 전달돼요. "`maestro`가 PATH에 있고, `worktree list`/`worktree create`/`send`/`read`로 위임·병렬화하고, `whoami`로 상위·워커·참조 문서를 보고 그 문서를 먼저 읽어라"는 내용이에요. Lead에게는 `COORDINATOR_HINT`가 더 붙어요. 캔버스 그리기 사용법(`canvas`로 먼저 읽기, `layout`, `relation list` 다시 쓰기, 새 관계의 `description`, `lint` 고치기)은 `MAESTRO_HINT`에, 워커 `workers` 읽기와 워커 멈추기(엉뚱한 방향이면 `maestro stop --to <worker>` 뒤 `maestro send`로 바로잡고, 상태를 보려고 멈추지는 않음)는 `COORDINATOR_HINT`에 있어요.
 - 개발 빌드에서는 시작할 때 `[maestro] MAESTRO_URL=…`을 stderr에 출력해요. 토큰은 워크트리마다 달라서, 아무 터미널에서 시험하려면 그 워크트리에서 Maestro가 띄운 에이전트의 환경에 있는 `MAESTRO_TOKEN`과 `MAESTRO_WORKTREE`를 같이 써야 해요.
 
@@ -119,13 +119,13 @@ updated: 2026-11-26
 ## 제약과 알려진 문제
 
 - `maestro stop` 실행 확인(2026-11-24, 개발 빌드, 모델 haiku, 화면은 보지 않음): Lead가 만든 워커가 `ping -n 200 127.0.0.1`을 돌리는 동안(`RUNNING`) Lead가 `maestro stop --to stop-test`를 실행하자 `{ before: "running", now: "idle", stopped: true, note: "멈췄어요. …" }`로 답했고 워커는 쉼이 됐어요. 이어 Lead의 `maestro send --to stop-test --text …`는 워커에게 "[maestro] 상위 에이전트 'Lead'이(가) 하던 턴을 중단했어요. … 아래 'Lead'의 지시를 따르세요." + 빈 줄 + 지시 한 메시지로 갔고, 워커는 지시대로 답했어요. Claude Code는 앞에서 도는 `sleep`을 막아서(백그라운드로 돌리고 턴을 끝내요) 멈출 턴을 만들려면 다른 긴 명령이 필요했어요.
-- 삭제·폐기·연결 해제 명령은 없어요(`ref remove`는 있음). 워크트리를 없애는 건 사용자가 UI에서만 해요. `merge-request`도 요청만 하고, 병합(또는 PR 모드의 푸시·PR 생성·PR 병합)은 사용자의 승인 뒤 앱이 해요. PR을 만들거나 합치는 `maestro` 명령은 없어요. 에이전트는 사용자가 부탁하면 `git push`와 `gh pr create`를 직접 쓸 수 있고(2026-11-26, Orca처럼. 다른 명령처럼 승인 카드를 거쳐요), 강제 푸시·원격 브랜치 지우기와 `gh pr merge`는 가드가 막아요. gh 규칙은 두 모드가 같아요: 읽기, GET뿐인 `gh api`, mutation이 아닌 `gh api graphql` 쿼리와 `-X GET`과 같이 쓴 필드, `gh pr create/edit/comment`·`gh issue create` 같은 보통의 쓰기는 되고, gh를 돌려 쓰는 명령(쓰는 `gh api`, GraphQL mutation, gh 별칭 정의, gh 별칭·확장 실행(`gh co` 포함), 변수로 쓴 gh 명령)은 막혀요. 어느 모드든 토큰을 출력하는 gh 명령(`gh auth token`, `gh auth status -t`)과 관리 명령(`gh repo delete|edit`, `gh release delete`, `gh secret set`, `gh workflow run`, `gh run rerun`, `gh auth login|logout`, `gh config set`, `gh extension install`, `gh pr close|review` 등: `--help`만 붙으면 됨)은 막혀요. gh는 cobra가 명령을 찾는 방식대로 읽어서, 명령 단어 앞이나 사이에 `-R`/`--repo`·`--help` 말고 플래그를 두면(`gh pr -b view merge 12`) 어느 모드든 막혀요: 플래그는 명령 단어 뒤에 쓰세요.
+- 삭제·폐기·연결 해제 명령은 없어요(`ref remove`는 있음). 워크트리를 없애는 건 사용자가 UI에서만 해요. `merge-request`도 요청만 하고, 병합(또는 PR 모드의 푸시·PR 생성·PR 병합)은 사용자의 승인 뒤 앱이 해요. PR을 만들거나 합치는 `maestro` 명령은 없어요. 에이전트는 사용자가 부탁하면 `git push`, `gh pr create`, `gh pr merge` 같은 git·gh 명령을 직접 쓸 수 있어요(Orca처럼). Maestro는 어떤 git·gh 명령도 따로 막지 않고(2026-11-27), 다른 명령처럼 권한 모드를 따라 승인 카드를 거치거나 `bypassPermissions`면 바로 실행돼요. 두 병합 방식에서 같아요.
 - 호출자는 같은 프로젝트의 워크트리만 다룰 수 있어요(`target()`이 `root` 안에서만 찾음).
 - `stop`의 멈춤 메모는 멈춘 상위의 다음 `maestro send`하고만 가요. 사용자가 그 사이 워커의 입력창에 직접 쓴 글(`send_message`)에는 붙지 않고, 그 뒤 상위의 다음 지시 앞에 그대로 붙어요(멈춘 것은 사실이라 지우지 않아요). 상위가 다시 지시하지 않으면 `.stop.json`에 남아 있다가 워커를 폐기할 때 지워져요(`forget_agent`).
 - 멈춘 워커에게 다른 보관 메모(`.notes.json`: 그 워커의 워커 완료 메모, 보내지 못한 첫 지시 등)가 있으면 `deliver()`가 그것을 바로잡는 지시보다 먼저 따로 보내요. ACP에서는 그 메모만의 턴이 하나 더 돌고, 그 턴의 완료 메모가 상위에게 먼저 가요. 멈춤 메모와는 상관없이 원래 있던 `deliver()`의 동작이에요.
 - 여러 단계 아래의 워커(워커의 워커)는 그 바로 위 상위만 멈출 수 있어요. Lead가 손자 워커를 멈추려면 그 상위에게 `maestro send`로 시켜야 해요.
 - 토큰은 워크트리마다 달라요(R5). 에이전트가 `MAESTRO_WORKTREE`만 다른 워크트리로 바꾸면 403이에요. 다른 에이전트의 환경 변수(같은 사용자 프로세스)를 읽어 내면 그 에이전트로 행세할 수 있지만, 서버는 `127.0.0.1`에만 열리고 키는 실행마다 바뀌어요.
-- `Bash(maestro:*)` 자동 허용 규칙과 명령 가드(`PreToolUse` 훅)는 Claude Code에만 있어요. Antigravity는 허용 규칙을 넘기는 방법을 확인하지 못해서, `maestro` 명령을 처음 쓸 때 권한을 물을 수 있어요("항상 허용"하면 그 뒤로는 안 물어요). 기준 브랜치 병합·강제 푸시 금지도 Antigravity에는 브리프 지시뿐이에요. 안내 문구(브리프)는 Antigravity도 받아요.
+- `Bash(maestro:*)` 자동 허용 규칙은 Claude Code에만 있어요. Antigravity는 허용 규칙을 넘기는 방법을 확인하지 못해서, `maestro` 명령을 처음 쓸 때 권한을 물을 수 있어요("항상 허용"하면 그 뒤로는 안 물어요). 안내 문구(브리프)는 Antigravity도 받아요.
 - 릴리스 빌드에서 `maestro-cli`가 앱 옆에 함께 번들되는지는 확인 안 됨이에요(`beforeBuildCommand`는 `npm run build`뿐이에요).
 - 응답 파싱은 단순해요. `Connection: close`로 받은 전체를 `\r\n\r\n`에서 나눠요.
 
@@ -133,6 +133,7 @@ updated: 2026-11-26
 
 ## 결정 기록
 
+- 2026-11-27 (사용자: "다 오르카 처럼 해줘. 우리는 기본은 orca 같은 ade여야 하는 거야"): 명령 가드와 deny 목록을 없앴어요. `--settings` 파일에는 `Bash(maestro:*)` 허용과 승인·신호 훅만 남고, 에이전트의 git·gh 명령(강제 푸시, `gh pr merge`, gh 관리 명령 포함)은 막지 않고 승인 카드를 거쳐요. 아래 2026-11-26 항목의 "계속 막아요"를 바꿨어요. → [병합 요청](merge-request.md)
 - 2026-11-26 (사용자: "orca와 동일한 흐름으로 가야해"): 에이전트도 사용자가 부탁하면 직접 푸시하고 PR을 만들 수 있어요(승인 카드로 확인). gh 규칙은 두 병합 방식에서 같아졌어요. 강제 푸시·`gh pr merge`·gh 관리·토큰 명령·쓰는 `gh api`는 계속 막아요. → [병합 요청](merge-request.md)
 - 2026-11-24: `worktree create`로 만든 워커도 프로젝트의 워크트리 준비를 받아요(같은 `create_worktree`). Lead가 만든 워커가 `.env` 없이, 의존성 없이 시작하지 않게 하려는 것이에요. 준비 명령이 도는 동안은 워커의 브리프가 알려 주고, 끝나면 워커에게 `[maestro] 준비 명령` 메모가 가요(Lead에게는 가지 않아요). → [워크트리 준비](../worktrees/worktree-setup.md)
 - 2026-11-24 (리뷰 수정): 멈춤 메모를 보관 메모 대기열(`.notes.json`)에서 빼서 따로 된 파일(`.stop.json`)에 두고, 멈춘 상위의 다음 `send`가 지시 앞에 붙여 한 메시지로 보내게 바꿨어요. 대기열에 두면 `deliver()`가 메모와 지시를 따로 보내서 ACP에서는 늘 두 턴이 돌았어요. 메모만 받은 첫 턴이 끝나면 `[maestro] 워커 … 완료` 메모가 바로잡는 지시의 턴보다 먼저 Lead에게 가서, 바로잡기가 끝났거나 무시됐다고 읽혀 같은 지시를 다시 보낼 수 있었어요. 보기 열기(`agent_ready`)·다시 시작·신뢰 확인·워커 완료 메모(`tell`)도 대기열을 비우며 멈춤 메모만 붙여 지시 없는 턴을 열었어요(멈춘 워커가 하위 워커의 결과를 받아 멈춘 방향으로 계속 갈 수도 있었어요). 메모 글의 "지시 없이 이 메모만 왔으면 턴을 끝내고 기다리세요"도 이제 필요 없어서 뺐어요. `deliver()` 자체를 보관 메모와 지시를 한 메시지로 보내게 바꾸는 것은 하지 않았어요: 보내지 못한 첫 지시와 다른 보관 메모의 동작까지 바뀌는 더 큰 변경이라서예요(작은 쪽). 메모 저장은 메모리(`AppState`)가 아니라 파일로 했어요: 앱을 다시 켜도 멈춘 이유가 다음 지시와 함께 가요.

@@ -1303,7 +1303,7 @@ fn refresh_record(host: &dyn Host, prs: &Prs, tools: &Tools, old: &PrRecord) -> 
 }
 
 /// S1: `git commit --only` of exactly the files the card showed, with the user's message. Untracked files are never
-/// added. The guard blocks the agent's git writes in that folder meanwhile.
+/// added.
 fn commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &MergeRequest, opts: &PrOptions) -> Result<PrProgress, String> {
     let p = &req.plan;
     let worker = Path::new(&req.worker_path);
@@ -1331,7 +1331,6 @@ fn commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &MergeRequest, o
         g.commit_parent = Some(p.tip_sha.clone());
         g.commit_message = Some(message.clone());
     })?;
-    let _lock = merges.commit_lock(&req.worker_path, &req.root);
     let mut args: Vec<&str> = vec!["--literal-pathspecs"];
     let id = identity(tools, worker);
     args.extend(id.iter().copied());

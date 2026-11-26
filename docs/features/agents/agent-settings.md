@@ -33,7 +33,7 @@ related:
   - features/ui/shortcuts.md
   - architecture/agent-runtime.md
   - reference/tauri-commands.md
-updated: 2026-11-24
+updated: 2026-11-27
 ---
 
 # 에이전트 설정 (만든 뒤 이름·설명·권한·캔버스 추천·모델 바꾸기)
@@ -81,7 +81,7 @@ updated: 2026-11-24
 
 ## 제약과 알려진 문제
 
-- 추론 수준(`AgentMeta.effort`, 2026-11-18): 카탈로그의 `efforts`가 있는 에이전트만 받아요(지금은 Claude Code: low · medium · high · xhigh · max). 터미널 방식은 시작할 때 `--effort <수준>`으로, 채팅 런타임은 Maestro 설정 층에 `effortLevel`로 넣어요(`acp_runtime::with_effort`). 채팅 런타임 쪽은 실제로 먹는지 확인하지 않았어요. 모델·권한처럼 다시 시작해야 적용돼요(`agent::applied`).
+- 추론 수준(`AgentMeta.effort`, 2026-11-18): 카탈로그의 `efforts`가 있는 에이전트만 받아요(지금은 Claude Code: low · medium · high · xhigh · max). 터미널 방식은 시작할 때 `--effort <수준>`으로, 채팅 런타임은 Maestro 설정 층에 `effortLevel`로 넣어요(`acp_runtime::effort_settings`. 2026-11-27부터 이 설정 층에는 추론 수준만 들어가요). 채팅 런타임 쪽은 실제로 먹는지 확인하지 않았어요. 모델·권한처럼 다시 시작해야 적용돼요(`agent::applied`).
 - 모델·추론 수준·권한·캔버스 추천은 이 창을 열지 않고 입력창의 칩 팝업에서 바로 바꿀 수 있어요(→ [채팅 뷰](chat-view.md) "입력창").
 
 - 실행 중인 에이전트에 권한·모델을 바로 적용하지 않아요(ACP `session/set_mode`·`set_model` 없음). 저장 + 쉬는 중이면 다시 시작까지만 해요.

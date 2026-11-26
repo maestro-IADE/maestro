@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs]
 related: [architecture/overview.md, reference/events.md, reference/storage-layout.md, architecture/runtime-events.md]
-updated: 2026-11-25
+updated: 2026-11-27
 ---
 
 # Tauri 명령 목록
@@ -171,7 +171,7 @@ updated: 2026-11-25
 | `term_stop` | `termStop` | `id` | `void` | 그 셸을 끝냄 |
 | `git_state` | `gitState` | `projectRoot`, `path` | `GitState` | 브랜치·upstream·원격·ahead/behind·커밋 안 한 파일 수·기준 브랜치·merge-base·기준에 없는 커밋 수·진행 중 git 작업 → [커밋·푸시](../features/worktrees/commit-push.md) |
 | `branch_changes` | `branchChanges` | `projectRoot`, `path` | `{ mergeBase, files }` | merge-base와 지금 폴더 사이의 파일(커밋 + 커밋 안 한 것 + 새 파일 `?`). 기준 위면 `mergeBase: null` |
-| `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 쓰기는 가드가 막아요 |
+| `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 명령은 막지 않아요(2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요) |
 | `git_push` | `gitPush` | `path` | `string` | 브랜치를 원격에 푸시(강제 안 함, `-u`), 비밀번호 창 없음 |
 | `request_merge` | `requestMerge` | `projectRoot`, `path` | `number` | 사용자가 직접 만드는 병합 요청(PR 모드는 PR). 요청자 = 그 워커 → [병합 요청](../features/orchestration/merge-request.md) |
 
