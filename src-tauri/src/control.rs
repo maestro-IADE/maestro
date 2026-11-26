@@ -723,7 +723,7 @@ pub(crate) fn new_merge_request(app: &AppHandle, root: &str, requester: &str, w:
 /// Only the project's Maestro asks for merges, and never for the project folder itself.
 fn check_merge_caller(me_is_maestro: bool, target_is_root: bool) -> Result<(), String> {
     if !me_is_maestro {
-        return Err("merge-request는 이 프로젝트의 Lead만 쓸 수 있어요. 워커는 직접 합치거나 푸시하지 말고 작업이 끝났다고 답하세요".into());
+        return Err("merge-request는 이 프로젝트의 Lead만 쓸 수 있어요. 워커는 직접 합치지 말고 작업이 끝났다고 답하세요".into());
     }
     if target_is_root {
         return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
@@ -1688,6 +1688,8 @@ mod tests {
     fn check_merge_caller_only_maestro() {
         assert!(check_merge_caller(true, false).is_ok());
         assert!(check_merge_caller(false, false).unwrap_err().contains("Lead만"));
+        // a worker isn't told it may never push: push and PRs are allowed when the user asks
+        assert!(!check_merge_caller(false, false).unwrap_err().contains("푸시"));
         assert!(check_merge_caller(true, true).unwrap_err().contains("프로젝트 폴더"));
     }
 

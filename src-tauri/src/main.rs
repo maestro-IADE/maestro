@@ -2068,7 +2068,7 @@ async fn git_commit(app: AppHandle, project_root: String, path: String, message:
     .map_err(|e| e.to_string())?
 }
 
-/// Pushes the agent's branch to its remote (never forced; the user's button: agents can't push).
+/// Pushes the agent's branch to its remote (never forced; the user's button in the 변경 panel).
 #[tauri::command]
 async fn git_push(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || worktree::push_branch(&path)).await.map_err(|e| e.to_string())?

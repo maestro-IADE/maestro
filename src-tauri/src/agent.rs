@@ -497,7 +497,7 @@ Maestro has its own ways of working, and the user wants them offered: whatever y
 Say in your answer that you asked, then wait for what depends on it: the answer comes back as a `[maestro] 질문 … 답했어요` note. \
 Once you have used an answer, take that question off the canvas with `maestro erase --question <id>` (the id `ask` gave you; a set's `set` id takes the whole set), so the canvas only shows what still waits. \
 A question block the user put there themselves (`by: user` in `maestro canvas`) is not addressed to you: leave it alone unless the user points you at it (it then comes with `maestro selection`). \
-Git in Maestro: commit only on your own worktree's branch. Never push (`git push` in any form, `gh pr create/merge`), never merge into the base branch, and never change the project folder's history. \
+Git in Maestro: commit only on your own worktree's branch. Push and open pull requests (`git push`, `gh pr create`) only when the user asks you to; unless they chose to skip approvals, each one waits for their approval. Never force-push or delete remote branches, never merge into the base branch (locally or with `gh pr merge`), and never change the project folder's history. \
 Don't use `gh` to change the repository, its releases, secrets, variables or CI runs, or the gh login and config (repo edit/delete, release create/delete, secret set, workflow run, run rerun, auth login/logout, config set): those are the user's. \
 Finished branches reach the base branch only through Maestro: the coordinator asks with `maestro merge-request`, the user approves, and the app merges. \
 When asked to bring in the base branch or resolve conflicts, merge or rebase the base branch into your own branch, inside your own worktree. \
@@ -529,14 +529,14 @@ a turn that failed comes as `[maestro] 워커 … 실패 (…)` instead: that wo
 To see where all your workers stand, read `workers` in `maestro canvas`: each has a `phase` the app derives (running, asking, failed, merge-pending, idle, off) and its last `## 보고` parsed (`null` when missing or malformed); a report is still the worker's claim, and checks marked `weak` don't count as passed. \
 On your canvas the app keeps your block and your workers' cards in an area of its own (`team: true` in `maestro canvas`): don't draw into it or erase it; draw beside it. \
 If `maestro worktree create` answers `prompt.delivered: false` with a `warning`, the worker exists anyway: don't create it again or resend the prompt; it is kept and delivered when the worker next starts. \
-You never merge or push yourself. To get a worker's branch into the base branch: make sure its work is committed, have the worker merge (or rebase onto) the latest base branch in its own worktree and resolve conflicts there, \
+You never merge into the base branch yourself; push or open a pull request only when the user asks you to. To get a worker's branch into the base branch: make sure its work is committed, have the worker merge (or rebase onto) the latest base branch in its own worktree and resolve conflicts there, \
 verify it (build, tests), then run `maestro merge-request --to <worker> --verified \"what you checked and the result\"`. \
 The user sees an approval card with the commits and the diff; on approval Maestro merges exactly the commits you asked about with `git merge --no-ff` into the project folder, which must have no uncommitted changes then. \
 The outcome comes back as a `[maestro] 병합 …` note: merged, rejected, a conflict (aborted, folder unchanged), or the base branch moved since your request (update and ask again). \
 Wherever a runbook says to merge (합친다, 합치기), it means this: one request at a time, in the runbook's order; after each merge, build and test in the project folder. 기본 지휘 (default.md), when it's there, also holds the 공통 규칙 that apply under every runbook.";
 
 /// Added to the coordinator's brief when the project's merge mode is "pr" (R6).
-const PR_MODE_HINT: &str = "이 프로젝트는 PR 모드예요. 위의 --no-ff 병합 설명 대신 아래 흐름을 따라요. 합칠 때는 여전히 maestro merge-request를 써요. 사용자가 승인하면 앱이 (사용자 확인 시 커밋하고) 브랜치를 푸시하고 PR을 만들어요 (프로젝트 폴더에서 합치지 않아요). 병합은 사용자가 앱에서 merge/squash로 해요. [maestro] PR 생성 / CI 실패 / PR 병합 메모가 와요. 병합 메모에서 프로젝트 폴더를 빨리감기 했다고 할 때만 거기서 빌드·테스트하세요. '그대로예요'면 폴더는 아직 이전 기준이니, 사용자가 '기준 브랜치 받기'를 누른 뒤 하세요. CI가 실패하면 워커에게 고치게 하고 다시 merge-request하세요 (같은 PR이 갱신돼요). PR이 열린(푸시된) 워커 브랜치는 rebase·amend·reset으로 다시 쓰지 말고, 기준 브랜치는 merge로 받게 하세요. 앱은 강제 푸시를 하지 않아서 다음 승인이 거절돼요. squash로 합쳐진 워커는 원격 기준을 합치거나 새 워커로 시작하게 하세요. push, gh pr create/merge/edit/review/comment, 쓰기 gh api는 절대 직접 하지 마세요 (gh는 pr view/checks, run view 같은 읽기만 돼요).";
+const PR_MODE_HINT: &str = "이 프로젝트는 PR 모드예요. 위의 --no-ff 병합 설명 대신 아래 흐름을 따라요. 합칠 때는 여전히 maestro merge-request를 써요. 사용자가 승인하면 앱이 (사용자 확인 시 커밋하고) 브랜치를 푸시하고 PR을 만들어요 (프로젝트 폴더에서 합치지 않아요). 병합은 사용자가 앱에서 merge/squash로 해요. [maestro] PR 생성 / CI 실패 / PR 병합 메모가 와요. 병합 메모에서 프로젝트 폴더를 빨리감기 했다고 할 때만 거기서 빌드·테스트하세요. '그대로예요'면 폴더는 아직 이전 기준이니, 사용자가 '기준 브랜치 받기'를 누른 뒤 하세요. CI가 실패하면 워커에게 고치게 하고 다시 merge-request하세요 (같은 PR이 갱신돼요). PR이 열린(푸시된) 워커 브랜치는 rebase·amend·reset으로 다시 쓰지 말고, 기준 브랜치는 merge로 받게 하세요. 앱은 강제 푸시를 하지 않아서 다음 승인이 거절돼요. squash로 합쳐진 워커는 원격 기준을 합치거나 새 워커로 시작하게 하세요. PR은 이 흐름(merge-request)으로 만들어야 앱이 CI와 병합을 따라가요. push·gh pr create는 사용자가 직접 부탁할 때만 하고, gh pr merge와 강제 푸시는 하지 마세요.";
 
 /// Added to a worker's brief when its project's merge mode is "pr" (R6): the app pushes the branch and never
 /// force-pushes, so the base comes in by merge and a pushed branch is never rewritten.
@@ -2087,8 +2087,10 @@ mod tests {
         let m = AgentMeta { refs: vec![persona, doc.to_string_lossy().replace('\\', "/")], role: Some("maestro".into()), ..Default::default() };
         let b = system_brief(&home, &m, "C:/p/brief-repo");
         assert!(b.contains(COORDINATOR_HINT));
-        // merges go through the app: the conductor asks, nobody pushes
-        assert!(b.contains("maestro merge-request --to <worker>") && MAESTRO_HINT.contains("Never push"));
+        // merges go through the app: the conductor asks; push and PRs only when the user asks, never forced
+        assert!(b.contains("maestro merge-request --to <worker>") && MAESTRO_HINT.contains("only when the user asks") && MAESTRO_HINT.contains("Never force-push"));
+        assert!(MAESTRO_HINT.contains("`gh pr merge`") && !MAESTRO_HINT.contains("Never push"));
+        assert!(COORDINATOR_HINT.contains("You never merge into the base branch yourself") && COORDINATOR_HINT.contains("only when the user asks"));
         // a worker going the wrong way is stopped, then corrected; not stopped to be looked at
         assert!(COORDINATOR_HINT.contains("`maestro stop --to <worker>`") && COORDINATOR_HINT.contains("Don't stop a worker just to check on it"));
         // every agent is told how to read and draw its canvas; the Lead, where its workers stand
@@ -2123,7 +2125,8 @@ mod tests {
         assert!(!b.contains(PR_MODE_HINT));
         crate::project::write_mode(&home, "C:/p/brief-repo", crate::project::MergeMode::Pr).unwrap();
         let pr = system_brief(&home, &m, "C:/p/brief-repo");
-        assert!(pr.contains(PR_MODE_HINT) && pr.contains("maestro merge-request") && PR_MODE_HINT.contains("push, gh pr create/merge/edit"));
+        assert!(pr.contains(PR_MODE_HINT) && pr.contains("maestro merge-request") && PR_MODE_HINT.contains("사용자가 직접 부탁할 때만") && PR_MODE_HINT.contains("gh pr merge"));
+        assert!(!PR_MODE_HINT.contains("절대 직접 하지 마세요"));
         // it replaces the --no-ff part, and a pushed branch is never rewritten (the app never force-pushes)
         assert!(PR_MODE_HINT.contains("--no-ff 병합 설명 대신") && PR_MODE_HINT.contains("rebase") && PR_MODE_HINT.contains("강제 푸시"));
         assert!(!system_brief(&home, &AgentMeta::default(), "C:/p/brief-repo").contains(PR_MODE_HINT));

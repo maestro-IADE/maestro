@@ -1,6 +1,7 @@
 //! Merge requests (D4): the conductor asks (`maestro merge-request`, control.rs), the user approves or rejects on a
 //! card, and the app merges (`worktree::merge_into_base`, `git merge --no-ff` in the project folder). Agents never
-//! merge or push themselves (guard.rs blocks it for Claude Code). Kept apart from tool approvals (approval.rs): a
+//! merge into the base branch themselves (guard.rs blocks it, and `gh pr merge`, for Claude Code); they may push
+//! and open PRs when the user asks, behind the normal approval card. Kept apart from tool approvals (approval.rs): a
 //! request isn't in the runtime stream and doesn't make its agent busy. Pending requests are kept on disk
 //! (`~/.maestro/merge-requests.json`), one per worker, so a restart doesn't lose a card.
 

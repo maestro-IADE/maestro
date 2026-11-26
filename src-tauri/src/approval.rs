@@ -4,8 +4,9 @@
 //!   worktree (`agent_token`), so an agent can't call it as another one
 //! - `/hook/…` — Claude's Stop and SessionStart hooks: signals only (read the transcript now, follow `/clear`)
 //! - `/pretool/…` — Claude's PreToolUse hook: Bash, PowerShell and Monitor commands checked by the guard (guard.rs) before
-//!   they run; no merges into the base branch, no pushes, nothing destructive. Fails closed: a hook that can't
-//!   reach the server blocks the command.
+//!   they run; no merges into the base branch, no force pushes or remote branch deletions, no `gh pr merge`, nothing
+//!   destructive (an ordinary `git push` / `gh pr create` goes on to the permission prompt below, or runs in bypass
+//!   mode). Fails closed: a hook that can't reach the server blocks the command.
 //!
 //! Permission prompts answered from the chat view.
 //! Each agent is started with a `PermissionRequest` hook (via `--settings <file>`) that POSTs the request
@@ -134,8 +135,21 @@ enum Kind {
     Acp,
 }
 
-/// The second layer of the guard: Claude's own deny rules, which hold in bypass mode and when hooks are off.
-const STATIC_DENY: [&str; 6] = ["Bash(git push:*)", "Bash(git reset --hard:*)", "Bash(git branch -D:*)", "Bash(git clean -f:*)", "Bash(git clean -fd:*)", "Bash(git clean -fdx:*)"];
+/// The second layer of the guard: Claude's own deny rules, which hold in bypass mode and when hooks are off. Force
+/// pushes and remote branch deletions in their plain spellings (an ordinary `git push` isn't here: it asks like any
+/// command, or runs in bypass mode), and the destructive local commands.
+const STATIC_DENY: [&str; 10] = [
+    "Bash(git push --force:*)",
+    "Bash(git push -f:*)",
+    "Bash(git push --force-with-lease:*)",
+    "Bash(git push --mirror:*)",
+    "Bash(git push --delete:*)",
+    "Bash(git reset --hard:*)",
+    "Bash(git branch -D:*)",
+    "Bash(git clean -f:*)",
+    "Bash(git clean -fd:*)",
+    "Bash(git clean -fdx:*)",
+];
 
 /// The guard's PreToolUse hook (`/pretool/…`). Fails closed: `-f` turns a 4xx/5xx into a curl error, and a curl
 /// error (none installed, a timeout, Maestro gone) exits 2, which blocks the call. ASCII message: no code page issue.
@@ -553,7 +567,12 @@ mod tests {
         assert!(cmd("PreToolUse").ends_with("exit 2; }"));
         assert!(cmd("PreToolUse").is_ascii());
         assert_eq!(s["permissions"]["deny"], json!(STATIC_DENY));
-        assert!(STATIC_DENY.contains(&"Bash(git push:*)"));
+        // force pushes and remote deletions are denied; an ordinary push is left to the permission prompt
+        for rule in ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --force-with-lease:*)", "Bash(git push --mirror:*)", "Bash(git push --delete:*)", "Bash(git reset --hard:*)"] {
+            assert!(STATIC_DENY.contains(&rule), "{rule}");
+        }
+        assert!(!STATIC_DENY.contains(&"Bash(git push:*)"));
+        assert!(!STATIC_DENY.iter().any(|r| r.contains("gh pr")));
     }
 
     #[test]
@@ -565,6 +584,9 @@ mod tests {
         // the adapter's own allow list stays (session_meta); permission prompts come over ACP
         assert!(s["permissions"]["allow"].is_null());
         assert_eq!(s["permissions"]["deny"], json!(STATIC_DENY));
+        let deny: Vec<&str> = s["permissions"]["deny"].as_array().unwrap().iter().filter_map(|r| r.as_str()).collect();
+        assert!(deny.contains(&"Bash(git push --force:*)") && deny.contains(&"Bash(git push --delete:*)"));
+        assert!(!deny.contains(&"Bash(git push:*)"));
     }
 
     #[test]

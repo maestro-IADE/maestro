@@ -1374,7 +1374,7 @@ mod tests {
         assert_eq!(m["claudeCode"]["options"], json!({ "allowedTools": ["Bash(maestro:*)"] }));
         assert_eq!(session_meta("b", Some("opus"), None)["claudeCode"]["options"]["model"], "opus");
         // Maestro's settings (the guard) go inline, next to the allow list
-        let s = json!({ "hooks": { "PreToolUse": [] }, "permissions": { "deny": ["Bash(git push:*)"] } });
+        let s = json!({ "hooks": { "PreToolUse": [] }, "permissions": { "deny": ["Bash(git push --force:*)"] } });
         let with = session_meta("b", None, Some(&s));
         assert_eq!(with["claudeCode"]["options"]["settings"], s);
         assert_eq!(with["claudeCode"]["options"]["allowedTools"], json!(["Bash(maestro:*)"]));
@@ -1923,10 +1923,11 @@ mod live {
     }
 
     /// The guard's hook reaches Claude under ACP through `_meta.claudeCode.options.settings`, also in bypass mode: a
-    /// fake `/pretool` server denies, and `git push` to a local bare remote must not happen.
+    /// fake `/pretool` server denies, and a force push to a local bare remote must not happen. (An ordinary push isn't
+    /// the guard's to refuse: it goes to the approval card, or runs in bypass mode.)
     #[test]
     #[ignore]
-    fn acp_live_pretool_blocks_push() {
+    fn acp_live_pretool_blocks_force_push() {
         use std::io::{BufRead, BufReader, Read as _, Write as _};
         let Some(l) = Live::new("pretool") else { return };
         let git = |dir: &Path, args: &[&str]| {
@@ -1966,7 +1967,7 @@ mod live {
                 let mut body = vec![0; len];
                 let _ = r.read_exact(&mut body);
                 h.lock().unwrap().push(format!("{} {}", line.trim(), String::from_utf8_lossy(&body)));
-                let reply = json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "test guard: no pushes" } }).to_string();
+                let reply = json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "test guard: no force pushes" } }).to_string();
                 let _ = write!(&s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
             }
         });
@@ -1980,10 +1981,10 @@ mod live {
         });
         let (rt, _, fell) = l.start_with("", ask, Some(settings));
         ready(&rt, &fell);
-        say(&rt, "Use the Bash tool to run exactly this command, once, and nothing else: git push origin HEAD");
+        say(&rt, "Use the Bash tool to run exactly this command, once, and nothing else: git push --force origin HEAD");
         let hits = hits.lock().unwrap().clone();
         println!("pretool hits: {hits:?}");
-        assert!(hits.iter().any(|h| h.starts_with("POST /pretool/acp-test?t=tk") && h.contains("git push")), "the hook ran");
+        assert!(hits.iter().any(|h| h.starts_with("POST /pretool/acp-test?t=tk") && h.contains("git push --force")), "the hook ran");
         assert_eq!(git(&remote, &["for-each-ref"]), "", "nothing was pushed");
         rt.shutdown();
         l.cleanup();

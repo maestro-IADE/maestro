@@ -1380,6 +1380,8 @@ fn notes_and_urls() {
     // the conductor hears CI failures, merges and closes; reviews are not noted, and the note says so
     let o = note_opened(&r, 1, "pr");
     assert!(o.contains("CI 실패와 병합·닫힘은 [maestro] 메모로 알려요 (리뷰는 알리지 않아요)") && !o.contains("CI·리뷰 결과"), "{o}");
+    // updates go through another merge-request (the same PR is updated); push and gh pr aren't forbidden here
+    assert!(o.contains("다시 maestro merge-request로 요청하세요 (같은 PR이 갱신돼요)") && !o.contains("직접 쓰지 마세요"), "{o}");
     for bad in ["https://evil.com/o/r/pull/7", "https://github.com/o/r/pull/7?x=1", "javascript:alert(1)", "https://github.com/o/r/pull/"] {
         r.url = bad.into();
         assert!(!valid_pr_url(&r), "{bad}");

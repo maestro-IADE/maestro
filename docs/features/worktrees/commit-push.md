@@ -4,7 +4,7 @@ area: worktrees
 status: in-progress
 files: [src/RightPanel.tsx, src/CodeView.tsx, src/store.ts, src/agentActions.ts, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/ipc.ts, src/types.ts, src/styles.css, src-tauri/src/worktree.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/merge.rs]
 related: [features/editor/file-explorer.md, features/editor/code-editor.md, features/orchestration/merge-request.md, features/orchestration/pr-mode.md, features/editor/diff-comments.md]
-updated: 2026-11-25
+updated: 2026-11-26
 ---
 
 # 커밋·푸시 버튼과 비교 범위
@@ -59,4 +59,5 @@ updated: 2026-11-25
 
 ## 결정 기록
 
+- 2026-11-26 (사용자: "orca와 동일한 흐름으로 가야해"): 아래 2026-11-25 항목의 "에이전트의 푸시는 가드가 계속 막고"를 바꿨어요. 이제 에이전트도 Orca처럼 사용자가 부탁하면 직접 `git push`·`gh pr create`를 하고, 다른 명령처럼 승인 카드를 거쳐요(승인 건너뛰기 모드면 바로 실행). 이 버튼은 그대로 사용자가 직접 푸시하는 길이에요. 강제 푸시는 버튼도 하지 않고, 에이전트의 강제 푸시·원격 브랜치 지우기는 가드가 막아요. → [병합 요청](../orchestration/merge-request.md)
 - 2026-11-25 (사용자: "123다 구현해봐", MVP 남은 것 1 = 커밋·푸시 버튼 + diff 범위 + Lead 없이 마무리): 커밋·푸시는 앱이 해요. 에이전트의 푸시는 가드가 계속 막고, 사용자의 버튼만 통과해요(앱의 git은 가드를 거치지 않아요). Lead 없이 마무리는 새 길을 만들지 않고 기존 병합 요청을 그 워커 이름으로 만들어 썼어요. 승인 화면, 변경 보기, PR 모드, 재시작 뒤 복구가 그대로 따라와요. 비교 범위는 셋(브랜치/staged/unstaged) 대신 둘(작업 중/브랜치 전체)로 했어요. 앱이 전부 커밋하니 staged 구분은 쓸 일이 거의 없어요.
