@@ -4,7 +4,7 @@ area: agents
 status: partial
 files: [src-tauri/src/approval.rs, src-tauri/src/tui_wait.rs, src-tauri/src/pty.rs, src-tauri/src/agent.rs, src/nodes/ApprovalCards.tsx, src/nodes/Attention.tsx, src/agentActions.ts, src/attention.ts, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/store.ts, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src-tauri/src/transcript.rs, src-tauri/src/claude.rs, src-tauri/src/events.rs, src/agents.tsx, src/status.tsx, src/nodes/WorktreeCard.tsx]
 related: [features/agents/agent-settings.md, features/ui/attention.md, features/orchestration/merge-request.md, features/agents/chat-runtime.md, architecture/local-server.md, features/agents/chat-view.md, architecture/runtime-events.md, architecture/agent-runtime.md, features/ui/terms.md]
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # 승인
@@ -27,7 +27,7 @@ Claude가 도구를 쓰려고 권한을 물으면, 터미널 대신 채팅 뷰�
 - **터미널에서 답하기:** 결정을 넘기지 않아요. 그러면 Claude가 터미널의 원래 승인 화면을 띄워요. 버튼을 누르면 그 에이전트만 터미널 보기로 바뀌어요(캔버스 아래 입력 바에서는 전체 화면의 터미널 보기). 설정의 에이전트 보기는 바꾸지 않아서, 다른 에이전트나 다음에 여는 에이전트는 그대로 채팅이에요. 터미널 위에 "이 에이전트를 잠시 터미널로 보고 있어요 · 채팅으로 돌아가기" 띠가 떠요. 채팅 런타임(ACP)의 질문에는 이 버튼이 없어요(넘길 터미널이 없어요). 예전 이름은 "CLI에서 답하기"예요.
 - **답할 수 있는 곳:** 그 에이전트의 채팅 뷰와 캔버스 아래 입력 바(카드 전체), 상단 막대의 확인할 일 팝오버(허용 · 항상 허용 · 거부 · 열기, 펼치면 같은 미리보기), Lead 캔버스의 워커 카드(바로 지시 입력칸 자리에 32px 한 줄 "Bash · npm test" + [허용] [거부] [열기]. 항상 허용은 좁아서 빼고, 터미널 질문이면 [터미널에서 답하기] [열기]). 어느 쪽에서 눌러도 그 승인은 바로 모든 곳에서 사라져요. 창 밖에서는 창 제목 "(N) Maestro"와 작업 표시줄 깜박임으로 알아요. → [확인할 일](../ui/attention.md)
 - 승인 대기 중인 워크트리는 사이드바에서 "승인 대기"로 표시되고, 상태 글리프가 물음표 말풍선(경고색)으로 바뀌어요. → [테마와 모션](../ui/themes-and-motion.md)
-- **권한 모드와 승인 카드:** 카드가 뜨는 것은 권한 모드가 묻게 한 도구뿐이에요. `default`(매번 묻기, Claude Code만)는 파일 수정과 명령 실행을 모두 승인 카드로 물어요. `acceptEdits`(파일 수정 자동 허용)는 파일 수정은 묻지 않고 허용하고, 명령 실행 등 다른 도구는 승인 카드로 물어요(거부하지 않아요). `bypassPermissions`는 묻지 않고, `plan`은 파일을 바꾸지 않아요. 새 에이전트 창, 에이전트 설정 창, 설정의 "새 에이전트의 권한"은 그 에이전트가 받는 모드만 보여요(`permissionsFor`, src/agents.tsx. Antigravity에는 "매번 묻기"가 없어요). 설명 문구는 `PERMISSION_NAMES` 하나에서 나와요. 예전 설명 "나머지 도구는 거부돼요"는 틀린 말이었어요. 만든 뒤 권한은 에이전트 설정 창에서 바꿔요 → [에이전트 설정](agent-settings.md), [용어](../ui/terms.md)
+- **권한 모드와 승인 카드:** 카드가 뜨는 것은 권한 모드가 묻게 한 도구뿐이에요. `default`(매번 묻기, Claude Code만)는 파일 수정과 명령 실행을 모두 승인 카드로 물어요. `acceptEdits`(파일 수정 자동 허용)는 파일 수정은 묻지 않고 허용하고, 명령 실행 등 다른 도구는 승인 카드로 물어요(거부하지 않아요). `bypassPermissions`(모두 허용)는 묻지 않고, `plan`은 파일을 바꾸지 않아요. **새 에이전트의 기본 권한은 `bypassPermissions`예요**(2026-11-30부터, Orca와 같아요. 그 전 기본은 `acceptEdits`). 그래서 권한을 따로 고르지 않은 에이전트는 승인 카드 없이 바로 실행하고, 카드를 받으려면 새 에이전트 창이나 설정 → 에이전트 "새 에이전트의 권한"에서 `default`·`acceptEdits`를 골라요. 새 에이전트 창, 에이전트 설정 창, 설정의 "새 에이전트의 권한"은 그 에이전트가 받는 모드만 보여요(`permissionsFor`, src/agents.tsx. Antigravity에는 "매번 묻기"가 없어요). 설명 문구는 `PERMISSION_NAMES` 하나에서 나와요. 예전 설명 "나머지 도구는 거부돼요"는 틀린 말이었어요. 만든 뒤 권한은 에이전트 설정 창에서 바꿔요 → [에이전트 설정](agent-settings.md), [용어](../ui/terms.md)
 - **터미널이 답을 기다리는 상태:** 아래 경우에는 에이전트의 터미널(TUI)이 자기 선택지를 띄우고 답을 기다려요. 이때 채팅에서 보낸 글이 그 선택지에 들어가 Enter가 "Yes"를 고를 수 있어서, 이 상태 동안은 아무것도 보내지 않아요.
   - 카드에서 "터미널에서 답하기"를 눌렀을 때
   - 카드가 590초 안에 답을 못 받았을 때(시간 초과 → Claude가 터미널에서 다시 물어요)
@@ -130,6 +130,7 @@ Claude가 도구를 쓰려고 권한을 물으면, 터미널 대신 채팅 뷰�
 
 ## 결정 기록
 
+- 2026-11-30 (사용자: "Orca처럼 바꿔줘", "새 에이전트의 기본 권한도 Orca처럼 '묻지 않기'로 바꿀까요?"에 답하며): 새 에이전트의 기본 권한을 `acceptEdits`에서 `bypassPermissions`로 바꿨어요. Orca는 에이전트를 처음부터 모든 권한으로 띄우고(Claude는 `--dangerously-skip-permissions`), Maestro도 11-27에 명령 가드를 없애 같은 바탕이 됐어요. 그래서 기본으로 만든 에이전트에는 승인 카드가 뜨지 않아요. 카드를 쓰려면 권한을 바꿔요. 저장된 옛 기본값은 설정 v8에서 한 번 옮겨요 → [설정 키](../../reference/settings-keys.md)
 - 2026-11-27 (사용자: "다 오르카 처럼 해줘. 우리는 기본은 orca 같은 ade여야 하는 거야"): 명령 가드(`PreToolUse` 훅, ACP 질문 앞단 검사)와 deny 목록을 없앴어요. Orca처럼 Maestro는 에이전트의 명령을 막지 않고, 에이전트 CLI의 권한 확인이 이 승인 카드로 오는 것만 거쳐요(`bypassPermissions`면 바로 실행). 아래 2026-11-26 항목의 "계속 막아요"를 바꿨어요. → [병합 요청](../orchestration/merge-request.md)
 - 2026-11-26 (사용자: "orca와 동일한 흐름으로 가야해"): 에이전트도 Orca처럼 직접 푸시하고 PR을 만들 수 있어요. 가드와 deny 목록이 막던 푸시·PR 생성을 풀어서, 사용자가 부탁하면 에이전트가 하고 이 승인 카드로 확인해요(승인 건너뛰기 모드면 바로 실행). 강제 푸시·원격 브랜치 지우기, 기준 브랜치 병합(`gh pr merge` 포함), gh 관리·토큰 명령, gh api 쓰기는 계속 막아요. deny 목록의 `Bash(git push:*)`는 강제·지우기 꼴 다섯 개로 바꿨어요. D4의 "푸시를 코드로 막기"를 이렇게 바꿨어요. → [병합 요청](../orchestration/merge-request.md)
 - 2026-11-13 (UI 구조 재구성 단계 12): "터미널에서 답하기"가 전체 화면의 보기 설정(`fullView`)을 터미널로 바꿔서, 답한 뒤 다른 에이전트를 열어도 터미널로 떴어요. 이제 그 에이전트 하나의 예외(스토어 `viewOverride`, 메모리)만 두고 설정은 건드리지 않아요.

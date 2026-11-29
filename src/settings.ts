@@ -159,7 +159,7 @@ type Prefs = {
   canvasGap: number;
   canvasAlpha: number;
   defaultAgent: string;
-  /** permission mode new worktrees start with */
+  /** permission mode new worktrees start with: 모두 허용 (bypassPermissions) unless picked otherwise, like Orca */
   defaultPermission: string;
   /** installed but switched off: not offered when creating a worktree */
   disabledAgents: string[];
@@ -208,10 +208,9 @@ export const AWAY_CHOICES = [
 ] as const;
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
-  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, defaultAgent: "auto", defaultPermission: "acceptEdits", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
+  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
     name: "maestro.settings",
-    // v1 the default theme for everyone once, v2 its id "chrome" → "default", v3 the full screen's view → agentView,
-    // v4 and v5 the line shapes (settingsMigrate.ts, each step in turn)
+    // each saved version is stepped up to SETTINGS_VERSION in turn: the steps (v1 … v8) are listed in settingsMigrate.ts
     version: SETTINGS_VERSION,
     migrate: (old, from) => migrateSettings(old, from) as unknown as Prefs,
   }),

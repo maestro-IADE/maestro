@@ -989,7 +989,7 @@ impl Agent {
         let state = Arc::new(Mutex::new(AgentState::Idle));
         let (a, p, st) = (app.clone(), key.to_string(), state.clone());
         let on_exit = Box::new(move || emit_state(&a, &p, &st, AgentState::Terminated));
-        let rt = PtyRuntime::start(app.clone(), key, argv, cwd, env, None, &[], false, on_exit, None)?;
+        let rt = PtyRuntime::start(app.clone(), key, argv, cwd, env, None, &[], false, false, on_exit, None)?;
         Ok(Agent {
             worktree_path: key.into(),
             tui: tui_wait::Watch::new(Some(app.clone()), key, state.clone()),
@@ -1095,7 +1095,9 @@ impl Agent {
                 let live = LiveTail::start(pa, &ctx.home, path, ctx.files.meta.clone(), meta.cli_session_id.clone(), launch.transcript, emitter);
                 let env = maestro_env(&ctx.home, path, &approvals);
                 let tui = Some((self.tui.clone(), crate::pty::picker_glyphs(def.id)));
-                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(path), &env, Some(live), def.login_hints, launch.resumed, Box::new(on_exit), tui)?;
+                // Claude in bypass mode may draw its one-time warning after a pause: ready only once its prompt is up
+                let needs_prompt = crate::pty::claude_bypass(def.id, &launch.argv);
+                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(path), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui)?;
                 Ok((Arc::new(rt), None))
             }
             Target::Acp(plan) => {
