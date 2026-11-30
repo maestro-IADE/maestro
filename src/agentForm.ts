@@ -40,8 +40,8 @@ export type AgentPatch = Omit<UpdateAgentReq, "projectRoot" | "worktreePath">;
 /**
  * The `update_agent` patch from what the agent had (`was`) to the dialog's fields (`now`): only what changed
  * (the backend checks only that). The Maestro's name is fixed and only it has a base branch. `restart`: a running
- * agent takes it only on a restart (the permission mode, the model, the reasoning level; the 추천 수준, the 정보량 and
- * the Maestro's base branch in its brief).
+ * agent takes it only on a restart (the permission mode, the model, the reasoning level; auto, the 정보량 and the
+ * Maestro's base branch in its brief).
  */
 export function agentPatch(was: AgentFields, now: AgentFields, maestro: boolean): { patch: AgentPatch; changed: boolean; restart: boolean } {
   const patch: AgentPatch = {};

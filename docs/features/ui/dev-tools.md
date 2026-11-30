@@ -4,7 +4,7 @@ area: ui
 status: in-progress
 files: [src/DevTools.tsx, src/devSteps.ts, scripts/dev-steps-check.ts, src/DevNotifyTest.tsx, src/devNotify.ts, scripts/dev-notify-check.ts, src/ui/useOsNotify.ts, src/osNotify.ts, src-tauri/src/dev.rs, src-tauri/src/control.rs, src-tauri/src/main.rs, src/Canvas.tsx, src/nodes/ApprovalCards.tsx, src/nodes/VisualCard.tsx, src/canvasGate.ts, src/App.tsx, src/Workspace.tsx, src/ipc.ts, src/icons.tsx, src/styles.css, package.json]
 related: [features/ui/window-frame.md, features/ui/os-notifications.md, features/orchestration/maestro-cli.md, features/canvas/structure-drawing.md, features/canvas/question-block.md, features/canvas/canvas-reading.md, features/canvas/relations.md, features/agents/chat-visuals.md, features/agents/chat-choices.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 개발용 시험
@@ -156,7 +156,7 @@ updated: 2026-11-24
 - 2026-11-24 (리뷰): "OS 권한" 줄을 없앴어요. 데스크톱의 tauri-plugin-notification 2.8.1은 늘 허용으로 답해서 그 줄이 알려 주는 것이 없었어요. 대신 설명에 앱은 OS에 넘긴 것까지만 안다는 것과 개발 빌드의 보낸 이가 Windows PowerShell로 보인다는 것을 적었어요. 같은 이유로 결과는 "보냈어요"가 아니라 "OS에 넘겼어요 (n개). 화면 구석이나 알림 센터에서 확인해 보세요"이고, 오른쪽 제목은 "OS에 넘긴 알림"이에요. 설정 경로를 적던 "OS가 알림을 막았어요" 뒤의 안내와 "설정이" 앞말도 뺐어요.
 - 2026-11-24 (리뷰): 포커스 때문에 보내지 않은 경우를 실패(!)에서 표시 없음으로 바꿨어요. 앱이 하는 그대로이고, 보내 보지 않은 것이지 틀린 것이 아니라서예요. 결과 줄에도 "(앱이 하는 그대로예요)"를 붙였어요. "N개 중 M개 통과"는 "넘김 a · 없음 b"(있으면 "건너뜀", "막힘")로 바꿨어요.
 - 2026-11-24 (사용자: "dev모드 눌렀을 때에 os 알림 보내는 테스트도 추가해줘."): OS 알림 시험을 더했어요. 캔버스도 CLI도 쓰지 않아서 캔버스 CLI 시험의 화면을 빌리지 않고, 같은 꼴(`.dev-screen`, 왼쪽 목록)의 화면을 따로 만들었어요. 진짜 에이전트를 건드리지 않게 대역 팀을 쓰고, 그 변화를 앱이 쓰는 규칙(`notices` → `live` → `coalesce`)과 앱이 보내는 함수(`deliver`)에 그대로 넣어서, 화면에 보이는 알림이 앱이 보낼 알림과 같아요. 그러려고 useOsNotify의 보내기를 `deliver`로 꺼냈어요(앱의 동작은 그대로). 앱은 창이 뒤에 있을 때만 보내서 시험 화면을 보는 동안은 아무것도 뜨지 않으니, 바로(포커스를 보지 않음)와 5초 뒤(앱과 같은 규칙)를 둘 다 두었어요. 프로젝트는 알림 제목에만 쓰여서 없어도 열리게 했어요. 통과는 보냈거나 보낼 것이 없을 때(설정 때문에 안 보낸 것도)이고, 포커스로 막혔거나 OS가 막은 것은 실패예요. 둘 다 알림이 나가야 했는데 안 나간 경우라서예요. → [OS 알림](os-notifications.md)
-- 2026-11-24: 채팅 창구 시험의 "시각화 허용 자동 / 눌러서"를 설정과 같은 이름 "추천 그림 바로 / 눌러서"로 바꿨어요. → [캔버스 추천](../agents/suggest-level.md)
+- 2026-11-24: 채팅 창구 시험의 "시각화 허용 자동 / 눌러서"를 설정과 같은 이름 "추천 그림 바로 / 눌러서"로 바꿨어요. → [캔버스 추천](../agents/auto-toggle.md)
 - 2026-11-19 (사용자: "이걸 또 dev 모드 테스트로 깊은 뎁스의 영역 테스트를 하나 만들자"): 깊은 영역 시험을 더했어요. 따로 화면을 만들지 않고 캔버스 CLI 시험의 화면에 명령 목록만 바꿔 띄워요. 목록은 다른 둘처럼 `scripts/dev-steps-check.ts`가 백엔드 규칙에 맞는지 봐요. 화면에서 돌려 보지 않았어요.
 
 - 2026-11-18 (사용자 요청 "그리고 이걸 테스트할 수 있는 것 테스트도 하나 추가해", 채팅 창구를 만들며): "채팅 창구 시험"을 더했어요. 캔버스 CLI 시험의 화면과 실행기를 그대로 쓰고, 단계 목록과 오른쪽 채팅 대역만 달라요. 캔버스를 닫힌 채로, 눌러서로 시작하게 한 것은 제 판단이에요: 이 기능이 가장 달라 보이는 경우(전체 화면 채팅에서 그림을 먼저 보고 올리거나 버리기)를 첫 단계에서 바로 보게 하려는 거예요.

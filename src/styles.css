@@ -546,6 +546,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .run-col { display: grid; align-content: start; min-width: 216px; padding: 4px; }
 .run-col + .run-col { min-width: 104px; border-left: 1px solid var(--mae-line); }
 .run-col .menu-heading { padding: 6px 10px 4px; }
+.run-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 10px 6px; }
+.field.field-switch { flex: none; }
+.field-switch .switch { margin-top: 6px; }
 .run-col .menu-item[aria-selected="true"] .menu-icon { color: var(--mae-text); }
 /* 빠른 이동 (QuickSwitch.tsx, Ctrl+K): 600 wide, a fifth of the way down; over dialogs and toasts, under menus and the confirm dialog */
 .modal-backdrop.quick-backdrop { z-index: 60; place-items: start center; padding: 20vh 16px 0; }

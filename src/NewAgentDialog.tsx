@@ -5,7 +5,8 @@ import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
 import { ChevronDown, GitBranch, Plus, X } from "./icons";
-import { AGENTS, AgentLogo, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, infoOf, suggestOf, useCliDefault, useModels } from "./agents";
+import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, useCliDefault, useModels } from "./agents";
+import { Switch } from "./settings/parts";
 import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
 
@@ -28,7 +29,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const maestro = mode === "maestro";
   const count = useStore((s) => s.worktrees.filter((w) => w.root === repo.root && !w.isMaestro).length);
   const parentName = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.name : undefined));
-  // a worker starts with its parent's 추천 수준 and 정보량, as `maestro worktree create` gives them
+  // a worker starts with its parent's auto and 정보량, as `maestro worktree create` gives them
   const parentSuggest = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.suggest : undefined));
   const parentInfo = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.infoLevel : undefined));
   const foundMaestro = useStore((s) => (maestro ? s.worktrees.find((w) => w.root === repo.root && w.isMaestro) : undefined));
@@ -39,7 +40,8 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [agent, setAgentState] = useState(() => defaultAgentOf(defaultAgent, cli, disabledAgents));
   const [perm, setPerm] = useState(() => permissionFor(agent, defaultPermission));
   const [model, setModel] = useState(""); // "" = the default (settings' model for this agent, else the CLI's)
-  const [suggest, setSuggest] = useState(() => suggestOf(parentSuggest));
+  // auto: "auto" = on, "" = off
+  const [suggest, setSuggest] = useState(() => (autoOn(parentSuggest) ? "auto" : ""));
   const [infoLevel, setInfoLevel] = useState(() => infoOf(parentInfo));
   const setAgent = (id: string) => {
     setAgentState(id);
@@ -215,17 +217,15 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">캔버스 추천</span>
-                <select value={suggest} disabled={busy} onChange={(e) => setSuggest(e.target.value)}>
-                  {SUGGEST_LEVELS.map((id) => <option key={id} value={id}>{SUGGEST_NAMES[id].label}</option>)}
-                </select>
-              </label>
-              <label className="field">
                 <span className="field-label">정보량</span>
                 <select value={infoLevel} disabled={busy} onChange={(e) => setInfoLevel(e.target.value)}>
                   {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
                 </select>
               </label>
+              <div className="field field-switch" title={AUTO_TITLE}>
+                <span className="field-label">auto</span>
+                <Switch on={suggest === "auto"} disabled={busy} label="auto" onChange={(on) => setSuggest(on ? "auto" : "")} />
+              </div>
               <label className="field">
                 <span className="field-label">모델</span>
                 <select value={model} disabled={busy || !models} onChange={(e) => setModel(e.target.value)}>

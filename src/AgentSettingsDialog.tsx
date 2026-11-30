@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, BranchSelect, INFO_LEVELS, INFO_NAMES, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, infoOf, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
+import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, effortLabel, infoOf, permissionOf, permissionsFor, useCliDefault, useModels } from "./agents";
+import { Switch } from "./settings/parts";
 import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
@@ -43,7 +44,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
     permissionMode: wt.permissionMode ?? "",
     model: wt.model ?? "",
     effort: wt.effort ?? "",
-    suggest: suggestOf(wt.suggest),
+    suggest: autoOn(wt.suggest) ? "auto" : "",
     infoLevel: infoOf(wt.infoLevel),
     baseBranch: wt.baseBranch ?? repo?.defaultBranch ?? "",
   }).current;
@@ -179,17 +180,15 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
             </select>
           </label>
           <label className="field">
-            <span className="field-label">캔버스 추천</span>
-            <select value={suggest} disabled={locked} onChange={(e) => setSuggest(e.target.value)}>
-              {SUGGEST_LEVELS.map((id) => <option key={id} value={id}>{SUGGEST_NAMES[id].label}</option>)}
-            </select>
-          </label>
-          <label className="field">
             <span className="field-label">정보량</span>
             <select value={infoLevel} disabled={locked} onChange={(e) => setInfoLevel(e.target.value)}>
               {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
             </select>
           </label>
+          <div className="field field-switch" title={AUTO_TITLE}>
+            <span className="field-label">auto</span>
+            <Switch on={suggest === "auto"} disabled={locked} label="auto" onChange={(on) => setSuggest(on ? "auto" : "")} />
+          </div>
           <label className="field">
             <span className="field-label">모델</span>
             <select ref={modelRef} value={model} disabled={!models || locked} onChange={(e) => setModel(e.target.value)}>

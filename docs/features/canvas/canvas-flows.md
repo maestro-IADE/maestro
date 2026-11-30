@@ -4,7 +4,7 @@ area: canvas
 status: in-progress
 files: [src/canvasFlows.ts, src/playbookPick.ts, src-tauri/seed/playbooks/make-play.md, src/canvasGate.ts, src/nodes/AgentNode.tsx, src/Canvas.tsx, src/types.ts, src/styles.css, scripts/focus-check.ts, src-tauri/src/canvas.rs, src-tauri/src/agent.rs]
 related: [features/canvas/canvas-controls.md, features/agents/chat-visuals.md, features/canvas/canvas-reading.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 플레이리스트
@@ -64,7 +64,7 @@ updated: 2026-11-24
 
 ## 결정 기록
 
-- 2026-11-24: 설정 "시각화 허용"의 이름이 "추천 그림"으로 바뀌어 이 문서의 이름도 맞췄어요. 동작은 같아요. → [캔버스 추천](../agents/suggest-level.md)
+- 2026-11-24: 설정 "시각화 허용"의 이름이 "추천 그림"으로 바뀌어 이 문서의 이름도 맞췄어요. 동작은 같아요. → [캔버스 추천](../agents/auto-toggle.md)
 - 2026-11-19 (사용자: "영역 안에 들어와 있는데 영역 밖의 플레이 목록까지 플레이리스트에 떠 버리네"): 영역 안에서는 그 영역 안만 가리키는 플레이만 보이게 했어요. 일부만 안을 가리키는 플레이를 빼는 것은 제 판단이에요(다시 보면 숨은 것을 가리키게 돼서).
 
 - 2026-11-19 (사용자: "플레이 중 수정됐으면 반영할 건지 혹은 플레이 이전으로 돌린 건지 알려 줘야지. 반영할 거면 플레이 흐름도 바뀔 수 있겠지. 이건 에이전트에게 넘겨서 수정 적용해 달라 하고, 잘못된 거 있으면 에이전트가 되돌릴 수도 있어야겠지"): 끝의 알림을 반영 / 되돌리기 / ×로 바꿨어요. 반영은 원본이 없어도 에이전트에게 가요(전에는 원본이 있을 때만). 에이전트가 되돌릴 수 있게 메모에 바뀐 것마다 전과 후를 적고, 흐름을 바꾸려면 같은 제목으로 다시 보여 주면 그 플레이가 바뀌게 했어요(`record`). 되돌리기는 앱이 직접 해요(`playEdits.ts` `revertEdits`).

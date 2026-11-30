@@ -706,7 +706,7 @@ pub(crate) struct WorktreeInfo {
     model: Option<String>,
     /// the reasoning level it starts with; None = the CLI's own default
     effort: Option<String>,
-    /// 추천 수준 ("off" | "eager" | "auto"); None = 보통
+    /// auto: "auto" = on; None = off (an "off" or "eager" saved before auto reads as off)
     suggest: Option<String>,
     /// 정보량 it works with (`agent::INFO_LEVELS`, never empty: `agent::info_of`)
     info_level: String,
@@ -755,7 +755,7 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         model: meta.model.filter(|m| !m.is_empty()),
         effort: meta.effort.filter(|e| !e.is_empty()),
         info_level,
-        suggest: meta.suggest,
+        suggest: meta.suggest.filter(|s| s == "auto"),
         is_maestro: is_lead,
         workers: meta.workers,
         refs: meta.refs,
@@ -803,7 +803,7 @@ struct CreateMaestroReq {
     /// where its workers branch off ("" = the repo's default branch)
     #[serde(default)]
     base_branch: String,
-    /// 추천 수준 ("" = 보통)
+    /// auto ("auto" = on, "" = off)
     #[serde(default)]
     suggest: String,
     /// 정보량 ("" = never picked: `agent::info_of`)
@@ -882,7 +882,7 @@ struct AttachReq {
     adapter_id: String,
     permission_mode: String,
     model: String,
-    /// 추천 수준 ("" = 보통)
+    /// auto ("auto" = on, "" = off)
     #[serde(default)]
     suggest: String,
     /// 정보량 ("" = never picked: `agent::info_of`)
@@ -1291,7 +1291,7 @@ pub(crate) struct CreateAgentReq {
     pub(crate) description: String,
     /// "" = the CLI's own default
     pub(crate) model: String,
-    /// 추천 수준 ("" = 보통; a worker gets its maker's)
+    /// auto ("auto" = on, "" = off; a worker gets its maker's)
     #[serde(default)]
     pub(crate) suggest: String,
     /// 정보량 ("" = never picked; a worker gets the one its maker works with)

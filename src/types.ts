@@ -35,7 +35,7 @@ export type WorktreeInfo = {
   model: string | null;
   /** the reasoning level it starts with (one of its agent's `efforts`); null = the CLI's own default */
   effort: string | null;
-  /** 추천 수준 (agents.tsx `SUGGEST_NAMES`); null = 보통 */
+  /** auto: "auto" = on (agents.tsx `autoOn`); null = off */
   suggest: string | null;
   /** 정보량 it works with (agents.tsx `INFO_NAMES`; never empty: agent.rs `info_of`) */
   infoLevel: string;
@@ -91,7 +91,7 @@ export type UpdateAgentReq = {
   model?: string;
   /** the reasoning level; "" = the CLI's own default */
   effort?: string;
-  /** 추천 수준; "" = 보통 */
+  /** auto: "auto" = on, "" = off */
   suggest?: string;
   /** 정보량 (agents.tsx `INFO_NAMES`) */
   infoLevel?: string;

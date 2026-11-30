@@ -24,7 +24,7 @@ export type Worktree = {
   model?: string;
   /** the reasoning level it starts with; undefined = the CLI's own default */
   effort?: string;
-  /** 추천 수준 (agents.tsx `SUGGEST_NAMES`); undefined = 보통 */
+  /** auto: "auto" = on (agents.tsx `autoOn`); undefined = off */
   suggest?: string;
   /** 정보량 it works with (agents.tsx `INFO_NAMES`) */
   infoLevel?: string;
