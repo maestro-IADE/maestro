@@ -75,13 +75,24 @@ pub struct Scrollback {
     /// Claude's bypass-mode warning (`bypass_warning`) was reported and `mark` moved past it: it's still showing until
     /// the new output shows the TUI went on (its REPL prompt, or more text than a redraw of the warning leaves)
     bypass_shown: bool,
-    /// Claude Code started in bypass mode (`claude_bypass`): its warning may come after a pause with input already up,
-    /// so it's ready only once its own REPL prompt (`repl_prompt`) is drawn after `mark`
+    /// Claude Code, in any permission mode: a startup dialog (the bypass warning, a project's MCP server to approve) may
+    /// come after a pause with input already up, so it's ready only once its own REPL prompt (`repl_prompt`) is drawn
+    /// after `mark`
     pub needs_prompt: bool,
-    /// (`needs_prompt` only) the last pointer drawn since `mark` was the REPL's prompt (`repl_prompt`), with no bypass
-    /// warning up: kept by `push` after that prompt leaves the 8 KB looked at (an animating screen), and reset when a
-    /// later pointer is a dialog's and whenever `mark` moves (`move_mark`)
+    /// (`needs_prompt` only) the REPL's prompt was drawn since `mark` with no select dialog after it (`repl_prompt`) and
+    /// no bypass warning up: kept by `push` after that prompt leaves the 8 KB looked at (an animating screen), reset
+    /// when a dialog is drawn later and whenever `mark` moves (`move_mark`)
     prompt_seen: bool,
+    /// (`needs_prompt` only) another startup dialog was up since `mark` (`dialog_state`) and no prompt drawn after it:
+    /// kept by `push` the same way, so output that pushes the dialog out of the 8 KB doesn't hide it
+    dialog_seen: bool,
+    /// (`needs_prompt` only) Claude runs in its screen-reader mode: it printed "[Screen Reader Mode: on …]" before its
+    /// welcome line ("Claude Code v…"), where a resumed conversation that quotes it can't be. Its prompt is then also a
+    /// row with only "$" (`sr_prompt`)
+    screen_reader: bool,
+    /// (`needs_prompt` only) the start of the output was looked at for that line: once the welcome line is drawn (or
+    /// 4 KB came), later output is no start-up line
+    sr_checked: bool,
 }
 
 /// ConPTY asks for the cursor position (`ESC[6n`) at startup and the TUI doesn't start until someone
@@ -89,6 +100,7 @@ pub struct Scrollback {
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
 const PASTE_ON: &[u8] = b"\x1b[?2004h";
+const PASTE_OFF: &[u8] = b"\x1b[?2004l";
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
@@ -223,8 +235,9 @@ fn squash(t: &str) -> String {
 }
 
 /// The key hints Claude Code's select dialogs print under their choices ("Enter to confirm · Esc to cancel", "Esc to
-/// exit"), `squash`ed. Its REPL draws none of them.
-const DIALOG_HINTS: [&str; 3] = ["entertoconfirm", "esctocancel", "esctoexit"];
+/// exit"; the dialog for two or more of a project's MCP servers: "Space to select · Esc to reject all"), `squash`ed.
+/// Its REPL draws none of them.
+const DIALOG_HINTS: [&str; 5] = ["entertoconfirm", "esctocancel", "esctoexit", "spacetoselect", "esctorejectall"];
 
 /// How many characters a TUI drew, not counting its hints ("Enter to confirm · Esc to cancel"), `·` and box frame:
 /// what tells a redraw of a dialog from the TUI going on. `text` is `squash`ed.
@@ -233,30 +246,123 @@ fn drawn(text: &str) -> usize {
     text.chars().filter(|c| *c != '\u{b7}' && !BOX.contains(c)).count()
 }
 
-/// The last pointer `❯` in `screen` is the REPL's own prompt, not a startup dialog's pointer. A dialog's pointer is
-/// one that stands in front of a numbered choice ("❯ 1. Use this …", "2) …"), or in front of one of the trust
-/// dialog's or the bypass warning's choices, or that has a select dialog's key hints after it (`DIALOG_HINTS`, e.g.
-/// "New MCP server found in .mcp.json" with "Enter to confirm · Esc to cancel"). Claude Code 2.1.327 draws its prompt
-/// as "❯ " in the input box, with its footer ("auto mode on", "⏵⏵ bypass permissions on") and no key hints after it.
-/// shortcut: a text match on raw output; a resumed session's history that shows past prompts with `❯` counts too, and a
-/// dialog without an index, a known choice or those hints after its pointer reads as the prompt.
+/// Claude Code's REPL draws its prompt as `❯` and a no-break space (U+00A0). Its dialogs' pointers have a cursor move
+/// after them through ConPTY (`ESC[1C`, which `plain` drops) or a plain space, never U+00A0: real runs of 2.1.327
+/// through ConPTY, the REPL in every permission mode, the trust dialog, the bypass warning, a project's MCP server
+/// dialog, first draws and arrow keys' redraws alike. Orca reads Claude's input box the same way
+/// (`draft-paste-ready-scanner.ts`).
+const REPL_PROMPT: &str = "\u{276F}\u{a0}";
+
+/// Claude's REPL drew its prompt (`REPL_PROMPT`) in `screen` (`plain` text, not `squash`ed: that drops U+00A0) and no
+/// select dialog after it (`dialog_drawn`, without the lone index: a status line may put one after a `❯`). Whatever else
+/// follows it is the REPL's: its input box and footer ("⏸ manual mode on", "⏵⏵ bypass permissions on"), a status line
+/// (which may use `❯` too), a spinner. An arrow key's redraw of a dialog's choices ("❯ Use this and all future MCP
+/// servers in this project" with no index and no hints) is no prompt.
+/// Nor is a row after it that starts with a pointer in front of an answer (`pointer_rows`, `answer_worded`: "yes", "no",
+/// …): a dialog drawn over the REPL without key hints, such as its opening offers ("Make auto mode your default
+/// permission mode?" with "❯ Yes, set auto mode as my default permission mode" / "No, keep manual", "Switch your default
+/// effort to medium?" with "Yes, use medium effort by default"), which hide the prompt while they're up. A status line
+/// row that starts with `❯` ("❯ main · Opus 5.5", a two-line prompt's bare "❯") names no answer.
+/// `screen` is `plain_rows` text (`plain` works too, without the pointer rows).
+/// shortcut: a text match on raw output; a resumed session's history that shows past prompts the same way counts too.
 pub(crate) fn repl_prompt(screen: &str) -> bool {
-    let screen = squash(screen);
-    let Some(p) = screen.rfind(POINTER) else { return false };
-    let after = &screen[p + POINTER.len_utf8()..];
-    // nothing drawn after it yet (a frame split right after the pointer, a pointer-only redraw): the REPL always
-    // draws its box and footer after its prompt
-    if after.is_empty() {
-        return false;
+    screen.rfind(REPL_PROMPT).is_some_and(|p| {
+        let rest = &screen[p + REPL_PROMPT.len()..];
+        !dialog_drawn(&squash(rest), false) && !pointer_rows(rest).any(|after| answer_worded(&after))
+    })
+}
+
+/// What follows the pointer of each row of `rows` (`plain_rows` text) that starts with `❯` (box frame and spaces
+/// skipped) not followed by U+00A0, `squash`ed: a select dialog's pointer row. The REPL's prompt row has U+00A0 after
+/// its `❯`; a status line's `❯` comes after other text.
+fn pointer_rows(rows: &str) -> impl Iterator<Item = String> + '_ {
+    rows.lines().filter_map(|l| {
+        let l = l.trim_start_matches(LINE_FRAME);
+        let after = l.strip_prefix(POINTER)?;
+        (!after.starts_with('\u{a0}')).then(|| squash(after))
+    })
+}
+
+/// Claude's screen-reader mode drew its prompt in `rows` (`plain_rows` text): a row with only "$" (real 2.1.327; no
+/// `❯`, no U+00A0 kept), and no select after it (its flat lists' "Select with numbers [1-…]" or key hints).
+fn sr_prompt(rows: &str) -> bool {
+    let mut at = None;
+    let mut pos = 0;
+    for l in rows.split_inclusive('\n') {
+        if l.trim() == "$" {
+            at = Some(pos + l.len());
+        }
+        pos += l.len();
     }
+    at.is_some_and(|p| {
+        let rest = squash(&rows[p..]);
+        !rest.contains("selectwithnumbers[") && !DIALOG_HINTS.iter().any(|h| rest.contains(h))
+    })
+}
+
+/// A select dialog drawn in `text` (`squash`ed): its key hints (`DIALOG_HINTS`), or a pointer in front of one of the
+/// trust dialog's or the bypass warning's choices (`known_choice`, even half drawn), or (`lone_index`) a pointer in front
+/// of a numbered choice (`numbered`; older wordings and half-drawn dialogs, before any REPL prompt). Every select dialog
+/// of Claude Code 2.1.327 draws its hints with its first frame; its REPL draws none of them.
+fn dialog_drawn(text: &str, lone_index: bool) -> bool {
+    DIALOG_HINTS.iter().any(|h| text.contains(h))
+        || text.match_indices(POINTER).any(|(i, p)| {
+            let after = &text[i + p.len()..];
+            known_choice(after) || (lone_index && numbered(after))
+        })
+}
+
+/// Another startup dialog is up in `screen` (`plain` text since the mark) (`dialog_state` is Some(true)).
+fn other_dialog(screen: &str) -> bool {
+    dialog_state(screen) == Some(true)
+}
+
+/// Whether another startup dialog is up in `screen` (`plain_rows` text since the mark): a select dialog after the REPL's
+/// last prompt (or anywhere, with no prompt) whose own pointer isn't in front of the trust dialog's or the bypass
+/// warning's choices (`known_choice`: those two have their own handling). Its own pointer is the last one before its key
+/// hints: an arrow key's redraw of its choices puts another pointer after them, with no index and no hints. Without
+/// hints: after the REPL's prompt the last row starting with a pointer (`pointer_rows`: an opening offer drawn over the
+/// REPL); with no prompt the last pointer, in front of a numbered choice. None: this window can't tell, its start cut the
+/// dialog's pointer off above its hints (redraws pushed the rest out). Claude Code 2.1.327 asks about a project's MCP
+/// server ("New MCP server found in this project: …") pointing at "Continue without using this MCP server", "Enter to
+/// confirm · Esc to cancel" under it; about two or more as "❯ [✔] github [✔] filesystem Enable selected" with "Space to
+/// select · Esc to reject all".
+fn dialog_state(screen: &str) -> Option<bool> {
+    let prompt = screen.rfind(REPL_PROMPT);
+    let rest_rows = prompt.map_or(screen, |p| &screen[p + REPL_PROMPT.len()..]);
+    let rest = squash(rest_rows);
+    if let Some(h) = DIALOG_HINTS.iter().filter_map(|h| rest.rfind(h)).max() {
+        let upto = &rest[..h];
+        return match upto.rfind(POINTER) {
+            Some(p) => Some(!known_choice(&upto[p + POINTER.len_utf8()..])),
+            None => prompt.map(|_| false),
+        };
+    }
+    if prompt.is_some() {
+        return Some(pointer_rows(rest_rows).filter(|after| answer_worded(after)).last().is_some_and(|after| !known_choice(&after)));
+    }
+    Some(rest.rfind(POINTER).is_some_and(|p| {
+        let after = &rest[p + POINTER.len_utf8()..];
+        numbered(after) && !known_choice(after)
+    }))
+}
+
+/// `after` (what follows a pointer, `squash`ed) starts with a choice's index: one or two digits, then "." or ")", then
+/// no digit ("1. Use this", "2) …"; not "12.5%" in a status line).
+fn numbered(after: &str) -> bool {
+    let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    (1..=2).contains(&digits) && after[digits..].starts_with(['.', ')']) && !after[digits + 1..].starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// `after` (what follows a pointer, `squash`ed) starts with one of the trust dialog's or the bypass warning's choices,
+/// a number in front ("1.", "2)") skipped.
+fn known_choice(after: &str) -> bool {
     let digits = after.trim_start_matches(|c: char| c.is_ascii_digit());
-    if digits.len() < after.len() && digits.starts_with(['.', ')']) {
-        return false;
-    }
-    if DIALOG_HINTS.iter().any(|h| after.contains(h)) {
-        return false;
-    }
-    !TRUST_YES.iter().chain(TRUST_NO.iter()).chain([BYPASS_NO, BYPASS_YES].iter()).any(|l| after.starts_with(&squash(l)))
+    let after = match digits.strip_prefix(['.', ')']) {
+        Some(rest) if digits.len() < after.len() => rest,
+        _ => after,
+    };
+    TRUST_YES.iter().chain(TRUST_NO.iter()).chain([BYPASS_NO, BYPASS_YES].iter()).any(|l| after.starts_with(&squash(l)))
 }
 
 /// Any part of the bypass warning (its title is its first line, so even a half-drawn one has it, or its "Yes, I
@@ -266,6 +372,18 @@ fn warning_after_trust(screen: &str) -> bool {
     let from = TRUST_YES.iter().map(|l| squash(l)).filter_map(|l| screen.rfind(&l).map(|i| i + l.len())).max().unwrap_or(0);
     let rest = &screen[from..];
     rest.contains(&squash(BYPASS_TITLE)) || rest.contains(&squash(BYPASS_YES))
+}
+
+/// Claude closed the trust dialog in `raw` (output since the mark): it turned bracketed paste off (`ESC[?2004l`) after
+/// the dialog's choices, and none of them is drawn after that. Claude 2.1.327 does that when a setup screen is answered
+/// (real runs: the trust dialog, the bypass warning), never on an arrow key's redraw.
+fn trust_left(raw: &[u8]) -> bool {
+    let Some(i) = raw.windows(PASTE_OFF.len()).rposition(|w| w == PASTE_OFF) else { return false };
+    let named = |b: &[u8]| {
+        let t = squash(&plain(b));
+        TRUST_YES.iter().chain(TRUST_NO.iter()).any(|l| t.contains(&squash(l)))
+    };
+    named(&raw[..i]) && !named(&raw[i..])
 }
 
 /// The bypass-mode warning is the last thing drawn in `screen` (`plain` text since the mark). Compared lower case and
@@ -293,17 +411,17 @@ pub(crate) fn bypass_warning(screen: &str, redraw: bool) -> bool {
     !tail.contains(POINTER) && drawn(tail) <= BYPASS_TAIL
 }
 
-/// Claude Code launched in bypass mode (`--permission-mode bypassPermissions` in its argv): the one that may draw the
-/// bypass warning, so its startup waits for the REPL's prompt (`Scrollback::needs_prompt`).
-pub(crate) fn claude_bypass(adapter_id: &str, argv: &[String]) -> bool {
-    adapter_id == "claude-code" && argv.windows(2).any(|w| w[0] == "--permission-mode" && w[1] == "bypassPermissions")
-}
-
 /// The bypass-mode warning waits for the user (`bypass_warning`). Reported like a login screen (its first-run setup).
 fn bypass_unaccepted() -> LaunchFailure {
     LaunchFailure::LoginRequired {
         message: "Claude가 '모두 허용' 모드를 처음 쓰기 전에 확인을 받아요. CLI 보기에서 'Yes, I accept'를 골라 수락하고 다시 시도하거나, 이 에이전트의 권한을 바꿔 주세요.".into(),
     }
+}
+
+/// Another startup dialog waits for the user (`other_dialog`): an answer is the user's, so it's reported like the bypass
+/// warning, and nothing is pasted into it.
+fn startup_dialog() -> LaunchFailure {
+    LaunchFailure::LoginRequired { message: "Claude가 시작하면서 묻는 창이 떠 있어요. CLI 보기에서 답하고 다시 시도해 주세요.".into() }
 }
 
 fn login_required() -> LaunchFailure {
@@ -312,13 +430,28 @@ fn login_required() -> LaunchFailure {
 
 /// TUI output as text: escape sequences (CSI, OSC) and control characters dropped, lines kept.
 fn plain(bytes: &[u8]) -> String {
+    plain_text(bytes, false)
+}
+
+/// `plain`, with a line break wherever the cursor jumps to a position (`ESC[r;cH`, `ESC[r;cf`): ConPTY draws each row
+/// by position rather than with line breaks, so this keeps rows apart (`pointer_rows`, the screen-reader prompt row).
+fn plain_rows(bytes: &[u8]) -> String {
+    plain_text(bytes, true)
+}
+
+fn plain_text(bytes: &[u8], rows: bool) -> String {
     let s = String::from_utf8_lossy(bytes);
     let mut out = String::new();
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
         match c {
             '\x1b' => match it.next() {
-                Some('[') => while it.next().is_some_and(|c| !('@'..='~').contains(&c)) {},
+                Some('[') => {
+                    let end = it.by_ref().find(|c| ('@'..='~').contains(c));
+                    if rows && matches!(end, Some('H' | 'f')) {
+                        out.push('\n');
+                    }
+                }
                 Some(']') => {
                     while let Some(c) = it.next() {
                         if c == '\x07' || (c == '\x1b' && it.next_if_eq(&'\\').is_some()) {
@@ -371,8 +504,8 @@ impl Scrollback {
             // the trust dialog answered in the CLI view's terminal and the bypass warning drawn after it: not ready,
             // look again below (`trust_gone` counts that dialog gone, and its "No, exit" is no trust choice)
             Some(true) if self.bypass_up() => self.ready = None,
-            // the dialog answered in the CLI view's terminal: the TUI is ready now (in bypass mode only once its prompt
-            // is drawn, else look again below)
+            // the dialog answered in the CLI view's terminal: the TUI is ready now (Claude Code only once its prompt is
+            // drawn, else look again below)
             Some(true) if self.trust_gone() => {
                 if self.past_trust() {
                     return Some(Ok(false));
@@ -417,29 +550,50 @@ impl Scrollback {
         }
         // input up but never quiet (something animating) still counts once the time is up
         if self.input_on {
-            let trust = !self.trust_answered && self.asks_trust();
-            // Claude in bypass mode: input may be up (the trust dialog answered) with its warning still to come after
-            // this pause, so it's ready only once its own prompt is drawn since the mark (`prompt_shown`); until then
-            // it waits, up to the time limit (then the timeout below). The trust question has no paste to protect.
-            if trust || !self.needs_prompt || self.prompt_shown() {
+            // Claude Code: input may be up (the trust dialog answered) with a startup dialog still to come after this
+            // pause (the bypass warning, an MCP server to approve), so it's ready only once its own prompt is drawn
+            // since the mark (`prompt_shown`); until then it waits, up to the time limit (then the timeout below: a
+            // screen it can't read, an unknown dialog or a prompt drawn some other way, is never pasted into). The trust
+            // question has no paste to protect. With its prompt up there is no trust dialog, whatever says "trust" (a
+            // folder name in its banner, a resumed conversation).
+            let prompt = !self.needs_prompt || self.prompt_shown();
+            let trust = !self.trust_answered && !(self.needs_prompt && prompt) && self.asks_trust();
+            if trust || prompt {
                 self.trust_answered = false;
                 self.ready = Some(trust);
                 // the startup screens (the trust dialog's own picker) are no picker to report later
                 self.picker_mark = self.total;
                 return Some(Ok(trust));
             }
+            // another startup dialog is up: the paste would land in it and its Enter pick a choice (the user's answer).
+            // Nothing is kept: the next look (a retry) sees the REPL's prompt once the user answered in the CLI view.
+            if self.dialog_seen || other_dialog(&plain_rows(self.since_mark())) {
+                return Some(Err(startup_dialog()));
+            }
         }
         timed_out.then(|| {
-            Err(LaunchFailure::Timeout { message: format!("{}초 안에 입력창이 뜨지 않았어요. CLI 보기에서 화면을 확인해 주세요.", STARTUP_LIMIT.as_secs()) })
+            let message = if self.needs_prompt && self.input_on {
+                format!("{}초 안에 Claude 입력창이 뜨지 않았어요. CLI 보기에서 묻는 창이 있으면 답하고 다시 시도해 주세요. 계속되면 Claude Code를 업데이트해 주세요.", STARTUP_LIMIT.as_secs())
+            } else {
+                format!("{}초 안에 입력창이 뜨지 않았어요. CLI 보기에서 화면을 확인해 주세요.", STARTUP_LIMIT.as_secs())
+            };
+            Err(LaunchFailure::Timeout { message })
         })
     }
 
     /// The trust dialog found at startup isn't up any more: answered in the CLI view's terminal. Either the TUI drew on
     /// past it (`trust_keys` Ok(None)), or so much came after it that its choices left the 8 KB looked at: the dialog
     /// itself never draws that much (a redraw of it names the choices again). The bypass warning drawn after it means
-    /// it was answered too (and that warning's "No, exit" must not read as a trust choice).
+    /// it was answered too (and that warning's "No, exit" must not read as a trust choice). For Claude Code also: its
+    /// prompt is up, another startup dialog is (an API key to approve: a stale trust card's Enter would answer it), or it
+    /// turned bracketed paste off after the dialog's last choice (`trust_left`: what it does when a setup screen closes,
+    /// never on an arrow key's redraw), which covers a next screen it can't read (a short one that leaves the choices
+    /// in reach of `TRUST_TAIL`).
     fn trust_gone(&self) -> bool {
         if self.bypass_up() {
+            return true;
+        }
+        if self.needs_prompt && (self.prompt_shown() || self.dialog_seen || other_dialog(&plain_rows(self.since_mark())) || trust_left(self.since_mark())) {
             return true;
         }
         let text = plain(self.since_mark());
@@ -448,9 +602,9 @@ impl Scrollback {
         matches!(trust_keys(&text), Ok(None)) || (!named && self.total - self.mark > 8192)
     }
 
-    /// The trust dialog was answered in the CLI view's terminal (`trust_gone`): ready (true), unless this is Claude in
-    /// bypass mode (`needs_prompt`) and its prompt isn't drawn yet: then not ready (false), and the next decision
-    /// (`startup`) waits for that prompt without reading the answered dialog's "trust" as a new question.
+    /// The trust dialog was answered in the CLI view's terminal (`trust_gone`): ready (true), unless this is Claude Code
+    /// (`needs_prompt`) and its prompt isn't drawn yet: then not ready (false), and the next decision (`startup`) waits
+    /// for that prompt without reading the answered dialog's "trust" as a new question.
     fn past_trust(&mut self) -> bool {
         if !self.needs_prompt || self.prompt_shown() {
             self.ready = Some(false);
@@ -466,16 +620,23 @@ impl Scrollback {
         bypass_warning(&plain(self.since_mark()), self.bypass_shown)
     }
 
-    /// Claude's REPL prompt was drawn since `mark`: still in the 8 KB looked at (`repl_prompt`), or seen there by `push`
-    /// and no dialog's pointer since (`prompt_seen`).
+    /// Claude's REPL prompt was drawn since `mark`: still in the 8 KB looked at (`prompt_in`), or seen there by `push`
+    /// and no dialog drawn since (`prompt_seen`).
     fn prompt_shown(&self) -> bool {
-        self.prompt_seen || repl_prompt(&plain(self.since_mark()))
+        self.prompt_seen || self.prompt_in(&plain_rows(self.since_mark()))
     }
 
-    /// Later looks read only what comes after now. A REPL prompt seen before doesn't count after it (`prompt_seen`).
+    /// The REPL's prompt with nothing in its way in `rows` (`plain_rows` text): `repl_prompt`, or in Claude's
+    /// screen-reader mode (`screen_reader`) also its "$" row (`sr_prompt`).
+    fn prompt_in(&self, rows: &str) -> bool {
+        repl_prompt(rows) || (self.screen_reader && sr_prompt(rows))
+    }
+
+    /// Later looks read only what comes after now. A REPL prompt or a dialog seen before doesn't count after it.
     fn move_mark(&mut self) {
         self.mark = self.total;
         self.prompt_seen = false;
+        self.dialog_seen = false;
     }
 
     /// Output since `mark` mentions trust → Claude's first-run "trust this folder?" dialog.
@@ -494,14 +655,26 @@ impl Scrollback {
             let cut = self.buf.len() - SCROLLBACK_MAX;
             self.buf.drain(..cut);
         }
-        // Claude in bypass mode still starting: note whether the last pointer drawn since the mark is its REPL prompt,
-        // so an animating screen that pushes it out of the 8 KB before the next look doesn't hide it. Only the fixed
-        // `repl_prompt` sets it (never the warning's or another dialog's pointer), never while the warning is up, and
-        // a later dialog pointer clears it; a window with no pointer left keeps what was seen.
+        // Claude Code still starting: note whether its REPL prompt or another dialog is what's up since the mark, so an
+        // animating screen that pushes it out of the 8 KB before the next look doesn't hide it. Only a window that shows
+        // one of them decides (the REPL's prompt, a dialog's hints or choices); one with neither (a spinner, a status
+        // line, an arrow key's redraw of a dialog's choices) keeps what was seen.
         if self.needs_prompt && self.ready != Some(false) {
-            let text = plain(self.since_mark());
-            if text.contains(POINTER) {
-                self.prompt_seen = repl_prompt(&text) && !bypass_warning(&text, self.bypass_shown);
+            // Claude prints its screen-reader line before its welcome line; a resumed conversation is drawn after that
+            if !self.sr_checked {
+                let head = squash(&plain(&self.buf[..self.buf.len().min(4096)]));
+                let welcome = head.find("claudecodev");
+                self.screen_reader |= head[..welcome.unwrap_or(head.len())].contains("[screenreadermode:on");
+                self.sr_checked = welcome.is_some() || self.total >= 4096;
+            }
+            let text = plain_rows(self.since_mark());
+            let flat = squash(&text);
+            let sr = self.screen_reader && (flat.contains('$') || flat.contains("selectwithnumbers["));
+            if sr || text.contains(REPL_PROMPT) || dialog_drawn(&flat, true) {
+                self.prompt_seen = self.prompt_in(&text) && !bypass_warning(&text, self.bypass_shown);
+                if let Some(up) = dialog_state(&text) {
+                    self.dialog_seen = up;
+                }
             }
         }
     }
@@ -527,7 +700,7 @@ impl PtyRuntime {
     /// A CLI in a PTY: output batched to `pty://data` under `key`, cursor queries answered, exit noticed (then
     /// `on_exit`). With `live`, its transcript is tailed into the chat stream until it exits, and with `tui` as well,
     /// each tick checks new output for a picker waiting for an answer (`picker_shown` with those glyphs).
-    /// `needs_prompt`: Claude Code in bypass mode (`claude_bypass`), ready only once its prompt is drawn.
+    /// `needs_prompt`: Claude Code (any permission mode), ready only once its prompt is drawn.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         app: AppHandle,
@@ -550,11 +723,13 @@ impl PtyRuntime {
         cmd.cwd(cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
         for k in host_session_env(std::env::vars().map(|(k, _)| k)) {
             cmd.env_remove(k);
+        }
+        // after the host session's variables are gone: what Maestro sets on purpose stays, even a `CLAUDE_CODE_*` one
+        // (the classic renderer) that a host Claude session also had
+        for (k, v) in env {
+            cmd.env(k, v);
         }
         // a terminal tab's shell (term.rs) is the user's own: no agent's Maestro access, even when Maestro itself was
         // started by an agent (a dev build run from the installed app) and inherited it
@@ -712,7 +887,7 @@ impl Runtime for PtyRuntime {
             let keys = if s.ready != Some(true) || s.trust_gone() { None } else { trust_keys(&plain(s.since_mark()))? };
             let Some(keys) = keys else {
                 if s.ready == Some(true) {
-                    // ready, or (Claude in bypass mode) waiting for its prompt
+                    // ready, or (Claude Code) waiting for its prompt
                     s.past_trust();
                 }
                 return Ok(());
@@ -1038,11 +1213,11 @@ mod tests {
         assert!(!s.trust_gone());
     }
 
-    /// Claude Code 2.1.327's REPL as `plain` gives it (the same real run as `DIALOG_NO_FIRST`), its prompt `❯` included.
-    /// That run wasn't logged in and then ends " Not logged in" (a login hint), left out here.
+    /// Claude Code 2.1.327's REPL as `plain` gives it (the same real run as `DIALOG_NO_FIRST`), its prompt (`❯` and a
+    /// no-break space) included. That run wasn't logged in and then ends " Not logged in" (a login hint), left out here.
     const REPL: &str = "Claude Code v2.1.327 Opus 5.5 Auto mode is now Claude Code's default permission mode. Auto mode lets Claude handle \
         permission prompts automatically. Claude checks each tool call for risky actions and prompt injection before executing \
-        \u{276F} auto mode on";
+        \u{276F}\u{a0}auto mode on";
 
     #[test]
     fn a_dialog_answered_in_the_terminal_gets_no_keys() {
@@ -1128,6 +1303,308 @@ mod tests {
         \x1b[9;2H\u{276F}\x1b[1CNo,\x1b[1Cexit\x1b[m\x1b[10;4HYes,\x1b[1CI\x1b[1Caccept\
         \x1b[38;2;153;153;153m\x1b[12;2HEnter\x1b[1Cto\x1b[1Cconfirm\x1b[1C\u{b7}\x1b[1CEsc\x1b[1Cto\x1b[1Ccancel\x1b[m";
     const BYPASS_MSG: &str = "Claude가 '모두 허용' 모드를 처음 쓰기 전에 확인을 받아요. CLI 보기에서 'Yes, I accept'를 골라 수락하고 다시 시도하거나, 이 에이전트의 권한을 바꿔 주세요.";
+    /// Claude Code 2.1.327 through ConPTY (a real run, `--permission-mode acceptEdits`, a project with `.mcp.json`):
+    /// right after the trust dialog was answered, the Down's redraw, the screen cleared, input on again, then the dialog
+    /// asking about the project's MCP server. No indexes; the pointer on the last choice, "Continue without using this MCP
+    /// server", and the key hints under it. Its top rule is cut short here.
+    const TRUST_ANSWERED_CONPTY: &str = "\x1b[?2004h\x1b[m\x1b[16;2H \x1b[1CNo, exit\x1b[38;2;177;185;249m\x1b[17;2H\u{276F}\x1b[1CYes, I trust this folder\
+        \x1b[>4m\x1b[?2031l\x1b[?2004l\x1b[m\x1b[H\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[110C\x1b[?2004h\x1b[?2031h\x1b[?1004h\x1b[>0q";
+    const MCP_CONPTY: &str = "\x1b[38;2;255;193;7m\x1b[2;1H\u{2500}\u{2500}\u{2500}\x1b[1m\x1b[3;3HNew\x1b[1CMCP\x1b[1Cserver\x1b[1Cfound\x1b[1Cin\x1b[1Cthis\x1b[1Cproject:\x1b[1Cdemo\
+        \x1b[m\x1b[5;3HMCP\x1b[1Cservers\x1b[1Cmay\x1b[1Cexecute\x1b[1Ccode\x1b[1Cor\x1b[1Caccess\x1b[1Csystem\x1b[1Cresources.\x1b[1CAll\x1b[1Ctool\x1b[1Ccalls\
+        \x1b[1Crequire\x1b[1Capproval.\x1b[1CLearn\x1b[1Cmore\x1b[1Cin\x1b[6;3Hthe\x1b]8;id=u-c415zw%2666840025641304634;https://code.claude.com/docs/en/mcp\x1b\\\
+        \x1b[1CMCP documentation\x1b]8;;\x1b\\.\x1b[8;5HUse\x1b[1Cthis\x1b[1CMCP\x1b[1Cserver\x1b[9;5HUse\x1b[1Cthis\x1b[1Cand\x1b[1Call\x1b[1Cfuture\x1b[1CMCP\
+        \x1b[1Cservers\x1b[1Cin\x1b[1Cthis\x1b[1Cproject\x1b[38;2;177;185;249m\x1b[10;3H\u{276F}\x1b[1CContinue\x1b[1Cwithout\x1b[1Cusing\x1b[1Cthis\x1b[1CMCP\
+        \x1b[1Cserver\x1b[38;2;153;153;153m\x1b[3m\x1b[12;3HEnter\x1b[1Cto\x1b[1Cconfirm\x1b[1C\u{B7}\x1b[1CEsc\x1b[1Cto\x1b[1Ccancel";
+    /// Up in that dialog: ConPTY redraws the two choice lines whole (the highlight moved, the colour with it), with no
+    /// index and no hints, like the trust dialog's real Down redraw.
+    const MCP_UP: &str = "\x1b[38;2;177;185;249m\x1b[9;3H\u{276F}\x1b[1CUse\x1b[1Cthis\x1b[1Cand\x1b[1Call\x1b[1Cfuture\x1b[1CMCP\x1b[1Cservers\
+        \x1b[1Cin\x1b[1Cthis\x1b[1Cproject\x1b[m\x1b[10;3H \x1b[1CContinue\x1b[1Cwithout\x1b[1Cusing\x1b[1Cthis\x1b[1CMCP\x1b[1Cserver";
+    /// Claude Code 2.1.327 through ConPTY (a real run, a project whose `.mcp.json` has two servers), the trust dialog
+    /// answered: the dialog for both, as checkboxes with no indexes and its own hints ("Space to select · Esc to reject
+    /// all", no "Enter to confirm"). Its top rule is cut short here.
+    const MCP_MULTI_CONPTY: &str = "\x1b[38;2;255;193;7m\x1b[2;1H\u{2500}\u{2500}\u{2500}\x1b[1m\x1b[3;3H2\x1b[1Cnew\x1b[1CMCP\x1b[1Cservers\x1b[1Cfound\x1b[1Cin\
+        \x1b[1Cthis\x1b[1Cproject\x1b[38;2;153;153;153m\x1b[22m\x1b[4;3HSelect\x1b[1Cany\x1b[1Cyou\x1b[1Cwish\x1b[1Cto\x1b[1Cenable.\x1b[m\x1b[6;3HMCP\x1b[1Cservers\
+        \x1b[1Cmay\x1b[1Cexecute\x1b[1Ccode\x1b[1Cor\x1b[1Caccess\x1b[1Csystem\x1b[1Cresources.\x1b[1CAll\x1b[1Ctool\x1b[1Ccalls\x1b[1Crequire\x1b[1Capproval.\
+        \x1b[1CLearn\x1b[1Cmore\x1b[1Cin\x1b[7;3Hthe\x1b]8;id=u-c415zw%2666840025641304634;https://code.claude.com/docs/en/mcp\x1b\\\x1b[1CMCP documentation\
+        \x1b]8;;\x1b\\.\x1b[38;2;177;185;249m\x1b[9;3H\u{276F}\x1b[38;2;78;186;101m\x1b[1C[\u{2714}]\x1b[38;2;177;185;249m\x1b[1Cgithub\x1b[38;2;78;186;101m\
+        \x1b[10;5H[\u{2714}]\x1b[m\x1b[1Cfilesystem\x1b[1m\x1b[11;8HEnable\x1b[1Cselected\x1b[38;2;153;153;153m\x1b[22m\x1b[3m\x1b[12;2HSpace\x1b[1Cto\x1b[1Cselect\
+        \x1b[1C\u{B7}\x1b[1CEsc\x1b[1Cto\x1b[1Creject\x1b[1Call";
+    /// Down in it (the same run): only the pointer and the two names redrawn.
+    const MCP_MULTI_DOWN: &str = "\x1b[?2004h\x1b[m\x1b[9;3H \x1b[5Cgithub\x1b[38;2;177;185;249m\x1b[10;3H\u{276F}\x1b[5Cfilesystem";
+    /// Claude Code 2.1.327's REPL prompt through ConPTY in each permission mode (real runs): `❯` and a no-break space,
+    /// the input box's lower rule (cut short), the mode's footer.
+    const REPL_FOOTERS: [&str; 5] = ["\u{23F8} manual mode on", "\u{23F8} plan mode on", "\u{23F5}\u{23F5} accept edits on", "\u{23F5}\u{23F5} auto mode on", "\u{23F5}\u{23F5} bypass permissions on"];
+    const STARTUP_DIALOG_MSG: &str = "Claude가 시작하면서 묻는 창이 떠 있어요. CLI 보기에서 답하고 다시 시도해 주세요.";
+
+    fn dialog_reported(r: Option<Result<bool, LaunchFailure>>) -> bool {
+        matches!(r, Some(Err(LaunchFailure::LoginRequired { message })) if message == STARTUP_DIALOG_MSG)
+    }
+
+    fn repl_in(footer: &str) -> String {
+        format!("\x1b[2J\x1b[1;1H\u{2500}\u{2500}\u{2500}\x1b[m\r\n\u{276F}\u{a0}\x1b[7m \x1b[38;2;136;136;136m\x1b[27m\r\n\u{2500}\u{2500}\u{2500}\r\n\x1b[2C{footer}")
+    }
+
+    #[test]
+    fn dialogs_it_cant_tell_from_the_prompt_are_never_pasted_into() {
+        let hints = catalog::get("claude-code").unwrap().login_hints;
+        let settle = |s: &mut Scrollback| s.last = Instant::now().checked_sub(Duration::from_secs(1));
+        // the dialog for two MCP servers (real 2.1.327): its own hints, checkboxes, no index; reported at once, after Down
+        // too, and at the time limit
+        assert!(other_dialog(&plain(MCP_MULTI_CONPTY.as_bytes())));
+        assert!(other_dialog(&plain(format!("{MCP_MULTI_CONPTY}{MCP_MULTI_DOWN}").as_bytes())));
+        let mut s = Scrollback { needs_prompt: true, input_on: true, trust_answered: true, ..Default::default() };
+        s.push(format!("{TRUST_ANSWERED_CONPTY}{MCP_MULTI_CONPTY}").as_bytes());
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(false, hints)));
+        s.push(MCP_MULTI_DOWN.as_bytes());
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(false, hints)));
+        assert!(dialog_reported(s.startup(true, hints)));
+        assert_eq!(s.ready, None);
+
+        // a screen it can't read at all (no prompt, no pointer, no hints: "Press Enter to start your trial"): it waits,
+        // and the time limit is a timeout, never ready
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(b"\x1b[?2004hYour Pro plan includes 7 days of Claude Code.\r\nPress Enter to start your trial");
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), None);
+        let Some(Err(LaunchFailure::Timeout { message })) = s.startup(true, hints) else { panic!("a timeout") };
+        assert!(message.contains("Claude 입력창") && message.contains("업데이트"), "{message}");
+        assert_eq!(s.ready, None);
+
+        // arrow keys' redraws keep it the dialog
+        let mut s = Scrollback { needs_prompt: true, input_on: true, ..Default::default() };
+        s.push(MCP_CONPTY.as_bytes());
+        for i in 0..20 {
+            s.push(if i % 2 == 0 { MCP_UP } else { "\x1b[9;3H \x1b[10;3H\u{276F}" }.as_bytes());
+            assert!(s.dialog_seen && !s.prompt_seen, "after redraw {i}");
+        }
+        // output that pushes the dialog's pointer out of the 8 KB looked at while its hints stay in: that window can't
+        // tell (None), so the dialog seen before is kept
+        let mut s = Scrollback { needs_prompt: true, input_on: true, ..Default::default() };
+        s.push(MCP_CONPTY.as_bytes());
+        let cut = 8192 - MCP_CONPTY.len() + MCP_CONPTY.find('\u{276F}').unwrap() + '\u{276F}'.len_utf8();
+        s.push(&vec![b' '; cut]);
+        assert_eq!(dialog_state(&plain_rows(s.since_mark())), None);
+        assert!(s.dialog_seen);
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(true, hints)));
+        // the same cut through the trust dialog keeps it no dialog
+        let mut s = Scrollback { needs_prompt: true, input_on: true, trust_answered: true, ..Default::default() };
+        let raw = format!("\x1b[1;1HDo you trust the files in this folder? \x1b[15;2H\u{276F}\x1b[1CNo,\x1b[1Cexit\x1b[16;4HYes,\x1b[1CI\x1b[1Ctrust\x1b[1Cthis\x1b[1Cfolder\x1b[18;2HEnter\x1b[1Cto\x1b[1Cconfirm\x1b[1C\u{b7}\x1b[1CEsc\x1b[1Cto\x1b[1Ccancel");
+        s.push(raw.as_bytes());
+        s.push(&vec![b' '; 8192 - raw.len() + raw.find('\u{276F}').unwrap() + 3]);
+        assert_eq!(dialog_state(&plain_rows(s.since_mark())), None);
+        assert!(!s.dialog_seen);
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), None);
+        // the trust dialog answered in the CLI view (its hints stay in the window), then the dialog for two MCP servers:
+        // the last hints are that dialog's, so it's reported at once
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(format!("\x1b[?2004h{DIALOG_NO_FIRST}").as_bytes());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(true)));
+        s.push(format!("{TRUST_ANSWERED_CONPTY}{MCP_MULTI_CONPTY}").as_bytes());
+        assert!(s.trust_gone(), "no trust card waits");
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(false, hints)));
+
+        // Claude's opening offers drawn over the REPL right after its prompt, with no key hints and no index: no prompt,
+        // a dialog (reported); answered in the CLI view, the REPL's prompt again is ready
+        for nudge in [
+            "\x1b[20;1HMake\x1b[1Cauto\x1b[1Cmode\x1b[1Cyour\x1b[1Cdefault\x1b[1Cpermission\x1b[1Cmode?\x1b[23;1H\u{276F}\x1b[1CYes,\x1b[1Cset\x1b[1Cauto\x1b[1Cmode\x1b[1Cas\x1b[1Cmy\x1b[1Cdefault\x1b[1Cpermission\x1b[1Cmode\x1b[24;3HNo,\x1b[1Ckeep\x1b[1Cmanual",
+            "\x1b[20;1HSwitch\x1b[1Cyour\x1b[1Cdefault\x1b[1Ceffort\x1b[1Cto\x1b[1Cmedium?\r\n\u{276F}\x1b[1CYes,\x1b[1Cuse\x1b[1Cmedium\x1b[1Ceffort\x1b[1Cby\x1b[1Cdefault\r\n  No,\x1b[1Ckeep\x1b[1Chigh",
+        ] {
+            let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+            s.push(format!("\x1b[?2004h{}", repl_in(REPL_FOOTERS[0])).as_bytes());
+            assert!(s.prompt_seen);
+            s.push(nudge.as_bytes());
+            assert!(!s.prompt_seen && s.dialog_seen, "{nudge}");
+            settle(&mut s);
+            assert!(dialog_reported(s.startup(false, hints)));
+            s.push(repl_in(REPL_FOOTERS[0]).as_bytes());
+            settle(&mut s);
+            assert_eq!(s.startup(false, hints), Some(Ok(false)));
+        }
+        // the offer with its pointer moved to "No": still a dialog
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(format!("\x1b[?2004h{}\x1b[20;1HMake\x1b[1Cauto\x1b[1Cmode\x1b[1Cyour\x1b[1Cdefault\x1b[1Cpermission\x1b[1Cmode?\x1b[23;3HYes,\x1b[1Cset\x1b[1Cauto\x1b[1Cmode\x1b[24;1H\u{276F}\x1b[1CNo,\x1b[1Ckeep\x1b[1Cmanual", repl_in(REPL_FOOTERS[0])).as_bytes());
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(false, hints)));
+        // a status line under the prompt: its `❯` after other text, or a row of its own that starts with `❯` but names no
+        // answer (a glyph in front, a two-line prompt's bare `❯`, a repaint from the `❯` cell): the prompt, ready
+        for status in [
+            "\x1b[31;3Hproj\x1b[1C\u{276F}\x1b[1Cmain\x1b[1C\u{276F}\x1b[1C2.x",
+            "\x1b[9;3H\x1b[2m\u{276F}\x1b[1Cmain\x1b[1C\u{b7}\x1b[1COpus\x1b[1C5.5\x1b[22m\x1b[K",
+            "\x1b[9;3H~\\proj\x1b[1Con\x1b[1Cmain\x1b[10;3H\u{276F}\x1b[K",
+            "\x1b[9;7H\u{276F}\x1b[1Cmain\x1b[K",
+        ] {
+            let rows = plain_rows(format!("{}{status}", repl_in(REPL_FOOTERS[0])).as_bytes());
+            assert!(repl_prompt(&rows) && dialog_state(&rows) == Some(false), "{status}");
+            let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+            s.push(format!("\x1b[?2004h{}", repl_in(REPL_FOOTERS[0])).as_bytes());
+            s.push(status.as_bytes());
+            settle(&mut s);
+            assert_eq!(s.startup(false, hints), Some(Ok(false)), "{status}");
+        }
+
+        // a resumed conversation that quotes the screen-reader line (after Claude's welcome line) isn't that mode: the
+        // normal prompt is ready
+        let mut s = Scrollback { needs_prompt: true, resumed: true, ..Default::default() };
+        s.push(format!("\x1b[?2004hClaude Code v2.1.327\r\n> how does it know?\r\n\u{25CF} It prints \"[Screen Reader Mode: on via env]\" first.\r\n{}", repl_in(REPL_FOOTERS[0])).as_bytes());
+        assert!(!s.screen_reader);
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+
+        // Claude's screen-reader mode draws its prompt as a row with only "$" (real 2.1.327): ready once that row is drawn
+        // with no select after it; its flat selects ("Select with numbers [1-3]") are never pasted into
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(b"\x1b]0;claude\x07[Screen Reader Mode: on via env]\r\n\x1b[?2004h\x1b[?2031h");
+        assert!(s.screen_reader);
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), None, "input on, no prompt yet");
+        s.push(b"Claude Code v2.1.327\r\naccept edits on (shift+tab to cycle)\r\n$\x1b[?25l\x1b[7;1H$\x1b[K\r\n\x1b[K\x1b[7;2H\x1b[?25h");
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(b"[Screen Reader Mode: on via env]\r\n\x1b[?2004hNew MCP server found in this project: demo\r\n1. Use this MCP server\r\n2. Use this and all future MCP servers in this project\r\n3. (selected) Continue without using this MCP server\r\nSelect with numbers [1-3], Enter to confirm");
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), None);
+        assert!(matches!(s.startup(true, hints), Some(Err(LaunchFailure::Timeout { .. }))));
+        assert!(!sr_prompt("$\nselect with numbers [1-3]"));
+    }
+
+    #[test]
+    fn the_trust_dialog_is_gone_once_claude_moved_past_it() {
+        let hints = catalog::get("claude-code").unwrap().login_hints;
+        let settle = |s: &mut Scrollback| s.last = Instant::now().checked_sub(Duration::from_secs(1));
+        // "trust" in the banner (a worktree named after its branch) with the REPL's prompt up: no trust question
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(format!("\x1b[?2004hClaude Code v2.1.327\r\n~\\.maestro\\projects\\p_1\\worktrees\\fix-trust-card\r\n{}", repl_in(REPL_FOOTERS[2])).as_bytes());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+        // a stale Some(true) (the dialog answered, then the prompt) clears on the next look
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(format!("\x1b[?2004h{DIALOG_NO_FIRST}").as_bytes());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(true)));
+        s.push(repl_in(REPL_FOOTERS[2]).as_bytes());
+        assert!(s.trust_gone());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+
+        // answered in the CLI view (Claude turns bracketed paste off as it closes it), then a short screen that leaves the
+        // choices in reach of `TRUST_TAIL`: an API key to approve (another dialog), the compact Pro-trial screen (one it
+        // can't read). The trust card is gone, so its Enter can't answer either
+        let api_key = "\x1b[2;1HDetected\x1b[1Ca\x1b[1Ccustom\x1b[1CAPI\x1b[1Ckey\x1b[1Cin\x1b[1Cyour\x1b[1Cenvironment\x1b[4;1HDo\x1b[1Cyou\x1b[1Cwant\x1b[1Cto\x1b[1Cuse\
+            \x1b[1Cthis\x1b[1CAPI\x1b[1Ckey?\x1b[6;3HYes\x1b[7;1H\u{276F}\x1b[1CNo\x1b[1C(recommended)\x1b[9;1HEnter\x1b[1Cto\x1b[1Cconfirm\x1b[1C\u{b7}\x1b[1CEsc\x1b[1Cto\x1b[1Ccancel";
+        let trial = "\x1b[2;1HWelcome\x1b[1Cto\x1b[1CClaude\x1b[1CCode\x1b[1Cv2.1.327\x1b[4;1HYour\x1b[1CPro\x1b[1Cplan\x1b[1Cincludes\x1b[1C7\x1b[1Cdays\x1b[1Cof\
+            \x1b[1CClaude\x1b[1CCode.\x1b[6;1HPress\x1b[1CEnter\x1b[1Cto\x1b[1Cstart\x1b[1Cyour\x1b[1Ctrial";
+        for (next, dialog) in [(api_key, true), (trial, false)] {
+            let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+            s.push(format!("\x1b[?2004h{DIALOG_NO_FIRST}").as_bytes());
+            settle(&mut s);
+            assert_eq!(s.startup(false, hints), Some(Ok(true)));
+            s.push(format!("{TRUST_ANSWERED_CONPTY}{next}").as_bytes());
+            assert!(matches!(trust_keys(&plain(s.since_mark())), Ok(Some(_))), "the choices alone would still read as the dialog");
+            assert!(trust_left(s.since_mark()));
+            assert!(s.trust_gone());
+            settle(&mut s);
+            let r = s.startup(false, hints);
+            assert!(if dialog { dialog_reported(r) } else { r.is_none() }, "{next}");
+            assert_eq!(s.ready, None);
+        }
+        // an arrow key in the dialog itself turns nothing off: still the dialog
+        assert!(!trust_left(format!("\x1b[?2004h{DIALOG_NO_FIRST}\x1b[15;2H \x1b[1CNo, exit\x1b[16;2H\u{276F}\x1b[1CYes, I trust this folder").as_bytes()));
+    }
+
+    #[test]
+    fn another_startup_dialog_is_reported_and_gets_no_paste() {
+        let hints = catalog::get("claude-code").unwrap().login_hints;
+        let settle = |s: &mut Scrollback| s.last = Instant::now().checked_sub(Duration::from_secs(1));
+        assert!(other_dialog(&plain(MCP_CONPTY.as_bytes())));
+        assert!(!repl_prompt(&plain(MCP_CONPTY.as_bytes())));
+        // numbered (older wordings), or only hints
+        assert!(other_dialog("New MCP server found in .mcp.json: github \u{276F} 1. Use this and all future MCP servers in this project 2. Use this MCP server"));
+        assert!(other_dialog("Choose \u{276F} Dark mode  Light mode  Esc to exit"));
+        // not another dialog: the trust dialog (numbered or not), the bypass warning, the REPL, a bare pointer, none
+        assert!(!other_dialog(DIALOG_NO_FIRST));
+        assert!(!other_dialog("Do you trust the files in this folder? \u{276F} 1. Yes, proceed 2. No, exit Enter to confirm \u{b7} Esc to exit"));
+        assert!(!other_dialog(&plain(BYPASS_CONPTY.as_bytes())));
+        assert!(!other_dialog(REPL));
+        assert!(!other_dialog("\u{276F} "));
+        assert!(!other_dialog("Claude Code v2.1.327"));
+        // each mode's real REPL is the prompt, and no dialog
+        for f in REPL_FOOTERS {
+            let repl = plain(repl_in(f).as_bytes());
+            assert!(repl_prompt(&repl) && !other_dialog(&repl), "{f}");
+        }
+
+        for mode_footer in REPL_FOOTERS {
+            // Maestro answered the trust dialog (`accept_trust` moved the mark), then the MCP dialog: reported, nothing
+            // kept; asked again with nothing new, the same
+            let mut s = Scrollback { needs_prompt: true, input_on: true, trust_answered: true, ..Default::default() };
+            s.push(TRUST_ANSWERED_CONPTY.as_bytes());
+            settle(&mut s);
+            assert_eq!(s.startup(false, hints), None, "the pause before it: keep waiting");
+            s.push(MCP_CONPTY.as_bytes());
+            settle(&mut s);
+            assert!(dialog_reported(s.startup(false, hints)));
+            assert!(dialog_reported(s.startup(true, hints)), "the time limit doesn't make it ready");
+            assert_eq!(s.ready, None);
+            // arrow keys in the CLI view: a redraw of whole choice lines (the moved highlight), with no index and no
+            // hints, then one of the pointer cells only. Still the dialog, never the prompt, at the time limit too
+            s.push(MCP_UP.as_bytes());
+            assert!(!s.prompt_seen && s.dialog_seen);
+            settle(&mut s);
+            assert!(dialog_reported(s.startup(false, hints)));
+            s.push("\x1b[9;3H \x1b[8;3H\u{276F}".as_bytes());
+            settle(&mut s);
+            assert!(dialog_reported(s.startup(false, hints)));
+            assert!(dialog_reported(s.startup(true, hints)));
+            assert_eq!(s.ready, None);
+            // answered there: the REPL in any mode is ready, and the answered trust dialog's "trust" is no question
+            s.push(repl_in(mode_footer).as_bytes());
+            settle(&mut s);
+            assert_eq!(s.startup(false, hints), Some(Ok(false)), "{mode_footer}");
+        }
+
+        // the trust dialog answered in the CLI view's terminal, then the MCP dialog: no trust card waits, it's reported
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(format!("\x1b[?2004h{DIALOG_NO_FIRST}").as_bytes());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(true)));
+        s.push(format!("{TRUST_ANSWERED_CONPTY}{MCP_CONPTY}").as_bytes());
+        assert!(s.trust_gone());
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(false, hints)));
+        assert_eq!(s.ready, None);
+        s.push(repl_in(REPL_FOOTERS[0]).as_bytes());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+
+        // the folder trusted already (a new worker's worktree of a trusted repository): the MCP dialog alone, input on
+        let mut s = Scrollback { needs_prompt: true, ..Default::default() };
+        s.push(format!("\x1b[?2004h{MCP_CONPTY}").as_bytes());
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(false, hints)));
+        // more than 8 KB of output with no prompt pushes the dialog out of the window looked at: still not ready, even
+        // at the time limit (`dialog_seen`)
+        s.push(format!("{MCP_UP}{}", "\x1b[3;1H\u{273B} Loading\u{2026} ".repeat(400)).as_bytes());
+        assert!(!other_dialog(&plain(s.since_mark())) && s.dialog_seen);
+        settle(&mut s);
+        assert!(dialog_reported(s.startup(true, hints)));
+        s.push(repl_in(REPL_FOOTERS[1]).as_bytes());
+        assert!(!s.dialog_seen && s.prompt_seen);
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+
+        // another agent (not Claude Code) keeps its own rule: no dialog check
+        let mut s = Scrollback { input_on: true, trust_answered: true, ..Default::default() };
+        s.push(format!("{TRUST_ANSWERED_CONPTY}{MCP_CONPTY}").as_bytes());
+        settle(&mut s);
+        assert_eq!(s.startup(false, hints), Some(Ok(false)));
+    }
 
     fn bypass_reported(r: Option<Result<bool, LaunchFailure>>) -> bool {
         matches!(r, Some(Err(LaunchFailure::LoginRequired { message })) if message == BYPASS_MSG)
@@ -1173,30 +1650,47 @@ mod tests {
     #[test]
     fn tells_the_repl_prompt_from_a_dialog_pointer() {
         assert!(repl_prompt(REPL));
-        assert!(repl_prompt("\u{2500}\u{2500}\n\u{276F} \n\u{2500}\u{2500}"));
+        assert!(repl_prompt("\u{2500}\u{2500}\n\u{276F}\u{a0}\n\u{2500}\u{2500}"));
+        // the no-break space alone (a frame split right after it) is the REPL's already: no dialog draws one
+        assert!(repl_prompt("\u{276F}\u{a0}"));
         // a startup dialog's pointer in front of its choices, numbered or not, spaces or not
         assert!(!repl_prompt(DIALOG_NO_FIRST));
         assert!(!repl_prompt(" No, exit \u{276F} Yes, I trust this folder"));
         assert!(!repl_prompt(&plain(BYPASS_CONPTY.as_bytes())));
+        assert!(!repl_prompt(&plain(MCP_CONPTY.as_bytes())));
         assert!(!repl_prompt("\u{276F} 2. Yes, I accept"));
         assert!(!repl_prompt("Claude Code v2.1.327 > "));
-        // Claude's bypass-mode footer under the prompt is still the prompt
-        assert!(repl_prompt("\u{2500}\u{2500}\n\u{276F} \n\u{2500}\u{2500}\n  \u{23F5}\u{23F5} bypass permissions on (shift+tab to cycle)"));
-        // any other startup dialog: a numbered choice, or a select dialog's key hints after the pointer
-        let mcp = "New MCP server found in .mcp.json: github \u{276F} 1. Use this and all future MCP servers in this project \
-            2. Use this MCP server 3. Continue without using this MCP server Enter to confirm \u{b7} Esc to cancel";
-        assert!(!repl_prompt(mcp));
-        assert!(!repl_prompt(&mcp.replace("Enter to confirm \u{b7} Esc to cancel", "")), "the index alone");
-        assert!(!repl_prompt(&format!("{REPL}\n{mcp}")), "a dialog drawn after the REPL");
-        assert!(!repl_prompt("\u{276F} 2) Continue"));
-        assert!(!repl_prompt("Pick one \u{276F} Use this server  Skip it\nEnter to confirm \u{b7} Esc to cancel"), "hints, no index");
-        assert!(!repl_prompt("Pick one \u{276F} Use this server  Skip it  Esc to exit"));
-        // digits with no "." or ")" after them are no index
-        assert!(repl_prompt("\u{276F} 2026 plans"));
-        // a pointer with nothing drawn after it yet: a frame split right after it, a pointer-only redraw
+        // an arrow key's redraw of a dialog's choices, whole lines with no index and no hints: no prompt
+        let up = "\x1b[38;2;177;185;249m\x1b[9;3H\u{276F}\x1b[1CUse\x1b[1Cthis\x1b[1Cand\x1b[1Call\x1b[1Cfuture\x1b[1CMCP\x1b[1Cservers\x1b[1Cin\
+            \x1b[1Cthis\x1b[1Cproject\x1b[m\x1b[10;3H \x1b[1CContinue\x1b[1Cwithout\x1b[1Cusing\x1b[1Cthis\x1b[1CMCP\x1b[1Cserver";
+        assert!(!repl_prompt(&plain(up.as_bytes())));
+        assert!(!repl_prompt(&plain(format!("{MCP_CONPTY}{up}").as_bytes())));
+        assert!(!repl_prompt("\u{276F} Use this and all future MCP servers in this project  Continue without using this MCP server"));
+        // a pointer with a plain space or nothing after it: a dialog's, a pointer-only redraw, a frame split there
         assert!(!repl_prompt("\u{276F} "));
         assert!(!repl_prompt("WARNING: Claude Code running in Bypass Permissions mode \u{276F}"));
         assert!(!repl_prompt(&plain("\x1b[9;2H \x1b[10;2H\u{276F}".as_bytes())));
+        // the REPL's footer in each mode, or a status line that uses `❯` too, under the prompt is still the prompt
+        assert!(repl_prompt("\u{2500}\u{2500}\n\u{276F}\u{a0}\n\u{2500}\u{2500}\n  \u{23F5}\u{23F5} bypass permissions on (shift+tab to cycle)"));
+        assert!(repl_prompt("\u{276F}\u{a0}\n\u{2500}\u{2500}\n Opus \u{276F} main \u{276F} 12.5% ctx"));
+        assert!(repl_prompt("\u{276F}\u{a0}\n\u{2500}\u{2500}\n ~/proj (main) \u{276F}"));
+        assert!(repl_prompt("\u{276F}\u{a0}2026 plans"), "digits with no \".\" or \")\" after them are no index");
+        // after the prompt a lone index is a status line's, not a dialog's (every dialog draws its hints at once)
+        assert!(repl_prompt(&format!("{REPL}\n\x1b[11;3Hproj \u{276F} 2.x")));
+        assert!(repl_prompt(&format!("{REPL}\nproj \u{276F} 2.x \u{276F} Opus 5.5  30. Nov")));
+        // any select dialog drawn after the REPL's prompt: a select dialog's hints, a known choice
+        let mcp = "New MCP server found in .mcp.json: github \u{276F} 1. Use this and all future MCP servers in this project \
+            2. Use this MCP server 3. Continue without using this MCP server Enter to confirm \u{b7} Esc to cancel";
+        assert!(!repl_prompt(mcp));
+        assert!(!repl_prompt(&format!("{REPL}\n{mcp}")), "a dialog drawn after the REPL");
+        assert!(!repl_prompt(&format!("{REPL}\nPick one \u{276F} Use this server  Skip it\nEnter to confirm \u{b7} Esc to cancel")), "hints, no index");
+        assert!(!repl_prompt(&format!("{REPL}\n{}", plain(MCP_MULTI_CONPTY.as_bytes()))), "two MCP servers");
+        assert!(!repl_prompt(&format!("{REPL}\nWARNING: Claude Code running in Bypass Permissions mode \u{276F} No, exit")), "half drawn");
+        // the REPL drawn after the dialog (answered): the prompt again
+        assert!(repl_prompt(&format!("{mcp}\n{REPL}")));
+        // what counts as an index
+        assert!(numbered("1.usethis") && numbered("2)continue") && numbered("12.x") && numbered("1."));
+        assert!(!numbered("12.5%ctx") && !numbered("2026plans") && !numbered("123.x") && !numbered("usethis") && !numbered(""));
     }
 
     #[test]
@@ -1211,12 +1705,6 @@ mod tests {
         assert!(!warning_after_trust(&before));
         // the dialog answered, then the REPL: its prompt is the last pointer
         assert!(repl_prompt(&format!("{DIALOG_NO_FIRST} No, exit \u{276F} Yes, I trust this folder {REPL}")));
-        // only Claude Code launched in bypass mode waits for it
-        let argv = |mode: &str| ["cmd.exe", "/c", "claude", "--session-id", "s", "--permission-mode", mode].map(String::from).to_vec();
-        assert!(claude_bypass("claude-code", &argv("bypassPermissions")));
-        assert!(!claude_bypass("claude-code", &argv("acceptEdits")));
-        assert!(!claude_bypass("antigravity", &["agy".into(), "--dangerously-skip-permissions".into()]));
-        assert!(!claude_bypass("antigravity", &argv("bypassPermissions")));
     }
 
     #[test]
@@ -1251,11 +1739,12 @@ mod tests {
     }
 
     #[test]
-    fn claude_in_bypass_mode_waits_for_its_prompt() {
+    fn claude_waits_for_its_prompt() {
         let hints = catalog::get("claude-code").unwrap().login_hints;
         let settle = |s: &mut Scrollback| s.last = Instant::now().checked_sub(Duration::from_secs(1));
         // Maestro answered the trust dialog (`accept_trust` moved the mark): the Down's redraw, then a pause with input
-        // up and no prompt yet. In bypass mode that's not ready (the warning may still come); keep waiting
+        // up and no prompt yet. For Claude Code that's not ready (the warning or another dialog may still come); keep
+        // waiting
         let answered = |needs_prompt| {
             let mut s = Scrollback { needs_prompt, input_on: true, trust_answered: true, ..Default::default() };
             s.push(" No, exit \u{276F} Yes, I trust this folder\x1b[2J".as_bytes());
@@ -1265,7 +1754,12 @@ mod tests {
         settle(&mut s);
         assert_eq!(s.startup(false, hints), None);
         assert_eq!(s.ready, None);
-        assert!(matches!(s.startup(true, hints), Some(Err(LaunchFailure::Timeout { .. }))), "up to the time limit");
+        // up to the time limit, then a timeout: a prompt drawn some other way (an older build) is never taken for ready
+        let mut late = answered(true);
+        late.push(b"\r\n> ");
+        settle(&mut late);
+        assert_eq!(late.startup(false, hints), None);
+        assert!(matches!(late.startup(true, hints), Some(Err(LaunchFailure::Timeout { .. }))));
         // then the warning: reported
         s.push(BYPASS_CONPTY.as_bytes());
         settle(&mut s);
@@ -1280,16 +1774,16 @@ mod tests {
         s.push(REPL.as_bytes());
         settle(&mut s);
         assert_eq!(s.startup(false, hints), Some(Ok(false)));
-        // a plain start in bypass mode: the paste marker alone isn't ready, the prompt is
+        // a plain start: the paste marker alone isn't ready, the prompt is
         let mut s = Scrollback { needs_prompt: true, ..Default::default() };
         s.push(b"\x1b[?2004hClaude Code v2.1.327");
         settle(&mut s);
         assert_eq!(s.startup(false, hints), None);
-        // a pointer with nothing after it yet isn't the prompt; with its footer it is
-        s.push("\x1b[5;1H\u{276F} ".as_bytes());
+        // a pointer split before its no-break space isn't the prompt yet; with it, it is
+        s.push("\x1b[5;1H\u{276F}".as_bytes());
         settle(&mut s);
         assert_eq!(s.startup(false, hints), None);
-        s.push("\r\n\u{23F5}\u{23F5} bypass permissions on".as_bytes());
+        s.push("\u{a0}\x1b[7m \x1b[27m\r\n\u{23F5}\u{23F5} bypass permissions on".as_bytes());
         settle(&mut s);
         assert_eq!(s.startup(false, hints), Some(Ok(false)));
         // the trust dialog itself is still asked (no paste goes there)
@@ -1307,7 +1801,7 @@ mod tests {
         settle(&mut s);
         assert_eq!(s.startup(false, hints), Some(Ok(false)), "the answered dialog's \"trust\" is no new question");
 
-        // Claude in another mode (or another agent): today's rule, the paste marker and a pause are ready
+        // another agent (not Claude Code): the paste marker and a pause are ready
         let mut s = answered(false);
         settle(&mut s);
         assert_eq!(s.startup(false, hints), Some(Ok(false)));
@@ -1340,19 +1834,24 @@ mod tests {
         let mut s = Scrollback { needs_prompt: true, ..Default::default() };
         s.push(b"\x1b[?2004hClaude Code v2.1.327");
         s.push(spin.as_bytes());
-        assert!(!s.prompt_seen);
+        assert!(!s.prompt_seen && !s.dialog_seen);
         settle(&mut s);
         assert_eq!(s.startup(false, hints), None);
         assert!(matches!(s.startup(true, hints), Some(Err(LaunchFailure::Timeout { .. }))));
-        // the prompt, then another dialog (in pieces, split after its pointer): its pointer clears what was seen
+        // the prompt, then another dialog (in pieces, split after its pointer and before its hints): it clears what was
+        // seen once its hints are drawn (a lone index after the prompt could be a status line's), and the dialog is kept
+        // once the animation pushes it out of the window: reported, at the time limit too
         let mut s = started();
         s.push("New MCP server found in .mcp.json: github \u{276F}".as_bytes());
+        assert!(s.prompt_seen, "a pointer with nothing after it yet decides nothing");
         s.push(b" 1. Use this and all future MCP servers in this project");
-        assert!(!s.prompt_seen);
+        assert!(s.prompt_seen, "a lone index after the prompt decides nothing either");
+        s.push(" 2. Use this MCP server\r\nEnter to confirm \u{b7} Esc to cancel".as_bytes());
+        assert!(!s.prompt_seen && s.dialog_seen);
         s.push(spin.as_bytes());
         settle(&mut s);
-        assert_eq!(s.startup(false, hints), None);
-        assert!(matches!(s.startup(true, hints), Some(Err(LaunchFailure::Timeout { .. }))));
+        assert!(dialog_reported(s.startup(false, hints)));
+        assert!(dialog_reported(s.startup(true, hints)));
         // the prompt, then the warning (split after its pointer too): the warning's pointer is no prompt, it's reported
         // and moving the mark drops anything seen before; never ready, whatever comes until the REPL is drawn again
         let mut s = started();

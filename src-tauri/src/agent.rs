@@ -1093,10 +1093,17 @@ impl Agent {
                 emitter.reset(reason);
                 // Primed first so only lines written from now on are emitted live.
                 let live = LiveTail::start(pa, &ctx.home, path, ctx.files.meta.clone(), meta.cli_session_id.clone(), launch.transcript, emitter);
-                let env = maestro_env(&ctx.home, path, &approvals);
+                let mut env = maestro_env(&ctx.home, path, &approvals);
+                // Claude Code's classic renderer: what every screen reading in pty.rs (its prompt, the trust dialog, the
+                // bypass warning, startup dialogs, pickers) was checked against. Its fullscreen one, on by default for some
+                // installs, repaints rows out of order, so text after the prompt may be older rows
+                if def.id == "claude-code" {
+                    env.push(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "1".into()));
+                }
                 let tui = Some((self.tui.clone(), crate::pty::picker_glyphs(def.id)));
-                // Claude in bypass mode may draw its one-time warning after a pause: ready only once its prompt is up
-                let needs_prompt = crate::pty::claude_bypass(def.id, &launch.argv);
+                // Claude Code may draw a startup dialog after a pause with input up (the bypass warning, an MCP server
+                // to approve): ready only once its own prompt is up, in any permission mode
+                let needs_prompt = def.id == "claude-code";
                 let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(path), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui)?;
                 Ok((Arc::new(rt), None))
             }
@@ -1355,8 +1362,9 @@ impl Agent {
 
     /// Kept notes of an agent whose start didn't come up (no prompt in time, a login screen) while it stays running:
     /// they go once its prompt is up after all (a slow start, a login finished in the CLI view). Watches until
-    /// then, or until it stops, is replaced (a new start delivers them itself) or shows the trust dialog
-    /// (`accept_trust` delivers them).
+    /// then, or until it stops or is replaced (a new start delivers them itself). The chat runtime's trust question
+    /// ends the watch (its answer delivers them); a terminal's trust dialog doesn't: another startup dialog may follow
+    /// the answer (a project's MCP servers), and only the prompt after it is the time to send.
     pub fn deliver_kept_notes_when_ready(self: Arc<Self>) {
         thread::spawn(move || loop {
             let current = self.app.state::<crate::AppState>().get(&self.worktree_path).is_some_and(|a| Arc::ptr_eq(&a, &self));
@@ -1370,6 +1378,7 @@ impl Agent {
                     }
                     return;
                 }
+                Ok(true) if self.rt().kind() == catalog::Runtime::Pty => thread::sleep(Duration::from_secs(2)),
                 Ok(true) => return,
                 // a login screen answers at once: look again in a while; a timed-out start waits its own limit again
                 Err(_) => thread::sleep(Duration::from_secs(2)),
