@@ -169,6 +169,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let maker = files(app, &root, &me.path)?.try_read_meta().ok().flatten();
             let suggest = maker.as_ref().and_then(|m| m.suggest.clone()).filter(|s| s == "auto").unwrap_or_default();
             let info_level = maker.as_ref().map(|m| crate::agent::info_of(m).to_string()).unwrap_or_default();
+            let prompt = arg("prompt");
+            // the first instruction is kept for the worker before it starts: Claude in a terminal takes it on its
+            // command line (`take_for_argv`); the chat runtime gets it once its session is up (`flush_kept`)
+            let first_prompt = Some((me.path.clone(), prompt.clone())).filter(|_| !prompt.is_empty());
             let info = create_worktree(app, &state, CreateAgentReq {
                 project_root: root.clone(),
                 adapter_id,
@@ -181,6 +185,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 model: arg("model"),
                 suggest,
                 info_level,
+                first_prompt,
             })?;
             // made by you → it's your worker (a line from your card on the project canvas)
             link(app, &root, &me.path, &info.path)?;
@@ -189,11 +194,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             if let Some(note) = mapped {
                 out["permission"] = json!(note);
             }
-            let prompt = arg("prompt");
             if !prompt.is_empty() {
                 // the worker exists now: a prompt that doesn't get through is a warning, kept for its next start
-                let sent = deliver(app, &state, &root, &info.path, &prompt);
-                let kept = sent.is_err() && files(app, &root, &info.path).is_ok_and(|f| keep_prompt(&f.notes(), &me.path, &prompt));
+                let sent = flush_kept(app, &state, &root, &info.path);
+                let kept = sent.is_err() && files(app, &root, &info.path).is_ok_and(|f| f.notes().exists());
                 // its start flushed the (then empty) notes already: a start that comes up late (slow, a login
                 // finished in the CLI view) takes the kept prompt then
                 if let Some(a) = state.get(&info.path).filter(|a| kept && a.alive()) {
@@ -876,8 +880,29 @@ pub(crate) fn pass_notes(file: &Path, new: Option<(&str, &str)>, send: Option<&d
     false
 }
 
-/// The kept-note key of a first prompt that `worktree create --prompt` couldn't deliver, per caller (like
-/// `merge:<path>`), so it never collides with a worker-name key of this agent's own workers.
+/// The longest kept text that goes on Claude's command line (`take_for_argv`): Windows caps a command line at 32767
+/// characters, and the rest of Claude's argv (paths, ids) needs room.
+pub(crate) const ARGV_PROMPT_MAX: usize = 24_000;
+
+/// Takes an agent's kept notes off `file` to start Claude with them as its first message on the command line (as
+/// Orca does): Claude holds a command-line prompt through its own startup dialogs (trust, MCP servers, the bypass
+/// warning) and sends it once its prompt is up, so nothing waits for Maestro to see that prompt or is pasted into a
+/// dialog. `direct`: Claude starts as an exe (through `cmd.exe /c` a line break or `& | % ^` in it would break the
+/// line). None, and the notes stay for the paste once its prompt is up: not direct, nothing kept, too long, or
+/// starting with `-` (an option to Claude). A start that fails puts them back (`keep_notes`).
+pub(crate) fn take_for_argv(file: &Path, direct: bool) -> Option<(String, Vec<(String, String)>)> {
+    let _one = NOTES.lock().unwrap_or_else(|e| e.into_inner());
+    let notes = read_notes(file);
+    let text = notes.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join("\n\n");
+    let fits = direct && !text.trim().is_empty() && text.len() <= ARGV_PROMPT_MAX && !text.starts_with('-') && !text.contains('\0');
+    if !fits || std::fs::remove_file(file).is_err() {
+        return None;
+    }
+    Some((text, notes))
+}
+
+/// The kept-note key of a first prompt of `worktree create --prompt`, per caller (like `merge:<path>`), so it never
+/// collides with a worker-name key of this agent's own workers.
 fn prompt_key(caller: &str) -> String {
     format!("prompt:{}", caller.to_lowercase())
 }
@@ -885,7 +910,7 @@ fn prompt_key(caller: &str) -> String {
 /// Keeps an undelivered first prompt in the new worker's own notes, pasted as-is (it's the worker's instruction, not
 /// a `[maestro]` note) by `Agent::deliver_kept_notes` once its prompt is up. Kept only, no retry now: delivery just
 /// failed. Returns whether it is on disk.
-fn keep_prompt(file: &Path, caller: &str, prompt: &str) -> bool {
+pub(crate) fn keep_prompt(file: &Path, caller: &str, prompt: &str) -> bool {
     pass_notes(file, Some((&prompt_key(caller), prompt)), None);
     file.exists()
 }
@@ -1348,6 +1373,26 @@ fn deliver(app: &AppHandle, state: &AppState, root: &str, path: &str, text: &str
     agent.send(text, &[])
 }
 
+/// A new worker's kept first instruction, sent: already gone on Claude's command line (`take_for_argv`), or pasted once
+/// its prompt is up. Err: it didn't go (it stays kept).
+fn flush_kept(app: &AppHandle, state: &AppState, root: &str, path: &str) -> Result<(), String> {
+    let (agent, _) = ensure(app, state, root, path)?;
+    if !agent.has_kept_notes() {
+        return Ok(());
+    }
+    match agent.wait_ready() {
+        Ok(false) => {}
+        Ok(true) => return Err("그 워크트리는 프로젝트 신뢰 확인이 먼저 필요해요 (사용자가 Maestro 화면에서 신뢰하면 이어서 가요)".into()),
+        Err(f) => return Err(f.message().into()),
+    }
+    // (another taker may have sent it meanwhile: the start's own watcher)
+    if agent.send_kept_notes() || !agent.has_kept_notes() {
+        Ok(())
+    } else {
+        Err("첫 지시를 보내지 못했어요".into())
+    }
+}
+
 /// The agent's conversation as the same common events the chat view shows (`maestro read`, worker-done notes).
 pub(crate) fn history_of(app: &AppHandle, root: &str, path: &str) -> Option<Vec<events::RuntimeEvent>> {
     let meta = files(app, root, path).ok()?.read_meta()?;
@@ -1588,6 +1633,35 @@ mod tests {
         // removing a reference whose file is gone still works
         assert_eq!(md_path(&caller, "gone.md", false).unwrap(), format!("{caller}/gone.md"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn kept_notes_go_on_claudes_command_line_only_when_they_can() {
+        let dir = std::env::temp_dir().join(format!("maestro-argv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("agents").join("w.notes.json");
+        // nothing kept: nothing to take
+        assert_eq!(take_for_argv(&file, true), None);
+        // a first instruction and a worker note: one text, oldest first, and the file goes
+        assert!(keep_prompt(&file, "C:/Lead", "첫 지시 \"따옴표\" & | % ^\n둘째 줄"));
+        pass_notes(&file, Some(("api", "[maestro] 워커 api 완료")), None);
+        let (text, notes) = take_for_argv(&file, true).unwrap();
+        assert_eq!(text, "첫 지시 \"따옴표\" & | % ^\n둘째 줄\n\n[maestro] 워커 api 완료");
+        assert_eq!(notes.len(), 2);
+        assert!(!file.exists());
+        // a start that failed puts them back
+        keep_notes(&file, &notes);
+        assert!(file.exists());
+        // through `cmd.exe /c` (a line break or `&` would break the line), too long, or read as an option: kept for the paste
+        assert_eq!(take_for_argv(&file, false), None);
+        pass_notes(&file, Some(("big", &"가".repeat(ARGV_PROMPT_MAX))), None);
+        assert_eq!(take_for_argv(&file, true), None);
+        assert!(file.exists());
+        let _ = std::fs::remove_file(&file);
+        keep_prompt(&file, "C:/Lead", "--help");
+        assert_eq!(take_for_argv(&file, true), None);
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

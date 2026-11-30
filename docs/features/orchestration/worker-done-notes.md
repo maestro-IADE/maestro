@@ -19,7 +19,7 @@ related:
   - architecture/runtime-events.md
   - features/orchestration/library-and-personas.md
   - features/canvas/canvas-reading.md
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 워커 완료 메모 (worker_done)
@@ -40,7 +40,7 @@ updated: 2026-11-24
   - 끝에 `\n작업이 끝나지 않았어요. 워커를 확인하고 다시 시키거나 사용자에게 알리세요.`
   - 앞 턴의 답은 절대 붙이지 않아요. 새 워커의 첫 턴이 실패하면 오류만 가요.
 - 보관 키는 완료든 실패든 워커 이름이라, 보관 중인 실패 메모는 그 워커의 다음 완료 메모로 바뀌어요(반대도 같아요).
-- 상위가 실행 중이 아니면(꺼짐) 메모를 보관해요. 메모 때문에 상위를 새로 띄우지는 않아요. 사용자가 상위를 열거나 메시지를 보내서 다시 시작되면(`ensure`), 입력창이 뜬 뒤 보관한 메모를 붙여 넣어요.
+- 상위가 실행 중이 아니면(꺼짐) 메모를 보관해요. 메모 때문에 상위를 새로 띄우지는 않아요. 사용자가 상위를 열거나 메시지를 보내서 다시 시작되면(`ensure`), 입력창이 뜬 뒤 보관한 메모를 붙여 넣어요. 터미널 방식의 Claude Code는 시작할 때 보관한 것(Lead의 첫 지시, 꺼져 있던 동안의 워커 메모)을 명령줄의 첫 메시지로 받아요(`control::take_for_argv`, Orca와 같아요). Claude는 그 메시지를 자기 시작 창(신뢰, MCP 서버, 모두 허용 경고)에 답할 때까지 들고 있다가 입력창이 뜨면 스스로 보내요. 그래서 시작 창에 붙여 넣어질 일이 없고, Maestro가 입력창을 기다리지 않아요. Claude가 `cmd.exe /c`로 떠야 할 때(npm `.cmd`만 있을 때), 글이 24,000바이트를 넘을 때, `-`로 시작할 때는 지금처럼 입력창이 뜬 뒤 붙여 넣어요.
 - 상위가 신뢰 확인을 기다리면 보관했다가, `신뢰하고 시작`이나 확인할 일의 [신뢰](`accept_trust`) 뒤 입력창이 뜨면 붙여 넣어요. 신뢰는 프로젝트마다 하나라서, 같은 프로젝트의 다른 에이전트에서 답해도 채팅 런타임으로 기다리던 상위가 함께 풀리고 그 보관 메모가 가요. → [채팅 런타임](../agents/chat-runtime.md)
 - 붙여 넣기가 실패해도(터미널이 닫힘 등) 보관해요.
 - 보관한 메모가 여럿이면 오래된 것부터 빈 줄로 이어 한 번에 붙여 넣어요. 새 메모가 올 때 상위가 준비돼 있으면 보관분 뒤에 새 메모를 붙여 같이 보내요.
@@ -104,7 +104,7 @@ updated: 2026-11-24
 - 메모는 스트림에서 받은 이벤트 대신 `history_of()`로 다시 읽은 기록에서 만들어요. ACP는 observer가 기록에 넣기 전에 불리지만, `worker_done`은 다른 스레드에서 같은 잠금을 잡고 읽어서 그때는 `turnEnded`까지 들어 있어요. PTY는 `turnEnded`가 파일에서 왔으니 다시 읽어도 있어요. `control::last_answer()`(대화 전체의 마지막 답)는 이제 `maestro read`만 써요.
 - Lead 브리프(`COORDINATOR_HINT`)에도 이 메모가 온다고 적혀 있어요.
 - 전달 함수는 `control::tell(app, root, to_path, key, note)`예요(`files()` → `notes()`, 입력창이 뜨고 살아 있으면 보내고 아니면 보관). `worker_done`은 `tell(…, 상위 경로, 워커 이름, 메모)`로 불러요.
-- `maestro worktree create --prompt`가 워커를 만든 뒤 첫 지시를 보내지 못하면, 그 지시를 **새 워커 자신의** `.notes.json`에 키 `prompt:<만든 에이전트 경로 소문자>`로 보관해요(`control::keep_prompt`). `[maestro]` 메모가 아니라 지시 글 그대로예요. 워커가 다음에 시작되거나 신뢰 확인을 마치면 `deliver_kept_notes`가 붙여 넣어요. 시작이 늦거나(입력창 제한 시간 초과) 로그인 화면에서 멈춰 워커가 켜진 채로 남으면, `Agent::deliver_kept_notes_when_ready`가 그 워커를 지켜보다가 입력창이 뜨면 붙여 넣어요(워커가 꺼지거나 새로 시작되거나 신뢰 확인 창이 뜨면 그만 지켜봐요). 채팅 뷰가 `agent_ready`로 준비를 확인했을 때와 `maestro send`가 보낼 때도 남은 메모를 먼저 보내요(`send`의 글보다 앞). 보관은 오래된 순이라 그 뒤에 온 메모보다 먼저 가요. 테스트: `kept_prompt_is_delivered_on_next_start`. → [maestro CLI](maestro-cli.md)
+- `maestro worktree create --prompt`의 첫 지시는 워커가 시작하기 전에 **새 워커 자신의** `.notes.json`에 키 `prompt:<만든 에이전트 경로 소문자>`로 보관해요(`control::keep_prompt`, `CreateAgentReq.first_prompt`). 터미널 방식의 Claude는 시작하면서 그것을 명령줄로 가져가요(`take_for_argv`). 그 밖에는 입력창이 뜬 뒤 `flush_kept`가 보내고, 못 보내면 보관한 채로 남아요. `[maestro]` 메모가 아니라 지시 글 그대로예요. 워커가 다음에 시작되거나 신뢰 확인을 마치면 `deliver_kept_notes`가 붙여 넣어요. 시작이 늦거나(입력창 제한 시간 초과) 로그인 화면에서 멈춰 워커가 켜진 채로 남으면, `Agent::deliver_kept_notes_when_ready`가 그 워커를 지켜보다가 입력창이 뜨면 붙여 넣어요(워커가 꺼지거나 새로 시작되거나 신뢰 확인 창이 뜨면 그만 지켜봐요). 채팅 뷰가 `agent_ready`로 준비를 확인했을 때와 `maestro send`가 보낼 때도 남은 메모를 먼저 보내요(`send`의 글보다 앞). 보관은 오래된 순이라 그 뒤에 온 메모보다 먼저 가요. 테스트: `kept_prompt_is_delivered_on_next_start`. → [maestro CLI](maestro-cli.md)
 - 상위가 `maestro stop`으로 워커를 멈추면, `[maestro] 상위 에이전트 '…'이(가) 하던 턴을 중단했어요 …` 메모를 이 대기열이 아니라 **워커 자신의** `.stop.json`에 키 `stop:<상위 경로 소문자>`로 보관만 해요(`control::keep_stop_note`). 붙여 넣으면 멈춘 직후 새 턴이 시작돼서예요. 그 상위의 다음 `maestro send`만 꺼내서(`take_stop_note`) 지시 앞에 붙여 한 메시지로 보내요(`with_stop_note`). 시작, 보기 열기(`agent_ready`), 다시 시작, 신뢰 확인, 이 워커에게 오는 완료 메모(`tell`)는 `.notes.json`만 비워서 멈춤 메모를 혼자 붙이지 않아요. 테스트: `a_stop_note_waits_for_the_next_instruction`. → [maestro CLI](maestro-cli.md)
 - 병합 결과 메모(`[maestro] 병합 …`)도 같은 길로 가요. 키는 `merge:<워커 경로 소문자>`라서, 같은 워커의 완료 메모(키 = 워커 이름)와 서로 지우지 않고 나란히 보관돼요. 테스트: `merge_notes_keep_worker_done`. → [병합 요청](merge-request.md)
 
@@ -120,6 +120,8 @@ updated: 2026-11-24
 - 같은 프로젝트의 다른 에이전트에서 "예"를 한 순간 아직 신뢰 질문으로 오는 중이던 채팅 런타임 에이전트는 `accept_trust` 명령이 모으지 못하고, 질문에 닿은 뒤 0.5초 안에 스스로 지나가요. 그때도 보관 메모가 가요: 채팅 런타임의 신뢰 기다림이 끝나면(`on_trust(false)`) 파사드가 `deliver_kept_notes`를 불러, 세션이 뜨면 보내요(`accept_trust` 명령이 보내는 것과 겹쳐도 메모는 한 번만 가요: `pass_notes`가 잠금 안에서 꺼내요). 이 경우는 실행으로 확인하지 않았어요.
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: "Orca처럼 첫 지시를 명령줄로 넘기게 바꿀까요?"에 "바꿔줘", 이어서 "이제 철학을 단단히 주입 했으니 orca와 동일하게 맞추는 작업 이어가자"): 보관한 메모와 첫 지시를 터미널 방식의 Claude가 시작할 때 명령줄의 첫 메시지로 받게 했어요(Orca와 같아요). 입력창이 뜨기를 기다리지 않고, 시작 창에 붙여 넣어질 일도 없어요. 시작이 실패하면 다시 보관해요. Claude가 받은 뒤 사용자가 시작 창에서 "No, exit"로 끄면 그 메시지는 보내지지 않고 사라져요.
 
 - 2026-11-24 (사용자: 새 프로젝트의 워커가 모두 신뢰 확인에서 멈춘 실행 뒤 "방법 찾아봐", 제안 뒤 "응, 고쳐줘"): 신뢰가 프로젝트마다 하나가 되면서, `accept_trust`가 함께 푼 에이전트에게도 보관 메모를 보내요. 풀린 에이전트의 입력창이 뜨는 것이 보관 메모를 보낼 때라서예요(Lead의 `worktree create --prompt` 첫 지시와 준비 끝 메모가 여기에 보관돼 있어요). → [채팅 런타임](../agents/chat-runtime.md)
 - 2026-11-24 (리뷰 수정): 멈춤 메모를 이 대기열에서 뺐어요(`.stop.json`). 대기열에 두니 `deliver()`가 메모를 지시와 따로 보내 메모만의 턴이 먼저 돌고, 그 턴의 완료 메모가 바로잡는 지시보다 먼저 상위에게 갔어요. 보기 열기·다시 시작·신뢰 확인·완료 메모 전달도 대기열을 비우며 멈춤 메모만 붙여 지시 없는 턴을 열었어요. 이제 멈춤 메모는 그 상위의 다음 지시와 한 메시지로만 가서 턴이 하나예요. 아래 항목의 "같은 보관 메모로 알려요"는 이것으로 바뀌었어요. → [maestro CLI](maestro-cli.md)

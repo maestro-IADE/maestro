@@ -45,7 +45,7 @@ updated: 2026-12-01
 |---|---|---|
 | `maestro whoami` | 없음 | 프로젝트 경로, 내 워크트리, 상위(`parent`), 내 워커들, 나에게 연결된 참조 문서(`references`: path, title) |
 | `maestro worktree list` | 없음 | 프로젝트의 모든 에이전트 카드. 각 항목에 `role`(`"maestro"` 또는 `""`)과 `parent` 이름 |
-| `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code\|antigravity` `--model` `--description` `--branch` `--base` `--checkout` | 새 워크트리와 에이전트를 만들고 나의 워커로 연결. 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 워커는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 워커의 `.notes.json`에 보관했다가 워커의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(워커가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
+| `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code\|antigravity` `--model` `--description` `--branch` `--base` `--checkout` | 새 워크트리와 에이전트를 만들고 나의 워커로 연결. 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄: 워커가 시작하기 전에 워커의 `.notes.json`에 보관하고, 터미널 방식의 Claude는 그것을 명령줄의 첫 메시지로 받아요(Claude가 자기 시작 창을 다 지난 뒤 보내요). 채팅 런타임이나 Antigravity는 입력창이 뜬 뒤 보내요. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 워커는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 워커의 `.notes.json`에 보관했다가 워커의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(워커가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
 | `maestro branch list` | 없음 | `base`(Lead 기준 브랜치)와 `branches`(name, remote, inUse) |
 | `maestro library list` | 없음 | Maestro 문서: 페르소나 폴더와 분류 폴더(`~/.maestro/library/<분류>`)의 마크다운 목록 |
 | `maestro ref list` | `--to` | 그 에이전트(기본은 나)의 참조 문서. 각 항목에 `persona` 여부 |
@@ -103,7 +103,8 @@ updated: 2026-12-01
   - `help`는 호출자 없이도 `ROUTES`를 돌려줘요. 나머지는 `MAESTRO_WORKTREE`가 비면 오류예요.
   - `locate()`: `worktree::main_checkout(caller)`로 저장소를 먼저 추측하고, 안 되면 등록된 모든 저장소를 훑어 호출자 워크트리를 찾아요(Windows에서 git 호출이 약 0.3초라 추측을 먼저 해요).
   - `worktree/create` → `worker_mode()`(호출자 meta를 `try_read_meta`로 읽고 `catalog::not_looser`), 호출자 meta의 `suggest`가 `"auto"`일 때만 `CreateAgentReq.suggest`로 → `create_worktree()`(새 에이전트 창과 같은 함수: `check_new_agent`로 에이전트·권한·모델 확인, `start_want(None, view_default)`로 시작) → `link(app, root, me, new)` → `deliver()`. 테스트: `a_worker_takes_its_maestros_mode_never_a_looser_one`, `a_worker_never_gets_a_looser_mode_than_its_maestro`.
-  - `deliver()`: `ensure()`로 에이전트를 시작(재개)하고 `wait_ready()`가 신뢰 확인이거나 시작 실패(로그인 필요 등)면 그 이유로 오류, 아니면 남은 보관 메모(`.notes.json`)를 `send_kept_notes`로 먼저 보낸 뒤 `agent.send()`. 둘은 따로 가는 프롬프트라서 ACP에서는 두 턴이에요.
+  - `flush_kept()`(`worktree create --prompt`): 첫 지시는 `create_worktree`가 에이전트를 띄우기 전에 `keep_prompt`로 보관해요(`CreateAgentReq.first_prompt`). 시작이 그것을 명령줄로 가져갔으면(`take_for_argv`) 바로 보낸 것이고(`delivered: true`), 아니면 `wait_ready()` 뒤 `send_kept_notes`로 보내요. 못 보내면 보관한 채 `warning`이에요.
+  - `deliver()`(`send`): `ensure()`로 에이전트를 시작(재개)하고 `wait_ready()`가 신뢰 확인이거나 시작 실패(로그인 필요 등)면 그 이유로 오류, 아니면 남은 보관 메모(`.notes.json`)를 `send_kept_notes`로 먼저 보낸 뒤 `agent.send()`. 둘은 따로 가는 프롬프트라서 ACP에서는 두 턴이에요.
   - `send` → `target()` → `take_stop_note(<대상 meta>.stop.json, 호출자 경로)`(호출자 자신이 남긴 멈춤 메모만 꺼냄) → 있으면 `with_stop_note(메모, 글)`로 메모와 지시를 한 글로 → `deliver()`. 보내지 못하면 꺼낸 메모를 다시 보관해요(`keep_stop_note`).
   - `ref/add`·`ref/remove` → `md_path()`(상대 경로는 호출자 워크트리 기준, 추가는 존재하는 `.md`만) → `set_reference()`(캔버스와 같은 함수).
   - `read` → `last_answer()`: `runtime::history()`(채팅 뷰와 같은 공통 이벤트) + `events::last_answer`. 마지막 `agentText`가 있는 단위(Claude: 트랜스크립트 한 줄, Antigravity: 한 단계)의 글 블록을 `\n`으로 이어요. 턴 도중에 부르면 지금까지 쓴 마지막 글이 나와요(빈 글 블록도 포함). 같은 `itemId`로 다시 온 글(ACP의 빈 글 → 전체 글 upsert)은 블록 하나로, 마지막 글만 써요. 에이전트가 실행 중이고 그 런타임이 자기 기록을 가지면(ACP, R4) 그 기록을 읽어요. R3 이전과 결과가 같아요.
@@ -134,6 +135,8 @@ updated: 2026-12-01
 - 선택: 캔버스가 선택이 바뀔 때마다 `set_canvas_selection(owner, items)`로 알려 `AppState.selection`(워크트리 경로별, 메모리에만)에 두고, `selection` 경로가 호출한 에이전트 것을 돌려줘요. 캔버스가 닫히면 비워요. 에이전트 안내문(`MAESTRO_HINT`)에 "사용자가 '선택한 것', '이것들'이라고 하면 먼저 `maestro selection`을 보라"는 규칙이 있어요.
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: "Orca처럼 첫 지시를 명령줄로 넘기게 바꿀까요?"에 "바꿔줘", 이어서 "이제 철학을 단단히 주입 했으니 orca와 동일하게 맞추는 작업 이어가자"): `worktree create --prompt`의 첫 지시를 워커가 시작하기 전에 보관하고, 터미널 방식의 Claude는 그것을 명령줄로 받게 했어요. Claude가 시작 창을 스스로 지나간 뒤 보내서, 시작 창이 떠도 지시가 그 창에 들어가거나 "다시 시도" 경고가 나지 않아요.
 
 - 2026-11-27 (사용자: "다 오르카 처럼 해줘. 우리는 기본은 orca 같은 ade여야 하는 거야"): 명령 가드와 deny 목록을 없앴어요. `--settings` 파일에는 `Bash(maestro:*)` 허용과 승인·신호 훅만 남고, 에이전트의 git·gh 명령(강제 푸시, `gh pr merge`, gh 관리 명령 포함)은 막지 않고 승인 카드를 거쳐요. 아래 2026-11-26 항목의 "계속 막아요"를 바꿨어요. → [병합 요청](merge-request.md)
 - 2026-11-26 (사용자: "orca와 동일한 흐름으로 가야해"): 에이전트도 사용자가 부탁하면 직접 푸시하고 PR을 만들 수 있어요(승인 카드로 확인). gh 규칙은 두 병합 방식에서 같아졌어요. 강제 푸시·`gh pr merge`·gh 관리·토큰 명령·쓰는 `gh api`는 계속 막아요. → [병합 요청](merge-request.md)

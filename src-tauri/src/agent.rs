@@ -1137,7 +1137,15 @@ impl Agent {
                 // a meta from before models were checked: its `--model` must not reach a `cmd.exe /c` line
                 check_model(meta.model.as_deref().unwrap_or(""))?;
                 let pa = runtime::pty_agent(&meta.adapter_id);
-                let launch = pa.launch(&LaunchCtx { home: &ctx.home, worktree: path, def, approvals: &approvals }, &mut meta, &ctx.files, exe)?;
+                let mut launch = pa.launch(&LaunchCtx { home: &ctx.home, worktree: path, def, approvals: &approvals }, &mut meta, &ctx.files, exe)?;
+                // what was kept for it (a Lead's first instruction, worker notes from while it was off) goes as its
+                // first message on the command line, as Orca does: Claude sends it once its own startup dialogs are
+                // answered, so it is never pasted into one
+                let direct = !launch.argv.first().is_some_and(|a| a.eq_ignore_ascii_case("cmd.exe"));
+                let taken = if def.id == "claude-code" { self.notes.as_deref().and_then(|f| crate::control::take_for_argv(f, direct)) } else { None };
+                if let Some((text, _)) = &taken {
+                    launch.argv.push(text.clone());
+                }
                 let emitter = Emitter::new(path, self.sink(), self.observer());
                 // whoever shows this worktree's chat reloads it
                 emitter.reset(reason);
@@ -1154,8 +1162,12 @@ impl Agent {
                 // Claude Code may draw a startup dialog after a pause with input up (the bypass warning, an MCP server
                 // to approve): ready only once its own prompt is up, in any permission mode
                 let needs_prompt = def.id == "claude-code";
-                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(path), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui)?;
-                Ok((Arc::new(rt), None))
+                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(path), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui);
+                // didn't start: what it was to take stays kept for the next start
+                if let (Err(_), Some((_, notes)), Some(f)) = (&rt, &taken, self.notes.as_deref()) {
+                    crate::control::keep_notes(f, notes);
+                }
+                Ok((Arc::new(rt?), None))
             }
             Target::Acp(plan) => {
                 let emitter = Emitter::with_record(path, self.sink(), self.observer());
@@ -1400,7 +1412,7 @@ impl Agent {
         });
     }
 
-    fn has_kept_notes(&self) -> bool {
+    pub(crate) fn has_kept_notes(&self) -> bool {
         self.notes.as_ref().is_some_and(|f| f.exists())
     }
 

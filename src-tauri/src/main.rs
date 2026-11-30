@@ -1297,6 +1297,10 @@ pub(crate) struct CreateAgentReq {
     /// 정보량 ("" = never picked; a worker gets the one its maker works with)
     #[serde(default)]
     pub(crate) info_level: String,
+    /// `maestro worktree create --prompt`: (its caller's path, the instruction), kept for the new agent before it
+    /// starts (`control::keep_prompt`), so Claude in a terminal takes it on its command line
+    #[serde(skip)]
+    pub(crate) first_prompt: Option<(String, String)>,
 }
 
 /// New worktree + its agent, started right away.
@@ -1342,6 +1346,9 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     let lock = state.start_lock(&path);
     let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     let want = start_want(None, *state.view_default.lock().unwrap());
+    if let Some((caller, prompt)) = &req.first_prompt {
+        control::keep_prompt(&f.notes(), caller, prompt);
+    }
     let started = f.write_meta(&meta).and_then(|_| Agent::spawn(app.clone(), &home(&app)?, &path, &f, meta, want));
     match started {
         Ok(a) => {
