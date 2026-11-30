@@ -26,6 +26,8 @@ export type Worktree = {
   effort?: string;
   /** 추천 수준 (agents.tsx `SUGGEST_NAMES`); undefined = 보통 */
   suggest?: string;
+  /** 정보량 it works with (agents.tsx `INFO_NAMES`) */
+  infoLevel?: string;
   isMaestro: boolean;
   workers: string[];
   refs: string[];
@@ -297,6 +299,7 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   model: w.model ?? undefined,
   effort: w.effort ?? undefined,
   suggest: w.suggest ?? undefined,
+  infoLevel: w.infoLevel || undefined,
   isMaestro: w.isMaestro,
   workers: w.workers,
   refs: w.refs,

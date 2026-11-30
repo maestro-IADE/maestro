@@ -708,6 +708,8 @@ pub(crate) struct WorktreeInfo {
     effort: Option<String>,
     /// 추천 수준 ("off" | "eager" | "auto"); None = 보통
     suggest: Option<String>,
+    /// 정보량 it works with (`agent::INFO_LEVELS`, never empty: `agent::info_of`)
+    info_level: String,
     pub(crate) state: AgentState,
     /// the project's Maestro (coordinator) on the project folder, not a worktree
     pub(crate) is_maestro: bool,
@@ -739,6 +741,7 @@ pub(crate) const LEAD_NAME: &str = "Lead";
 pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) -> WorktreeInfo {
     let meta = f.read_meta().unwrap_or_default();
     let is_lead = meta.role.as_deref() == Some("maestro");
+    let info_level = agent::info_of(&meta).to_string();
     let some = |s: String| Some(s).filter(|s| !s.is_empty());
     let owner = state.get(&path).filter(|a| a.alive()).map(|a| a.owner());
     WorktreeInfo {
@@ -751,6 +754,7 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         description: meta.description,
         model: meta.model.filter(|m| !m.is_empty()),
         effort: meta.effort.filter(|e| !e.is_empty()),
+        info_level,
         suggest: meta.suggest,
         is_maestro: is_lead,
         workers: meta.workers,
@@ -802,6 +806,9 @@ struct CreateMaestroReq {
     /// 추천 수준 ("" = 보통)
     #[serde(default)]
     suggest: String,
+    /// 정보량 ("" = never picked: `agent::info_of`)
+    #[serde(default)]
+    info_level: String,
 }
 
 /// What a new agent the user picked must be before anything is made: a known agent Maestro can run, with a mode it
@@ -857,6 +864,7 @@ async fn create_maestro(app: AppHandle, state: State<'_, AppState>, req: CreateM
         permission_mode: req.permission_mode,
         model: Some(req.model.trim().to_string()).filter(|m| !m.is_empty()),
         suggest: agent::suggest_level(&req.suggest)?,
+        info_level: agent::info_level(&req.info_level)?,
         name: Some(LEAD_NAME.into()),
         role: Some("maestro".into()),
         base_branch: Some(base).filter(|b| !b.is_empty()),
@@ -877,6 +885,9 @@ struct AttachReq {
     /// 추천 수준 ("" = 보통)
     #[serde(default)]
     suggest: String,
+    /// 정보량 ("" = never picked: `agent::info_of`)
+    #[serde(default)]
+    info_level: String,
 }
 
 /// Puts an agent on a worktree that has none yet (one made outside Maestro), started right away.
@@ -890,6 +901,7 @@ async fn attach_agent(app: AppHandle, state: State<'_, AppState>, req: AttachReq
         permission_mode: req.permission_mode,
         model: Some(req.model.trim().to_string()).filter(|m| !m.is_empty()),
         suggest: agent::suggest_level(&req.suggest)?,
+        info_level: agent::info_level(&req.info_level)?,
         ..Default::default()
     };
     create_with_rollback(&f.meta, || f.write_meta(&meta), || ensure(&app, &state, &req.project_root, &req.worktree_path).map(|_| ()))
@@ -1282,6 +1294,9 @@ pub(crate) struct CreateAgentReq {
     /// 추천 수준 ("" = 보통; a worker gets its maker's)
     #[serde(default)]
     pub(crate) suggest: String,
+    /// 정보량 ("" = never picked; a worker gets the one its maker works with)
+    #[serde(default)]
+    pub(crate) info_level: String,
 }
 
 /// New worktree + its agent, started right away.
@@ -1298,6 +1313,7 @@ async fn create_agent(app: AppHandle, state: State<'_, AppState>, req: CreateAge
 pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgentReq) -> Result<WorktreeInfo, String> {
     check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
     let suggest = agent::suggest_level(&req.suggest)?;
+    let info_level = agent::info_level(&req.info_level)?;
     let app = app.clone();
     let pdir = worktree::project_dir(&home(&app)?, &req.project_root);
     let keep_branch = req.existing_branch;
@@ -1318,6 +1334,7 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
         description: some(req.description),
         model: some(req.model),
         suggest,
+        info_level,
         keep_branch,
         ..Default::default()
     };

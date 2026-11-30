@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # 설정 창
@@ -118,7 +118,7 @@ updated: 2026-11-30
 - **캔버스**(`CanvasSection.tsx`): 캔버스에만 있는 것. "에이전트의 시각화"(추천 그림 바로 / 눌러서, 화면 따라가기. 안내 시간은 2026-11-19부터 플레이의 안내 줄에서 바꿔요), "선"(연결선, 선 라벨), "바탕"(무늬, 간격, 진하기).
 - **채팅**(`ChatSection.tsx`): 대화에만 있는 것. 글꼴, 글자 크기, 줄 간격, 대화 폭, 말풍선 폭과 미리보기.
 - **모양**(`LookSection.tsx`): 앱 전체가 함께 쓰는 것만. 테마와 내 팔레트, 패널 구분, 모션.
-- "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 얼마나 먼저 쓰는지는 이 창이 아니라 에이전트마다의 캔버스 추천 수준이에요 → [캔버스 추천](../agents/suggest-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"
+- "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 얼마나 먼저 쓰는지는 이 창이 아니라 에이전트마다의 캔버스 추천 수준이에요 → [캔버스 추천](../agents/suggest-level.md). 얼마나 그리는지는 에이전트마다의 정보량이에요 → [정보량](../agents/info-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"
 - 바로 가는 링크의 목록 id: `general`, `agents`, `projects`, `canvas`, `chat`, `look`, `about`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
 
 ## 결정 기록

@@ -4,7 +4,7 @@ area: ui
 status: partial
 files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx]
 related: [features/ui/terms.md, features/ui/themes-and-motion.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/add-project.md]
-updated: 2026-11-25
+updated: 2026-12-01
 ---
 
 # 메뉴, 확인 창, 토스트
@@ -88,7 +88,7 @@ updated: 2026-11-25
 - 바닥 오른쪽 [취소] [주 버튼 + 키캡 "Ctrl ↵"(10px 고정폭)], 높이 32px. Ctrl+Enter가 주 버튼이고, 한 줄 입력칸의 그냥 Enter는 아무것도 하지 않아요. Esc와 바깥 클릭은 닫기(저장·만드는 중 제외).
 - 오류는 바닥 위 상자(모서리 6px, 안쪽 8px 12px, 12px 빨간 글 + 같은 색 8% 면). 설정에서 고칠 수 있으면 오른쪽에 "설정에서 설치" 같은 글 버튼이 있고, 누르면 설정 창이 그 대화상자 **위에** 떠요(닫으면 쓰던 대화상자로 돌아와요).
 - 창이 낮으면 대화상자 안이 스크롤돼요(창 높이 − 64px까지).
-- 고르는 칸 한 줄: 새 에이전트 창은 에이전트 · 권한 · 캔버스 추천 · 모델, 에이전트 설정 창은 권한 · 캔버스 추천 · 모델 · 추론 수준(추론 수준이 있는 에이전트만)이에요. → [캔버스 추천](../agents/suggest-level.md)
+- 고르는 칸 한 줄: 새 에이전트 창은 에이전트 · 권한 · 캔버스 추천 · 정보량 · 모델, 에이전트 설정 창은 권한 · 캔버스 추천 · 정보량 · 모델 · 추론 수준(추론 수준이 있는 에이전트만)이에요. → [캔버스 추천](../agents/suggest-level.md), [정보량](../agents/info-level.md)
 - 폴더 칸(저장소 클론·새 프로젝트의 "위치"): 접힌 한 줄("위치" + 만들 폴더의 전체 경로 + 쉐브론)이고, 누르면 경로 입력칸과 그 오른쪽 [찾기](OS 폴더 고르기)가 펼쳐져요. 주 버튼은 도는 동안 "클론하는 중…" / "만드는 중…"이에요. → [프로젝트 추가 메뉴](add-project.md)
 → [에이전트 만들기](../worktrees/create-worktree.md), [에이전트 설정](../agents/agent-settings.md)
 

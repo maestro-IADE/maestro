@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src-tauri/src/main.rs, src-tauri/src/durable.rs, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/control.rs, src-tauri/src/approval.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/commands.rs, src/Canvas.tsx, src-tauri/src/claude.rs, src-tauri/src/transcript.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/acp_runtime.rs]
 related: [reference/tauri-commands.md, reference/settings-keys.md, architecture/overview.md, features/ui/add-project.md, features/agents/chat-runtime.md]
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # 디스크 저장 위치
@@ -100,6 +100,7 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
 | `name`, `description` | string \| null | 사용자가 붙인 이름과 설명 |
 | `model` | string \| null | 시작할 때마다 넘기는 `--model`. `null`이면 CLI 기본값 |
 | `suggest` | string (없으면 생략) | 캔버스 추천 수준 `"off"` / `"eager"` / `"auto"`. 없으면 보통(`"normal"`은 저장하지 않아요). 브리프에 들어가요 → [캔버스 추천](../features/agents/suggest-level.md) |
+| `infoLevel` | string (없으면 생략) | 정보량 `"text"` / `"visual"` / `"both"` / `"max"`. 고른 적이 없으면 없고, 그때는 추천 수준에서 나와요(끔 → 텍스트, 알아서 → 텍스트+시각, 그 밖 → 시각, `agent::info_of`). 브리프에 들어가요 → [정보량](../features/agents/info-level.md) |
 | `role` | string \| null | `"maestro"`면 프로젝트 조율자 |
 | `workers` | string[] | 하위 워크트리 경로(캔버스의 계층 선) |
 | `refs` | string[] | 참조하는 Markdown 파일 경로(페르소나 포함) |

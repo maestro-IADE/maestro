@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, BranchSelect, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
+import { AgentLogo, BranchSelect, INFO_LEVELS, INFO_NAMES, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, infoOf, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
 import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
@@ -44,6 +44,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
     model: wt.model ?? "",
     effort: wt.effort ?? "",
     suggest: suggestOf(wt.suggest),
+    infoLevel: infoOf(wt.infoLevel),
     baseBranch: wt.baseBranch ?? repo?.defaultBranch ?? "",
   }).current;
   const [name, setName] = useState(start.name);
@@ -52,6 +53,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   const [model, setModel] = useState(start.model);
   const [effort, setEffort] = useState(start.effort);
   const [suggest, setSuggest] = useState(start.suggest);
+  const [infoLevel, setInfoLevel] = useState(start.infoLevel);
   const efforts = agentDef(wt.adapterId)?.efforts ?? [];
   const [base, setBase] = useState(start.baseBranch);
   const [branches, setBranches] = useState<Branch[] | null>(null);
@@ -77,7 +79,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   }, []);
 
   // only what changed is sent: the backend checks only that (an agent made before a rule keeps working)
-  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, baseBranch: base }, maestro);
+  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro);
   const idle = wt.status === "IDLE";
   const working = wt.status === "RUNNING";
   const restartable = idle && !!wt.adapterId;
@@ -180,6 +182,12 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
             <span className="field-label">캔버스 추천</span>
             <select value={suggest} disabled={locked} onChange={(e) => setSuggest(e.target.value)}>
               {SUGGEST_LEVELS.map((id) => <option key={id} value={id}>{SUGGEST_NAMES[id].label}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">정보량</span>
+            <select value={infoLevel} disabled={locked} onChange={(e) => setInfoLevel(e.target.value)}>
+              {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
             </select>
           </label>
           <label className="field">

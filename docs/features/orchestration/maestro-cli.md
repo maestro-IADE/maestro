@@ -18,6 +18,7 @@ files:
 related:
   - features/orchestration/merge-request.md
   - features/agents/suggest-level.md
+  - features/agents/info-level.md
   - architecture/local-server.md
   - architecture/agent-runtime.md
   - features/orchestration/maestro-agent.md
@@ -27,7 +28,7 @@ related:
   - reference/storage-layout.md
   - architecture/runtime-events.md
   - features/canvas/canvas-reading.md
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # maestro CLI (에이전트가 Maestro를 조작하는 명령)
@@ -77,6 +78,7 @@ updated: 2026-11-27
   - 권한 모드: 호출한 에이전트의 `permission_mode`. 새 워커의 에이전트가 그 권한을 받지 않으면 받는 것 중 그보다 느슨하지 않은 가장 가까운 것으로 만들어요(엄격한 순서: `plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`, 예: Claude Lead의 `default` → Antigravity 워커의 `plan`). 바뀌면 결과에 `permission` 메모가 붙어요. 그런 권한이 없거나 호출한 에이전트의 설정을 읽지 못하면(없음, 손상, 더 새 형식) 기본값 없이 오류예요
   - `--model`: 영문자·숫자와 `. _ : [ ] / @ -`만, `-`로 시작하지 않음. 다른 글자는 오류예요
   - 캔버스 추천 수준: 호출한 에이전트의 `suggest`(없으면 보통). 플래그는 없어요
+  - 정보량: 호출한 에이전트가 쓰는 정보량(`agent::info_of`, 고른 적 없으면 추천 수준에서 나온 값). 플래그는 없어요 → [정보량](../agents/info-level.md)
   - 시작 런타임: 앱의 에이전트 보기(설정 → 일반)를 따라요. 터미널이면 워커도 터미널로 떠요
   - `--branch`: `agent-<워크트리 수 + 1>`
   - `--base`: `base_branch()`(Lead 기준 브랜치, 없으면 저장소 기본 브랜치)

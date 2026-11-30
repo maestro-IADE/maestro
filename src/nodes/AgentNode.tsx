@@ -19,7 +19,7 @@ import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
 import { XTerm } from "./XTerm";
 import { AttachAgent } from "./AttachAgent";
-import { AgentLogo, agentDef, agentLabel, permissionOf, SUGGEST_NAMES } from "../agents";
+import { AgentLogo, agentDef, agentLabel, INFO_NAMES, permissionOf, SUGGEST_NAMES } from "../agents";
 import { ask } from "../ui/Confirm";
 import { useDiscard } from "../discard";
 import { ApprovalCards } from "./ApprovalCards";
@@ -1299,17 +1299,17 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
               <ChevronDown size={12} />
             </button>
             {run.panel}
-            {/* 권한 / 추천: the agent's own permission mode and Maestro's 추천 수준, one panel of both (like the model's) */}
+            {/* 권한 / 추천 / 정보량: the agent's own permission mode, Maestro's 추천 수준 and 정보량, one panel of three (like the model's) */}
             <button
               className="composer-chip"
               data-kind="perm"
-              title="권한 · 캔버스 추천"
-              aria-label={`권한 · ${perm?.label ?? "알 수 없음"} · 캔버스 추천 · ${SUGGEST_NAMES[run.suggestNow].label}`}
+              title="권한 · 캔버스 추천 · 정보량"
+              aria-label={`권한 · ${perm?.label ?? "알 수 없음"} · 캔버스 추천 · ${SUGGEST_NAMES[run.suggestNow].label} · 정보량 · ${INFO_NAMES[run.infoNow]}`}
               aria-haspopup="dialog"
               onClick={(e) => run.perm(e.currentTarget)}
             >
               {perm && <span className="composer-chip-label" data-warn={perm.warn || undefined}>{perm.short}</span>}
-              <span className="composer-chip-sub">{SUGGEST_NAMES[run.suggestNow].short}</span>
+              <span className="composer-chip-sub">{SUGGEST_NAMES[run.suggestNow].short} · {INFO_NAMES[run.infoNow]}</span>
               <ChevronDown size={12} />
             </button>
           </span>

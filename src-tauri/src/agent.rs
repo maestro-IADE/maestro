@@ -54,6 +54,10 @@ pub struct AgentMeta {
     /// "normal" (docs/features/agents/suggest-level.md)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggest: Option<String>,
+    /// 정보량: how much of what it explains it shows as pictures (one of `INFO_LEVELS`), given in its brief; None =
+    /// never picked, so what its 추천 수준 meant before the two were apart (`info_of`) (docs/features/agents/info-level.md)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_level: Option<String>,
     /// "maestro" = the project's coordinator, running on the project folder itself (main branch)
     #[serde(default)]
     pub role: Option<String>,
@@ -140,7 +144,15 @@ impl AgentMeta {
             out.effort = e;
         }
         if let Some(s) = &patch.suggest {
-            out.suggest = suggest_level(s)?;
+            let level = suggest_level(s)?;
+            // a 정보량 never picked follows the 추천 수준 (`info_of`): it keeps what it was when that changes
+            if level != out.suggest && out.info_level.is_none() {
+                out.info_level = Some(info_of(self).into());
+            }
+            out.suggest = level;
+        }
+        if let Some(i) = &patch.info_level {
+            out.info_level = info_level(i)?;
         }
         if let Some(b) = text(&patch.base_branch) {
             if !is_maestro && b != self.base_branch {
@@ -180,6 +192,32 @@ pub fn suggest_level(level: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// 정보량, from words to pictures: 텍스트 (words only, a picture when asked), 시각 (a picture where it beats words,
+/// the default), 텍스트+시각 (a picture beside every explanation of substance), 시각 max (pictures first, few words).
+/// `system_brief` tells the agent which; the 추천 수준 stays about offering Maestro's ways.
+pub const INFO_LEVELS: [&str; 4] = ["text", "visual", "both", "max"];
+
+/// A 정보량 as saved: "" is None (never picked: `info_of`); anything not in `INFO_LEVELS` is refused. 시각 is saved
+/// too, so it stays 시각 whatever the 추천 수준.
+pub fn info_level(level: &str) -> Result<Option<String>, String> {
+    match level.trim() {
+        "" => Ok(None),
+        l if INFO_LEVELS.contains(&l) => Ok(Some(l.into())),
+        l => Err(format!("없는 정보량이에요: {l}")),
+    }
+}
+
+/// The 정보량 an agent works with: the one picked, else what its 추천 수준 had it do before the two were apart (끔
+/// drew nothing on its own: 텍스트; 알아서 drew without asking: 텍스트+시각), else 시각.
+pub fn info_of(meta: &AgentMeta) -> &str {
+    match (meta.info_level.as_deref(), meta.suggest.as_deref()) {
+        (Some(l), _) => l,
+        (None, Some("off")) => "text",
+        (None, Some("auto")) => "both",
+        _ => "visual",
+    }
+}
+
 /// What `update_agent` changes; a field left out (None) stays as it is, an empty one is cleared.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -192,6 +230,8 @@ pub struct AgentPatch {
     pub effort: Option<String>,
     /// 추천 수준 (`SUGGEST_LEVELS`); "" = 보통
     pub suggest: Option<String>,
+    /// 정보량 (`INFO_LEVELS`); "" = never picked (`info_of`)
+    pub info_level: Option<String>,
     /// the Maestro's only
     pub base_branch: Option<String>,
 }
@@ -205,10 +245,10 @@ pub enum Applied {
 }
 
 /// Whether a saved change waits for a restart: the agent is on, and what it was started with changed. The mode and
-/// the model are its launch flags; the 추천 수준 and the Maestro's base branch are in its brief (`system_brief`). A
+/// the model are its launch flags; the 추천 수준, the 정보량 and the Maestro's base branch are in its brief (`system_brief`). A
 /// name or a description is only Maestro's to show.
 pub fn applied(alive: bool, before: &AgentMeta, after: &AgentMeta) -> Applied {
-    let started_with = |m: &AgentMeta| (m.permission_mode.clone(), m.model.clone(), m.effort.clone(), m.suggest.clone(), m.base_branch.clone());
+    let started_with = |m: &AgentMeta| (m.permission_mode.clone(), m.model.clone(), m.effort.clone(), m.suggest.clone(), info_of(m).to_string(), m.base_branch.clone());
     if alive && started_with(before) != started_with(after) {
         Applied::Restart
     } else {
@@ -560,17 +600,39 @@ fn suggest_hint(level: Option<&str>) -> Option<&'static str> {
 }
 
 const SUGGEST_OFF: &str = "## 추천 수준: 끔\n\nThe user set your 추천 수준 to 끔: work as a plain coding agent. \
-Don't offer Maestro's ways of working, and don't draw, put things on the canvas, ask on the canvas or put choices in the chat on your own; ask what you need in your answer, as you would anywhere. \
-Use them only when the user asks for them (to draw something, to put it on the canvas, a runbook by name). This overrides what is said above about offering.";
+Don't offer Maestro's ways of working, and don't ask on the canvas or put choices in the chat on your own; ask what you need in your answer, as you would anywhere. \
+Use them only when the user asks for them (to put something on the canvas, a runbook by name). How much you show as pictures is your 정보량's (below, or as said above when there is none). This overrides what is said above about offering.";
 
 const SUGGEST_EAGER: &str = "## 추천 수준: 적극\n\nThe user set your 추천 수준 to 적극: offer Maestro's ways more often than said above. \
-Besides the big steps, whenever what you are about to explain (a structure, a flow, a comparison, states over time) would be clearer seen than read, offer to draw it first with `maestro ask --in chat --suggest true`. \
+Besides the big steps, whenever what you are about to explain (a structure, a flow, a comparison, states over time) would be clearer seen than read and your 정보량 doesn't already have you draw it, offer to draw it first with `maestro ask --in chat --suggest true`. \
 The rest still holds: never for a short exchange or a small fix, don't offer what you are already doing, and once the user said to just carry on, don't offer again in this conversation.";
 
 const SUGGEST_AUTO: &str = "## 추천 수준: 알아서\n\nThe user set your 추천 수준 to 알아서: use Maestro's ways without offering them first. \
-When you explain a structure, a flow, a comparison or states over time, draw it on your canvas right away (a step at a time with `--say`), show a result that has to be seen as a view block, and ask on the canvas when several decisions come together. \
+Ask on the canvas when several decisions come together, show a result that has to be seen as a view block, and draw what your 정보량 has you draw right away, without offering it first. \
 The user throws away what they don't want (a `[maestro]` note tells you), so that needs no yes. \
 Still ask first, with `maestro ask --in chat --suggest true`, before what costs: creating workers, or following a runbook instead of the way the user asked. A short exchange or a small fix stays plain.";
+
+/// What a 정보량 other than 시각 adds to the brief: `MAESTRO_HINT` is written for 시각 (a picture where it earns its
+/// place), so that one adds nothing.
+fn info_hint(level: &str) -> Option<&'static str> {
+    match level {
+        "text" => Some(INFO_TEXT),
+        "both" => Some(INFO_BOTH),
+        "max" => Some(INFO_MAX),
+        _ => None,
+    }
+}
+
+const INFO_TEXT: &str = "## 정보량: 텍스트\n\nThe user set your 정보량 to 텍스트: explain in words, as a plain coding agent would. \
+Don't draw on your canvas or show view blocks on your own; do it only when the user asks to see something. This overrides what is said above about when to draw.";
+
+const INFO_BOTH: &str = "## 정보량: 텍스트+시각\n\nThe user set your 정보량 to 텍스트+시각: they want to see as well as read. \
+When you explain something with substance (a structure, a flow, a plan, a comparison, states over time, what you changed and how it fits, a result), put a picture of it beside your answer without asking: \
+draw it on your canvas, a step at a time with `--say`, or show a result as a view block; then answer in words as fully as usual. A short exchange or a small fix stays plain.";
+
+const INFO_MAX: &str = "## 정보량: 시각 max\n\nThe user set your 정보량 to 시각 max: show first, write little. \
+Whatever you explain that can be seen (a structure, a flow, a plan, a comparison, states over time, what you changed and how it fits, a result) goes on your canvas without asking, a step at a time with `--say`, and the decisions you need go there as questions (`maestro ask`). \
+Your words then only point at it: the `--say` lines, and an answer of a few lines that says what to look at and what is left. Write a long explanation only when the user asks for one. A short exchange or a small fix stays plain, in a line or two.";
 
 /// Everything Maestro tells an agent up front: the `maestro` CLI, the coordinator role, its persona and
 /// reference documents, and a new worktree's prep while it matters (prep.rs). Goes in a file: Claude's `--append-system-prompt-file` (a multi-line argument would be
@@ -579,6 +641,9 @@ Still ask first, with `maestro ask --in chat --suggest true`, before what costs:
 pub fn system_brief(home: &Path, meta: &AgentMeta, worktree: &str) -> String {
     let mut out = String::from(MAESTRO_HINT);
     if let Some(hint) = suggest_hint(meta.suggest.as_deref()) {
+        out = format!("{out}\n\n{hint}");
+    }
+    if let Some(hint) = info_hint(info_of(meta)) {
         out = format!("{out}\n\n{hint}");
     }
     if meta.role.as_deref() != Some("maestro") && worker_pr_mode(home, worktree) {
@@ -2225,6 +2290,47 @@ mod tests {
         for (level, head) in [("off", "## 추천 수준: 끔"), ("eager", "## 추천 수준: 적극"), ("auto", "## 추천 수준: 알아서")] {
             assert!(brief(Some(level)).contains(head), "{level}");
         }
+    }
+
+    #[test]
+    fn an_info_level_is_saved_changed_and_told_in_the_brief() {
+        // "" is never picked; 시각 is saved like the others; a level not on the list is refused
+        assert_eq!(info_level(""), Ok(None));
+        assert_eq!(info_level(" visual "), Ok(Some("visual".into())));
+        assert!(info_level("lots").unwrap_err().contains("정보량"));
+        let m = AgentMeta { adapter_id: "claude-code".into(), permission_mode: "default".into(), ..Default::default() };
+        // never picked: what the 추천 수준 meant before (끔 drew nothing, 알아서 drew without asking)
+        assert_eq!(info_of(&m), "visual");
+        assert_eq!(info_of(&AgentMeta { suggest: Some("off".into()), ..m.clone() }), "text");
+        assert_eq!(info_of(&AgentMeta { suggest: Some("auto".into()), ..m.clone() }), "both");
+        assert_eq!(info_of(&AgentMeta { suggest: Some("eager".into()), ..m.clone() }), "visual");
+        let both = m.patched(&AgentPatch { info_level: Some("both".into()), ..patch() }, false).unwrap();
+        assert_eq!(info_of(&both), "both");
+        // picked, it stays whatever the 추천 수준
+        assert_eq!(info_of(&both.patched(&AgentPatch { suggest: Some("off".into()), ..patch() }, false).unwrap()), "both");
+        assert!(m.patched(&AgentPatch { info_level: Some("x".into()), ..patch() }, false).is_err());
+        // never picked, it keeps what it was when the 추천 수준 changes
+        let off = AgentMeta { suggest: Some("off".into()), ..m.clone() };
+        let normal = off.patched(&AgentPatch { suggest: Some("normal".into()), ..patch() }, false).unwrap();
+        assert_eq!((normal.suggest.as_deref(), info_of(&normal)), (None, "text"));
+        // the same 추천 수준 again is no change
+        assert_eq!(off.patched(&AgentPatch { suggest: Some("off".into()), ..patch() }, false).unwrap().info_level, None);
+        // both in one patch: the 정보량 picked wins
+        let picked = off.patched(&AgentPatch { suggest: Some("auto".into()), info_level: Some("max".into()), ..patch() }, false).unwrap();
+        assert_eq!(info_of(&picked), "max");
+        // it is in the brief: a running agent takes it on a restart; the same 정보량 saved is no change
+        assert_eq!(applied(true, &m, &both), Applied::Restart);
+        assert_eq!(applied(true, &off, &normal), Applied::Restart);
+        assert_eq!(applied(true, &m, &AgentMeta { info_level: Some("visual".into()), ..m.clone() }), Applied::Saved);
+        // 시각 keeps the brief as it was; the others add their section
+        let home = std::env::temp_dir();
+        let brief = |i: Option<&str>| system_brief(&home, &AgentMeta { info_level: i.map(Into::into), ..m.clone() }, "C:/nowhere");
+        assert!(!brief(None).contains("## 정보량") && !brief(Some("visual")).contains("## 정보량"));
+        for (level, head) in [("text", "## 정보량: 텍스트\n"), ("both", "## 정보량: 텍스트+시각"), ("max", "## 정보량: 시각 max")] {
+            assert!(brief(Some(level)).contains(head), "{level}");
+        }
+        // an agent left at 끔 from before still draws nothing on its own
+        assert!(system_brief(&home, &off, "C:/nowhere").contains("## 정보량: 텍스트\n"));
     }
 
     #[test]

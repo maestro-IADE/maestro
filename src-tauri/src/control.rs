@@ -165,8 +165,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let checkout = arg("checkout");
             let adapter_id = Some(arg("agent")).filter(|s| !s.is_empty()).or(me.adapter_id.clone()).unwrap_or(crate::catalog::default_id().into());
             let (permission_mode, mapped) = worker_mode(files(app, &root, &me.path)?.try_read_meta(), &adapter_id)?;
-            // a worker takes its maker's 추천 수준, as it takes its permission mode
-            let suggest = files(app, &root, &me.path)?.try_read_meta().ok().flatten().and_then(|m| m.suggest).unwrap_or_default();
+            // a worker takes its maker's 추천 수준 and the 정보량 it works with, as it takes its permission mode
+            let maker = files(app, &root, &me.path)?.try_read_meta().ok().flatten();
+            let suggest = maker.as_ref().and_then(|m| m.suggest.clone()).unwrap_or_default();
+            let info_level = maker.as_ref().map(|m| crate::agent::info_of(m).to_string()).unwrap_or_default();
             let info = create_worktree(app, &state, CreateAgentReq {
                 project_root: root.clone(),
                 adapter_id,
@@ -178,6 +180,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 description: arg("description"),
                 model: arg("model"),
                 suggest,
+                info_level,
             })?;
             // made by you → it's your worker (a line from your card on the project canvas)
             link(app, &root, &me.path, &info.path)?;

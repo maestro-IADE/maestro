@@ -86,6 +86,15 @@ export const SUGGEST_NAMES: Record<string, { label: string; short: string }> = {
 export const suggestOf = (id?: string | null): string => (id && SUGGEST_NAMES[id] ? id : "normal");
 export const SUGGEST_LEVELS = Object.keys(SUGGEST_NAMES);
 
+/**
+ * 정보량, from words to pictures (agent.rs `INFO_LEVELS`, docs/features/agents/info-level.md): how much of what the
+ * agent explains it shows as pictures. Apart from the 추천 수준, which is about offering Maestro's ways.
+ */
+export const INFO_NAMES: Record<string, string> = { text: "텍스트", visual: "시각", both: "텍스트+시각", max: "시각 max" };
+/** The 정보량 an agent works with (the backend always says it: `agent::info_of`); unknown is 시각. */
+export const infoOf = (id?: string | null): string => (id && INFO_NAMES[id] ? id : "visual");
+export const INFO_LEVELS = Object.keys(INFO_NAMES);
+
 /** Every permission mode, in picker order (an agent takes only some of them: `permissionsFor`). */
 export const PERMISSIONS: Permission[] = Object.keys(PERMISSION_NAMES).map(permissionOf);
 

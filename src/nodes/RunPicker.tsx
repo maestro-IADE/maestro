@@ -1,35 +1,36 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { changeAgent, restartDue, restartIfDue, useRestartDue } from "../agentActions";
-import { agentDef, defaultName, effortLabel, modelsOnce, permissionOf, permissionsFor, SUGGEST_LEVELS, SUGGEST_NAMES, suggestOf } from "../agents";
+import { agentDef, defaultName, effortLabel, infoOf, INFO_LEVELS, INFO_NAMES, modelsOnce, permissionOf, permissionsFor, SUGGEST_LEVELS, SUGGEST_NAMES, suggestOf } from "../agents";
 import { Check } from "../icons";
 import type { Worktree } from "../store";
 import type { ModelChoice } from "../types";
 import { openMenu, place, type MenuItem } from "../ui/Menu";
 
 // An agent's run settings picked where the next message is written (docs/features/agents/chat-view.md "입력창"): the
-// model and the reasoning level side by side in one small panel, the permission mode and the 추천 수준 side by side in
-// another. For the message box's chips and, in the terminal view, the header's.
+// model and the reasoning level side by side in one small panel, the permission mode, the 추천 수준 and the 정보량 side by
+// side in another. For the message box's chips and, in the terminal view, the header's.
 
 /** the chip whose press just closed its own panel: the click that follows must not open it again (a toggle) */
 let shutBy: { el: Element; t: number } | null = null;
 
 /** One column of a run panel: its heading, its choices ([value, label]), the current one, and (`wait`) still loading. */
 type Col = { name: string; list: Array<[string, string]>; now: string; wait?: boolean };
-/** what a run panel's two columns have picked when it closes: [left, right] */
-type Pick = [string, string];
+/** what a run panel's columns have picked when it closes, left to right */
+type Pick = string[];
 
 /**
- * A panel of two columns side by side, the current one of each ticked: the model chip's (the models, the wider
- * column, and the reasoning levels) and the 권한 / 추천 chip's (the permission modes and the 추천 수준). A press on
- * the left moves the tick and the panel stays, so the right can be picked after it; a press on the right closes the
- * panel. What was picked is handed over once, when it closes (a press on the right, a press outside, Esc, the window
- * losing the focus), so the agent restarts once for both.
+ * A panel of columns side by side, the current one of each ticked: the model chip's (the models, the wider column,
+ * and the reasoning levels) and the 권한 chip's (the permission modes, then the canvas's two: the 추천 수준 and the
+ * 정보량). A press in any column but the last moves its tick and the panel stays, so the others can be picked after
+ * it; a press in the last closes the panel. What was picked is handed over once, when it closes (a press in the last
+ * column, a press outside, Esc, the window losing the focus), so the agent restarts once for all of it.
  */
-function RunPanel({ at, label, left, right, corner, onClose }: { at: Element; label: string; left: Col; right: Col; corner: boolean; onClose: (picked: Pick) => void }) {
+function RunPanel({ at, label, cols, corner, onClose }: { at: Element; label: string; cols: Col[]; corner: boolean; onClose: (picked: Pick) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const [picked, setPicked] = useState<Pick>([left.now, right.now]);
+  const [picked, setPicked] = useState<Pick>(() => cols.map((c) => c.now));
+  const left = cols[0];
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
 
@@ -75,7 +76,7 @@ function RunPanel({ at, label, left, right, corner, onClose }: { at: Element; la
   }, []);
 
   const column = ({ name, list, wait }: Col, cur: string, set: (v: string) => void) => (
-    <div className="run-col" role="listbox" aria-label={name}>
+    <div key={name} className="run-col" role="listbox" aria-label={name}>
       <div className="menu-heading">{name}</div>
       {list.map(([v, label]) => (
         <button key={v} type="button" role="option" aria-selected={v === cur} className="menu-item" tabIndex={-1} onClick={() => set(v)}>
@@ -96,16 +97,17 @@ function RunPanel({ at, label, left, right, corner, onClose }: { at: Element; la
       style={{ left: pos?.x ?? 0, top: pos?.y ?? 0, visibility: pos ? undefined : "hidden" }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {column(left, picked[0], (v) => setPicked((p) => [v, p[1]]))}
-      {column(right, picked[1], (v) => onClose([pickedRef.current[0], v]))}
+      {cols.map((c, i) =>
+        column(c, picked[i], (v) => (i === cols.length - 1 ? onClose(pickedRef.current.map((p, j) => (j === i ? v : p))) : setPicked((p) => p.map((x, j) => (j === i ? v : x))))),
+      )}
     </div>
   );
 }
 
 /**
  * What the chips of an agent's run settings show and open: one chip for the model and the reasoning level (`model`
- * opens their panel; an agent with no reasoning levels gets a plain menu of models), one for the permission mode and
- * the 추천 수준 (`perm` opens their panel). What is picked is saved at once (agentActions.ts `changeAgent`): a running agent restarts
+ * opens their panel; an agent with no reasoning levels gets a plain menu of models), one for the permission mode, the
+ * 추천 수준 and the 정보량 (`perm` opens their panel). What is picked is saved at once (agentActions.ts `changeAgent`): a running agent restarts
  * on the same conversation, now when it rests, else when its turn ends (`due` until then). `panel`: the open panel,
  * to be put anywhere in what the caller draws (it draws itself over the window). `corner`: the chips sit at the
  * foot of a box, on its right (the message box), so what they open goes over them with the right edges in line.
@@ -155,39 +157,45 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
   const perm = (el: Element) => {
     if (wt) open(el, "perm");
   };
-  // the permission mode (a launch flag) and the 추천 수준 (in the brief): a running agent takes either on a restart
+  // the permission mode (a launch flag), the 추천 수준 and the 정보량 (in the brief): a running agent takes any on a restart
   const permNow = wt?.permissionMode ?? "";
   const perms = permissionsFor(adapterId).map((p): [string, string] => [p.id, p.label]);
   const suggestNow = suggestOf(wt?.suggest);
-  const closed = (kind: "model" | "perm", [a, b]: Pick) => {
+  const infoNow = infoOf(wt?.infoLevel);
+  const closed = (kind: "model" | "perm", [a, b, c]: Pick) => {
     setAt(null);
     if (!wt) return;
     const patch =
       kind === "model"
         ? { ...(a !== savedModel && { model: a }), ...(b !== (wt.effort ?? "") && { effort: b }) }
-        : { ...(a !== permNow && { permissionMode: a }), ...(b !== suggestNow && { suggest: b }) };
+        : { ...(a !== permNow && { permissionMode: a }), ...(b !== suggestNow && { suggest: b }), ...(c !== infoNow && { infoLevel: c }) };
     if (Object.keys(patch).length) void changeAgent(wt, patch);
   };
-  const cols: { left: Col; right: Col; label: string } | null = !at
+  const cols: { cols: Col[]; label: string } | null = !at
     ? null
     : at.kind === "model"
       ? {
           label: "모델과 추론 수준",
-          left: { name: "모델", list: [base, ...(names ? models : [])], now: savedModel, wait: !names },
-          right: { name: "추론 수준", list: [["", "기본"], ...efforts.map((e): [string, string] => [e, effortLabel(e)])], now: wt?.effort ?? "" },
+          cols: [
+            { name: "모델", list: [base, ...(names ? models : [])], now: savedModel, wait: !names },
+            { name: "추론 수준", list: [["", "기본"], ...efforts.map((e): [string, string] => [e, effortLabel(e)])], now: wt?.effort ?? "" },
+          ],
         }
       : {
-          label: "권한과 캔버스 추천",
-          // (a mode saved from before that the list doesn't offer is still listed, as what is picked)
-          left: { name: "권한", list: perms.some(([v]) => v === permNow) || !permNow ? perms : [[permNow, permissionOf(permNow).label], ...perms], now: permNow },
-          right: { name: "캔버스 추천", list: SUGGEST_LEVELS.map((id): [string, string] => [id, SUGGEST_NAMES[id].label]), now: suggestNow },
+          label: "권한, 캔버스 추천과 정보량",
+          cols: [
+            // (a mode saved from before that the list doesn't offer is still listed, as what is picked)
+            { name: "권한", list: perms.some(([v]) => v === permNow) || !permNow ? perms : [[permNow, permissionOf(permNow).label], ...perms], now: permNow },
+            { name: "캔버스 추천", list: SUGGEST_LEVELS.map((id): [string, string] => [id, SUGGEST_NAMES[id].label]), now: suggestNow },
+            { name: "정보량", list: INFO_LEVELS.map((id): [string, string] => [id, INFO_NAMES[id]]), now: infoNow },
+          ],
         };
   const panel =
     wt && at && cols
-      ? createPortal(<RunPanel key={at.kind} at={at.el} label={cols.label} left={cols.left} right={cols.right} corner={corner} onClose={(picked) => closed(at.kind, picked)} />, document.body)
+      ? createPortal(<RunPanel key={at.kind} at={at.el} label={cols.label} cols={cols.cols} corner={corner} onClose={(picked) => closed(at.kind, picked)} />, document.body)
       : null;
   const modelName = wt?.model ? (names?.find((m) => m.id === wt.model)?.label ?? wt.model) : cliDefault ? `기본 · ${cliDefault}` : "기본 모델";
   // (the level beside the model's name; none shown while it is the CLI's own)
   const effortName = wt?.effort && efforts.length ? effortLabel(wt.effort) : "";
-  return { due, model, perm, suggestNow, modelName, effortName, levels: efforts.length > 0, panel };
+  return { due, model, perm, suggestNow, infoNow, modelName, effortName, levels: efforts.length > 0, panel };
 }

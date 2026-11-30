@@ -3,8 +3,8 @@ title: 채팅 선택지 (maestro ask --in chat, 번호 붙은 보기와 직접 �
 area: agents
 status: in-progress
 files: [src/nodes/ChoiceCard.tsx, src/agents.tsx, src/chatAsks.ts, src/asked.ts, src/nodes/ApprovalCards.tsx, src/ipc.ts, src/styles.css, src-tauri/src/control.rs, src-tauri/src/main.rs, src-tauri/src/dev.rs, src-tauri/src/agent.rs, src-tauri/seed/playbooks/default.md]
-related: [features/agents/suggest-level.md, features/canvas/question-block.md, features/agents/approvals.md, features/agents/chat-view.md, features/orchestration/maestro-cli.md, features/orchestration/library-and-personas.md, features/canvas/canvas-controls.md, features/ui/os-notifications.md]
-updated: 2026-11-24
+related: [features/agents/suggest-level.md, features/agents/info-level.md, features/canvas/question-block.md, features/agents/approvals.md, features/agents/chat-view.md, features/orchestration/maestro-cli.md, features/orchestration/library-and-personas.md, features/canvas/canvas-controls.md, features/ui/os-notifications.md]
+updated: 2026-12-01
 ---
 
 # 채팅 선택지
@@ -31,7 +31,7 @@ updated: 2026-11-24
 
 **Maestro 흐름을 권하기** (에이전트가 받는 지침)
 
-- **얼마나 권하나**: 에이전트의 캔버스 추천 수준을 따라요. 아래는 보통(기본)이에요. 끔은 권하지 않고 사용자가 청할 때만 하고, 적극은 그려 보는 게 나은 설명에도 권하고, 알아서는 그리기·보기 블록·캔버스에 묻기를 권하지 않고 바로 하고 비용이 드는 것(워커 만들기, 사용자가 말한 방식 대신 런북)만 권해요. → [캔버스 추천](suggest-level.md)
+- **얼마나 권하나**: 에이전트의 캔버스 추천 수준을 따라요. 아래는 보통(기본)이에요. 끔은 권하지 않고 사용자가 청할 때만 하고, 적극은 그려 보는 게 나은 설명에도 권하고(정보량이 이미 그리게 하는 것은 빼고), 알아서는 보기 블록·캔버스에 묻기를 권하지 않고 바로 하고 비용이 드는 것(워커 만들기, 사용자가 말한 방식 대신 런북)만 권해요. 얼마나 그리는지는 추천 수준이 아니라 정보량이 정해요. 알아서도 정보량이 그리게 하는 만큼만 묻지 않고 그려요. → [캔버스 추천](suggest-level.md), [정보량](info-level.md)
 - 사용자가 어떤 스킬, 플러그인 명령, 자기 방식으로 일을 시켰든, 다음 단계가 Maestro에 있는 흐름으로 할 수 있는 일이면 에이전트는 말없이 한쪽으로 가지 않고 채팅에 선택지를 띄워요.
 - 권하는 선택지는 `--suggest true`로 띄워요(추천 카드).
 - 첫 보기는 늘 "그대로 진행"(하던 대로)이에요. 나머지 보기는 Maestro 흐름 하나씩이고, 무엇이 달라지는지 짧게 적어요. 사용자는 직접 적을 수도 있어요.

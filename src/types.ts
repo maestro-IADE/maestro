@@ -37,6 +37,8 @@ export type WorktreeInfo = {
   effort: string | null;
   /** 추천 수준 (agents.tsx `SUGGEST_NAMES`); null = 보통 */
   suggest: string | null;
+  /** 정보량 it works with (agents.tsx `INFO_NAMES`; never empty: agent.rs `info_of`) */
+  infoLevel: string;
   state: { kind: AgentStatus };
   /** the project's Maestro (coordinator) on the project folder itself */
   isMaestro: boolean;
@@ -91,6 +93,8 @@ export type UpdateAgentReq = {
   effort?: string;
   /** 추천 수준; "" = 보통 */
   suggest?: string;
+  /** 정보량 (agents.tsx `INFO_NAMES`) */
+  infoLevel?: string;
   baseBranch?: string;
 };
 /** saved: nothing more to do · restart: the running agent keeps what it started with until it restarts (`restart_agent`) */

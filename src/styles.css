@@ -542,7 +542,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* the model chip's panel (RunPicker.tsx): the models on the left, the reasoning levels on the right, a small name
    over each column, each row's tick at its end */
 .menu-heading { padding: 4px 10px 2px; font-size: var(--fs-meta); color: var(--mae-muted); cursor: default; user-select: none; }
-.menu.run-panel { display: flex; align-items: stretch; padding: 0; max-width: min(440px, calc(100vw - 16px)); }
+.menu.run-panel { display: flex; align-items: stretch; padding: 0; max-width: min(560px, calc(100vw - 16px)); }
 .run-col { display: grid; align-content: start; min-width: 216px; padding: 4px; }
 .run-col + .run-col { min-width: 104px; border-left: 1px solid var(--mae-line); }
 .run-col .menu-heading { padding: 6px 10px 4px; }

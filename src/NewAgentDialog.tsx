@@ -5,7 +5,7 @@ import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
 import { ChevronDown, GitBranch, Plus, X } from "./icons";
-import { AGENTS, AgentLogo, BranchSelect, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, suggestOf, useCliDefault, useModels } from "./agents";
+import { AGENTS, AgentLogo, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, infoOf, suggestOf, useCliDefault, useModels } from "./agents";
 import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
 
@@ -28,8 +28,9 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const maestro = mode === "maestro";
   const count = useStore((s) => s.worktrees.filter((w) => w.root === repo.root && !w.isMaestro).length);
   const parentName = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.name : undefined));
-  // a worker starts with its parent's 추천 수준, as `maestro worktree create` gives it
+  // a worker starts with its parent's 추천 수준 and 정보량, as `maestro worktree create` gives them
   const parentSuggest = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.suggest : undefined));
+  const parentInfo = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.infoLevel : undefined));
   const foundMaestro = useStore((s) => (maestro ? s.worktrees.find((w) => w.root === repo.root && w.isMaestro) : undefined));
   const cli = useStore((s) => s.cli);
   const { defaultAgent, defaultPermission, disabledAgents, agentModels } = useSettings();
@@ -39,6 +40,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [perm, setPerm] = useState(() => permissionFor(agent, defaultPermission));
   const [model, setModel] = useState(""); // "" = the default (settings' model for this agent, else the CLI's)
   const [suggest, setSuggest] = useState(() => suggestOf(parentSuggest));
+  const [infoLevel, setInfoLevel] = useState(() => infoOf(parentInfo));
   const setAgent = (id: string) => {
     setAgentState(id);
     setPerm((p) => permissionFor(id, p));
@@ -99,7 +101,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
       const chosenModel = model || (agentModels[agent] ?? "");
       let info;
       if (maestro) {
-        info = await ipc.createMaestro({ projectRoot: repo.root, adapterId: agent, permissionMode: perm, model: chosenModel, baseBranch: maestroBaseArg(base, repo.defaultBranch), suggest });
+        info = await ipc.createMaestro({ projectRoot: repo.root, adapterId: agent, permissionMode: perm, model: chosenModel, baseBranch: maestroBaseArg(base, repo.defaultBranch), suggest, infoLevel });
         s.upsert(repo.root, info);
         // PR mode right after it's made; refused (no remote, no gh login…): it stays local and says why
         if (merge === "pr") {
@@ -119,6 +121,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
           description: description.trim() || todo,
           model: chosenModel,
           suggest,
+          infoLevel,
         });
         s.upsert(repo.root, info);
         if (parentPath) {
@@ -215,6 +218,12 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
                 <span className="field-label">캔버스 추천</span>
                 <select value={suggest} disabled={busy} onChange={(e) => setSuggest(e.target.value)}>
                   {SUGGEST_LEVELS.map((id) => <option key={id} value={id}>{SUGGEST_NAMES[id].label}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">정보량</span>
+                <select value={infoLevel} disabled={busy} onChange={(e) => setInfoLevel(e.target.value)}>
+                  {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
                 </select>
               </label>
               <label className="field">
