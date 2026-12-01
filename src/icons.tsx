@@ -19,6 +19,7 @@ import {
   Moon as LMoon,
   CircleHelp as LCircleHelp,
   Columns2 as LColumns2,
+  CodeXml as LCodeXml,
   Copy as LCopy,
   CopyPlus as LCopyPlus,
   Ellipsis as LEllipsis,
@@ -161,6 +162,8 @@ export const SquarePlus = icon(LSquarePlus);
 export const Network = icon(LNetwork);
 export const SquareSplitVertical = icon(LSquareSplitVertical);
 export const Columns2 = icon(LColumns2);
+/** …로 열기 (an editor, openIn.tsx) */
+export const CodeXml = icon(LCodeXml);
 export const ExternalLink = icon(LExternalLink);
 export const Square = icon(LSquare);
 export const Paperclip = icon(LPaperclip);

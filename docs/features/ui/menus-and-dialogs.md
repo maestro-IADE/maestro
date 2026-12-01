@@ -2,7 +2,7 @@
 title: 메뉴, 확인 창, 토스트
 area: ui
 status: partial
-files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx]
+files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx, src/openIn.tsx, src/agentMenu.tsx, src-tauri/src/openin.rs]
 related: [features/ui/terms.md, features/ui/themes-and-motion.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/add-project.md]
 updated: 2026-12-01
 ---
@@ -35,7 +35,7 @@ updated: 2026-12-01
 | 곳 | 항목 |
 |---|---|
 | 사이드바 머리 `FolderPlus`, 빈 상태의 [프로젝트 추가](사이드바·가운데) | 폴더 열기… · 저장소 클론… · 새 프로젝트…, → [프로젝트 추가 메뉴](add-project.md) |
-| 사이드바 프로젝트 머리 ⋯, 우클릭 | 새 에이전트 · Lead 만들기(있으면 Lead 열기) · 분할로 열기 · 터미널 열기 · 프로젝트 설정… · 폴더 경로 복사 · ─ · 목록에서 제거…(빨강) |
+| 사이드바 프로젝트 머리 ⋯, 우클릭 | 새 에이전트 · Lead 만들기(있으면 Lead 열기) · 분할로 열기 · 터미널 열기 · 탐색기에서 열기 · (찾은 편집기마다) VS Code로 열기 등 · 프로젝트 설정… · 폴더 경로 복사 · ─ · 목록에서 제거…(빨강) |
 | 오른쪽 패널 파일 트리 줄 우클릭(메뉴 키, Shift+F10) | 새 파일… · 새 폴더…(폴더면 그 안, 파일이면 옆) · ─ · 이름 바꾸기(F2) · 경로 복사 · 상대 경로 복사 · ─ · 휴지통으로 이동(빨강, Delete), → [오른쪽 패널](../editor/file-explorer.md) |
 | 오른쪽 패널 파일 트리 빈 곳 우클릭 | 새 파일… · 새 폴더… · ─ · 새로고침 · 모두 접기 |
 | 사이드바 그룹 머리 ⋯, 우클릭 | 새 저장소 찾기(가져오기 창) · 폴더 경로 복사 · ─ · 그룹 풀기 · 목록에서 제거…(빨강, 그룹과 그 안의 프로젝트), → [사이드바](side-panels.md) "그룹" |
@@ -44,7 +44,13 @@ updated: 2026-12-01
 | 탭 줄 오른쪽 ⋯, 프로젝트 탭 우클릭 | 오른쪽으로 분할 · 아래로 분할 · 이 묶음을 새 창으로(메인 창) · ─ · 다른 탭 모두 닫기 |
 | 에이전트 캔버스 빈 곳 우클릭 | 구조 블록 추가 · 영역 추가 · 프롬프트 블록 추가 · 질문 블록 추가 · 새 워커…(Lead) · ─ · 전체 보기 · 연결점 자동 정리 · 트리로 다시 배치(Lead), → [캔버스 조작](../canvas/canvas-controls.md) "우클릭 메뉴" |
 | 에이전트 캔버스 블록·선 우클릭 | 구조 블록·영역: 이름·메모 편집… (+ 선으로 합치기 / 여기에 구조 블록 추가) · ─ · 지우기(빨강). 선: 선 편집… · 블록으로 꺼내기 · ─ · 선 지우기(빨강) |
-| 에이전트 헤더 ⋯ | 에이전트 설정… · 워커 추가 · (에이전트가 붙어 있으면) 보기 전환(터미널로 보기 / 채팅으로 보기 / "…로 돌아가기", → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(→ [에이전트 끄기](../agents/away-stop.md)) · 분할로 열기 · 새 창으로 열기 · 터미널 열기(→ [터미널 탭](terminal-tab.md)) · (워커) 병합·PR 요청 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 Lead 없애기…) |
+| 에이전트 헤더 ⋯ | 에이전트 설정… · 워커 추가 · (에이전트가 붙어 있으면) 보기 전환(터미널로 보기 / 채팅으로 보기 / "…로 돌아가기", → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(→ [에이전트 끄기](../agents/away-stop.md)) · 분할로 열기 · 새 창으로 열기 · 터미널 열기(→ [터미널 탭](terminal-tab.md)) · 탐색기에서 열기 · (찾은 편집기마다) VS Code로 열기 등 · (워커) 병합·PR 요청 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 Lead 없애기…) |
+
+**밖에서 열기**(Orca의 "Open in"과 같아요)
+- 프로젝트 메뉴와 에이전트 메뉴(행, 카드, 헤더 ⋯)의 "터미널 열기" 바로 아래에 있어요. 그 폴더(프로젝트 폴더, 에이전트의 워크트리)를 열어요.
+- "탐색기에서 열기"(macOS "Finder에서 열기", 그 밖 "파일 관리자에서 열기")는 늘 있어요.
+- 편집기는 PATH에 실행 명령이 있는 것만 나와요: VS Code(`code`), Cursor(`cursor`), Windsurf(`windsurf`), Zed(`zed`). VS Code는 PATH에 없어도 설치 폴더(Windows `%LOCALAPPDATA%\Programs`·`Program Files`의 `Microsoft VS Code\bin`, macOS `Applications`)에 있으면 나와요(Orca와 같아요). 이름은 "VS Code로 열기"처럼 보여요. 하나도 없으면 편집기 줄이 없어요.
+- 못 열면(폴더가 사라짐, 편집기가 지워짐) 토스트로 알려요.
 
 **확인 창**
 - 폭 440px, 안쪽 20px, 모서리 16px. 제목(14px, 600) 아래에 설명(13px, 두 번째 글자색, 줄바꿈 유지)이 있고, 경로·파일 이름이 필요하면 작은 고정폭 상자에 보여요(8개까지, 넘으면 "… 외 N개").
@@ -113,6 +119,7 @@ updated: 2026-12-01
   - 키: 창이 떠 있는 동안 `window`의 캡처 단계 `keydown`을 먼저 받아 전파를 끊어요(xterm, React Flow, 창 단축키가 받지 않음). Esc = 취소. Enter는 포커스가 창의 버튼이면 브라우저 기본 동작(그 버튼 누르기), 아니면 위험하지 않을 때만 확인. Tab은 두 버튼 사이를 돌아요. IME 조합 중(`isComposing`)이면 건드리지 않아요.
   - 포커스: 처음에 위험이면 취소, 아니면 확인 버튼. `document`의 `focusin`(캡처)이 창 밖으로 간 포커스를 되돌려요. 닫힐 때 열리기 전의 `activeElement`로 돌려줘요.
   - `askDiscardEdits(rel)`: 저장하지 않은 파일을 닫을 때의 확인(탭 막대와 코드 보기가 같이 써요).
+- 밖에서 열기: `openInItems(path)`(src/openIn.tsx)가 메뉴 항목을 만들어요. 편집기 목록은 모듈이 처음 읽힐 때 `ipc.editors()`로 한 번 받아 둬요(앱의 PATH는 켤 때 정해져서 바뀌지 않아요. 메뉴는 기다리지 않고 바로 열려요). 누르면 `ipc.openIn(path, app)`. 백엔드는 openin.rs: `editors()`는 `cli::find_in`으로 PATH(VS Code는 `install_dirs`도)에서 `EDITORS`의 실행 명령을 찾고(Windows는 `.exe`, `.cmd`, `.bat`), `open_in`은 폴더가 있는지 본 뒤 `"files"`면 `explorer <경로>`(macOS `open`, 그 밖 `xdg-open`), 편집기면 그 실행 명령에 폴더를 넘겨 띄워요(`.cmd`는 cmd.exe를 거치고 콘솔 창은 뜨지 않아요, `cli::quiet`).
 - 토스트
   - 스토어(store.ts): `toasts: Toast[]`, `pushToast(text)`, `dropToast(id)`. `setError(e)`는 모양이 그대로(`(e: unknown) => void`)이고, 값이 있으면 `String(e)`를 `pushToast`, 빈 값이면 토스트를 모두 닫아요(예전 `setError("")` 호출 호환). 예전 `error` 문자열 필드는 없앴어요.
   - `withToast(list, text, id, at)`(ui/toastList.ts, 순수 함수): 같은 글 합치기(`n` + 1, `at` 갱신)와 3개 제한. `scripts/chrome-check.ts`가 시험해요.
@@ -131,6 +138,8 @@ updated: 2026-12-01
 - 메뉴 안에 하위 메뉴는 없어요.
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: "열기·종료 경고", Orca와 맞추는 작업의 다섯 번째): 프로젝트·에이전트 메뉴에 "탐색기에서 열기"와 "…로 열기"(PATH에서 찾은 편집기)를 더했어요. Orca는 "Open in" 하위 메뉴에 저장한 앱 목록(기본 VS Code)과 Finder/탐색기를 두는데, Maestro 메뉴에는 하위 메뉴가 없어서 찾은 것만 한 줄씩 펼쳐 보여요. 편집기 목록은 Orca의 기본 목록(VS Code, Cursor, Zed, Windsurf)을 따랐고, 직접 명령을 더하는 설정은 아직 없어요.
 
 - 2026-11-25 (사용자: "취소 같은 경우 창 x로 처리할 수 있다면 그걸로 넘기는 게 좋겠고 … 버튼을 아래 길이 다 쓸 수 있다면 꽉차게도 괜찮은 거 같아"): 입력 대화상자(새 에이전트, 프로젝트 추가·클론, 에이전트 설정, 가져오기, CI 실패 로그)의 `취소`를 빼고 제목 줄 끝에 X(`modal-x`, Esc와 같아요)를 뒀어요. 바닥 버튼은 폭을 나눠 채우고(`dialog-foot`), 상태 글은 그 위 한 줄이에요. 관계 편집 창은 이미 X가 있어 `취소`만 뺐어요. 확인 창(`ask`)은 무엇을 할지 고르는 창이라 [취소] [동작]을 그대로 뒀어요.
 - 2026-11-25 (사용자: "앱에서 약속된 우클릭외에 다른 우클릭은 막아야 할 듯"): 창 전체에 캡처 단계 `contextmenu` 하나(`blockPageMenu`, `main.tsx`에서 렌더 전에)를 두고 `preventDefault`만 해요(`stopPropagation`은 안 해요). 앱 메뉴, Monaco, xterm, React Flow는 이벤트를 그대로 받고, 아무도 `defaultPrevented`를 보지 않아서 영향이 없어요. 입력칸과 터미널은 시스템 편집 메뉴를 남겼어요. 앱에 붙여넣기 길(클립보드 읽기 권한)이 없어서 앱 메뉴로 바꾸면 붙여넣기를 잃어요. WebView2 설정(`AreDefaultContextMenusEnabled`)으로 끄는 길은 Windows 전용이고 입력칸의 편집 메뉴까지 없애서 쓰지 않았어요.

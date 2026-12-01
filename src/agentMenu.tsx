@@ -7,6 +7,7 @@ import { useDiscard } from "./discard";
 import { copyText, openInSplit, openInWindow, requestMerge, showAgentAs, turnOffAgent } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
 import { keysOf } from "./shortcuts";
+import { openInItems } from "./openIn";
 
 /**
  * An agent's menu (docs/features/ui/menus-and-dialogs.md "에이전트 메뉴"): the same items wherever the agent shows, the
@@ -27,6 +28,7 @@ export function useAgentMenu(w: Worktree | undefined): { open: (at: MenuAt, owne
           // its tab shows how to attach an agent (AttachAgent)
           { label: "에이전트 연결…", icon: <Plus size={14} />, onSelect: () => s.select(w.path, true) },
           { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(w.path) },
+          ...openInItems(w.path),
           { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(w.path) },
         ]
       : [
@@ -36,6 +38,7 @@ export function useAgentMenu(w: Worktree | undefined): { open: (at: MenuAt, owne
           { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => openInWindow(w) },
           // the user's own shell in this agent's folder, a tab of its project (TermView.tsx)
           { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(w.path) },
+          ...openInItems(w.path),
           "sep",
           { label: "에이전트 설정…", icon: <Settings2 size={14} />, shortcut: keysOf("rename"), onSelect: () => s.openAgentSettings({ path: w.path }) },
           { label: "워커 추가", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) },

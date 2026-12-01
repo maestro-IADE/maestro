@@ -2,7 +2,7 @@
 title: Tauri 명령 목록
 area: reference
 status: done
-files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs]
+files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs, src-tauri/src/openin.rs]
 related: [architecture/overview.md, reference/events.md, reference/storage-layout.md, architecture/runtime-events.md]
 updated: 2026-12-01
 ---
@@ -72,6 +72,9 @@ updated: 2026-12-01
 | `steer_prompt` | `steerPrompt` | `worktreePath`, `n` | 없음 | 대기열의 글을 돌고 있는 턴에 끼워 넣어요(`_session/steering`). 어댑터가 못 하면 "이 에이전트는 끼워 넣기를 못 해요 …", 이미 갔으면 "이미 보냈어요" |
 | `save_paste_image` | `savePasteImage` | `dataB64`, `ext` | `string` (전체 경로) | 터미널에 붙여 넣거나 끌어놓은 이미지를 `%TEMP%/maestro-paste/paste-<ms>.<ext>`로 저장(`termio::save_image`). `ext`는 png·jpg·jpeg·gif·webp만, 30MB까지. 하루 지난 이미지는 이때 지워요 → [CLI 뷰](../features/agents/cli-view.md) |
 | `open_link` | `openLink` | `url` | 없음 | 터미널에서 Ctrl+클릭한 링크를 기본 브라우저로 열어요(`termio::open_link`, Windows는 `ShellExecuteW`). http/https만, 제어 문자나 `"`가 든 주소는 "웹 주소만 열 수 있어요" |
+| `editors` | `editors` | 없음 | `{ id, label }[]` | PATH에 실행 명령이 있는 편집기(VS Code `code`, Cursor `cursor`, Windsurf `windsurf`, Zed `zed`) → [메뉴, 확인 창, 토스트](../features/ui/menus-and-dialogs.md) "밖에서 열기" |
+| `open_in` | `openIn` | `path`, `app` | 없음 | 폴더를 OS 파일 관리자(`app: "files"`)나 `editors`의 편집기로 열어요(`openin::open_in`). 폴더가 없으면 "폴더가 없어요", 모르는 `app`이면 "모르는 편집기예요" |
+| `quit_app` | `quitApp` | `quit` | 없음 | `app://quit-ask`의 답. `true`면 메인 창을 닫아 앱을 꺼요(이번엔 묻지 않아요), `false`면 그대로 → [창 프레임](../features/ui/window-frame.md) "끄기 전 확인" |
 
 `worktreePath` 자리에 `setup:<id>` 키를 넣으면 설정 창의 설치 터미널에도 똑같이 동작해요.
 

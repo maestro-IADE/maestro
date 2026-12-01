@@ -231,6 +231,12 @@ export const ipc = {
   savePasteImage: (dataB64: string, ext: string) => invoke<string>("save_paste_image", { dataB64, ext }),
   /** an http(s) link opened in the default browser */
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** the code editors whose launcher is on PATH (openin.rs) */
+  editors: () => invoke<Array<{ id: string; label: string }>>("editors"),
+  /** a folder opened in the OS file manager (`app: "files"`) or an editor from `editors` */
+  openIn: (path: string, app: string) => invoke<void>("open_in", { path, app }),
+  /** the answer to "app://quit-ask": quit anyway, or keep the app open */
+  quitApp: (quit: boolean) => invoke<void>("quit_app", { quit }),
   /** the conversation as common events, and the stream (epoch, seq) it was read at */
   transcript: (projectRoot: string, worktreePath: string) => invoke<{ epoch: number; seq: number; events: RuntimeEvent[] }>("get_transcript", { projectRoot, worktreePath }),
   /** what discarding would lose: uncommitted files and commits the base branch lacks (empty for the Maestro and outside worktrees) */

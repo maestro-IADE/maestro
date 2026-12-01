@@ -23,6 +23,7 @@ mod library;
 mod memory;
 mod merge;
 mod newproject;
+mod openin;
 mod pr;
 mod prep;
 mod proc;
@@ -73,6 +74,10 @@ pub(crate) struct AppState {
     /// the app's 에이전트 보기 (Settings → 일반, `set_view_default`): what a start nobody asked a view of runs on.
     /// Memory only; chat until the main window says otherwise
     view_default: Mutex<agent::View>,
+    /// closing the main window while agents work asks first (`app://quit-ask`): when it asked, None once answered
+    quit_asked: Mutex<Option<std::time::Instant>>,
+    /// the user said quit anyway (`quit_app`): the next close goes through
+    quit_ok: std::sync::atomic::AtomicBool,
 }
 
 /// Which projects are on screen (per window: splits can show several, pop-out windows more), when each other
@@ -1059,6 +1064,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn closing_asks_only_while_agents_work_and_a_stuck_ask_lets_it_go() {
+        use std::time::{Duration, Instant};
+        assert!(may_close(false, false, None));
+        assert!(!may_close(false, true, None));
+        assert!(may_close(true, true, None));
+        // the question is up: a second close right away doesn't skip it
+        assert!(!may_close(false, true, Some(Instant::now())));
+        // never answered: the next close goes
+        assert!(may_close(false, true, Instant::now().checked_sub(Duration::from_secs(6))));
+    }
+
+    #[test]
     fn a_start_follows_the_app_view_not_the_agent() {
         use acp_setup::Want;
         // asked for: that one wins
@@ -1922,6 +1939,42 @@ fn open_link(url: String) -> Result<(), String> {
     termio::open_link(&url)
 }
 
+/// The code editors found on PATH, for the "…로 열기" menu items (`openin::editors`).
+#[tauri::command]
+async fn editors() -> Vec<openin::Editor> {
+    tauri::async_runtime::spawn_blocking(openin::editors).await.unwrap_or_default()
+}
+
+/// A folder (a project, a worktree) opened in the OS file manager (`app: "files"`) or an editor from `editors`.
+#[tauri::command]
+fn open_in(path: String, app: String) -> Result<(), String> {
+    openin::open_in(&path, &app)
+}
+
+/// Agents in the middle of a turn: closing the app would cut them off (`app://quit-ask`).
+fn working_agents(state: &AppState) -> Vec<String> {
+    let all: Vec<Arc<Agent>> = state.agents.lock().unwrap().values().cloned().collect();
+    all.into_iter().filter(|a| a.notes.is_some() && a.alive() && *a.state.lock().unwrap() == AgentState::Running).map(|a| a.worktree_path.clone()).collect()
+}
+
+/// Whether the main window may close now. Asked already and not answered for a while (the page never showed the
+/// question, or a second Alt+F4 over it): it goes, so a stuck page can't keep the app open.
+fn may_close(quit_ok: bool, working: bool, asked: Option<std::time::Instant>) -> bool {
+    quit_ok || !working || asked.is_some_and(|t| t.elapsed() >= std::time::Duration::from_secs(5))
+}
+
+/// The answer to `app://quit-ask`: quit anyway closes the main window (the app ends with it), cancel keeps it.
+#[tauri::command]
+fn quit_app(app: AppHandle, state: State<AppState>, quit: bool) {
+    *state.quit_asked.lock().unwrap() = None;
+    if quit {
+        state.quit_ok.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.close();
+        }
+    }
+}
+
 #[tauri::command]
 fn pty_resize(state: State<AppState>, worktree_path: String, cols: u16, rows: u16) -> Result<(), String> {
     state.get(&worktree_path).map_or(Ok(()), |a| a.resize(cols, rows))
@@ -2639,6 +2692,9 @@ fn main() {
             steer_prompt,
             save_paste_image,
             open_link,
+            editors,
+            open_in,
+            quit_app,
             get_transcript,
             check_discard,
             discard_worktree,
@@ -2681,6 +2737,19 @@ fn main() {
                         s.spawn(move || a.kill());
                     }
                 });
+            }
+            // closing the main window ends every agent: one in the middle of its work asks first (as Orca does)
+            tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
+                let state = app.state::<AppState>();
+                let working = working_agents(&state);
+                let asked = *state.quit_asked.lock().unwrap();
+                if !may_close(state.quit_ok.load(std::sync::atomic::Ordering::SeqCst), !working.is_empty(), asked) {
+                    api.prevent_close();
+                    if asked.is_none() {
+                        *state.quit_asked.lock().unwrap() = Some(std::time::Instant::now());
+                    }
+                    let _ = app.emit_to("main", "app://quit-ask", working);
+                }
             }
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
                 // a closed window shows nothing any more; closing the main window ends the app, pop-outs included
