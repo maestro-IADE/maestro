@@ -703,8 +703,14 @@ fn merge_target(route: &str, to: &str) -> Result<String, String> {
 /// with the title and body the card starts from). `requester`'s panel shows the card and gets the result note: the
 /// Lead that asked, or the worker itself when the user asked from its own menu (`request_merge`).
 pub(crate) fn new_merge_request(app: &AppHandle, root: &str, requester: &str, w: &WorktreeInfo, verified: &str) -> Result<crate::merge::MergeRequest, String> {
+    new_merge_request_in(app, root, requester, w, verified, None)
+}
+
+/// `new_merge_request` in `mode` (None: the project's): the 변경 panel's PR 만들기 makes a PR whatever the project's
+/// merge mode is.
+pub(crate) fn new_merge_request_in(app: &AppHandle, root: &str, requester: &str, w: &WorktreeInfo, verified: &str, mode: Option<crate::project::MergeMode>) -> Result<crate::merge::MergeRequest, String> {
     let home = home(app)?;
-    let mode = crate::project::merge_mode(&home, root);
+    let mode = mode.unwrap_or_else(|| crate::project::merge_mode(&home, root));
     let base = base_branch(app, root);
     let tools = crate::github::Tools::system();
     let opts = crate::pr::plan_opts(&tools, &app.state::<crate::pr::Prs>(), root, &base, &w.path, mode);

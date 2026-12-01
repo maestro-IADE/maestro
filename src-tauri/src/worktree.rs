@@ -1205,9 +1205,10 @@ pub fn commit_changes(path: &str, message: &str) -> Result<String, String> {
     git(dir, &["rev-parse", "--short", "HEAD"])
 }
 
-/// Pushes `path`'s branch to its remote (never forced) and makes that its upstream; what was sent, in a line.
-/// No password prompt in a hidden terminal: git fails instead (a credential helper still works).
-pub fn push_branch(path: &str) -> Result<String, String> {
+/// Pushes `path`'s branch to its remote and makes that its upstream; what was sent, in a line. `force`: over what
+/// the remote has (Orca's force push, `--force-with-lease`: refused when the remote moved since this folder last
+/// saw it). No password prompt in a hidden terminal: git fails instead (a credential helper still works).
+pub fn push_branch(path: &str, force: bool) -> Result<String, String> {
     let dir = Path::new(path);
     let branch = head_branch(path).ok_or("브랜치가 아니라(detached HEAD) 푸시할 수 없어요")?;
     let remote = push_remote(dir, &branch).ok_or("푸시할 원격 저장소가 없어요 (git remote add로 먼저 추가하세요)")?;
@@ -1215,12 +1216,61 @@ pub fn push_branch(path: &str) -> Result<String, String> {
         return Err(format!("git {op}이(가) 진행 중이라 푸시하지 않았어요"));
     }
     let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0"))];
-    match git_out(dir, &env, &["push", "--porcelain", "-u", &remote, &format!("refs/heads/{branch}:refs/heads/{branch}")])? {
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let mut args = vec!["push", "--porcelain", "-u"];
+    if force {
+        args.push("--force-with-lease");
+    }
+    args.extend([remote.as_str(), refspec.as_str()]);
+    match git_out(dir, &env, &args)? {
+        (0, _, _) if force => Ok(format!("{remote}/{branch}에 강제로 푸시했어요")),
         (0, _, _) => Ok(format!("{remote}/{branch}에 푸시했어요")),
+        (_, out, _) if force && out.contains("[rejected]") => Err(format!("{remote}/{branch}가 마지막으로 본 뒤에 바뀌어 강제 푸시하지 않았어요. 먼저 받아서 확인하세요")),
         (_, out, err) if out.contains("[rejected]") || err.contains("non-fast-forward") || err.contains("fetch first") => {
             Err(format!("{remote}/{branch}에 여기 없는 커밋이 있어 푸시하지 않았어요. 먼저 받아서(pull) 합친 뒤 다시 푸시하세요"))
         }
         (_, _, err) => Err(format!("푸시 실패: {}", err.trim())),
+    }
+}
+
+/// Takes the upstream's new commits into `path`'s branch, as Orca's pull: `git pull` with the repo's own
+/// `pull.rebase` / `pull.ff` when it has one, else a merge (`--no-rebase`, what Orca falls back to when git asks how
+/// to reconcile; asked up front here, as git's messages are localized). Never with a git operation under way. A
+/// conflict leaves the merge (or rebase) in the folder, for the user or the agent to finish.
+pub fn pull_branch(path: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let branch = head_branch(path).ok_or("브랜치가 아니라(detached HEAD) 받을 수 없어요")?;
+    let upstream = git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+        .ok()
+        .filter(|u| !u.is_empty())
+        .ok_or("아직 푸시하지 않은 브랜치라 받을 곳이 없어요")?;
+    if let Some(op) = in_progress(dir)? {
+        return Err(format!("git {op}이(가) 진행 중이라 받지 않았어요"));
+    }
+    // no prompt for a password or a merge message (a hidden terminal)
+    let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0")), ("GIT_EDITOR", OsStr::new("true"))];
+    let set = |k: &str| matches!(git_out(dir, &env, &["config", k]), Ok((0, o, _)) if !o.trim().is_empty());
+    let own = set("pull.rebase") || set("pull.ff") || set(&format!("branch.{branch}.rebase"));
+    let mut args: Vec<&str> = identity_args(dir, &env);
+    args.extend(["pull", "--no-edit"]);
+    if !own {
+        args.push("--no-rebase");
+    }
+    let before = git(dir, &["rev-parse", "HEAD"])?;
+    match git_out(dir, &env, &args)? {
+        (0, _, _) => {
+            let after = git(dir, &["rev-parse", "HEAD"])?;
+            let n = count(dir, &format!("{before}..{after}"));
+            Ok(if n == 0 { format!("{upstream}에서 받을 커밋이 없어요") } else { format!("{upstream}에서 커밋 {n}개를 받았어요") })
+        }
+        (_, _, err) => match in_progress(dir)? {
+            Some(op) => {
+                let files = git(dir, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
+                let list = files.lines().collect::<Vec<_>>().join(", ");
+                Err(format!("{upstream}에서 받다가 충돌이 났어요 (git {op} 진행 중): {list}. 에이전트에게 풀어 달라고 하거나 터미널에서 마무리하세요"))
+            }
+            None => Err(format!("받기 실패: {}", err.trim())),
+        },
     }
 }
 
@@ -1297,9 +1347,39 @@ mod tests {
 ");
         assert!(show_rev(&wt, "--output=x", "a.txt").is_err());
         // pushed: it has an upstream and nothing ahead
-        assert!(push_branch(&wt).unwrap().contains("origin/wt"));
+        assert!(push_branch(&wt, false).unwrap().contains("origin/wt"));
         let st = git_state(&wt, "main").unwrap();
         assert_eq!((st.upstream.as_deref(), st.ahead, st.behind), (Some("origin/wt"), 0, 0));
+        // someone else pushes to the same branch: 받기 takes it, merging when both moved
+        let other = norm(&dir.join("other"));
+        git(Path::new(&root), &["clone", "-q", "-b", "wt", &remote, &other]).unwrap();
+        let o = Path::new(&other);
+        let theirs = |file: &str, text: &str, msg: &str| {
+            std::fs::write(o.join(file), text).unwrap();
+            git(o, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qam", msg]).or_else(|_| git(o, &["add", "-A"]).and_then(|_| git(o, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", msg]))).unwrap();
+            git(o, &["push", "-q", "origin", "wt"]).unwrap();
+        };
+        theirs("d.txt", "d\n", "theirs 1");
+        assert!(pull_branch(&wt).unwrap().contains("1개를 받았어요"));
+        assert!(pull_branch(&wt).unwrap().contains("받을 커밋이 없어요"));
+        theirs("e.txt", "e\n", "theirs 2");
+        std::fs::write(Path::new(&wt).join("f.txt"), "f\n").unwrap();
+        commit_changes(&wt, "mine").unwrap();
+        assert!(pull_branch(&wt).is_ok(), "diverged: merged");
+        assert!(Path::new(&wt).join("e.txt").exists() && in_progress(Path::new(&wt)).unwrap().is_none());
+        // both change one line: the merge stays for someone to finish
+        push_branch(&wt, false).unwrap();
+        git(o, &["pull", "-q", "--no-rebase", "origin", "wt"]).unwrap();
+        theirs("a.txt", "theirs\n", "theirs 3");
+        std::fs::write(Path::new(&wt).join("a.txt"), "mine\n").unwrap();
+        commit_changes(&wt, "mine 2").unwrap();
+        let e = pull_branch(&wt).unwrap_err();
+        assert!(e.contains("충돌") && e.contains("a.txt"), "{e}");
+        assert!(pull_branch(&wt).unwrap_err().contains("진행 중"));
+        git(Path::new(&wt), &["merge", "--abort"]).unwrap();
+        // a plain push is refused now; a forced one goes over theirs
+        assert!(push_branch(&wt, false).unwrap_err().contains("받아서"));
+        assert!(push_branch(&wt, true).unwrap().contains("강제로"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

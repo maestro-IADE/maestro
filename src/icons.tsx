@@ -2,6 +2,7 @@ import type { LucideIcon, LucideProps } from "lucide-react";
 import {
   ArrowDownToLine as LArrowDownToLine,
   ArrowLeft as LArrowLeft,
+  ArrowDown as LArrowDown,
   ArrowUp as LArrowUp,
   ArrowRight as LArrowRight,
   Bell as LBell,
@@ -136,6 +137,7 @@ const filledPanel = (side: "left" | "right") => {
 export const PanelLeftFilled = filledPanel("left");
 export const PanelRightFilled = filledPanel("right");
 export const ArrowLeft = icon(LArrowLeft);
+export const ArrowDown = icon(LArrowDown);
 export const ArrowUp = icon(LArrowUp);
 export const ArrowRight = icon(LArrowRight);
 export const Bell = icon(LBell);

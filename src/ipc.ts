@@ -254,7 +254,11 @@ export const ipc = {
   /** commits everything not committed yet; the new commit's short id */
   gitCommit: (projectRoot: string, path: string, message: string) => invoke<string>("git_commit", { projectRoot, path, message }),
   /** pushes the branch to its remote (never forced) and sets it as upstream */
-  gitPush: (path: string) => invoke<string>("git_push", { path }),
+  gitPush: (path: string, force = false) => invoke<string>("git_push", { path, force }),
+  gitPull: (path: string) => invoke<string>("git_pull", { path }),
+  /** the 변경 panel's PR form: what it starts with, and the PR made from it (main.rs `create_pr`) */
+  prDraft: (projectRoot: string, path: string) => invoke<{ title: string; body: string; draft: boolean }>("pr_draft", { projectRoot, path }),
+  createPr: (projectRoot: string, path: string, title: string, body: string, draft: boolean) => invoke<MergeResult>("create_pr", { projectRoot, path, title, body, draft }),
   /** a merge request (PR mode: a PR) for this agent from the user, its card on the agent's own panel */
   requestMerge: (projectRoot: string, path: string) => invoke<number>("request_merge", { projectRoot, path }),
   gitStatus: (worktreePath: string) => invoke<Array<{ code: string; path: string }>>("git_status", { worktreePath }),

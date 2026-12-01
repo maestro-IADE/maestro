@@ -2243,23 +2243,70 @@ async fn git_commit(app: AppHandle, project_root: String, path: String, message:
     .map_err(|e| e.to_string())?
 }
 
-/// Pushes the agent's branch to its remote (never forced; the user's button in the 변경 panel).
+/// Pushes the agent's branch to its remote (the user's button in the 변경 panel); `force` (its menu, after asking):
+/// with `--force-with-lease`.
 #[tauri::command]
-async fn git_push(path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || worktree::push_branch(&path)).await.map_err(|e| e.to_string())?
+async fn git_push(path: String, force: Option<bool>) -> Result<String, String> {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || worktree::push_branch(&path, force)).await.map_err(|e| e.to_string())?
+}
+
+/// Takes the upstream's commits into the agent's branch (the 변경 panel's 받기, worktree.rs `pull_branch`).
+#[tauri::command]
+async fn git_pull(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || worktree::pull_branch(&path)).await.map_err(|e| e.to_string())?
 }
 
 /// The user finishes an agent's work from its own menu, no Lead needed: a merge request (in PR mode, a PR) for that
 /// agent, shown on its own panel and decided there like one a Lead made. The result note goes to the agent.
 #[tauri::command]
 async fn request_merge(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String) -> Result<u64, String> {
-    if is_root(&project_root, &path) {
-        return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
-    }
-    let key = crate::util::path_key(&path);
-    let w = worktree_infos(&app, &state, &project_root)?.into_iter().find(|w| crate::util::path_key(&w.path) == key).ok_or("이 프로젝트에 없는 에이전트예요")?;
+    let w = worker_info(&app, &state, &project_root, &path)?;
     let req = control::new_merge_request(&app, &project_root, &w.path, &w, "")?;
     Ok(app.state::<merge::Merges>().insert(&app, req).0)
+}
+
+/// The agent at `path` of the project, one whose work can be merged or opened as a PR (not the project folder).
+fn worker_info(app: &AppHandle, state: &AppState, project_root: &str, path: &str) -> Result<WorktreeInfo, String> {
+    if is_root(project_root, path) {
+        return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
+    }
+    let key = crate::util::path_key(path);
+    worktree_infos(app, state, project_root)?.into_iter().find(|w| crate::util::path_key(&w.path) == key).ok_or_else(|| "이 프로젝트에 없는 에이전트예요".into())
+}
+
+/// The title and body the 변경 panel's PR form starts with (pr.rs `draft`, as a PR-mode card would have them).
+#[tauri::command]
+async fn pr_draft(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String) -> Result<pr::PrDraft, String> {
+    let w = worker_info(&app, &state, &project_root, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let req = control::new_merge_request_in(&app, &project_root, &w.path, &w, "", Some(project::MergeMode::Pr))?;
+        Ok(req.pr_draft.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The 변경 panel's PR 만들기, Orca's Create PR: a pull request for the agent's branch now, whatever the project's
+/// merge mode. It goes the PR card's way without the card: a PR-mode merge request made by the agent itself
+/// (`request_merge`), approved at once with the form's title, body and draft. So the push, `gh pr create`, the PR
+/// record, its CI and merge notes are the same; a failure after the request is made leaves its card on the agent's
+/// panel, to try again there. GitHub not ready (no remote, no gh, not logged in): an error, nothing made.
+#[tauri::command]
+async fn create_pr(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String, title: String, body: String, draft: bool) -> Result<merge::MergeResult, String> {
+    let w = worker_info(&app, &state, &project_root, &path)?;
+    let base = base_branch(&app, &project_root);
+    tauri::async_runtime::spawn_blocking(move || {
+        let ready = github::readiness(&github::Tools::system(), &project_root, &base, false, merge::now_ms());
+        if !ready.ok {
+            return Err(ready.message);
+        }
+        let req = control::new_merge_request_in(&app, &project_root, &w.path, &w, "", Some(project::MergeMode::Pr))?;
+        let id = app.state::<merge::Merges>().insert(&app, req).0;
+        merge::answer(&app, id, true, None, Some(pr::PrOptions { title, body, draft, ..Default::default() }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 
@@ -2764,6 +2811,9 @@ fn main() {
             trash_entry,
             git_commit,
             git_push,
+            git_pull,
+            pr_draft,
+            create_pr,
             request_merge,
             workspace::ws_get,
             workspace::ws_commit,

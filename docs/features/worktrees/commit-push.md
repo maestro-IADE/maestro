@@ -1,17 +1,17 @@
 ---
-title: 커밋·푸시 버튼과 비교 범위 (변경 탭), Lead 없이 병합·PR 요청
+title: 커밋·받기·푸시·PR 버튼과 비교 범위 (변경 탭), Lead 없이 병합 요청
 area: worktrees
 status: in-progress
-files: [src/RightPanel.tsx, src/CodeView.tsx, src/store.ts, src/agentActions.ts, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/ipc.ts, src/types.ts, src/styles.css, src-tauri/src/worktree.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/merge.rs]
+files: [src/RightPanel.tsx, src/icons.tsx, src/CodeView.tsx, src/store.ts, src/agentActions.ts, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/ipc.ts, src/types.ts, src/styles.css, src-tauri/src/worktree.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/merge.rs]
 related: [features/editor/file-explorer.md, features/editor/code-editor.md, features/orchestration/merge-request.md, features/orchestration/pr-mode.md, features/editor/diff-comments.md]
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
-# 커밋·푸시 버튼과 비교 범위
+# 커밋·받기·푸시·PR 버튼과 비교 범위
 
 ## 요약
 
-오른쪽 패널 변경 탭에서 사용자가 직접 에이전트의 작업을 커밋하고, 브랜치를 푸시하고, 워커의 작업을 기준 브랜치에 넣을 병합(PR 모드에서는 PR) 요청을 올릴 수 있어요. Lead가 없어도 돼요. 변경 목록은 "작업 중"(커밋 안 한 것, HEAD와 비교)과 "브랜치 전체"(브랜치가 기준에서 갈라진 뒤 바뀐 모든 것) 중 골라 볼 수 있어요.
+오른쪽 패널 변경 탭에서 사용자가 직접 에이전트의 작업을 커밋하고, 원격의 커밋을 받고(pull), 브랜치를 푸시하고, 워커의 브랜치로 PR을 바로 만들 수 있어요(Orca의 소스 컨트롤처럼, 프로젝트 병합 방식과 상관없이). 로컬 병합 방식이면 워커의 작업을 기준 브랜치에 넣을 병합 요청도 올릴 수 있어요. Lead가 없어도 돼요. 변경 목록은 "작업 중"(커밋 안 한 것, HEAD와 비교)과 "브랜치 전체"(브랜치가 기준에서 갈라진 뒤 바뀐 모든 것) 중 골라 볼 수 있어요.
 
 ## 동작
 
@@ -24,9 +24,17 @@ updated: 2026-11-27
 
 **아래 막대 (할 일이 있을 때만)**
 - **커밋:** 커밋 안 한 파일이 있으면 `커밋 메시지` 칸과 그 아래 폭을 채운 `커밋` 버튼(테마 강조색)이 보여요. Enter로도 커밋해요(한글 조합 중 Enter는 무시). 커밋 안 한 모든 것(새 파일 포함, .gitignore 대상 제외)을 한 커밋으로 넣어요. 저장소에 git 사용자 이름·메일이 없으면 Maestro 이름으로 서명해요. 저장소의 훅은 그대로 돌아요. 끝나면 `<커밋 id> 커밋했어요`.
-- **푸시:** 브랜치에 원격 저장소가 있고 보낼 커밋이 있으면 `↑ 푸시 N` 버튼이 보여요(아직 푸시하지 않은 브랜치는 기준 브랜치에 없는 커밋 수). 푸시와 병합은 조용한 글자 버튼(`.ghost`)이에요. 강제 푸시는 하지 않고, 처음 푸시하면 그 원격 브랜치를 upstream으로 정해요. 원격에 여기 없는 커밋이 있으면 버튼이 꺼지고 툴팁이 그 수를 알려요. 비밀번호를 묻는 창은 띄우지 않아요(자격 증명 관리자가 있으면 그대로 써요).
-- **병합 / PR 만들기:** 워커(프로젝트 폴더가 아닌 에이전트)의 브랜치에 기준 브랜치에 없는 커밋이 있으면 보여요. 커밋 안 한 파일이 있으면 꺼져 있어요("먼저 커밋하세요"). 누르면 Lead의 `maestro merge-request`와 같은 병합 요청이 만들어지고, 카드가 그 에이전트 자신의 화면(과 확인할 일)에 떠요. 그 에이전트 탭이 열려요. 승인·거부·변경 보기는 Lead 카드와 똑같아요. 프로젝트 병합 방식이 PR이면 버튼이 `PR 만들기`이고 카드는 PR 카드예요.
-- 에이전트 메뉴(사이드바 행, 워커 카드, 패널 ⋯)에도 워커에는 `병합·PR 요청`이 있어요. 같은 일을 해요.
+- 버튼 줄은 `↓ 받기` `↑ 푸시` `PR 만들기`(또는 `PR #N`) `병합` 순서예요. 모두 조용한 글자 버튼(`.ghost`)이고, 할 일이 있는 것만 보여요.
+- **받기:** 브랜치에 upstream이 있으면(한 번 푸시했으면) 늘 보여요. 원격에 여기 없는 커밋 수를 알면 `받기 N`이에요(이 수는 마지막으로 가져온 때 기준이에요. 받기 자체는 원격에서 새로 가져와요). Orca처럼 `git pull`이에요: 저장소에 `pull.rebase`·`pull.ff`(또는 브랜치의 `rebase`) 설정이 있으면 그대로, 없으면 merge(`--no-rebase`)로 받아요. 합칠 때 메시지 편집기는 띄우지 않아요. 끝나면 `origin/x에서 커밋 N개를 받았어요` 또는 `받을 커밋이 없어요`. 충돌이 나면 merge(또는 rebase)를 그 폴더에 둔 채 멈추고 "충돌이 났어요 (git merge 진행 중): 파일…. 에이전트에게 풀어 달라고 하거나 터미널에서 마무리하세요"를 오류로 알려요. 그동안은 "git merge 진행 중"이 보이고 다른 버튼이 꺼져요.
+- **푸시:** 브랜치에 원격 저장소가 있고 보낼 커밋이 있으면 `↑ 푸시 N` 버튼이 보여요(아직 푸시하지 않은 브랜치는 기준 브랜치에 없는 커밋 수). 처음 푸시하면 그 원격 브랜치를 upstream으로 정해요. 비밀번호를 묻는 창은 띄우지 않아요(자격 증명 관리자가 있으면 그대로 써요).
+- **강제 푸시:** 원격에 여기 없는 커밋도 있으면(갈라졌으면) 버튼이 `강제 푸시 N`이 되고, 누르면 "origin/x에 여기 없는 커밋이 N개 있어요 / 강제로 푸시하면 그 커밋은 원격 브랜치에서 사라져요"를 묻고 [강제 푸시](빨강)를 눌러야 해요. 원격 것을 살리려면 먼저 받기를 누르면 돼요. Orca처럼 `--force-with-lease`라, 이 폴더가 마지막으로 본 뒤 원격이 또 바뀌었으면 거절돼요("먼저 받아서 확인하세요").
+- **PR 만들기:** 워커(프로젝트 폴더가 아닌 에이전트)의 브랜치에 기준 브랜치에 없는 커밋이 있고 원격이 있으면, 프로젝트 병합 방식과 상관없이 보여요. 커밋 안 한 파일이 있으면 꺼져 있어요("먼저 커밋하세요").
+  - 누르면 버튼 줄 위에 Orca의 Create PR처럼 작은 칸이 펼쳐져요: `PR 제목`, `설명`, `초안` 체크, [PR 만들기](초안이면 [초안 PR 만들기]) [취소]. 제목과 설명은 PR 카드가 처음 보여 주는 것(커밋 제목, 커밋 목록 등)으로 채워지고, 그 사이에 이미 쓴 칸은 그대로 둬요. 초안은 처음에 꺼져 있어요(Orca 기본값).
+  - [PR 만들기]는 바로 푸시하고 `gh pr create`를 돌려요. PR 모드의 PR 카드 승인과 같은 길이라(아래 구현), 만든 PR은 그 에이전트의 PR 카드(CI 상태, 병합 등)로 보이고 PR 기록·메모도 같아요. 끝나면 결과 글(예: `PR #12를 만들었어요`)이 막대 아래에 보여요.
+  - GitHub 준비가 안 됐으면(원격 없음, gh 없음, 로그인 안 됨) 아무것도 만들지 않고 이유를 오류로 알려요. 요청을 만든 뒤에 실패하면(푸시 거절 등) 그 PR 카드가 에이전트 화면에 남아, 거기서 이어서 할 수 있어요.
+  - 이 브랜치에 열린 PR이 있으면 대신 `PR #N` 버튼이 보이고, 누르면 브라우저로 열어요. 그 뒤의 푸시는 그 PR을 갱신해요.
+- **병합:** 프로젝트 병합 방식이 로컬일 때만, 워커의 브랜치에 기준 브랜치에 없는 커밋이 있으면 보여요. 커밋 안 한 파일이 있으면 꺼져 있어요. 누르면 Lead의 `maestro merge-request`와 같은 병합 요청이 만들어지고, 카드가 그 에이전트 자신의 화면(과 확인할 일)에 떠요. 그 에이전트 탭이 열려요. 승인·거부·변경 보기는 Lead 카드와 똑같아요.
+- 에이전트 메뉴(사이드바 행, 워커 카드, 패널 ⋯)에도 워커에는 `병합·PR 요청`이 있어요. 카드를 거치는 길이에요(PR 모드면 PR 카드).
 - 진행 중인 git 작업(merge, rebase 등)이 있으면 "git <작업> 진행 중"이 보이고 버튼이 꺼져요.
 - 실패하면 오류 토스트로 알려요.
 
@@ -41,23 +49,38 @@ updated: 2026-11-27
   - `branch_changes(path, merge_base)`: `git diff -z --name-status -M <merge_base>`(작업 폴더 기준) + `status`의 `??`(글자 `?`).
   - `show_rev(path, rev, rel)`: `git show <rev>:./<rel>`. `-`로 시작하거나 `:`이 든 rev는 거절해요.
   - `commit_changes(path, message)`: 메시지 확인 → 진행 중 작업 확인 → 변경 없음 확인 → `git add -A` → (`identity_args`) `git commit -q -m`.
-  - `push_branch(path)`: `git push --porcelain -u <remote> refs/heads/<b>:refs/heads/<b>`, `GIT_TERMINAL_PROMPT=0`. 거절(non-fast-forward)은 받아서 합치라는 안내로 바꿔요.
-- `main.rs` 명령: `git_state(projectRoot, path)`, `branch_changes(projectRoot, path)`, `file_at_rev(base, rev, rel)`, `git_commit(projectRoot, path, message)`(끝나면 `maestro://worktrees`. 그동안 에이전트의 git 명령을 막는 잠금은 없어요: 2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요), `git_push(path)`, `request_merge(projectRoot, path)`.
+  - `push_branch(path, force)`: `git push --porcelain -u [--force-with-lease] <remote> refs/heads/<b>:refs/heads/<b>`, `GIT_TERMINAL_PROMPT=0`. 거절(non-fast-forward)은 받아서 합치라는 안내로, 강제 푸시의 거절(lease가 맞지 않음)은 먼저 받아서 확인하라는 안내로 바꿔요.
+  - `pull_branch(path)`: 브랜치·upstream·진행 중 작업을 확인하고, `pull.rebase`·`pull.ff`·`branch.<b>.rebase` 중 설정된 것이 없으면 `--no-rebase`를 붙여 `git [identity] pull --no-edit`(`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR=true`). git의 오류 글은 언어마다 달라서, Orca처럼 "갈라졌다"는 글을 보고 다시 돌리는 대신 설정을 먼저 봐요. 실패 뒤 진행 중 작업이 남았으면 충돌로 보고 `git diff --name-only --diff-filter=U`의 파일을 알려요. 받은 커밋 수는 전후 HEAD 사이의 `rev-list --count`.
+- `main.rs` 명령: `git_state(projectRoot, path)`, `branch_changes(projectRoot, path)`, `file_at_rev(base, rev, rel)`, `git_commit(projectRoot, path, message)`(끝나면 `maestro://worktrees`. 그동안 에이전트의 git 명령을 막는 잠금은 없어요: 2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요), `git_push(path, force?)`, `git_pull(path)`, `request_merge(projectRoot, path)`, `pr_draft(projectRoot, path)`, `create_pr(projectRoot, path, title, body, draft)`.
+  - `worker_info`: 프로젝트 폴더면 거절, 아니면 그 에이전트의 `WorktreeInfo`(`request_merge`, `pr_draft`, `create_pr`가 같이 써요).
+  - `pr_draft`: `control::new_merge_request_in(..., Some(MergeMode::Pr))`로 요청을 만들기만 하고(넣지 않음) 그 `pr_draft`(pr.rs `draft`)를 돌려줘요.
+  - `create_pr`: `github::readiness`가 아니면 그 이유로 실패. 그다음 PR 모드 요청(요청자 = 그 워커)을 `Merges::insert`하고 곧바로 `merge::answer(id, true, PrOptions { title, body, draft })`. 요청의 모드는 요청마다 있어서(`plan.mode`) 로컬 병합 방식 프로젝트에서도 PR 길로 가요.
 - `control.rs` `new_merge_request(app, root, requester, w, verified)`: `merge-request` 길과 `request_merge`가 같이 쓰는 요청 만들기. `request_merge`는 requester(= `maestro_path`)를 그 워커 자신으로 둬요. 그래서 카드(`useMerges`)와 결과 메모가 그 워커에게 가요.
 - `merge.rs` `by_user(req)`: `maestro_path == worker_path`. 메모 문구를 바꿀 때 써요. `MergeCard.tsx`도 같은 비교(`byUser`)로 문구를 바꿔요.
-- 화면: `RightPanel.tsx` `useGitState`, `useBranchChanges`, `GitBar`, `Changes`의 `against`. 비교 기준은 탭과 편집기 상태의 `against`(store.ts `StageTab`·`Editor`)로 `CodeView`까지 가요(`fileAtRev`).
+- 화면: `RightPanel.tsx` `useGitState`, `useBranchChanges`, `GitBar`(받기·강제 푸시 확인 `ask`·PR 칸 `.git-pr`·열린 PR은 `usePr(path)`에서 상태 `OPEN`이고 브랜치가 같을 때), `Changes`의 `against`. 비교 기준은 탭과 편집기 상태의 `against`(store.ts `StageTab`·`Editor`)로 `CodeView`까지 가요(`fileAtRev`).
 - `agentActions.ts` `requestMerge(w)`, 메뉴 두 곳(`agentMenu.tsx`, `AgentNode.tsx` ⋯).
-- 시험: `worktree::tests::the_user_commits_and_pushes_a_worker_and_sees_its_whole_branch`(임시 저장소 + bare 원격).
+- 시험: `worktree::tests::the_user_commits_and_pushes_a_worker_and_sees_its_whole_branch`(임시 저장소 + bare 원격 + 다른 클론): 커밋, 푸시, 남이 푸시한 커밋 받기, 양쪽이 바뀐 뒤 merge로 받기, 같은 줄 충돌(merge가 남고 다음 받기는 "진행 중"으로 거절), 보통 푸시 거절 뒤 강제 푸시. PR 만들기는 실제 GitHub가 있어야 해서 시험이 없어요.
 
 ## 제약과 알려진 문제
 
-- 화면에서 확인하지 않았어요(2026-11-25). 실제 GitHub 원격으로 푸시해 보지 않았어요(시험은 로컬 bare 저장소).
-- 커밋은 항상 전부예요. 파일을 골라 커밋하거나 staged/unstaged를 나눠 보지는 않아요.
-- 커밋 메시지를 AI가 써 주지는 않아요.
-- 받기(pull)·리베이스 버튼은 없어요. 원격이 앞서 있으면 에이전트나 터미널로 받아야 해요.
+- 화면에서 확인하지 않았어요(2026-11-25, 받기·강제 푸시·PR 칸은 2026-12-01). 실제 GitHub 원격으로 푸시하거나 PR을 만들어 보지 않았어요(시험은 로컬 bare 저장소).
+- 커밋은 항상 전부예요. 파일을 골라 커밋하거나 staged/unstaged를 나눠 보지는 않아요(Orca에는 파일마다 stage·unstage·버리기가 있어요).
+- 커밋 메시지와 PR 제목·설명을 AI가 써 주지는 않아요.
+- Orca에 있는 "커밋하고 푸시", "동기화(Sync)", "가져오기(Fetch)", "기준에서 리베이스", 충돌 화면("AI로 해결", "병합 끝내기", "병합 취소")은 없어요. 충돌이 나면 에이전트나 터미널로 마무리해요.
+- 받기 수는 마지막으로 가져온 때 기준이에요. 앱이 원격을 주기적으로 가져오지 않아서, 받기를 누르기 전에는 0으로 보일 수 있어요.
+- PR은 GitHub만 돼요(Orca는 GitLab·Bitbucket·Azure DevOps·Gitea도). 기준 브랜치는 프로젝트의 기준 브랜치로 정해져 있어요(PR 칸에서 고르지 못해요). PR을 만든 뒤 브라우저를 열지 않아요.
+- 강제 푸시는 Orca와 달리 늘 확인을 받아요. Orca는 원격의 커밋이 같은 패치일 때(리베이스·수정 뒤)만 강제 푸시를 주 버튼으로 내고 묻지 않아요.
 - 브랜치 전체 목록은 기준 브랜치의 로컬 브랜치와 비교해요(원격 기준이 더 앞서 있어도 반영 안 해요).
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: Orca와 비교한 목록의 7번을 고르며 "7번 하기"): 병합 요청을 거치지 않는 Orca의 소스 컨트롤 동작을 넣었어요: 받기(pull), 강제 푸시, 바로 PR 만들기.
+  - 받기는 Orca와 같은 `git pull`이고, 설정이 없을 때 merge로 받는 것도 Orca의 대비책과 같아요. 갈라진 것을 오류 글로 알아채는 대신 설정을 먼저 봐요(git 글은 언어마다 달라요).
+  - PR 만들기는 새 길을 만들지 않고, PR 모드 요청을 만들어 곧바로 승인하는 것으로 했어요. 커밋 확인, 푸시, `gh pr create`, 만든 PR 찾기(애매한 만들기 뒤 중복 방지), PR 기록, CI·병합 메모가 그대로 따라와요. 요청의 모드를 요청마다 정할 수 있게(`new_merge_request_in`) 해서 로컬 병합 방식 프로젝트에서도 PR을 만들 수 있어요. Orca에서는 병합 방식 설정 없이 PR을 만들 수 있어서예요.
+  - PR 칸은 대화상자가 아니라 막대 안에 펼쳐요(Orca의 Create PR도 커밋 칸 자리에 나와요). 초안 기본값은 Orca처럼 꺼짐이에요. PR 카드는 검증이 없으면 초안을 켜는데, 여기는 사용자가 직접 누른 것이라 Orca를 따랐어요.
+  - 강제 푸시는 확인을 받아요. Orca는 같은 패치일 때만 묻지 않고 내지만, Maestro는 그 판별(`git cherry`) 없이 갈라졌으면 늘 묻는 쪽을 골랐어요. 남의 커밋을 지울 수 있는 일이라서예요.
+  - PR 모드 프로젝트의 변경 탭 버튼은 카드를 띄우던 `PR 만들기`에서 바로 만드는 `PR 만들기`로 바뀌었어요. 카드를 거치는 길은 에이전트 메뉴의 `병합·PR 요청`에 남아 있어요.
+  - 파일별 stage·unstage는 이번에 넣지 않았어요(Orca 비교 목록에서 따로 있는 항목이에요).
 
 - 2026-11-27 (사용자: "다 오르카 처럼 해줘. 우리는 기본은 orca 같은 ade여야 하는 거야"): 명령 가드를 없앴어요. 아래 항목들의 "가드가 막아요"는 더는 맞지 않아요: 에이전트의 강제 푸시·원격 브랜치 지우기도 막지 않고 승인 카드를 거쳐요(브리프는 사용자가 부탁할 때만 하라고 해요). 커밋 버튼(`git_commit`)도 그동안 에이전트를 막는 잠금(`commit_lock`) 없이 커밋해요. 버튼은 그대로 강제 푸시를 하지 않아요. → [병합 요청](../orchestration/merge-request.md)
 - 2026-11-26 (사용자: "orca와 동일한 흐름으로 가야해"): 아래 2026-11-25 항목의 "에이전트의 푸시는 가드가 계속 막고"를 바꿨어요. 이제 에이전트도 Orca처럼 사용자가 부탁하면 직접 `git push`·`gh pr create`를 하고, 다른 명령처럼 승인 카드를 거쳐요(승인 건너뛰기 모드면 바로 실행). 이 버튼은 그대로 사용자가 직접 푸시하는 길이에요. 강제 푸시는 버튼도 하지 않고, 에이전트의 강제 푸시·원격 브랜치 지우기는 가드가 막아요. → [병합 요청](../orchestration/merge-request.md)

@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ipc } from "./ipc";
-import { fileKey, SYSTEM_ROOT, useStore } from "./store";
+import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowUp, CaretIcon, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Pencil, RefreshIcon, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, CaretIcon, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Pencil, RefreshIcon, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
@@ -582,21 +582,30 @@ function useBranchChanges(root: string | null, path: string | null, files: FileC
 }
 
 /**
- * Under the changes: commit everything not committed (a message, Enter), push the branch, and for a worker, hand
- * its work in (a merge request, or a PR in PR mode) without a Lead: the card comes up on the agent's own screen.
- * Each shows only when it has something to do.
+ * Under the changes, Orca's source control actions (docs/features/worktrees/commit-push.md): commit everything not
+ * committed (a message, Enter); take the upstream's commits (받기); push the branch, forced after asking when the
+ * upstream has commits this branch lacks; for a worker, open a pull request now (the PR form in the commit area's
+ * place, whatever the project's merge mode), or its open PR once there is one; and in local merge mode hand its work
+ * in as a merge request (the card comes up on the agent's own screen). Each shows only when it has something to do.
  */
 function GitBar({ root, path, state, worker, onDone }: { root: string; path: string; state: GitState; worker: boolean; onDone: () => void }) {
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState<"" | "commit" | "push" | "merge">("");
+  const [busy, setBusy] = useState<"" | "commit" | "push" | "pull" | "merge" | "pr">("");
   const [said, setSaid] = useState("");
   const [mode, setMode] = useState<MergeMode>("local");
+  // the PR form, open with its fields
+  const [form, setForm] = useState<{ title: string; body: string; draft: boolean } | null>(null);
+  const pr = usePr(path);
+  const openPr = pr && pr.state === "OPEN" && pr.branch === state.branch ? pr : null;
   useEffect(() => {
     let live = true;
     ipc.projectMergeMode(root).then((m) => live && setMode(m), () => {});
     return () => void (live = false);
   }, [root]);
-  useEffect(() => setSaid(""), [path]);
+  useEffect(() => {
+    setSaid("");
+    setForm(null);
+  }, [path]);
   const run = async (what: typeof busy, act: () => Promise<string>) => {
     setBusy(what);
     setSaid("");
@@ -616,18 +625,41 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
       setMessage("");
       return `${sha} 커밋했어요`;
     });
-  const push = () => run("push", () => ipc.gitPush(path));
+  // the upstream has commits this branch lacks: a push goes over them, so it asks first
+  const push = async () => {
+    const force = state.behind > 0;
+    if (force && !(await ask({ title: `${state.upstream}에 여기 없는 커밋이 ${state.behind}개 있어요`, body: "강제로 푸시하면 그 커밋은 원격 브랜치에서 사라져요.", confirm: "강제 푸시", danger: true }))) return;
+    await run("push", () => ipc.gitPush(path, force));
+  };
+  const pull = () => run("pull", () => ipc.gitPull(path));
   const finish = () =>
     run("merge", async () => {
       await ipc.requestMerge(root, path);
       // the card is on the agent's own screen
       useStore.getState().select(path, true);
-      return mode === "pr" ? "PR 카드를 올렸어요" : "병합 카드를 올렸어요";
+      return "병합 카드를 올렸어요";
     });
-  // something to send (a branch never pushed counts what the base lacks: an empty one isn't worth a remote branch)
-  const canPush = !!state.branch && !!state.remote && state.ahead > 0 && state.behind === 0;
-  const canFinish = worker && state.toBase > 0;
-  if (!state.dirty && !canPush && !canFinish && !said && !state.busy && !state.behind) return null;
+  const startPr = () => {
+    setForm({ title: "", body: "", draft: false });
+    // what a PR card would start with; a field already written in stays
+    ipc.prDraft(root, path).then(
+      (d) => setForm((f) => (f ? { ...f, title: f.title || d.title, body: f.body || d.body } : f)),
+      () => {},
+    );
+  };
+  const createPr = () =>
+    form &&
+    form.title.trim() &&
+    run("pr", async () => {
+      const r = await ipc.createPr(root, path, form.title, form.body, form.draft);
+      setForm(null);
+      return r.message;
+    });
+  const canPush = !!state.branch && !!state.remote && state.ahead > 0;
+  const canPull = !!state.branch && !!state.upstream;
+  const canPr = worker && !!state.branch && !!state.remote && state.toBase > 0 && !openPr;
+  const canFinish = worker && state.toBase > 0 && mode !== "pr";
+  if (!state.dirty && !canPush && !canPull && !canPr && !openPr && !canFinish && !said && !state.busy) return null;
   const blocked = !!state.busy || !!busy;
 
   return (
@@ -653,23 +685,54 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
           </button>
         </div>
       )}
-      {(canPush || canFinish || state.behind > 0) && (
+      {form && canPr && state.dirty === 0 && (
+        <div className="git-pr">
+          <input value={form.title} placeholder="PR 제목" aria-label="PR 제목" disabled={blocked} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <textarea value={form.body} placeholder="설명" aria-label="PR 설명" rows={4} disabled={blocked} onChange={(e) => setForm({ ...form, body: e.target.value })} />
+          <label className="pr-check">
+            <input type="checkbox" checked={form.draft} disabled={blocked} onChange={(e) => setForm({ ...form, draft: e.target.checked })} />
+            초안
+          </label>
+          <div className="git-pr-acts">
+            <button className="primary" disabled={blocked || !form.title.trim()} title={`${state.base} ← ${state.branch}`} onClick={() => void createPr()}>
+              {busy === "pr" ? "만드는 중…" : form.draft ? "초안 PR 만들기" : "PR 만들기"}
+            </button>
+            <button className="ghost" disabled={busy === "pr"} onClick={() => setForm(null)}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+      {(canPush || canPull || (canPr && !form) || openPr || canFinish) && (
         <div className="git-acts">
-          {state.branch && state.remote && (
-            <button
-              className="ghost"
-              disabled={blocked || !canPush}
-              title={state.behind > 0 ? `${state.upstream}에 여기 없는 커밋이 ${state.behind}개 있어요` : `${state.remote}/${state.branch}`}
-              onClick={() => void push()}
-            >
+          {canPull && (
+            <button className="ghost" disabled={blocked} title={state.upstream ?? undefined} onClick={() => void pull()}>
+              <ArrowDown size={14} />
+              {busy === "pull" ? "받는 중…" : state.behind > 0 ? `받기 ${state.behind}` : "받기"}
+            </button>
+          )}
+          {canPush && (
+            <button className="ghost" disabled={blocked} title={state.behind > 0 ? `${state.upstream}에 여기 없는 커밋이 ${state.behind}개 있어요` : `${state.remote}/${state.branch}`} onClick={() => void push()}>
               <ArrowUp size={14} />
-              {busy === "push" ? "푸시 중…" : state.ahead > 0 ? `푸시 ${state.ahead}` : "푸시"}
+              {busy === "push" ? "푸시 중…" : state.behind > 0 ? `강제 푸시 ${state.ahead}` : `푸시 ${state.ahead}`}
+            </button>
+          )}
+          {canPr && !form && (
+            <button className="ghost" disabled={blocked || state.dirty > 0} title={state.dirty > 0 ? "먼저 커밋하세요" : `${state.base}에 커밋 ${state.toBase}개`} onClick={startPr}>
+              <GitPullRequest size={14} />
+              PR 만들기
+            </button>
+          )}
+          {openPr && (
+            <button className="ghost" title={openPr.url} onClick={() => void ipc.openLink(openPr.url).catch(useStore.getState().setError)}>
+              <GitPullRequest size={14} />
+              PR #{openPr.number}
             </button>
           )}
           {canFinish && (
             <button className="ghost" disabled={blocked || state.dirty > 0} title={state.dirty > 0 ? "먼저 커밋하세요" : `${state.base}에 커밋 ${state.toBase}개`} onClick={() => void finish()}>
-              {mode === "pr" ? <GitPullRequest size={14} /> : <GitMerge size={14} />}
-              {mode === "pr" ? "PR 만들기" : "병합"}
+              <GitMerge size={14} />
+              병합
             </button>
           )}
         </div>

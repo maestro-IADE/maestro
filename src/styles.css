@@ -816,6 +816,12 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .git-commit > :is(input, button) { height: var(--h-control-lg); }
 .git-commit > button { justify-content: center; }
 .git-acts { display: flex; flex-wrap: wrap; gap: 2px; }
+/* the PR form in the commit area's place (Orca's Create PR composer) */
+.git-pr { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.git-pr > input { height: var(--h-control-lg); }
+.git-pr > textarea { resize: vertical; min-height: 64px; font: inherit; }
+.git-pr-acts { display: flex; gap: 6px; }
+.git-pr-acts > .primary { flex: 1; justify-content: center; height: var(--h-control-lg); }
 .git-acts > button { display: inline-flex; align-items: center; gap: 4px; }
 .change-row { gap: 6px; padding: 0 8px 0 12px; }
 .chg-code { flex: none; width: 16px; text-align: center; font: 600 var(--fs-micro) var(--mae-mono); color: var(--mae-warn); }
