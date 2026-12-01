@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { RelFile, Relation } from "./relations";
-import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
+import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
 
@@ -59,8 +59,15 @@ export const ipc = {
   unlinkWorktrees: (projectRoot: string, parent: string, child: string) => invoke<void>("unlink_worktrees", { projectRoot, parent, child }),
   /** worktree "" with on=false: drop the reference everywhere */
   setRef: (projectRoot: string, worktree: string, md: string, on: boolean) => invoke<void>("set_ref", { projectRoot, worktree, md, on }),
-  send: (projectRoot: string, worktreePath: string, text: string, filesAttached: string[] = []) =>
-    invoke<void>("send_message", { projectRoot, worktreePath, text, filesAttached }),
+  /** `steer` (Ctrl+Enter): into the running turn when the chat runtime can, else an ordinary send */
+  send: (projectRoot: string, worktreePath: string, text: string, filesAttached: string[] = [], steer = false) =>
+    invoke<void>("send_message", { projectRoot, worktreePath, text, filesAttached, steer }),
+  /** the user's messages waiting in the chat runtime's queue (the cards above the composer) */
+  queuedPrompts: (worktreePath: string) => invoke<QueuedPrompt[]>("queued_prompts", { worktreePath }),
+  /** a queued message taken back out (수정 / 삭제); null: it already went */
+  unqueuePrompt: (worktreePath: string, n: number) => invoke<QueuedPrompt | null>("unqueue_prompt", { worktreePath, n }),
+  /** a queued message put into the running turn now (끼워 넣기) */
+  steerPrompt: (worktreePath: string, n: number) => invoke<void>("steer_prompt", { worktreePath, n }),
   stop: (worktreePath: string) => invoke<void>("stop_agent", { worktreePath }),
   /** the agent's process tree goes (its menu's 슬립); a message or its view starts it again on the same conversation */
   turnOffAgent: (worktreePath: string) => invoke<void>("turn_off_agent", { worktreePath }),

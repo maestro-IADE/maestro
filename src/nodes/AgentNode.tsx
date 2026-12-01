@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Columns2, Copy, DocIcon, Ellipsis, ExternalLink, GitBranch, GitMerge, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Moon, Plus, Settings2, Check, Slash, Square, SquareTerminal, Trash2, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Columns2, Copy, CornerDownRight, DocIcon, Ellipsis, ExternalLink, GitBranch, GitMerge, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Moon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, Trash2, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { copyText, openInSplit, openInWindow, requestMerge, turnOffAgent } from "../agentActions";
@@ -31,7 +31,7 @@ import { PrChip } from "./PrCard";
 import { matchCommands, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
-import type { AgentEventPayload, AgentView, Picked, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
+import type { AgentEventPayload, AgentView, Picked, QueuedPrompt, QueuePayload, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
 import { emptyChat, hasDrawn, isDrawn, lastText, loadChat, reduceChat, type ChatItem, type ChatState } from "../chatFold";
 
 const LOD_ZOOM = 0.6;
@@ -1061,6 +1061,52 @@ function TuiWaitBand({ path, onOpenCli }: { path: string; onOpenCli?: () => void
 const BOOK = "런북";
 
 /** acp: the chat runtime runs the conversation (no `!` shell lines; unsupported `/` commands say "터미널에서") */
+/** The user's messages waiting for the turn to end (the chat runtime's own queue), kept in step with the backend. */
+function useQueued(path: string, acp: boolean): QueuedPrompt[] {
+  const [items, setItems] = useState<QueuedPrompt[]>([]);
+  useEffect(() => {
+    setItems([]);
+    if (!acp) return;
+    let gone = false;
+    ipc.queuedPrompts(path).then((q) => !gone && setItems(q)).catch(() => {});
+    const un = listen<QueuePayload>("agent://queue", (e) => samePath(e.payload.worktreePath, path) && setItems(e.payload.items));
+    return () => {
+      gone = true;
+      un.then((f) => f());
+    };
+  }, [path, acp]);
+  return items;
+}
+
+/**
+ * Cards above the composer, one per waiting message (as Orca's queue): its text, then 끼워 넣기 (into the running turn
+ * now), 수정 (back into the box) and 삭제.
+ */
+function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt[]; onEdit: (q: QueuedPrompt) => void }) {
+  const setError = useStore((s) => s.setError);
+  if (!items.length) return null;
+  const take = (n: number) => ipc.unqueuePrompt(path, n).catch((e) => (setError(e), null));
+  return (
+    <div className="queue-cards nodrag">
+      {items.map((q) => (
+        <div key={q.n} className="queue-card">
+          <span className="queue-text" title={q.text}>{q.text}</span>
+          {!!q.files.length && <span className="muted small">+{q.files.length}</span>}
+          <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
+            <CornerDownRight size={14} />
+          </button>
+          <button className="icon" title="수정" aria-label="수정" onClick={() => void take(q.n).then((got) => got && onEdit(got))}>
+            <Pencil size={14} />
+          </button>
+          <button className="icon" title="삭제" aria-label="삭제" onClick={() => void take(q.n)}>
+            <X size={14} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Composer({ root, path, running, acp = false, prefix, chat }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState }) {
   // the terminal waits for an answer: anything sent would land in its question (the backend refuses it too); the
   // draft stays
@@ -1188,7 +1234,8 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
     }
   }, [running]);
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
-  const send = async (t = text) => {
+  const queued = useQueued(path, acp);
+  const send = async (t = text, steer = false) => {
     if (!t.trim() || tui || sending) return;
     if (modelCommand && t.trim() === "/model") return setText("/model "); // open the model list instead of the TUI picker
     setSending(true);
@@ -1197,7 +1244,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
       const plain = !/^[/!]/.test(t);
       const ahead = plain ? [book && bookLine(book), prefix].filter(Boolean).join("\n\n") : "";
       if (plain && book) gate.loosen(path, true);
-      await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files);
+      await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files, steer);
       useStore.getState().pinTab({ kind: "wt", path }); // worked in, so its tab stays (no longer a preview)
       rememberSent(path, t);
       setText("");
@@ -1248,6 +1295,16 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           ))}
         </div>
       )}
+      <QueueCards
+        path={path}
+        items={queued}
+        onEdit={(q) => {
+          setText((cur) => (cur.trim() ? `${cur}\n${q.text}` : q.text));
+          setFiles((cur) => [...cur, ...q.files.filter((f) => !cur.includes(f))]);
+          setAt(null);
+          box.current?.focus();
+        }}
+      />
       {bash && (
         <div className="bash-hint small">
           {acp ? "채팅에서는 셸 명령(!)을 쓸 수 없어요 · 터미널에서 실행" : "! Bash 모드 · 에이전트 터미널에서 이 명령을 바로 실행해요"}
@@ -1331,6 +1388,14 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
             const dir = e.key === "ArrowUp" ? -1 : 1;
             const el = e.currentTarget;
             if (atEdge(el.value, el.selectionStart, el.selectionEnd, dir) && browse(dir)) e.preventDefault();
+            return;
+          }
+          // Ctrl+Enter: into the running turn (Orca's steer); Ctrl+Shift+Enter: the first waiting card goes in
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && running && acp) {
+            e.preventDefault();
+            if (e.shiftKey) {
+              if (queued[0]) ipc.steerPrompt(path, queued[0].n).catch(setError);
+            } else send(text, true);
             return;
           }
           if (e.key === "Enter" && !e.shiftKey) {

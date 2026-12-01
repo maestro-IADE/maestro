@@ -1182,6 +1182,10 @@ impl Agent {
                 let on_commands = Box::new(move || {
                     let _ = app.emit("agent://commands", serde_json::json!({ "worktreePath": cwd }));
                 });
+                let (app, cwd) = (self.app.clone(), path.to_string());
+                let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
+                    let _ = app.emit("agent://queue", serde_json::json!({ "worktreePath": cwd, "items": items }));
+                });
                 let me = Arc::downgrade(self);
                 let on_trust = Box::new(move |wait| {
                     if let Some(a) = me.upgrade() {
@@ -1194,7 +1198,7 @@ impl Agent {
                     }
                 });
                 let acp = AcpRuntime::new(
-                    AcpCtx { home: ctx.home.clone(), cwd: path.into(), files: ctx.files.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id, ask, on_commands, on_trust },
+                    AcpCtx { home: ctx.home.clone(), cwd: path.into(), files: ctx.files.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id, ask, on_commands, on_trust, on_queue },
                     emitter,
                     Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt, why))),
                     Box::new(on_exit),
@@ -1356,13 +1360,28 @@ impl Agent {
     }
 
     /// A chat message (attachments become @mentions), one at a time.
-    pub fn send(&self, text: &str, files: &[String]) -> Result<(), String> {
-        self.send_prompt(Prompt { text: text.into(), files: files.to_vec(), kept: vec![] })
+    pub fn send(&self, text: &str, files: &[String], steer: bool) -> Result<(), String> {
+        self.send_prompt(Prompt { text: text.into(), files: files.to_vec(), kept: vec![], steer })
+    }
+
+    /// The user's prompts waiting in the runtime's queue (the chat's cards).
+    pub fn queued(&self) -> Vec<crate::runtime::QueuedPrompt> {
+        self.rt().queued()
+    }
+
+    /// Takes a queued prompt back out (to edit or drop it).
+    pub fn unqueue(&self, n: u64) -> Option<crate::runtime::QueuedPrompt> {
+        self.rt().unqueue(n)
+    }
+
+    /// Puts a queued prompt into the running turn now.
+    pub fn steer(&self, n: u64) -> Result<(), String> {
+        self.rt().steer(n)
     }
 
     /// Kept worker notes, pasted as one message; a runtime that can't deliver them after all keeps them again.
     pub fn send_note(&self, text: &str, kept: &[(String, String)]) -> Result<(), String> {
-        self.send_prompt(Prompt { text: text.into(), files: vec![], kept: kept.to_vec() })
+        self.send_prompt(Prompt { text: text.into(), files: vec![], kept: kept.to_vec(), steer: false })
     }
 
     /// Only into a runtime that takes input: callers wait for that first, but a switch may swap in a new runtime

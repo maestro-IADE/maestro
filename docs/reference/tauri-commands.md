@@ -48,7 +48,7 @@ updated: 2026-12-01
 
 | Rust 명령 | `ipc.*` | 인자 | 반환 | 용도 |
 |---|---|---|---|---|
-| `send_message` | `send` | `projectRoot`, `worktreePath`, `text`, `filesAttached` (기본 `[]`) | 없음 | 채팅 입력을 에이전트 터미널에 붙여 넣어요. 필요하면 먼저 시작/이어서 실행(`ensure`). 신뢰 확인을 기다리면 "프로젝트 신뢰 확인이 먼저 필요해요", 시작에 실패하면(로그인 필요 등) 그 이유로 에러 |
+| `send_message` | `send` | `projectRoot`, `worktreePath`, `text`, `filesAttached` (기본 `[]`), `steer?` (기본 `false`) | 없음 | 채팅 입력을 에이전트 터미널에 붙여 넣어요. `steer`(Ctrl+Enter)는 채팅 런타임이 턴을 돌리는 중이고 대기열이 비었으면 그 턴에 끼워 넣어요(`_session/steering`), 아니면 보통 보내기. 필요하면 먼저 시작/이어서 실행(`ensure`). 신뢰 확인을 기다리면 "프로젝트 신뢰 확인이 먼저 필요해요", 시작에 실패하면(로그인 필요 등) 그 이유로 에러 |
 | `ensure_agent` | `ensureAgent` | `projectRoot`, `worktreePath` | 없음 | CLI 뷰가 붙을 터미널이 있게 에이전트를 시작/재개 |
 | `agent_ready` | `agentReady` | `projectRoot`, `worktreePath` | `{ trustPrompt: boolean, failure: { kind: "loginRequired" \| "exited" \| "timeout", message } \| null, runtime: "acp" \| "pty", runtimeNote: FallbackReason \| null }` | TUI가 뜰 때까지 기다려요(최대 45초). 신뢰 확인을 기다리면(채팅 런타임은 Maestro의 질문, 터미널은 Claude의 창) `trustPrompt: true`. 못 뜨면 `failure`에 이유. 실행 파일이 없으면 명령 자체가 에러예요 → [에이전트 실행 방식](../architecture/agent-runtime.md) |
 | `accept_trust` | `acceptTrust` | `worktreePath` | 없음 | 실행 중인 에이전트의 신뢰 확인에 "예"(`Agent::accept_trust`). 살아 있지 않으면 "에이전트가 실행 중이 아니에요". 채팅 런타임은 Maestro의 질문을 풀고, 터미널은 Claude의 창에서 "Yes"를 고르는 키를 눌러요(창을 읽지 못하면 아무것도 누르지 않고 "신뢰 창의 선택지를 알아보지 못했어요. 터미널 보기에서 직접 답해 주세요"로 에러, 창에서 기다리는 중이 아니거나 이미 터미널에서 답했으면 누르지 않고 성공). "예"는 프로젝트의 것으로 남아요(`project.json` `trusted`). 그 뒤 이 에이전트의 보관 메모를 보내고, 같은 프로젝트에서 채팅 런타임으로 신뢰를 기다리던 살아 있는 다른 에이전트도 풀고 그 보관 메모를 보내요. 다른 에이전트의 터미널 창에는 답하지 않아요. `async`, 일은 `spawn_blocking`(키 사이 150ms, 파일 쓰기) → [채팅 런타임](../features/agents/chat-runtime.md) |
@@ -67,6 +67,9 @@ updated: 2026-12-01
 | `pty_snapshot` | `ptySnapshot` | `worktreePath` | `{ dataB64, seq, epoch, terminal }` | 스크롤백(최대 1MB)을 base64로, 그 PTY의 epoch와 함께. 에이전트가 없으면 빈 값과 지금 epoch(`stream::pty_epoch`), `terminal: true`. ACP 런타임이 대화를 쥐고 있으면 `terminal: false` |
 | `pty_write` | `ptyWrite` | `worktreePath`, `data` | 없음 | 키 입력을 PTY에 써요. 에이전트가 없으면 아무것도 안 해요. ACP 런타임이 대화를 쥐고 있으면 에러예요(XTerm은 무시하고 "CLI로 전환" 띠를 보여요) |
 | `pty_resize` | `ptyResize` | `worktreePath`, `cols`, `rows` | 없음 | PTY 크기 변경 |
+| `queued_prompts` | `queuedPrompts` | `worktreePath` | `QueuedPrompt[]` (`{ n, text, files }`) | 채팅 런타임 대기열의 내 글(워커 메모 빼고). 돌고 있지 않거나 터미널 방식이면 빈 목록 → [채팅 뷰](../features/agents/chat-view.md) |
+| `unqueue_prompt` | `unqueuePrompt` | `worktreePath`, `n` | `QueuedPrompt \| null` | 대기열에서 꺼내요(카드의 수정·삭제). 이미 갔으면 `null` |
+| `steer_prompt` | `steerPrompt` | `worktreePath`, `n` | 없음 | 대기열의 글을 돌고 있는 턴에 끼워 넣어요(`_session/steering`). 어댑터가 못 하면 "이 에이전트는 끼워 넣기를 못 해요 …", 이미 갔으면 "이미 보냈어요" |
 | `save_paste_image` | `savePasteImage` | `dataB64`, `ext` | `string` (전체 경로) | 터미널에 붙여 넣거나 끌어놓은 이미지를 `%TEMP%/maestro-paste/paste-<ms>.<ext>`로 저장(`termio::save_image`). `ext`는 png·jpg·jpeg·gif·webp만, 30MB까지. 하루 지난 이미지는 이때 지워요 → [CLI 뷰](../features/agents/cli-view.md) |
 | `open_link` | `openLink` | `url` | 없음 | 터미널에서 Ctrl+클릭한 링크를 기본 브라우저로 열어요(`termio::open_link`, Windows는 `ShellExecuteW`). http/https만, 제어 문자나 `"`가 든 주소는 "웹 주소만 열 수 있어요" |
 

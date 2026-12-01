@@ -53,6 +53,19 @@ pub struct Prompt {
     /// the kept worker notes (worker, note) this text carries (`control::pass_notes`): a runtime that queues the
     /// prompt and then exits before sending it keeps them again, so none is lost
     pub kept: Vec<(String, String)>,
+    /// into the running turn rather than after it (Ctrl+Enter, as Orca's): ACP `_session/steering`; nothing running
+    /// (or a runtime that can't) and it is an ordinary prompt
+    pub steer: bool,
+}
+
+/// A user's prompt waiting in a runtime's own queue (ACP sends one turn at a time): the chat shows it as a card
+/// above the composer, to take back, drop or put into the running turn. Worker notes are never listed.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedPrompt {
+    pub n: u64,
+    pub text: String,
+    pub files: Vec<String>,
 }
 
 /// What `Runtime::prompt` did with a message.
@@ -96,6 +109,18 @@ pub trait Runtime: Send + Sync {
     /// Nothing queued or in flight inside the runtime (ACP's client-side queue). PTY: always.
     fn settled(&self) -> bool {
         true
+    }
+    /// The user's prompts waiting in the runtime's own queue, in order. PTY: none (the TUI queues them itself).
+    fn queued(&self) -> Vec<QueuedPrompt> {
+        vec![]
+    }
+    /// Takes the user's queued prompt `n` out (to edit or drop it). None: it already went, or never was.
+    fn unqueue(&self, _n: u64) -> Option<QueuedPrompt> {
+        None
+    }
+    /// Puts the user's queued prompt `n` into the running turn now.
+    fn steer(&self, _n: u64) -> Result<(), String> {
+        Err("이 에이전트는 끼워 넣기를 못 해요".into())
     }
     /// (name, description) of the slash commands the agent itself reports (ACP `available_commands_update`);
     /// None = it doesn't say.

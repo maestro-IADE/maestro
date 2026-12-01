@@ -1234,7 +1234,7 @@ pub(crate) fn set_reference(app: &AppHandle, state: &AppState, project_root: &st
             };
             std::thread::spawn(move || {
                 if agent.wait_ready() == Ok(false) {
-                    let _ = agent.send(&text, &[]);
+                    let _ = agent.send(&text, &[], false);
                 }
             });
         }
@@ -1369,20 +1369,41 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     }
 }
 
-/// Chat input: pasted into the agent's terminal, starting (or resuming) it first if needed.
+/// Chat input: pasted into the agent's terminal, starting (or resuming) it first if needed. `steer` (Ctrl+Enter):
+/// into the running turn when the chat runtime can (`Prompt::steer`), else an ordinary send.
 #[tauri::command]
-async fn send_message(app: AppHandle, state: State<'_, AppState>, project_root: String, worktree_path: String, text: String, files_attached: Vec<String>) -> Result<(), String> {
+async fn send_message(app: AppHandle, state: State<'_, AppState>, project_root: String, worktree_path: String, text: String, files_attached: Vec<String>, steer: Option<bool>) -> Result<(), String> {
     let (agent, _) = ensure(&app, &state, &project_root, &worktree_path)?;
     tauri::async_runtime::spawn_blocking(move || {
         // a TUI that is still starting would drop the paste; one showing the trust dialog would answer it
         match agent.wait_ready() {
-            Ok(false) => agent.send(&text, &files_attached),
+            Ok(false) => agent.send(&text, &files_attached, steer.unwrap_or(false)),
             Ok(true) => Err("프로젝트 신뢰 확인이 먼저 필요해요".to_string()),
             Err(f) => Err(f.message().to_string()),
         }
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The user's prompts waiting in the chat runtime's queue (the cards above the composer); none when nothing runs.
+#[tauri::command]
+fn queued_prompts(state: State<AppState>, worktree_path: String) -> Vec<runtime::QueuedPrompt> {
+    state.get(&worktree_path).map(|a| a.queued()).unwrap_or_default()
+}
+
+/// A queued prompt taken back out (its card's 수정 or 삭제): what it said, to put back in the composer. None: it
+/// already went.
+#[tauri::command]
+fn unqueue_prompt(state: State<AppState>, worktree_path: String, n: u64) -> Option<runtime::QueuedPrompt> {
+    state.get(&worktree_path).and_then(|a| a.unqueue(n))
+}
+
+/// A queued prompt put into the running turn now (its card's 끼워 넣기).
+#[tauri::command]
+async fn steer_prompt(state: State<'_, AppState>, worktree_path: String, n: u64) -> Result<(), String> {
+    let agent = state.get(&worktree_path).ok_or("에이전트가 꺼져 있어요")?;
+    tauri::async_runtime::spawn_blocking(move || agent.steer(n)).await.map_err(|e| e.to_string())?
 }
 
 /// The CLI view mounts a terminal: make sure there is one to show.
@@ -2601,6 +2622,9 @@ fn main() {
             pty_snapshot,
             pty_write,
             pty_resize,
+            queued_prompts,
+            unqueue_prompt,
+            steer_prompt,
             save_paste_image,
             open_link,
             get_transcript,

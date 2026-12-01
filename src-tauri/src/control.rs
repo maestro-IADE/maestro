@@ -1370,7 +1370,7 @@ fn deliver(app: &AppHandle, state: &AppState, root: &str, path: &str, text: &str
         Err(f) => return Err(f.message().into()),
     }
     agent.send_kept_notes();
-    agent.send(text, &[])
+    agent.send(text, &[], false)
 }
 
 /// A new worker's kept first instruction, sent: already gone on Claude's command line (`take_for_argv`), or pasted once

@@ -554,3 +554,7 @@ export type GitState = {
   /** a git operation under way (merge, rebase …) */
   busy: string | null;
 };
+
+/** A message the user sent while the agent works, waiting in the chat runtime's queue ("agent://queue", `queued_prompts`). */
+export type QueuedPrompt = { n: number; text: string; files: string[] };
+export type QueuePayload = { worktreePath: string; items: QueuedPrompt[] };

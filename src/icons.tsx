@@ -49,6 +49,7 @@ import {
   Palette as LPalette,
   Paperclip as LPaperclip,
   Pencil as LPencil,
+  CornerDownRight as LCornerDownRight,
   PanelLeft as LPanelLeft,
   PencilRuler as LPencilRuler,
   PanelRight as LPanelRight,
@@ -197,6 +198,8 @@ export const Info = icon(LInfo);
 export const Copy = icon(LCopy);
 export const CopyPlus = icon(LCopyPlus);
 export const Pencil = icon(LPencil);
+/** a queued message put into the running turn (AgentNode.tsx QueueCards) */
+export const CornerDownRight = icon(LCornerDownRight);
 /** 빠른 이동's input (QuickSwitch.tsx) */
 export const Search = icon(LSearch);
 // the developer tests' controls (DevTools.tsx): run to the end, stop, one step, start over

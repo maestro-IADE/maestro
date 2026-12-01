@@ -957,6 +957,11 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .md input[type="checkbox"]:disabled { opacity: 1; cursor: default; }
 .md img { max-width: 100%; height: auto; }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
+/* messages waiting for the turn to end (AgentNode.tsx QueueCards), right above the composer box */
+.queue-cards { display: grid; gap: 4px; margin-bottom: 6px; }
+.queue-card { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); background: var(--mae-panel); }
+.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-text-2); }
+.queue-card button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
 /* the agent's thinking (AgentNode.tsx ThinkingRow): one muted line, open to its text */
 .thinking-head { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
 .thinking-head > .ellipsis { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }

@@ -15,7 +15,7 @@ use crate::approval::{ApprovalReq, Choice};
 use crate::catalog;
 use crate::claude;
 use crate::events::{DeltaChannel, NoticeKind, ResetReason, RuntimeEvent, TurnOutcome};
-use crate::runtime::{self, LaunchFailure, Prompt, Readiness, Runtime, Sent, ToolMatch};
+use crate::runtime::{self, LaunchFailure, Prompt, QueuedPrompt, Readiness, Runtime, Sent, ToolMatch};
 use crate::stream::Emitter;
 use crate::transcript::{LiveTail, TailHook};
 use serde_json::{json, Value};
@@ -61,6 +61,8 @@ pub struct AcpCtx {
     pub on_commands: Box<dyn Fn() + Send + Sync>,
     /// the trust question began (true) or ended (false) to wait (the facade's "agent://trust-wait")
     pub on_trust: Box<dyn Fn(bool) + Send + Sync>,
+    /// the user's queued prompts changed (the facade's "agent://queue"): what waits now
+    pub on_queue: Box<dyn Fn(Vec<QueuedPrompt>) + Send + Sync>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +83,21 @@ struct Queued {
     n: u64,
     text: String,
     kept: Vec<(String, String)>,
+    /// as the user wrote it (no `@path`s), and the attachments: the card shows these and gives them back to edit
+    raw: String,
+    files: Vec<String>,
+}
+
+impl Queued {
+    fn shown(&self) -> QueuedPrompt {
+        QueuedPrompt { n: self.n, text: self.raw.clone(), files: self.files.clone() }
+    }
+}
+
+/// The steering request (`_session/steering`, advertised in `initialize`'s `_meta.steering.supported`): the text into
+/// the running turn; an idle session answers `promptRequired` and the host sends it as a prompt.
+fn steering_params(sid: &str, text: &str) -> Value {
+    json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": text }], "_meta": { "steering": { "idleBehavior": "promptRequired" } } })
 }
 
 #[derive(Default)]
@@ -121,6 +138,8 @@ pub struct AcpRuntime {
     /// a session/prompt is waiting for its response (a cancel then ends that prompt's turn)
     responding: AtomicBool,
     cancelling: AtomicBool,
+    /// the adapter takes `_session/steering` (its `initialize` said so)
+    steers: AtomicBool,
     /// the last prompt queued when stop was pressed: the user's prompts up to it are dropped once the turn ends
     stop_upto: AtomicU64,
     /// the adapter said nobody is logged in (`_auth/status_update` kind none)
@@ -160,6 +179,7 @@ impl AcpRuntime {
             perms: Mutex::default(),
             responding: AtomicBool::new(false),
             cancelling: AtomicBool::new(false),
+            steers: AtomicBool::new(false),
             stop_upto: AtomicU64::new(0),
             logged_out: AtomicBool::new(false),
             on_boot_failed,
@@ -266,6 +286,7 @@ impl AcpRuntime {
         if init["protocolVersion"] != 1 || init["agentCapabilities"]["loadSession"] != true {
             return Err(Some(FallbackReason::StartFailed { message: "프로토콜이 맞지 않아요".into() }));
         }
+        self.steers.store(init["_meta"]["steering"]["supported"] == true, Ordering::SeqCst);
 
         // headless, Claude Code never asks and runs the folder's own hooks and settings: Maestro asks instead, once per
         // project (Claude keeps a repository's trust for all its worktrees too). Trusted already: this agent, its
@@ -543,6 +564,9 @@ impl AcpRuntime {
                     if s.inflight.is_none() {
                         if let Some(q) = s.queue.pop_front() {
                             s.inflight = Some(q.n);
+                            let left = Self::listed(&s);
+                            drop(s);
+                            (self.ctx.on_queue)(left);
                             break q;
                         }
                     }
@@ -578,6 +602,43 @@ impl AcpRuntime {
         }
     }
 
+    /// The user's prompts in the queue as the chat's cards show them (worker notes left out).
+    fn listed(s: &SendState) -> Vec<QueuedPrompt> {
+        s.queue.iter().filter(|q| q.kept.is_empty()).map(Queued::shown).collect()
+    }
+
+    /// Sends `q` into the running turn (`_session/steering`). Its bubble comes from the transcript, as a prompt's
+    /// does. The session was idle after all (`promptRequired`), or the request failed: `q` goes back to the front
+    /// of the queue, to be sent as its own turn.
+    fn steer_now(&self, q: Queued) -> Result<(), String> {
+        let back = |q: Queued| {
+            let mut s = self.send.lock().unwrap();
+            s.queue.push_front(q);
+            let left = Self::listed(&s);
+            drop(s);
+            self.send_cv.notify_all();
+            (self.ctx.on_queue)(left);
+        };
+        let (Some(c), Some(sid)) = (self.client(), self.session_id()) else {
+            back(q);
+            return Err("에이전트가 아직 준비 중이에요".into());
+        };
+        match c.request("_session/steering", steering_params(&sid, &q.text), Some(CALL_LIMIT)) {
+            Ok(v) if v["outcome"] == "injected" => {
+                self.wake();
+                Ok(())
+            }
+            Ok(_) => {
+                back(q);
+                Ok(())
+            }
+            Err(e) => {
+                back(q);
+                Err(format!("끼워 넣지 못했어요: {}", e.message))
+            }
+        }
+    }
+
     /// Stop pressed (the turn ended cancelled): the user's prompts still waiting go too, as Orca's stop does, each
     /// shown as not sent. Worker notes stay queued (never lost): they go next.
     fn drop_queued(&self) {
@@ -592,6 +653,7 @@ impl AcpRuntime {
         if dropped.is_empty() {
             return;
         }
+        (self.ctx.on_queue)(self.queued());
         if let Some(tail) = self.tail.lock().unwrap().as_mut() {
             for q in &dropped {
                 tail.synth_prompt(&format!("p:{}", q.n), &q.text);
@@ -651,6 +713,9 @@ impl AcpRuntime {
             self.set_phase(Phase::Closed);
         }
         let queued: Vec<Queued> = self.send.lock().unwrap().queue.drain(..).collect();
+        if queued.iter().any(|q| q.kept.is_empty()) {
+            (self.ctx.on_queue)(vec![]);
+        }
         if let Some(tail) = self.tail.lock().unwrap().as_mut() {
             tail.tick();
             tail.exited();
@@ -736,9 +801,20 @@ impl Runtime for AcpRuntime {
             return Err("에이전트가 꺼져 있어요".into());
         }
         let n = self.n.fetch_add(1, Ordering::SeqCst) + 1;
-        s.queue.push_back(Queued { n, text, kept: p.kept.clone() });
+        let q = Queued { n, text, kept: p.kept.clone(), raw: p.text.clone(), files: p.files.clone() };
+        // Ctrl+Enter while a prompt's turn runs: into that turn (nothing waits behind it in the queue then)
+        if p.steer && p.kept.is_empty() && s.inflight.is_some() && s.queue.is_empty() && self.steers.load(Ordering::SeqCst) {
+            drop(s);
+            return self.steer_now(q).map(|_| Sent::Turn);
+        }
+        s.queue.push_back(q);
+        let user = p.kept.is_empty();
+        let left = Self::listed(&s);
         drop(s);
         self.send_cv.notify_all();
+        if user {
+            (self.ctx.on_queue)(left);
+        }
         Ok(Sent::Turn)
     }
 
@@ -801,6 +877,36 @@ impl Runtime for AcpRuntime {
     fn settled(&self) -> bool {
         let s = self.send.lock().unwrap();
         s.queue.is_empty() && s.inflight.is_none()
+    }
+
+    fn queued(&self) -> Vec<QueuedPrompt> {
+        Self::listed(&self.send.lock().unwrap())
+    }
+
+    fn unqueue(&self, n: u64) -> Option<QueuedPrompt> {
+        let mut s = self.send.lock().unwrap();
+        let i = s.queue.iter().position(|q| q.n == n && q.kept.is_empty())?;
+        let q = s.queue.remove(i)?;
+        let left = Self::listed(&s);
+        drop(s);
+        (self.ctx.on_queue)(left);
+        Some(q.shown())
+    }
+
+    fn steer(&self, n: u64) -> Result<(), String> {
+        if !self.steers.load(Ordering::SeqCst) {
+            return Err("이 에이전트는 끼워 넣기를 못 해요 (어댑터가 지원하지 않아요)".into());
+        }
+        let q = {
+            let mut s = self.send.lock().unwrap();
+            let Some(i) = s.queue.iter().position(|q| q.n == n && q.kept.is_empty()) else { return Err("이미 보냈어요".into()) };
+            let q = s.queue.remove(i).unwrap();
+            let left = Self::listed(&s);
+            drop(s);
+            (self.ctx.on_queue)(left);
+            q
+        };
+        self.steer_now(q)
     }
 
     fn commands(&self) -> Option<Vec<(String, String)>> {
@@ -1699,7 +1805,7 @@ mod live {
             let emitter = Emitter::with_record(&self.cwd, move |e: &Envelope| g.lock().unwrap().push(e.clone()), |_| {});
             let (tx, rx) = mpsc::channel();
             let tx = Mutex::new(tx);
-            let ctx = AcpCtx { home: self.home.clone(), cwd: self.cwd.clone(), files: self.files.clone(), plan: self.plan.clone(), reason: ResetReason::Restart, env: self.env(), brief: brief.into(), agent_id: "claude-code", ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}) };
+            let ctx = AcpCtx { home: self.home.clone(), cwd: self.cwd.clone(), files: self.files.clone(), plan: self.plan.clone(), reason: ResetReason::Restart, env: self.env(), brief: brief.into(), agent_id: "claude-code", ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}), on_queue: Box::new(|_| {}) };
             let rt = AcpRuntime::new(ctx, emitter, Box::new(move |_, why| {
                 let _ = tx.lock().unwrap().send(why);
                 Some("fallback".into())
@@ -1736,7 +1842,7 @@ mod live {
     }
 
     fn say(rt: &AcpRuntime, text: &str) {
-        assert_eq!(rt.prompt(&Prompt { text: text.into(), files: vec![], kept: vec![] }), Ok(Sent::Turn));
+        assert_eq!(rt.prompt(&Prompt { text: text.into(), files: vec![], kept: vec![], steer: false }), Ok(Sent::Turn));
         let start = std::time::Instant::now();
         thread::sleep(Duration::from_millis(300));
         while !rt.settled() {
@@ -1770,6 +1876,57 @@ mod live {
         let mut all = record[..record.len() - durable_live].to_vec();
         all.extend(live);
         tests::fold(&all)
+    }
+
+    /// The queue cards and steering on a real adapter: a second prompt waits (listed), is taken out and put back,
+    /// then goes into the running turn (`_session/steering`); the chat shows it as the user's message, the agent
+    /// answers it, and nothing is left queued.
+    #[test]
+    #[ignore]
+    fn acp_live_steer() {
+        let Some(l) = Live::new("steer") else { return };
+        let (rt, got, fell) = l.start("For this test session: when asked to count, write each number on its own line. If the user ever writes STEER, stop counting at once and reply with exactly the word STEERED.", no_ask());
+        ready(&rt, &fell);
+        assert!(rt.steers.load(Ordering::SeqCst), "the adapter doesn't advertise steering");
+        let send = |text: &str| rt.prompt(&Prompt { text: text.into(), files: vec![], kept: vec![], steer: false });
+        assert_eq!(send("Count from 1 to 400."), Ok(Sent::Turn));
+        let start = std::time::Instant::now();
+        while rt.send.lock().unwrap().inflight.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "the first prompt never went");
+            thread::sleep(Duration::from_millis(100));
+        }
+        thread::sleep(Duration::from_millis(1500));
+        assert_eq!(send("STEER"), Ok(Sent::Turn));
+        let q = rt.queued();
+        assert_eq!(q.len(), 1, "{q:?}");
+        // taken out and back: a card's 수정 gives the text back, a new send queues it again
+        assert_eq!(rt.unqueue(q[0].n).map(|p| p.text), Some("STEER".to_string()));
+        assert!(rt.queued().is_empty());
+        assert_eq!(send("STEER"), Ok(Sent::Turn));
+        let n = rt.queued()[0].n;
+        let steered = rt.steer(n);
+        println!("steer: {steered:?}");
+        assert_eq!(steered, Ok(()));
+        assert!(rt.queued().is_empty());
+        let start = std::time::Instant::now();
+        while !rt.settled() {
+            assert!(start.elapsed() < Duration::from_secs(180), "turn never ended");
+            thread::sleep(Duration::from_millis(200));
+        }
+        thread::sleep(Duration::from_millis(1500));
+        let t = l.transcript();
+        let users: Vec<&String> = t.iter().filter_map(|e| match e { RuntimeEvent::UserMessage { text, .. } => Some(text), _ => None }).collect();
+        println!("users: {users:?}");
+        assert!(users.iter().any(|u| u.contains("STEER")), "{t:?}");
+        let answer = t.iter().rev().find_map(|e| match e { RuntimeEvent::AgentText { text, .. } if !text.trim().is_empty() => Some(text.clone()), _ => None }).expect("an answer");
+        println!("last answer: {answer}");
+        assert!(answer.contains("STEERED"), "{answer}");
+        let env = got.lock().unwrap().clone();
+        let shown = chat_items(&rt, &env);
+        println!("chat: {shown:?}");
+        assert_eq!(shown, oracle::items(&l.transcript()), "the live chat differs from a reload");
+        rt.kill();
+        l.cleanup();
     }
 
     #[test]
@@ -1916,7 +2073,7 @@ mod live {
         // a cancel with nothing in flight does nothing; one in flight ends the turn cancelled
         rt.cancel().unwrap();
         let long = "Write a detailed essay of about 2000 words on the history of tea. No tools.";
-        assert_eq!(rt.prompt(&Prompt { text: long.into(), files: vec![], kept: vec![] }), Ok(Sent::Turn));
+        assert_eq!(rt.prompt(&Prompt { text: long.into(), files: vec![], kept: vec![], steer: false }), Ok(Sent::Turn));
         let start = std::time::Instant::now();
         let in_file = |l: &Live| l.transcript().iter().any(|e| matches!(e, RuntimeEvent::UserMessage { text, .. } if text == long));
         while !in_file(&l) && start.elapsed() < Duration::from_secs(60) {
