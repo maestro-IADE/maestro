@@ -256,6 +256,8 @@ export const ipc = {
   /** pushes the branch to its remote (never forced) and sets it as upstream */
   gitPush: (path: string, force = false) => invoke<string>("git_push", { path, force }),
   gitPull: (path: string) => invoke<string>("git_pull", { path }),
+  /** the 변경 panel's per-file staging: "stage", "unstage", or "discard" (unstaged changes back, new files to the trash) */
+  gitFiles: (path: string, what: "stage" | "unstage" | "discard", files: string[]) => invoke<void>("git_files", { path, what, files }),
   /** the 변경 panel's PR form: what it starts with, and the PR made from it (main.rs `create_pr`) */
   prDraft: (projectRoot: string, path: string) => invoke<{ title: string; body: string; draft: boolean }>("pr_draft", { projectRoot, path }),
   createPr: (projectRoot: string, path: string, title: string, body: string, draft: boolean) => invoke<MergeResult>("create_pr", { projectRoot, path, title, body, draft }),

@@ -2251,6 +2251,20 @@ async fn git_push(path: String, force: Option<bool>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || worktree::push_branch(&path, force)).await.map_err(|e| e.to_string())?
 }
 
+/// The 변경 panel's per-file staging (worktree.rs `stage_files` / `unstage_files` / `discard_files`): `what` is
+/// "stage", "unstage" or "discard" (unstaged changes back, untracked files to the trash).
+#[tauri::command]
+async fn git_files(path: String, what: String, files: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || match what.as_str() {
+        "stage" => worktree::stage_files(&path, &files),
+        "unstage" => worktree::unstage_files(&path, &files),
+        "discard" => worktree::discard_files(&path, &files),
+        _ => Err(format!("모르는 동작이에요: {what}")),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Takes the upstream's commits into the agent's branch (the 변경 panel's 받기, worktree.rs `pull_branch`).
 #[tauri::command]
 async fn git_pull(path: String) -> Result<String, String> {
@@ -2812,6 +2826,7 @@ fn main() {
             git_commit,
             git_push,
             git_pull,
+            git_files,
             pr_draft,
             create_pr,
             request_merge,

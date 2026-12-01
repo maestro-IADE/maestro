@@ -1,15 +1,15 @@
-import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ipc } from "./ipc";
 import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowDown, ArrowUp, CaretIcon, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Pencil, RefreshIcon, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, CaretIcon, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
 import { samePath } from "./attention";
 import { isImeComposing } from "./ime";
-import { changeCode, parseRightTab, RIGHT_TAB_KEY, splitPath, type RightTab } from "./rightPanelModel";
+import { changeCode, parseRightTab, RIGHT_TAB_KEY, splitPath, splitStaged, type RightTab } from "./rightPanelModel";
 import type { AgentStatus, GitState, MergeMode } from "./types";
 
 export const DRAG_MIME = "application/x-maestro-path";
@@ -151,7 +151,15 @@ export function RightPanel({ visible }: { visible: boolean }) {
         {range === "branch" && git.state?.mergeBase ? (
           <Changes path={base} files={whole.files} err={whole.err} against={whole.mergeBase ?? undefined} />
         ) : (
-          <Changes path={base} files={changes.files} err={changes.err} />
+          <Changes
+            path={base}
+            files={changes.files}
+            err={changes.err}
+            onChanged={() => {
+              changes.refresh(true);
+              git.refresh();
+            }}
+          />
         )}
       </div>
       {tab === "changes" && git.state && (
@@ -744,61 +752,119 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
 
 /**
  * The change rows: the status letter, the file name, then its folder; 비교 and 열기 cover the row's end on hover.
- * `against`: the 브랜치 전체 list, compared with where the branch left the base instead of HEAD.
+ * `against`: the 브랜치 전체 list, compared with where the branch left the base instead of HEAD. Without it (작업 중)
+ * the list is Orca's source control (docs/features/worktrees/commit-push.md "스테이징"): 스테이징됨 and 변경, each
+ * row with 내리기 or 올리기 / 버리기, each heading with the same for all its files; `onChanged` reads it all again.
  */
-function Changes({ path, files, err, against }: { path: string; files: FileChange[] | null; err: string; against?: string }) {
+function Changes({ path, files, err, against, onChanged }: { path: string; files: FileChange[] | null; err: string; against?: string; onChanged?: () => void }) {
   const editor = useStore((s) => s.editor);
   const openEditor = useStore((s) => s.openEditor);
+  const [busy, setBusy] = useState(false);
+
+  const act = async (what: "stage" | "unstage" | "discard", list: FileChange[]) => {
+    if (!list.length || busy) return;
+    if (what === "discard") {
+      const ok = await ask({
+        title: list.length === 1 ? `${splitPath(list[0].path).name}의 변경을 버릴까요?` : `변경 ${list.length}개를 버릴까요?`,
+        body: "추적하는 파일은 스테이징된 내용(없으면 마지막 커밋)으로 돌아가요. 새 파일은 휴지통으로 가요. 스테이징된 것은 그대로예요.",
+        list: list.map((f) => f.path),
+        confirm: "버리기",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
+    try {
+      await ipc.gitFiles(path, what, list.map((f) => f.path));
+    } catch (e) {
+      useStore.getState().setError(String(e));
+    } finally {
+      setBusy(false);
+      onChanged?.();
+    }
+  };
+
+  const row = (f: FileChange, side: "staged" | "work" | null) => {
+    const c = changeCode(f.code);
+    const { name, dir } = splitPath(f.path);
+    const diff = (pin = false) => openEditor({ base: path, rel: f.path, diff: true, ...(against ? { against } : {}) }, pin);
+    const button = (title: string, icon: ReactNode, onClick: () => void) => (
+      <button
+        className="icon"
+        title={title}
+        aria-label={title}
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+      >
+        {icon}
+      </button>
+    );
+    return (
+      <div
+        key={`${side ?? ""}:${f.path}`}
+        className="change-row"
+        data-selected={(editor?.base === path && editor.rel === f.path) || undefined}
+        title={`${f.path}\n눌러서 ${against ? "기준 브랜치와" : "HEAD와"} 비교`}
+        onClick={() => diff()}
+        onDoubleClick={() => diff(true)}
+      >
+        <span className="chg-code" data-kind={c.kind} title={c.label}>{c.letter}</span>
+        <span className="chg-name ellipsis">{name}</span>
+        {dir && <span className="chg-dir ellipsis">{dir}</span>}
+        <span className="row-acts" onDoubleClick={(e) => e.stopPropagation()}>
+          {button("비교", <GitCompare size={14} />, () => diff())}
+          {c.kind !== "del" && button("열기", <FileText size={14} />, () => openEditor({ base: path, rel: f.path, diff: false }))}
+          {side === "work" && c.kind !== "conflict" && button("버리기", <RotateCcw size={14} />, () => void act("discard", [f]))}
+          {side === "work" && button(c.kind === "conflict" ? "해결됨으로 올리기" : "올리기", <Plus size={14} />, () => void act("stage", [f]))}
+          {side === "staged" && button("내리기", <Minus size={14} />, () => void act("unstage", [f]))}
+        </span>
+      </div>
+    );
+  };
+
+  const head = (title: string, list: FileChange[], acts: ReactNode) => (
+    <div className="chg-head">
+      <span className="ellipsis">{title}</span>
+      <span className="chg-count">{list.length}</span>
+      <span className="spacer" />
+      {acts}
+    </div>
+  );
+  const headButton = (title: string, icon: ReactNode, onClick: () => void) => (
+    <button className="icon" title={title} aria-label={title} disabled={busy} onClick={onClick}>
+      {icon}
+    </button>
+  );
+
+  const split = files && !against && onChanged ? splitStaged(files) : null;
+  // a conflict can't be put back to anything: 모두 버리기 leaves those
+  const discardable = split ? split.work.filter((f) => changeCode(f.code).kind !== "conflict") : [];
 
   return (
     <div className="changes">
       {err && <div className="err small wrap changes-err">{err}</div>}
       {files && !files.length && !err && <div className="rp-empty">바뀐 파일이 없어요</div>}
-      {files?.map((f) => {
-        const c = changeCode(f.code);
-        const { name, dir } = splitPath(f.path);
-        const diff = (pin = false) => openEditor({ base: path, rel: f.path, diff: true, ...(against ? { against } : {}) }, pin);
-        return (
-          <div
-            key={f.path}
-            className="change-row"
-            data-selected={(editor?.base === path && editor.rel === f.path) || undefined}
-            title={`${f.path}\n눌러서 ${against ? "기준 브랜치와" : "HEAD와"} 비교`}
-            onClick={() => diff()}
-            onDoubleClick={() => diff(true)}
-          >
-            <span className="chg-code" data-kind={c.kind} title={c.label}>{c.letter}</span>
-            <span className="chg-name ellipsis">{name}</span>
-            {dir && <span className="chg-dir ellipsis">{dir}</span>}
-            <span className="row-acts" onDoubleClick={(e) => e.stopPropagation()}>
-              <button
-                className="icon"
-                title="비교"
-                aria-label="비교"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  diff();
-                }}
-              >
-                <GitCompare size={14} />
-              </button>
-              {c.kind !== "del" && (
-                <button
-                  className="icon"
-                  title="열기"
-                  aria-label="열기"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openEditor({ base: path, rel: f.path, diff: false });
-                  }}
-                >
-                  <FileText size={14} />
-                </button>
-              )}
-            </span>
-          </div>
-        );
-      })}
+      {split ? (
+        <>
+          {split.staged.length > 0 && head("스테이징됨", split.staged, headButton("모두 내리기", <Minus size={14} />, () => void act("unstage", split.staged)))}
+          {split.staged.map((f) => row(f, "staged"))}
+          {split.work.length > 0 &&
+            head(
+              "변경",
+              split.work,
+              <>
+                {discardable.length > 0 && headButton("모두 버리기", <RotateCcw size={14} />, () => void act("discard", discardable))}
+                {headButton("모두 올리기", <Plus size={14} />, () => void act("stage", split.work))}
+              </>,
+            )}
+          {split.work.map((f) => row(f, "work"))}
+        </>
+      ) : (
+        files?.map((f) => row(f, null))
+      )}
     </div>
   );
 }

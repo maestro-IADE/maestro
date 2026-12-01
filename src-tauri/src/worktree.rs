@@ -1187,8 +1187,18 @@ pub fn check_message(message: &str) -> Result<String, String> {
     Ok(m.to_string())
 }
 
-/// Commits everything in `path` that isn't committed (untracked files too, ignored ones not) as one commit with
-/// `message`; the new commit's short id. Signed as Maestro when the repo has no git identity. Hooks run.
+/// Whether the index differs from HEAD (something staged; with no HEAD yet, anything in the index).
+fn has_staged(dir: &Path) -> Result<bool, String> {
+    match git_out(dir, &[], &["diff", "--cached", "--quiet"])? {
+        (0, _, _) => Ok(false),
+        (1, _, _) => Ok(true),
+        (_, _, err) => Err(err.trim().to_string()),
+    }
+}
+
+/// Commits `path`'s staged files, or when none are staged everything that isn't committed (untracked files too,
+/// ignored ones not), as one commit with `message`; the new commit's short id. Signed as Maestro when the repo has
+/// no git identity. Hooks run.
 pub fn commit_changes(path: &str, message: &str) -> Result<String, String> {
     let dir = Path::new(path);
     let message = check_message(message)?;
@@ -1198,7 +1208,10 @@ pub fn commit_changes(path: &str, message: &str) -> Result<String, String> {
     if status(path)?.is_empty() {
         return Err("커밋할 변경이 없어요".into());
     }
-    git(dir, &["add", "-A"])?;
+    // what's staged goes alone (Orca); nothing staged, everything (new files too), as this button always did
+    if !has_staged(dir)? {
+        git(dir, &["add", "-A"])?;
+    }
     let mut args: Vec<&str> = identity_args(dir, &[]);
     args.extend(["commit", "-q", "-m", &message]);
     git(dir, &args)?;
@@ -1231,6 +1244,71 @@ pub fn push_branch(path: &str, force: bool) -> Result<String, String> {
         }
         (_, _, err) => Err(format!("푸시 실패: {}", err.trim())),
     }
+}
+
+// ---------- staging: the 변경 panel's per-file stage, unstage and discard (Orca's source control) ----------
+
+/// The files as git status gave them: relative, never `..` or absolute (they come from the panel).
+fn check_files(files: &[String]) -> Result<(), String> {
+    if files.is_empty() {
+        return Err("고른 파일이 없어요".into());
+    }
+    for f in files {
+        let u = f.replace('\\', "/");
+        // a root, or a drive (`C:`)
+        if u.is_empty() || u.starts_with('/') || u.chars().nth(1) == Some(':') || u.split('/').any(|s| s == "..") {
+            return Err(format!("{f}: 이 폴더 안의 파일이 아니에요"));
+        }
+    }
+    Ok(())
+}
+
+/// `git --literal-pathspecs <args> -- <files>`, the files a part at a time (Windows' command line has a limit).
+fn on_files(dir: &Path, args: &[&str], files: &[String]) -> Result<(), String> {
+    for part in files.chunks(200) {
+        let mut a: Vec<&str> = vec!["--literal-pathspecs"];
+        a.extend(args);
+        a.push("--");
+        a.extend(part.iter().map(String::as_str));
+        git(dir, &a)?;
+    }
+    Ok(())
+}
+
+/// Stages `files` of `path` as they are now: changed, new or deleted (`git add -A -- <files>`).
+pub fn stage_files(path: &str, files: &[String]) -> Result<(), String> {
+    check_files(files)?;
+    on_files(Path::new(path), &["add", "-A"], files)
+}
+
+/// Takes `files` of `path` out of the index, back to HEAD's (`git reset -- <files>`); their changes stay in the
+/// folder. With no commit yet, out of the index altogether.
+pub fn unstage_files(path: &str, files: &[String]) -> Result<(), String> {
+    check_files(files)?;
+    let dir = Path::new(path);
+    if git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok() {
+        on_files(dir, &["reset", "-q"], files)
+    } else {
+        on_files(dir, &["rm", "--cached", "-q", "-r", "--ignore-unmatch"], files)
+    }
+}
+
+/// Drops the unstaged changes of `files` in `path`: a tracked file goes back to what is staged (or HEAD's: `git
+/// restore --worktree`), an untracked one to the Recycle Bin (macOS Trash, fileops.rs), never deleted for good.
+/// What is staged stays.
+pub fn discard_files(path: &str, files: &[String]) -> Result<(), String> {
+    check_files(files)?;
+    let dir = Path::new(path);
+    let tracked = tracked_among(dir, files)?;
+    let same = |a: &str, b: &str| a.replace('\\', "/") == b.replace('\\', "/");
+    let (known, new): (Vec<String>, Vec<String>) = files.iter().cloned().partition(|f| tracked.iter().any(|t| same(t, f)));
+    if !known.is_empty() {
+        on_files(dir, &["restore", "--worktree"], &known)?;
+    }
+    for f in &new {
+        crate::fileops::trash(path, f)?;
+    }
+    Ok(())
 }
 
 /// Takes the upstream's new commits into `path`'s branch, as Orca's pull: `git pull` with the repo's own
@@ -1380,6 +1458,36 @@ mod tests {
         // a plain push is refused now; a forced one goes over theirs
         assert!(push_branch(&wt, false).unwrap_err().contains("받아서"));
         assert!(push_branch(&wt, true).unwrap().contains("강제로"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn staged_files_are_committed_alone_and_unstaged_changes_can_go() {
+        let (dir, _root, wt) = repo_with_worktree("stage");
+        let w = Path::new(&wt);
+        let code = |f: &str| status(&wt).unwrap().into_iter().find(|(_, p)| p == f).map(|(c, _)| c);
+        std::fs::write(w.join("a.txt"), "a2\n").unwrap();
+        std::fs::write(w.join("n.txt"), "n\n").unwrap();
+        stage_files(&wt, &["n.txt".to_string()]).unwrap();
+        assert_eq!((code("n.txt").as_deref(), code("a.txt").as_deref()), (Some("A "), Some(" M")));
+        unstage_files(&wt, &["n.txt".to_string()]).unwrap();
+        assert_eq!(code("n.txt").as_deref(), Some("??"));
+        // staged and then changed again: both halves
+        stage_files(&wt, &["a.txt".to_string()]).unwrap();
+        std::fs::write(w.join("a.txt"), "a3\n").unwrap();
+        assert_eq!(code("a.txt").as_deref(), Some("MM"));
+        // discarding keeps what is staged
+        discard_files(&wt, &["a.txt".to_string()]).unwrap();
+        assert_eq!(std::fs::read_to_string(w.join("a.txt")).unwrap().replace('\r', ""), "a2\n");
+        assert_eq!(code("a.txt").as_deref(), Some("M "));
+        // only the staged file is committed; the new one stays
+        commit_changes(&wt, "a only").unwrap();
+        assert_eq!(git(w, &["show", "--name-only", "--format=", "HEAD"]).unwrap(), "a.txt");
+        assert_eq!(code("n.txt").as_deref(), Some("??"));
+        // nothing staged: everything, as before
+        commit_changes(&wt, "the rest").unwrap();
+        assert!(status(&wt).unwrap().is_empty());
+        assert!(stage_files(&wt, &["../x".to_string()]).is_err() && stage_files(&wt, &[]).is_err() && unstage_files(&wt, &["C:/x".to_string()]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

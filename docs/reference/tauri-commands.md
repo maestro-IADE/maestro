@@ -180,8 +180,9 @@ updated: 2026-12-01
 | `prep_term` | `prepTerm` | `id` | `{ key, ended, code }` | 준비 탭의 터미널(키 `term:<id>`): 끝났는지와 종료 코드. 없으면 오류(앱을 다시 켰음) → [워크트리 준비](../features/worktrees/worktree-setup.md) |
 | `git_state` | `gitState` | `projectRoot`, `path` | `GitState` | 브랜치·upstream·원격·ahead/behind·커밋 안 한 파일 수·기준 브랜치·merge-base·기준에 없는 커밋 수·진행 중 git 작업 → [커밋·푸시](../features/worktrees/commit-push.md) |
 | `branch_changes` | `branchChanges` | `projectRoot`, `path` | `{ mergeBase, files }` | merge-base와 지금 폴더 사이의 파일(커밋 + 커밋 안 한 것 + 새 파일 `?`). 기준 위면 `mergeBase: null` |
-| `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 명령은 막지 않아요(2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요) |
+| `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 스테이징된 것만, 없으면 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 명령은 막지 않아요(2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요) |
 | `git_push` | `gitPush` | `path`, `force` (선택) | `string` | 브랜치를 원격에 푸시(`-u`, `force`면 `--force-with-lease`), 비밀번호 창 없음 |
+| `git_files` | `gitFiles` | `path`, `what` (`"stage"` / `"unstage"` / `"discard"`), `files` | `void` | 변경 탭의 파일별 스테이징: 올리기(`add -A`), 내리기(`reset`), 버리기(추적 파일은 `restore --worktree`, 새 파일은 휴지통) → [커밋·받기·푸시·PR](../features/worktrees/commit-push.md) |
 | `git_pull` | `gitPull` | `path` | `string` | upstream의 커밋 받기(`git pull`, 설정이 없으면 merge). 충돌이면 merge를 남기고 오류 → [커밋·받기·푸시·PR](../features/worktrees/commit-push.md) |
 | `pr_draft` | `prDraft` | `projectRoot`, `path` | `PrDraft { title, body, draft }` | 변경 탭 PR 칸이 처음 보여 줄 제목·설명(PR 카드와 같은 초안) |
 | `create_pr` | `createPr` | `projectRoot`, `path`, `title`, `body`, `draft` | `MergeResult` | 프로젝트 병합 방식과 상관없이 워커의 PR을 바로 만듦: PR 모드 요청을 넣고 곧바로 승인. GitHub 준비가 안 됐으면 오류 |

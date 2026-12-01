@@ -1,17 +1,17 @@
 ---
-title: 커밋·받기·푸시·PR 버튼과 비교 범위 (변경 탭), Lead 없이 병합 요청
+title: 스테이징·커밋·받기·푸시·PR 버튼과 비교 범위 (변경 탭), Lead 없이 병합 요청
 area: worktrees
 status: in-progress
-files: [src/RightPanel.tsx, src/icons.tsx, src/CodeView.tsx, src/store.ts, src/agentActions.ts, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/ipc.ts, src/types.ts, src/styles.css, src-tauri/src/worktree.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/merge.rs]
+files: [src/RightPanel.tsx, src/rightPanelModel.ts, scripts/right-panel-check.ts, src/icons.tsx, src/CodeView.tsx, src/store.ts, src/agentActions.ts, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/ipc.ts, src/types.ts, src/styles.css, src-tauri/src/worktree.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/merge.rs]
 related: [features/editor/file-explorer.md, features/editor/code-editor.md, features/orchestration/merge-request.md, features/orchestration/pr-mode.md, features/editor/diff-comments.md]
 updated: 2026-12-01
 ---
 
-# 커밋·받기·푸시·PR 버튼과 비교 범위
+# 스테이징·커밋·받기·푸시·PR 버튼과 비교 범위
 
 ## 요약
 
-오른쪽 패널 변경 탭에서 사용자가 직접 에이전트의 작업을 커밋하고, 원격의 커밋을 받고(pull), 브랜치를 푸시하고, 워커의 브랜치로 PR을 바로 만들 수 있어요(Orca의 소스 컨트롤처럼, 프로젝트 병합 방식과 상관없이). 로컬 병합 방식이면 워커의 작업을 기준 브랜치에 넣을 병합 요청도 올릴 수 있어요. Lead가 없어도 돼요. 변경 목록은 "작업 중"(커밋 안 한 것, HEAD와 비교)과 "브랜치 전체"(브랜치가 기준에서 갈라진 뒤 바뀐 모든 것) 중 골라 볼 수 있어요.
+오른쪽 패널 변경 탭에서 사용자가 직접 에이전트의 변경을 파일마다 스테이징하거나 버리고, 커밋하고, 원격의 커밋을 받고(pull), 브랜치를 푸시하고, 워커의 브랜치로 PR을 바로 만들 수 있어요(Orca의 소스 컨트롤처럼, 프로젝트 병합 방식과 상관없이). 로컬 병합 방식이면 워커의 작업을 기준 브랜치에 넣을 병합 요청도 올릴 수 있어요. Lead가 없어도 돼요. 변경 목록은 "작업 중"(커밋 안 한 것, HEAD와 비교)과 "브랜치 전체"(브랜치가 기준에서 갈라진 뒤 바뀐 모든 것) 중 골라 볼 수 있어요.
 
 ## 동작
 
@@ -22,8 +22,17 @@ updated: 2026-12-01
 - 같은 파일의 비교 탭은 하나예요. 범위를 바꿔 다시 열면 그 탭의 왼쪽만 다시 읽어요(저장 안 한 편집은 남아요).
 - 다른 에이전트로 바꾸면 "작업 중"으로 돌아가요.
 
+**스테이징 ("작업 중" 목록)**
+- Orca의 소스 컨트롤처럼 목록이 두 묶음이에요. **스테이징됨**(커밋에 들어갈 것, 인덱스가 HEAD와 다른 파일)과 **변경**(아직 올리지 않은 것: 폴더가 인덱스와 다른 파일, 새 파일, 충돌)이에요. 스테이징한 뒤 다시 고친 파일은 두 묶음에 다 있어요. 스테이징된 것이 없으면 "변경"만 보여요.
+- 묶음 머리는 작은 회색 글씨로 이름과 개수, 끝에 모두에 대한 버튼이에요. 스테이징됨: [모두 내리기 −]. 변경: [모두 버리기 ↺] [모두 올리기 +].
+- 줄에 마우스를 올리면 [비교] [열기] 뒤에 스테이징됨 줄은 [내리기 −], 변경 줄은 [버리기 ↺] [올리기 +]가 보여요. 충돌 파일은 버리기가 없고, 올리기가 "해결됨으로 올리기"예요(git에서 충돌을 푼 것으로 표시하는 방법이에요).
+- **올리기**는 그 파일의 지금 모습을 스테이징해요(바뀜, 새 파일, 지움 모두). **내리기**는 인덱스만 HEAD로 돌리고 폴더의 변경은 그대로 둬요.
+- **버리기**는 묻고 해요: "<파일>의 변경을 버릴까요?"(여럿이면 "변경 N개를 버릴까요?")와 파일 목록, "추적하는 파일은 스테이징된 내용(없으면 마지막 커밋)으로 돌아가요. 새 파일은 휴지통으로 가요. 스테이징된 것은 그대로예요.", [버리기](빨강). 새 파일은 지우지 않고 휴지통(Windows 휴지통, macOS 휴지통)으로 보내서 되살릴 수 있어요. 모두 버리기는 충돌 파일을 빼요.
+- 비교는 두 묶음 모두 지금 파일과 HEAD의 비교예요(인덱스만의 비교는 없어요).
+- "브랜치 전체" 목록에는 스테이징이 없어요.
+
 **아래 막대 (할 일이 있을 때만)**
-- **커밋:** 커밋 안 한 파일이 있으면 `커밋 메시지` 칸과 그 아래 폭을 채운 `커밋` 버튼(테마 강조색)이 보여요. Enter로도 커밋해요(한글 조합 중 Enter는 무시). 커밋 안 한 모든 것(새 파일 포함, .gitignore 대상 제외)을 한 커밋으로 넣어요. 저장소에 git 사용자 이름·메일이 없으면 Maestro 이름으로 서명해요. 저장소의 훅은 그대로 돌아요. 끝나면 `<커밋 id> 커밋했어요`.
+- **커밋:** 커밋 안 한 파일이 있으면 `커밋 메시지` 칸과 그 아래 폭을 채운 `커밋` 버튼(테마 강조색)이 보여요. Enter로도 커밋해요(한글 조합 중 Enter는 무시). 스테이징된 파일이 있으면 **그것만** 커밋해요(Orca와 같아요). 스테이징된 것이 없으면 전처럼 커밋 안 한 모든 것(새 파일 포함, .gitignore 대상 제외)을 한 커밋으로 넣어요. 그래서 스테이징을 쓰지 않으면 예전과 똑같아요. 저장소에 git 사용자 이름·메일이 없으면 Maestro 이름으로 서명해요. 저장소의 훅은 그대로 돌아요. 끝나면 `<커밋 id> 커밋했어요`.
 - 버튼 줄은 `↓ 받기` `↑ 푸시` `PR 만들기`(또는 `PR #N`) `병합` 순서예요. 모두 조용한 글자 버튼(`.ghost`)이고, 할 일이 있는 것만 보여요.
 - **받기:** 브랜치에 upstream이 있으면(한 번 푸시했으면) 늘 보여요. 원격에 여기 없는 커밋 수를 알면 `받기 N`이에요(이 수는 마지막으로 가져온 때 기준이에요. 받기 자체는 원격에서 새로 가져와요). Orca처럼 `git pull`이에요: 저장소에 `pull.rebase`·`pull.ff`(또는 브랜치의 `rebase`) 설정이 있으면 그대로, 없으면 merge(`--no-rebase`)로 받아요. 합칠 때 메시지 편집기는 띄우지 않아요. 끝나면 `origin/x에서 커밋 N개를 받았어요` 또는 `받을 커밋이 없어요`. 충돌이 나면 merge(또는 rebase)를 그 폴더에 둔 채 멈추고 "충돌이 났어요 (git merge 진행 중): 파일…. 에이전트에게 풀어 달라고 하거나 터미널에서 마무리하세요"를 오류로 알려요. 그동안은 "git merge 진행 중"이 보이고 다른 버튼이 꺼져요.
 - **푸시:** 브랜치에 원격 저장소가 있고 보낼 커밋이 있으면 `↑ 푸시 N` 버튼이 보여요(아직 푸시하지 않은 브랜치는 기준 브랜치에 없는 커밋 수). 처음 푸시하면 그 원격 브랜치를 upstream으로 정해요. 비밀번호를 묻는 창은 띄우지 않아요(자격 증명 관리자가 있으면 그대로 써요).
@@ -48,23 +57,25 @@ updated: 2026-12-01
   - `git_state(path, base) -> GitState`: branch, upstream(`@{upstream}`), remote(`branch.<b>.remote` → `origin` → 하나뿐인 원격), ahead/behind(upstream이 없으면 ahead = 기준에 없는 커밋 수, 기준 위면 전체 커밋 수), dirty(`status` 수), merge_base(기준 위면 없음), to_base, busy(`in_progress`).
   - `branch_changes(path, merge_base)`: `git diff -z --name-status -M <merge_base>`(작업 폴더 기준) + `status`의 `??`(글자 `?`).
   - `show_rev(path, rev, rel)`: `git show <rev>:./<rel>`. `-`로 시작하거나 `:`이 든 rev는 거절해요.
-  - `commit_changes(path, message)`: 메시지 확인 → 진행 중 작업 확인 → 변경 없음 확인 → `git add -A` → (`identity_args`) `git commit -q -m`.
+  - `commit_changes(path, message)`: 메시지 확인 → 진행 중 작업 확인 → 변경 없음 확인 → 스테이징된 것이 없을 때만(`has_staged`: `git diff --cached --quiet`의 종료 코드 1) `git add -A` → (`identity_args`) `git commit -q -m`.
+  - 스테이징: `stage_files(path, files)` = `git --literal-pathspecs add -A -- <파일>`, `unstage_files` = `git --literal-pathspecs reset -q -- <파일>`(커밋이 아직 없으면 `rm --cached -q -r --ignore-unmatch`), `discard_files` = 추적하는 파일(`tracked_among`)은 `git --literal-pathspecs restore --worktree -- <파일>`, 나머지는 `fileops::trash`(휴지통). 모두 `check_files`(비어 있음, 절대 경로, 드라이브, `..` 거절)를 거치고, 파일은 200개씩 나눠 넘겨요(Windows 명령줄 길이).
   - `push_branch(path, force)`: `git push --porcelain -u [--force-with-lease] <remote> refs/heads/<b>:refs/heads/<b>`, `GIT_TERMINAL_PROMPT=0`. 거절(non-fast-forward)은 받아서 합치라는 안내로, 강제 푸시의 거절(lease가 맞지 않음)은 먼저 받아서 확인하라는 안내로 바꿔요.
   - `pull_branch(path)`: 브랜치·upstream·진행 중 작업을 확인하고, `pull.rebase`·`pull.ff`·`branch.<b>.rebase` 중 설정된 것이 없으면 `--no-rebase`를 붙여 `git [identity] pull --no-edit`(`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR=true`). git의 오류 글은 언어마다 달라서, Orca처럼 "갈라졌다"는 글을 보고 다시 돌리는 대신 설정을 먼저 봐요. 실패 뒤 진행 중 작업이 남았으면 충돌로 보고 `git diff --name-only --diff-filter=U`의 파일을 알려요. 받은 커밋 수는 전후 HEAD 사이의 `rev-list --count`.
-- `main.rs` 명령: `git_state(projectRoot, path)`, `branch_changes(projectRoot, path)`, `file_at_rev(base, rev, rel)`, `git_commit(projectRoot, path, message)`(끝나면 `maestro://worktrees`. 그동안 에이전트의 git 명령을 막는 잠금은 없어요: 2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요), `git_push(path, force?)`, `git_pull(path)`, `request_merge(projectRoot, path)`, `pr_draft(projectRoot, path)`, `create_pr(projectRoot, path, title, body, draft)`.
+- `main.rs` 명령: `git_state(projectRoot, path)`, `branch_changes(projectRoot, path)`, `file_at_rev(base, rev, rel)`, `git_commit(projectRoot, path, message)`(끝나면 `maestro://worktrees`. 그동안 에이전트의 git 명령을 막는 잠금은 없어요: 2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요), `git_push(path, force?)`, `git_pull(path)`, `git_files(path, what, files)`(`what` = stage / unstage / discard), `request_merge(projectRoot, path)`, `pr_draft(projectRoot, path)`, `create_pr(projectRoot, path, title, body, draft)`.
   - `worker_info`: 프로젝트 폴더면 거절, 아니면 그 에이전트의 `WorktreeInfo`(`request_merge`, `pr_draft`, `create_pr`가 같이 써요).
   - `pr_draft`: `control::new_merge_request_in(..., Some(MergeMode::Pr))`로 요청을 만들기만 하고(넣지 않음) 그 `pr_draft`(pr.rs `draft`)를 돌려줘요.
   - `create_pr`: `github::readiness`가 아니면 그 이유로 실패. 그다음 PR 모드 요청(요청자 = 그 워커)을 `Merges::insert`하고 곧바로 `merge::answer(id, true, PrOptions { title, body, draft })`. 요청의 모드는 요청마다 있어서(`plan.mode`) 로컬 병합 방식 프로젝트에서도 PR 길로 가요.
 - `control.rs` `new_merge_request(app, root, requester, w, verified)`: `merge-request` 길과 `request_merge`가 같이 쓰는 요청 만들기. `request_merge`는 requester(= `maestro_path`)를 그 워커 자신으로 둬요. 그래서 카드(`useMerges`)와 결과 메모가 그 워커에게 가요.
 - `merge.rs` `by_user(req)`: `maestro_path == worker_path`. 메모 문구를 바꿀 때 써요. `MergeCard.tsx`도 같은 비교(`byUser`)로 문구를 바꿔요.
-- 화면: `RightPanel.tsx` `useGitState`, `useBranchChanges`, `GitBar`(받기·강제 푸시 확인 `ask`·PR 칸 `.git-pr`·열린 PR은 `usePr(path)`에서 상태 `OPEN`이고 브랜치가 같을 때), `Changes`의 `against`. 비교 기준은 탭과 편집기 상태의 `against`(store.ts `StageTab`·`Editor`)로 `CodeView`까지 가요(`fileAtRev`).
+- 화면: `RightPanel.tsx` `Changes`(작업 중이면 `rightPanelModel.ts` `splitStaged`로 나눠 묶음 머리 `.chg-head`와 줄 버튼, 버리기는 `ask`, 끝나면 `onChanged`로 목록과 막대를 다시 읽음), `useGitState`, `useBranchChanges`, `GitBar`(받기·강제 푸시 확인 `ask`·PR 칸 `.git-pr`·열린 PR은 `usePr(path)`에서 상태 `OPEN`이고 브랜치가 같을 때), `Changes`의 `against`. 비교 기준은 탭과 편집기 상태의 `against`(store.ts `StageTab`·`Editor`)로 `CodeView`까지 가요(`fileAtRev`).
 - `agentActions.ts` `requestMerge(w)`, 메뉴 두 곳(`agentMenu.tsx`, `AgentNode.tsx` ⋯).
-- 시험: `worktree::tests::the_user_commits_and_pushes_a_worker_and_sees_its_whole_branch`(임시 저장소 + bare 원격 + 다른 클론): 커밋, 푸시, 남이 푸시한 커밋 받기, 양쪽이 바뀐 뒤 merge로 받기, 같은 줄 충돌(merge가 남고 다음 받기는 "진행 중"으로 거절), 보통 푸시 거절 뒤 강제 푸시. PR 만들기는 실제 GitHub가 있어야 해서 시험이 없어요.
+- 시험: `worktree::tests::the_user_commits_and_pushes_a_worker_and_sees_its_whole_branch`(임시 저장소 + bare 원격 + 다른 클론): 커밋, 푸시, 남이 푸시한 커밋 받기, 양쪽이 바뀐 뒤 merge로 받기, 같은 줄 충돌(merge가 남고 다음 받기는 "진행 중"으로 거절), 보통 푸시 거절 뒤 강제 푸시. `worktree::tests::staged_files_are_committed_alone_and_unstaged_changes_can_go`: 올리기·내리기, 스테이징 뒤 다시 고친 파일(`MM`), 버리기가 스테이징된 것을 남기는지, 스테이징된 것만 커밋, 없으면 전부, 잘못된 경로 거절. 새 파일 버리기(휴지통)는 시험에서 돌리지 않아요(진짜 휴지통에 들어가서). `scripts/right-panel-check.ts`가 `splitStaged`를 봐요. PR 만들기는 실제 GitHub가 있어야 해서 시험이 없어요.
 
 ## 제약과 알려진 문제
 
 - 화면에서 확인하지 않았어요(2026-11-25, 받기·강제 푸시·PR 칸은 2026-12-01). 실제 GitHub 원격으로 푸시하거나 PR을 만들어 보지 않았어요(시험은 로컬 bare 저장소).
-- 커밋은 항상 전부예요. 파일을 골라 커밋하거나 staged/unstaged를 나눠 보지는 않아요(Orca에는 파일마다 stage·unstage·버리기가 있어요).
+- 파일 안의 일부(줄, 덩어리)만 스테이징하지는 못해요. 비교 화면도 인덱스와 폴더를 나눠 보여 주지 않아요.
+- Orca와 달리 스테이징된 것이 없을 때 커밋 버튼이 "모두 올리기"가 되지 않고 전부 커밋해요.
 - 커밋 메시지와 PR 제목·설명을 AI가 써 주지는 않아요.
 - Orca에 있는 "커밋하고 푸시", "동기화(Sync)", "가져오기(Fetch)", "기준에서 리베이스", 충돌 화면("AI로 해결", "병합 끝내기", "병합 취소")은 없어요. 충돌이 나면 에이전트나 터미널로 마무리해요.
 - 받기 수는 마지막으로 가져온 때 기준이에요. 앱이 원격을 주기적으로 가져오지 않아서, 받기를 누르기 전에는 0으로 보일 수 있어요.
@@ -73,6 +84,10 @@ updated: 2026-12-01
 - 브랜치 전체 목록은 기준 브랜치의 로컬 브랜치와 비교해요(원격 기준이 더 앞서 있어도 반영 안 해요).
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: Orca 맞추기 다음으로 "파일별 스테이징"): 변경 목록을 Orca처럼 스테이징됨/변경 두 묶음으로 나누고 파일마다 올리기·내리기·버리기를 넣었어요. 백엔드의 상태 목록은 이미 git의 XY 두 글자를 가지고 있어서 바꾸지 않고, 화면에서 나눠요(`splitStaged`).
+  - 스테이징된 것이 없으면 커밋 버튼이 전처럼 전부 커밋해요. Orca는 이때 "Stage All"을 먼저 누르게 하지만, 스테이징을 모르는 사용자에게 한 단계가 늘어요(평범하게 쓰는 길은 그대로여야 해요).
+  - 새 파일 버리기는 Orca의 `git clean -ffdx`(영구 삭제) 대신 휴지통으로 보내요. 파일 트리의 지우기와 같은 길(`fileops::trash`)이고, 되돌릴 수 있어서예요.
 
 - 2026-12-01 (사용자: Orca와 비교한 목록의 7번을 고르며 "7번 하기"): 병합 요청을 거치지 않는 Orca의 소스 컨트롤 동작을 넣었어요: 받기(pull), 강제 푸시, 바로 PR 만들기.
   - 받기는 Orca와 같은 `git pull`이고, 설정이 없을 때 merge로 받는 것도 Orca의 대비책과 같아요. 갈라진 것을 오류 글로 알아채는 대신 설정을 먼저 봐요(git 글은 언어마다 달라요).

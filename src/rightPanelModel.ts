@@ -37,6 +37,26 @@ export function changeCode(xy: string): ChangeCode {
   }
 }
 
+/**
+ * The 작업 중 list as Orca's source control shows it (git status's XY): 스테이징됨, where the index differs from HEAD
+ * (X), and 변경, where the folder differs from the index (Y), with untracked files and conflicts. A file staged and
+ * changed again is in both. Each entry's code is its side's letter, for `changeCode`.
+ */
+export function splitStaged<F extends { code: string; path: string }>(files: F[]): { staged: F[]; work: F[] } {
+  const staged: F[] = [];
+  const work: F[] = [];
+  for (const f of files) {
+    if (f.code === "??" || changeCode(f.code).kind === "conflict") {
+      work.push(f);
+      continue;
+    }
+    const [x = " ", y = " "] = f.code;
+    if (x !== " ") staged.push({ ...f, code: x });
+    if (y !== " ") work.push({ ...f, code: y });
+  }
+  return { staged, work };
+}
+
 export type PrMethod = "merge" | "squash";
 
 /** localStorage key of a project's last PR merge method: the root folded like `samePath` (case, slashes). */
