@@ -4,7 +4,7 @@ area: ui
 status: partial
 files: [src/shortcuts.ts, src/ui/useShortcuts.ts, src/QuickSwitch.tsx, src/settings/AboutSection.tsx, src/store.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/attention.ts, src/nodes/Attention.tsx, src/App.tsx, src/Workspace.tsx, src/ime.ts, scripts/chrome-check.ts, scripts/sidebar-check.ts, scripts/attention-check.ts]
 related: [features/ui/attention.md, features/ui/side-panels.md, features/ui/window-frame.md, features/ui/settings-dialog.md, features/ui/stage-tabs.md, features/ui/split-and-windows.md, features/ui/quick-switch.md]
-updated: 2026-11-13
+updated: 2026-12-01
 ---
 
 # 단축키
@@ -28,6 +28,7 @@ updated: 2026-11-13
 - macOS에서는 Ctrl 대신 ⌘도 돼요.
 - 한글 입력 중(IME 조합 중)에는 어떤 단축키도 동작하지 않아요. 글자를 조합하던 키가 단축키로 새지 않게 해요.
 - Ctrl+B는 일부러 쓰지 않아요. 터미널(readline)이 커서를 한 칸 뒤로 옮기는 키예요.
+- 터미널 안에서만 쓰는 키(Shift+Enter 줄바꿈, Ctrl+C 선택 복사, Ctrl+V 붙여넣기, Ctrl+F 찾기)는 이 표가 아니라 터미널이 정해요. → [CLI 뷰](../agents/cli-view.md)
 - 단축키가 있는 버튼은 툴팁과 접근성 이름이 "이름 (키)"예요. 예: "설정 (Ctrl+,)", "뒤로 (Alt+←)".
 - 메인 창과 분리 창 모두 같은 키가 동작하고, 그 창에서만 동작해요(분리 창의 Alt+←는 그 창의 기록을 따라가요).
 

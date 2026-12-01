@@ -41,7 +41,7 @@ export function TermView({ groupId, tab, active }: { groupId: string; tab: TermT
           <button onClick={() => useStore.getState().closeTab(tab, groupId)}>닫기</button>
         </div>
       )}
-      <XTerm key={run} path={key} start={() => ipc.termStart(tab.id, tab.cwd)} />
+      <XTerm key={run} path={key} start={() => ipc.termStart(tab.id, tab.cwd)} cwd={tab.cwd} />
     </div>
   );
 }

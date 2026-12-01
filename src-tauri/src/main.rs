@@ -32,6 +32,7 @@ mod relations;
 mod runtime;
 mod stream;
 mod term;
+mod termio;
 mod transcript;
 mod tui_wait;
 mod usage;
@@ -1876,6 +1877,18 @@ fn pty_write(state: State<AppState>, worktree_path: String, data: String) -> Res
     state.get(&worktree_path).map_or(Ok(()), |a| a.write(data.as_bytes()))
 }
 
+/// A pasted or dropped image saved to a temp file; its path is typed into the terminal (`termio::save_image`).
+#[tauri::command]
+fn save_paste_image(data_b64: String, ext: String) -> Result<String, String> {
+    termio::save_image(&data_b64, &ext)
+}
+
+/// A link clicked in a terminal, opened in the default browser (http/https only).
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    termio::open_link(&url)
+}
+
 #[tauri::command]
 fn pty_resize(state: State<AppState>, worktree_path: String, cols: u16, rows: u16) -> Result<(), String> {
     state.get(&worktree_path).map_or(Ok(()), |a| a.resize(cols, rows))
@@ -2588,6 +2601,8 @@ fn main() {
             pty_snapshot,
             pty_write,
             pty_resize,
+            save_paste_image,
+            open_link,
             get_transcript,
             check_discard,
             discard_worktree,

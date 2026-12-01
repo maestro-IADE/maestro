@@ -2,12 +2,28 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { b64ToBytes, ipc } from "../ipc";
 import { useStore, useWorktree } from "../store";
+import { FULL_MIME } from "../RightPanel";
+import { ChevronDown, ChevronUp, X } from "../icons";
+import { dropPath, IMAGE_EXT, keyAction, typedPath } from "./termKeys";
 import type { AgentRuntimePayload, PtyDataPayload, PtySnapshot } from "../types";
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const isMac = /Mac/i.test(navigator.platform);
+
+/** A file's bytes as base64 (no data-URL head). */
+const fileB64 = (f: File) =>
+  new Promise<string>((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(f);
+  });
 
 /**
  * A backend PTY in xterm: the agent's real terminal (CLI view), or a settings setup terminal.
@@ -15,9 +31,16 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
  * `takeOver` (an agent with a chat runtime): while the chat runtime holds the conversation there is no terminal, and
  * a muted bar offers to move it here; while the backend waits for the chat's turn to end before moving it
  * ("agent://switch", the store's `switchPending`), the bar says so. A slow terminal start alone shows nothing.
+ * Input as in Orca's terminal (`termKeys.ts`): Shift+Enter a new line, Ctrl+C copies a selection, Ctrl+V pastes, a
+ * pasted or dropped image goes in as a saved file's path, a file from the tree as its path (relative under `cwd`),
+ * Ctrl+F finds, Ctrl+click opens a link. `agent`: an agent's own terminal (Ctrl+Enter is the CSI-u chord).
  */
-export function XTerm({ root = "", path, start, takeOver }: { root?: string; path: string; start?: () => Promise<unknown>; takeOver?: () => void }) {
+export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: { root?: string; path: string; start?: () => Promise<unknown>; takeOver?: () => void; agent?: boolean; cwd?: string }) {
   const host = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+  const findBox = useRef<HTMLInputElement>(null);
+  const [find, setFind] = useState<string | null>(null); // the find bar: open with its text, or closed
   const setError = useStore((s) => s.setError);
   // the chat runtime owns the conversation (`pty_snapshot.terminal` false, or "agent://runtime" said so)
   const [chatOwns, setChatOwns] = useState(false);
@@ -30,11 +53,20 @@ export function XTerm({ root = "", path, start, takeOver }: { root?: string; pat
       fontSize: 13,
       theme: { background: css("--mae-bg"), foreground: css("--mae-text"), cursor: css("--mae-text") },
       scrollback: 5000,
+      allowProposedApi: true, // Unicode 11 widths (emoji, CJK) are a proposed API
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
+    // Ctrl+click (Cmd on macOS) opens a link in the browser, as Windows Terminal and VS Code do
+    term.loadAddon(new WebLinksAddon((e, uri) => void ((isMac ? e.metaKey : e.ctrlKey) && ipc.openLink(uri).catch(setError))));
     term.open(host.current!);
     fit.fit();
+    termRef.current = term;
+    searchRef.current = search;
 
     // Snapshot first, then live batches; seq drops batches the snapshot already holds. A newer epoch is a new
     // process under this key (a restart): the terminal starts over from its snapshot.
@@ -94,6 +126,66 @@ export function XTerm({ root = "", path, start, takeOver }: { root?: string; pat
       if (/^\x1b\[\d+;\d+R$/.test(d)) return;
       ipc.ptyWrite(path, d).catch(() => {});
     });
+    term.attachCustomKeyEventHandler((e) => {
+      const act = keyAction(e, { agent, selected: term.hasSelection(), mac: isMac });
+      if (!act) return true;
+      if (act === "browser") return false; // not ^V: the browser pastes into xterm's field, and xterm brackets it
+      if (e.type === "keydown") {
+        e.preventDefault();
+        if ("send" in act) ipc.ptyWrite(path, act.send).catch(() => {});
+        else if ("copy" in act) {
+          void navigator.clipboard.writeText(term.getSelection()).catch(setError);
+          term.clearSelection();
+        } else if (findBox.current) findBox.current.select(); // already open: back to it
+        else setFind(term.getSelection().split("\n")[0] ?? "");
+      }
+      return false;
+    });
+    // a pasted image (a screenshot: no text beside it) is saved and its path typed, as Orca does; text is xterm's
+    const typeImages = async (images: File[]) => {
+      try {
+        const paths: string[] = [];
+        for (const f of images) paths.push(await ipc.savePasteImage(await fileB64(f), IMAGE_EXT[f.type]));
+        if (!disposed) term.paste(paths.map(typedPath).join(" "));
+      } catch (err) {
+        setError(err);
+      }
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const dt = e.clipboardData;
+      if (!dt || dt.getData("text/plain")) return;
+      const images = [...dt.files].filter((f) => IMAGE_EXT[f.type]);
+      if (!images.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void typeImages(images);
+    };
+    // a file dragged from the file tree goes in as its path; an image from the OS as a saved copy's path (the
+    // WebView never learns where an OS file lives)
+    const onDragOver = (e: DragEvent) => {
+      const t = e.dataTransfer?.types ?? [];
+      if (!t.includes(FULL_MIME) && !t.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (e: DragEvent) => {
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      const full = dt.getData(FULL_MIME);
+      if (!full && !dt.files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      term.focus();
+      if (full) return void term.paste(typedPath(dropPath(full, cwd)) + " ");
+      const files = [...dt.files];
+      const images = files.filter((f) => IMAGE_EXT[f.type]);
+      if (images.length < files.length) setError("밖에서 끌어온 파일은 이미지만 넣을 수 있어요");
+      if (images.length) void typeImages(images);
+    };
+    const el = host.current!;
+    el.addEventListener("paste", onPaste, true);
+    el.addEventListener("dragover", onDragOver);
+    el.addEventListener("drop", onDrop, true);
 
     // Only real size changes reach here: canvas zoom is a CSS transform and doesn't resize the box.
     let timer: number | undefined;
@@ -110,12 +202,34 @@ export function XTerm({ root = "", path, start, takeOver }: { root?: string; pat
       disposed = true;
       clearTimeout(timer);
       ro.disconnect();
+      el.removeEventListener("paste", onPaste, true);
+      el.removeEventListener("dragover", onDragOver);
+      el.removeEventListener("drop", onDrop, true);
       input.dispose();
+      termRef.current = null;
+      searchRef.current = null;
       unlisten.then((f) => f());
       unRuntime?.then((f) => f());
       term.dispose();
     };
   }, [root, path]);
+
+  // the find bar takes focus when it opens; Enter / Shift+Enter go to the next / previous match, Esc closes it
+  const findOpen = find !== null;
+  useEffect(() => {
+    if (findOpen) findBox.current?.select();
+  }, [findOpen]);
+  const go = (back = false) => {
+    if (!find) return;
+    if (back) searchRef.current?.findPrevious(find);
+    else searchRef.current?.findNext(find);
+  };
+  const closeFind = () => {
+    setFind(null);
+    searchRef.current?.clearDecorations();
+    termRef.current?.clearSelection();
+    termRef.current?.focus();
+  };
 
   const bar = takeOver && (waiting || chatOwns);
   return (
@@ -135,7 +249,37 @@ export function XTerm({ root = "", path, start, takeOver }: { root?: string; pat
           )}
         </div>
       )}
-      <div ref={host} className="xterm-host nodrag nowheel nopan" />
+      <div className="xterm-wrap">
+        <div ref={host} className="xterm-host nodrag nowheel nopan" />
+        {findOpen && (
+          <div className="xterm-find nodrag nopan">
+            <input
+              ref={findBox}
+              value={find}
+              placeholder="찾기"
+              onChange={(e) => {
+                setFind(e.target.value);
+                if (e.target.value) searchRef.current?.findNext(e.target.value, { incremental: true });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") go(e.shiftKey);
+                else if (e.key === "Escape") closeFind();
+                else return;
+                e.preventDefault();
+              }}
+            />
+            <button className="icon" title="이전" onClick={() => go(true)}>
+              <ChevronUp size={14} />
+            </button>
+            <button className="icon" title="다음" onClick={() => go()}>
+              <ChevronDown size={14} />
+            </button>
+            <button className="icon" title="닫기" onClick={closeFind}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

@@ -4,7 +4,7 @@ area: ui
 status: in-progress
 files: [src/TermView.tsx, src/store.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
 related: [features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/agents/cli-view.md, features/ui/menus-and-dialogs.md]
-updated: 2026-11-25
+updated: 2026-12-01
 ---
 
 # 터미널 탭
@@ -27,7 +27,7 @@ updated: 2026-11-25
   - 탭을 닫거나, 그 탭이 있던 새 창을 ×로 닫거나, 프로젝트를 목록에서 빼면 셸도 끝나요. 프로젝트 탭을 닫아 탭이 기억된 동안에는 셸이 계속 돌아요. 같은 프로젝트를 두 묶음에서 열었다가 둘 다 닫아도, 기억된 탭은 합쳐져서 어느 셸도 끝나지 않아요.
   - 에이전트를 폐기해서 그 폴더가 지워질 때는 그 폴더(와 그 아래)에서 연 터미널도 끝나고 탭이 닫혀요(Windows는 열린 셸이 폴더를 잡고 있어 지울 수 없어서예요). 폴더가 남는 경우(Lead 없애기: 프로젝트 폴더, 앱 밖에서 만든 워크트리)는 터미널도 그대로예요.
 - **앱을 다시 켜면** 터미널 탭도 돌아오고, 그 탭이 처음 그려질 때 같은 폴더에서 셸을 새로 띄워요. 전에 보이던 출력은 없어요.
-- 복사·붙여넣기는 터미널 위 우클릭의 시스템 메뉴로 해요.
+- 복사·붙여넣기는 Ctrl+C(골라 둔 글이 있을 때)와 Ctrl+V예요. 우클릭의 시스템 메뉴도 그대로예요. Shift+Enter 줄바꿈, 이미지 붙여넣기, 파일 끌어놓기, Ctrl+F 찾기, Ctrl+클릭 링크는 에이전트 터미널과 같아요. → [CLI 뷰](../agents/cli-view.md)
 
 ## 구현
 
@@ -61,6 +61,8 @@ updated: 2026-11-25
 - 프로젝트 하위 폴더에서 바로 여는 메뉴는 없어요(파일 트리에서 열기 등). 셸에서 `cd`로 옮겨요.
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 먼저 맞출 것으로 "터미널 입력부터"): 터미널 탭도 에이전트 터미널과 같은 키와 붙여넣기를 써요(`XTerm` 하나). Ctrl+Enter만 에이전트 터미널에서 CSI-u예요. 셸에서는 그 형식을 모를 수 있어서예요.
 
 - 2026-11-25 (같은 날, 검토 반영): 같은 터미널의 동시 시작이 셸 둘을 띄우고 밀려난 셸의 종료가 살아 있는 탭을 닫던 것(시작 잠금), Lead를 없애면 프로젝트 터미널이 같이 끝나던 것(폴더가 지워질 때만), 같은 프로젝트를 두 묶음에서 닫으면 먼저 기억한 터미널이 끝나던 것(기억 합치기), 터미널을 보던 채 분할하면 이름·폴더 없는 탭이 생기던 것(탭 줄이 실제 탭을 써요), 다른 프로젝트로 바꿔도 터미널 표시가 남던 것, 에이전트가 띄운 개발 빌드의 셸이 그 에이전트 토큰을 물려받던 것을 고쳤어요.
 

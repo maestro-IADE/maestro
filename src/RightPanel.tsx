@@ -13,6 +13,8 @@ import { changeCode, parseRightTab, RIGHT_TAB_KEY, splitPath, type RightTab } fr
 import type { AgentStatus, GitState, MergeMode } from "./types";
 
 export const DRAG_MIME = "application/x-maestro-path";
+/** dataTransfer type of a dragged file's full path (a terminal types it: XTerm.tsx) */
+export const FULL_MIME = "application/x-maestro-full-path";
 
 type FileChange = { code: string; path: string };
 
@@ -342,6 +344,7 @@ function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string
           // (the canvas lights up for what it can take as a block: a Markdown file, or an image or page to show)
           document.documentElement.dataset.dragging = /\.md$/i.test(rel) || viewKind(rel) ? "file md" : "file";
           e.dataTransfer.setData(DRAG_MIME, rel);
+          e.dataTransfer.setData(FULL_MIME, `${base.replace(/\\/g, "/").replace(/\/+$/, "")}/${rel}`);
           // a Markdown file can also become a canvas block (title is read on drop)
           if (/\.md$/i.test(rel)) e.dataTransfer.setData(MD_MIME, JSON.stringify({ path: `${base.replace(/\\/g, "/")}/${rel}`, title: "" }));
           // an image or an HTML file can be shown on the canvas as a view block (view-block.md)

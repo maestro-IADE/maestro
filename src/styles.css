@@ -1028,6 +1028,12 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* CLI view: the agent's real terminal */
 .xterm-host .xterm-viewport { background: transparent !important; } /* xterm paints it inline; let the host's background show */
 .xterm-host { flex: 1; min-height: 0; padding: 6px 4px 4px 8px; background: var(--mae-bg); cursor: text; }
+.xterm-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Ctrl+F in a terminal (XTerm.tsx): a small bar over its top right corner */
+.xterm-find { position: absolute; top: 8px; right: 16px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-panel); box-shadow: var(--mae-shadow); cursor: auto; animation: pop-in var(--mae-dur) var(--mae-ease); }
+.xterm-find input { width: 180px; height: 24px; padding: 0 8px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-item); background: var(--mae-bg); outline: none; }
+.xterm-find input:focus { border-color: var(--mae-focus); }
+.xterm-find button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
 /* the chat runtime holds the conversation (or the terminal waits for its turn to end) */
 /* a terminal tab (TermView.tsx): over the stage like a file, every one mounted, the hidden ones not drawn */
 .term-view { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--mae-bg); }

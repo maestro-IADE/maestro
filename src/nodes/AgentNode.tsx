@@ -480,9 +480,9 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
               {sw.acp ? (
                 // starts on the terminal when nothing runs; while the chat runtime holds the conversation (here or in
                 // another place showing the chat) a bar offers to take it over: never on mount
-                <XTerm root={wt.root} path={wt.path} start={() => sw.start("cli")} takeOver={() => toggle("cli")} />
+                <XTerm root={wt.root} path={wt.path} start={() => sw.start("cli")} takeOver={() => toggle("cli")} agent cwd={wt.path} />
               ) : (
-                <XTerm root={wt.root} path={wt.path} />
+                <XTerm root={wt.root} path={wt.path} agent cwd={wt.path} />
               )}
             </>
           ) : (
