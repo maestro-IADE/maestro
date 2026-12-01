@@ -2,8 +2,8 @@
 title: 터미널 탭 (프로젝트·에이전트 폴더에서 셸 열기)
 area: ui
 status: in-progress
-files: [src/TermView.tsx, src/store.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
-related: [features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/agents/cli-view.md, features/ui/menus-and-dialogs.md]
+files: [src/TermView.tsx, src/setupTabs.ts, src/store.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
+related: [features/worktrees/worktree-setup.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/agents/cli-view.md, features/ui/menus-and-dialogs.md]
 updated: 2026-12-01
 ---
 
@@ -27,6 +27,11 @@ updated: 2026-12-01
   - 탭을 닫거나, 그 탭이 있던 새 창을 ×로 닫거나, 프로젝트를 목록에서 빼면 셸도 끝나요. 프로젝트 탭을 닫아 탭이 기억된 동안에는 셸이 계속 돌아요. 같은 프로젝트를 두 묶음에서 열었다가 둘 다 닫아도, 기억된 탭은 합쳐져서 어느 셸도 끝나지 않아요.
   - 에이전트를 폐기해서 그 폴더가 지워질 때는 그 폴더(와 그 아래)에서 연 터미널도 끝나고 탭이 닫혀요(Windows는 열린 셸이 폴더를 잡고 있어 지울 수 없어서예요). 폴더가 남는 경우(Lead 없애기: 프로젝트 폴더, 앱 밖에서 만든 워크트리)는 터미널도 그대로예요.
 - **앱을 다시 켜면** 터미널 탭도 돌아오고, 그 탭이 처음 그려질 때 같은 폴더에서 셸을 새로 띄워요. 전에 보이던 출력은 없어요.
+- **준비 탭**: 새 워크트리의 준비 명령(설정의 준비 명령이나 저장소 `orca.yaml`의 `scripts.setup`)은 "준비 · <에이전트 이름>" 터미널 탭에서 돌아요. → [워크트리 준비](../worktrees/worktree-setup.md)
+  - Maestro가 워크트리를 만들 때 스스로 붙여요. 보던 화면을 바꾸지 않고 키보드도 가져가지 않아요. 그 프로젝트가 화면에 없으면 프로젝트가 기억한 탭에 들어가요.
+  - 셸이 아니라 준비 명령이 돌아요. 끝나도 탭은 남고, 위에 "준비가 끝났어요" 또는 "준비가 실패했어요 · 종료 코드 N"과 [닫기]가 보여요. [다시 시작]은 없어요.
+  - 돌고 있을 때 닫으면 준비 명령이 멈춰요. 앱을 다시 켜면 준비 탭은 닫혀요.
+- 화면에 보이지 않는 터미널(다른 탭 뒤, 뒤에서 붙는 준비 탭)은 시작할 때 키보드 포커스를 가져가지 않아요.
 - 복사·붙여넣기는 Ctrl+C(골라 둔 글이 있을 때)와 Ctrl+V예요. 우클릭의 시스템 메뉴도 그대로예요. Shift+Enter 줄바꿈, 이미지 붙여넣기, 파일 끌어놓기, Ctrl+F 찾기, Ctrl+클릭 링크는 에이전트 터미널과 같아요. → [CLI 뷰](../agents/cli-view.md)
 
 ## 구현
@@ -47,7 +52,9 @@ updated: 2026-12-01
   - `remove`(에이전트 폐기)는 지워진 폴더와 그 아래의 터미널 탭을 빼요(프로젝트 폴더면 그대로). `withoutGoneAgents`(다시 켤 때)는 사라진 에이전트 폴더의 터미널 탭을 빼요.
   - 프로젝트의 탭 기억(`routeTo`, `closeProject`)은 이미 기억한 탭에 더해요(`parkInto`). 덮어쓰면 그 안의 터미널이 워크스페이스에서 사라져 셸이 끝났어요.
   - `XTerm`은 효과가 정리된 뒤에는 시작을 부르지 않아요(개발 빌드의 두 번 도는 효과가 셸을 둘 띄우던 것).
-- `TermView.tsx`: `.term-view`(파일 보기처럼 화면 위, 숨김은 그리지 않음) 안에 `XTerm path="term:<id>" start={termStart}`. `pty://exit`로 끝을 알아요.
+- `TermView.tsx`: `.term-view`(파일 보기처럼 화면 위, 숨김은 그리지 않음) 안에 `XTerm path="term:<id>" start={termStart}`. `pty://exit`로 끝을 알아요. 준비 탭(`TermTab.setup`)은 `start`가 `prepTerm(id)`이고(이미 끝났으면 끝난 모양, 없으면 탭을 닫고 시작하지 않음), 종료 코드 0에도 닫지 않아요.
+- `setupTabs.ts` `useSetupTabs`(App, 메인 창): `prep://setup`을 받아 `store.addSetupTab`. 준비 터미널 자체는 main.rs `start_setup`이 `term:<id>` 키로 띄워 `AppState.terms`에 넣어서, 닫기·폐기·앱 종료가 셸과 같아요.
+- `XTerm.tsx`: 시작한 뒤 `host.offsetParent`가 있을 때만(화면에 보일 때만) `term.focus()`.
 - 탭 줄(`StageTabs.tsx`)과 묶음(`Workspace.tsx` `GroupView`)이 터미널 탭을 그려요.
 - 시험: `term::tests`(키, id, 폴더 아래 찾기).
 
@@ -61,6 +68,8 @@ updated: 2026-12-01
 - 프로젝트 하위 폴더에서 바로 여는 메뉴는 없어요(파일 트리에서 열기 등). 셸에서 `cd`로 옮겨요.
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: "셋업 맞추기"): 새 워크트리의 준비 명령을 Orca의 Setup 터미널처럼 보이는 탭에서 돌려요. 새 화면을 만들지 않고 터미널 탭에 `setup` 표시만 더했어요. 뒤에서 붙는 탭이 입력을 뺏지 않게, 화면에 없는 터미널은 포커스를 가져가지 않게 바꿨어요(일반 터미널 탭과 에이전트 터미널도 같아요).
 
 - 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 먼저 맞출 것으로 "터미널 입력부터"): 터미널 탭도 에이전트 터미널과 같은 키와 붙여넣기를 써요(`XTerm` 하나). Ctrl+Enter만 에이전트 터미널에서 CSI-u예요. 셸에서는 그 형식을 모를 수 있어서예요.
 

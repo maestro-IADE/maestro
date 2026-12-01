@@ -435,7 +435,7 @@ fn plain(bytes: &[u8]) -> String {
 
 /// `plain`, with a line break wherever the cursor jumps to a position (`ESC[r;cH`, `ESC[r;cf`): ConPTY draws each row
 /// by position rather than with line breaks, so this keeps rows apart (`pointer_rows`, the screen-reader prompt row).
-fn plain_rows(bytes: &[u8]) -> String {
+pub(crate) fn plain_rows(bytes: &[u8]) -> String {
     plain_text(bytes, true)
 }
 
@@ -686,6 +686,8 @@ pub struct PtyRuntime {
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     scrollback: Arc<Mutex<Scrollback>>,
     exited: Arc<AtomicBool>,
+    /// how the process ended (`Runtime::exit_code`), once it has
+    code: Arc<Mutex<Option<u32>>>,
     /// this PTY's epoch under its key (`stream::bump_pty`)
     epoch: u64,
     /// the catalog's startup texts that mean "log in first"; none for setup terminals
@@ -750,6 +752,7 @@ impl PtyRuntime {
         let scrollback = Arc::new(Mutex::new(Scrollback { resumed, needs_prompt, ..Default::default() }));
         let child = Arc::new(Mutex::new(child));
         let exited = Arc::new(AtomicBool::new(false));
+        let code = Arc::new(Mutex::new(None));
         let path = key.to_string();
         // a terminal already showing this key (the previous process) starts over
         let epoch = stream::bump_pty(key);
@@ -817,13 +820,15 @@ impl PtyRuntime {
         }
 
         // ConPTY may keep the read pipe open after the child exits, so poll the child instead of waiting for EOF.
-        let (ch, ex, l, a, p) = (child.clone(), exited.clone(), live.clone(), app.clone(), path.clone());
+        let (ch, ex, l, a, p, cd) = (child.clone(), exited.clone(), live.clone(), app.clone(), path.clone(), code.clone());
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(500));
             let status = ch.lock().unwrap().try_wait();
             match status {
                 Ok(None) => continue,
                 Ok(Some(st)) => {
+                    // before `exited`, so whoever sees it gone reads the code
+                    *cd.lock().unwrap() = Some(st.exit_code());
                     ex.store(true, Ordering::SeqCst);
                     // before `on_exit` (its "agent://state" TERMINATED), so a listener has the code when it hears the end
                     let _ = a.emit("pty://exit", PtyExit { worktree_path: p, code: st.exit_code() });
@@ -837,7 +842,7 @@ impl PtyRuntime {
             }
         });
 
-        Ok(PtyRuntime { writer, master: Mutex::new(pair.master), child, scrollback, exited, epoch, login_hints, live, started })
+        Ok(PtyRuntime { writer, master: Mutex::new(pair.master), child, scrollback, exited, code, epoch, login_hints, live, started })
     }
 }
 
@@ -957,6 +962,10 @@ impl Runtime for PtyRuntime {
 
     fn alive(&self) -> bool {
         !self.exited.load(Ordering::SeqCst)
+    }
+
+    fn exit_code(&self) -> Option<u32> {
+        *self.code.lock().unwrap()
     }
 
     /// Time since the TUI last drew anything (zero while waiting for a redraw).

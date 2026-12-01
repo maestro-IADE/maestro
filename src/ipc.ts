@@ -146,6 +146,8 @@ export const ipc = {
   termStart: (id: string, cwd: string) => invoke<string>("term_start", { id, cwd }),
   /** a terminal tab is gone: its shell stops */
   termStop: (id: string) => invoke<void>("term_stop", { id }),
+  /** a '준비' tab's terminal (prep.rs): its key, and how it ended once it has */
+  prepTerm: (id: string) => invoke<{ key: string; ended: boolean; code: number | null }>("prep_term", { id }),
   setupStop: (id: string) => invoke<void>("setup_stop", { id }),
   listApprovals: () => invoke<Approval[]>("list_approvals"),
   listTuiWaits: () => invoke<TuiWait[]>("list_tui_waits"),

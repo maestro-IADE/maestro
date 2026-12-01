@@ -57,7 +57,7 @@ updated: 2026-11-24
 - 명령(`main.rs`):
   - `owns_folder(app, root, path)`: Lead(`is_root`)가 아니고 `worktree::is_managed`(경로가 `<project_dir>/worktrees` 아래)일 때만 참이에요. 이때만 폴더와 브랜치를 건드려요.
   - `check_discard(projectRoot, worktreePath, branch)`: `owns_folder`가 아니면 빈 `DiscardCheck`. 아니면 meta의 `keep_branch`와 `base_branch(app, root)`(Lead의 기준 브랜치, 없으면 저장소 기본 브랜치)로 `worktree::check_discard`. 에이전트는 끄지 않아요.
-  - `discard_worktree(projectRoot, worktreePath, branch, choice)`: 에이전트를 끄고, 아직 도는 준비 명령도 프로세스 트리째 멈춰요(`prep::forget`, 끝 메모는 보내지 않음 → [워크트리 준비](worktree-setup.md)). 둘 중 하나라도 멈췄으면 300ms 기다려 파일 잠금이 풀리게 해요. `owns_folder`면 `worktree::discard(..., choice)`와 준비 명령 로그(`setup-logs/<워크트리 폴더>.log`) 삭제, 그다음 `forget_agent`. 돌려주는 값은 작업이 간 곳(남긴 브랜치 이름이나 백업 ref), 없으면 `null`이에요. `worktree::discard`가 실패하면 meta는 지우지 않아요.
+  - `discard_worktree(projectRoot, worktreePath, branch, choice)`: 에이전트를 끄고, 아직 도는 준비 명령(준비 터미널)도 프로세스 트리째 멈춰요(`prep::forget`과 `stop_terms_under`, 끝 메모는 보내지 않음, 준비 탭도 닫힘 → [워크트리 준비](worktree-setup.md)). 둘 중 하나라도 멈췄으면 300ms 기다려 파일 잠금이 풀리게 해요. `owns_folder`면 `worktree::discard(..., choice)`와 준비 명령 로그(`setup-logs/<워크트리 폴더>.log`) 삭제, 그다음 `forget_agent`. 돌려주는 값은 작업이 간 곳(남긴 브랜치 이름이나 백업 ref), 없으면 `null`이에요. `worktree::discard`가 실패하면 meta는 지우지 않아요.
 - 점검(`worktree::check_discard(root, path, branch, base, keep_branch)`):
   - `changes`: `status(path)` = `git status --porcelain=v1 -z -uall`(미추적 포함). 경로는 따옴표·이스케이프 없는 실제 이름이에요(한글 이름 그대로).
   - 기준: `base^{commit}`이 풀리지 않으면(지워진 브랜치 등) 프로젝트 폴더의 현재 브랜치와 HEAD로 비교해요. 비교는 커밋 해시(`base_commit`, 직렬화 안 함)로 해서 워크트리 안의 `HEAD`와 헷갈리지 않아요.

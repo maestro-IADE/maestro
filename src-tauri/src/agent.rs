@@ -1272,6 +1272,11 @@ impl Agent {
         *self.state.lock().unwrap() != AgentState::Terminated
     }
 
+    /// How its process ended (`Runtime::exit_code`); None while it runs.
+    pub fn exit_code(&self) -> Option<u32> {
+        self.rt().exit_code()
+    }
+
     /// The runtime, kept beyond a borrow of this agent (`runtime::history`, `runtime::snapshot`).
     pub fn shared_runtime(&self) -> Arc<dyn Runtime> {
         self.rt()

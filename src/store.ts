@@ -60,9 +60,10 @@ export const SYSTEM_ROOT = "maestro:system";
 /**
  * A tab: an agent (its worktree), a file, or a terminal. An agent's tab with `zone` is one of its canvas's areas opened
  * as a tab of its own (zones.md "새 탭에서 열기"): the canvas, gone into that area; `zoneName` is what the tab says. A
- * terminal (docs/features/ui/terminal-tab.md) is the user's shell in folder `cwd`, `id` its process key (`term:<id>`).
+ * terminal (docs/features/ui/terminal-tab.md) is the user's shell in folder `cwd`, `id` its process key (`term:<id>`);
+ * with `setup`, a new worktree's 준비 터미널 instead (its setup running, prep.rs), named '준비'.
  */
-export type TermTab = { kind: "term"; id: string; cwd: string; name: string };
+export type TermTab = { kind: "term"; id: string; cwd: string; name: string; setup?: boolean };
 export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean; against?: string } | TermTab) & { preview?: boolean };
 /** `against`: the commit a diff compares with (the whole branch, from where it left the base); none: HEAD. */
 type Editor = { base: string; rel: string; diff: boolean; against?: string };
@@ -213,6 +214,11 @@ type Store = {
   openTerminal: (cwd: string) => void;
   /** a terminal's tab, opened or shown again (in the group of its project) */
   openTerminalTab: (tab: TermTab, pin?: boolean) => void;
+  /**
+   * a new worktree's '준비' tab (its setup terminal, "prep://setup"), added to the tabs of project `root` without
+   * showing it: in a group showing the project, else among its remembered tabs. Main window only.
+   */
+  addSetupTab: (root: string, tab: TermTab) => void;
   /** `from` in folder `base` was renamed to `to` (the file tree): its tabs, and those of files under it, follow */
   renameFiles: (base: string, from: string, to: string) => void;
   /** `rel` in folder `base` went to the trash (the file tree): its tabs, and those under it, close everywhere */
@@ -999,6 +1005,15 @@ export const useStore = create<Store>((set, get) => ({
   openTerminalTab: (tab, pin = true) => {
     const root = rootOf(get(), tab.cwd);
     apply((ws) => onFocused(routeTo(ws, root), (g) => showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab)));
+  },
+  addSetupTab: (root, tab) => {
+    if (IS_WINDOW) return;
+    apply((ws) => {
+      const g = Object.values(ws.groups).find((g) => g.root === root);
+      if (g) return putGroup(ws, { ...g, tabs: withTab(g.tabs, tab, true) });
+      const p = ws.parked[root] ?? { tabs: [], path: null, editor: null, term: null };
+      return { ...ws, parked: { ...ws.parked, [root]: { ...p, tabs: withTab(p.tabs, tab, true) } } };
+    });
   },
   openEditor: (editor, pin = false) => {
     const root = editor ? rootOf(get(), editor.base) : null;

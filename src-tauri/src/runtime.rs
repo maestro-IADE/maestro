@@ -110,6 +110,10 @@ pub trait Runtime: Send + Sync {
         self.kill()
     }
     fn alive(&self) -> bool;
+    /// How its process ended, once it has: the PTY's exit code (prep.rs reads the 준비 터미널's). None otherwise.
+    fn exit_code(&self) -> Option<u32> {
+        None
+    }
     /// Its process is still there, whatever the runtime's own state says (ACP: a closed session's node may not have
     /// exited yet). The switch's single-writer check reads this, not `alive`.
     fn process_alive(&self) -> bool {

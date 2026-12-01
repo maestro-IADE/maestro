@@ -1342,8 +1342,8 @@ async fn create_agent(app: AppHandle, state: State<'_, AppState>, req: CreateAge
 /// Shared by the new-worktree dialog and `maestro worktree create`. The agent, its mode and its model are checked
 /// before the worktree is made: a mode the agent doesn't take would otherwise run as another (agy runs any mode it
 /// doesn't know as accept-edits). It starts on the runtime of the app's 에이전트 보기 (`start_want`), like `ensure`.
-/// The project's 워크트리 준비 comes first (prep.rs): local files copied in, then its setup command in the background
-/// once the agent is up; neither fails the creation.
+/// The project's 워크트리 준비 comes first (prep.rs): local files copied in, then its setup in a '준비' terminal tab
+/// once the agent is up (`start_setup`); neither fails the creation.
 pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgentReq) -> Result<WorktreeInfo, String> {
     check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
     let suggest = agent::suggest_level(&req.suggest)?;
@@ -1357,8 +1357,8 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     // ignores there are copied, so the worktree stays clean and the clean discard below still works
     let prep_settings = project::prep(&home(&app)?, &req.project_root);
     let copied = prep::copy_local(&req.project_root, &path, &prep_settings.copy_files);
-    let setup = Some(prep_settings.setup_command).filter(|c| !c.is_empty()).map(|c| (c, prep::log_path(&pdir, &path)));
-    let prep_id = prep::begin(&path, copied, setup.as_ref().map(|(c, l)| (c.clone(), l.to_string_lossy().replace('\\', "/"))));
+    let (setup, skipped) = prep::choose_setup(&prep_settings.setup_command, &path, project::trusted_in(&pdir));
+    let prep_id = prep::begin(&path, copied, setup.as_ref().map(|s| s.label.clone()), skipped);
     let f = Files::new(&pdir, &path);
     let some = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let meta = AgentMeta {
@@ -1383,8 +1383,8 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     match started {
         Ok(a) => {
             state.agents.lock().unwrap().insert(path.to_lowercase(), a);
-            if let Some((command, log)) = setup {
-                prep::start_setup(app.clone(), req.project_root.clone(), path.clone(), command, log, prep_id);
+            if let Some(s) = setup {
+                start_setup(&app, state, &req.project_root, &path, &pdir, s, prep_id);
             }
             Ok(info(state, &f, path, branch))
         }
@@ -1726,6 +1726,61 @@ async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd:
     state.agents.lock().unwrap().insert(key.clone(), Arc::new(a));
     state.terms.lock().unwrap().insert(key.clone(), cwd);
     Ok(key)
+}
+
+/// Event "prep://setup" (main window): a new worktree's setup started in terminal `id`; the window adds its '준비' tab.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SetupTab {
+    project_root: String,
+    worktree_path: String,
+    id: String,
+}
+
+/// A new worktree's setup (prep.rs `choose_setup`) in a terminal the user sees, the '준비' tab: a PTY under
+/// `term:<id>` like a terminal tab's shell (so the tab's XTerm, `term_stop` and a discard's `stop_terms_under` work on
+/// it), running the runner file written next to its log. prep.rs watches it to its end and tells the agent.
+fn start_setup(app: &AppHandle, state: &AppState, root: &str, worktree: &str, pdir: &Path, setup: prep::Setup, prep_id: u64) {
+    let log = prep::log_path(pdir, worktree);
+    let runner = prep::runner_path(&log);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let id = format!("setup-{prep_id}-{stamp:x}");
+    let key = term::key(&id);
+    let started = log
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::write(&runner, prep::runner_bytes(&prep::runner_text(&setup.script, cfg!(windows)))))
+        .map_err(|e| format!("준비 파일을 쓰지 못했어요: {e}"))
+        .and_then(|_| Agent::run(app.clone(), &key, &prep::runner_argv(&runner), Path::new(worktree), &prep::runner_env(root, worktree)));
+    match started {
+        Ok(a) => {
+            let a = Arc::new(a);
+            state.agents.lock().unwrap().insert(key.clone(), a.clone());
+            state.terms.lock().unwrap().insert(key, worktree.to_string());
+            let _ = app.emit_to("main", "prep://setup", SetupTab { project_root: root.into(), worktree_path: worktree.into(), id });
+            prep::watch_setup(app.clone(), root.into(), worktree.into(), a, log, prep_id);
+        }
+        Err(e) => prep::start_failed(app, root, worktree, prep_id, &e),
+    }
+}
+
+/// What a '준비' tab shows (`prep_term`): its terminal's key, whether it ended, and how.
+#[derive(Serialize)]
+struct PrepTerm {
+    key: String,
+    ended: bool,
+    code: Option<u32>,
+}
+
+/// The terminal of a '준비' tab (`start_setup`). Err when it's gone: the app restarted (it isn't kept), or it was
+/// stopped.
+#[tauri::command]
+fn prep_term(state: State<AppState>, id: String) -> Result<PrepTerm, String> {
+    term::check_id(&id)?;
+    let key = term::key(&id);
+    let a = state.get(&key).ok_or("준비 터미널이 없어요")?;
+    let ended = !a.alive();
+    Ok(PrepTerm { key, ended, code: if ended { a.exit_code() } else { None } })
 }
 
 /// A terminal tab is gone (closed, its window closed, its agent discarded): its shell stops. Off the main thread,
@@ -2662,6 +2717,7 @@ fn main() {
             setup_stop,
             term_start,
             term_stop,
+            prep_term,
             agent_catalog,
             agent_models,
             launch_preview,

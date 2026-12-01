@@ -107,7 +107,8 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
     unlisten
       .then(() => {
         if (disposed) return;
-        return (start ? start() : ipc.ensureAgent(root, path)).then(() => resync(-1)).then(() => !disposed && term.focus());
+        // a terminal not on screen (a tab behind another, a '준비' tab joining) leaves the keyboard where it is
+        return (start ? start() : ipc.ensureAgent(root, path)).then(() => resync(-1)).then(() => !disposed && host.current?.offsetParent && term.focus());
       })
       .catch(setError);
 
