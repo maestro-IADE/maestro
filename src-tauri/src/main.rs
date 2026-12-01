@@ -2265,6 +2265,19 @@ async fn git_files(path: String, what: String, files: Vec<String>) -> Result<(),
     .map_err(|e| e.to_string())?
 }
 
+/// The 변경 panel's conflict card (worktree.rs `end_operation`): `finish` completes the git operation under way
+/// (merge, rebase …) once nothing is unmerged, else abandons it.
+#[tauri::command]
+async fn git_end_operation(app: AppHandle, project_root: String, path: String, finish: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let said = worktree::end_operation(&path, finish)?;
+        let _ = app.emit("maestro://worktrees", &project_root);
+        Ok(said)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Takes the upstream's commits into the agent's branch (the 변경 panel's 받기, worktree.rs `pull_branch`).
 #[tauri::command]
 async fn git_pull(path: String) -> Result<String, String> {
@@ -2827,6 +2840,7 @@ fn main() {
             git_push,
             git_pull,
             git_files,
+            git_end_operation,
             pr_draft,
             create_pr,
             request_merge,

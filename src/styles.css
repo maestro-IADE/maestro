@@ -816,6 +816,8 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .git-commit > :is(input, button) { height: var(--h-control-lg); }
 .git-commit > button { justify-content: center; }
 .git-acts { display: flex; flex-wrap: wrap; gap: 2px; }
+/* a merge or rebase under way: what it is, its unresolved files, and AI로 해결 / 끝내기 / 취소 */
+.git-conflict { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-item); }
 /* the PR form in the commit area's place (Orca's Create PR composer) */
 .git-pr { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .git-pr > input { height: var(--h-control-lg); }

@@ -183,6 +183,7 @@ updated: 2026-12-01
 | `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 스테이징된 것만, 없으면 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 명령은 막지 않아요(2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요) |
 | `git_push` | `gitPush` | `path`, `force` (선택) | `string` | 브랜치를 원격에 푸시(`-u`, `force`면 `--force-with-lease`), 비밀번호 창 없음 |
 | `git_files` | `gitFiles` | `path`, `what` (`"stage"` / `"unstage"` / `"discard"`), `files` | `void` | 변경 탭의 파일별 스테이징: 올리기(`add -A`), 내리기(`reset`), 버리기(추적 파일은 `restore --worktree`, 새 파일은 휴지통) → [커밋·받기·푸시·PR](../features/worktrees/commit-push.md) |
+| `git_end_operation` | `gitEndOperation` | `projectRoot`, `path`, `finish` | `string` | 변경 탭 충돌 카드: 진행 중인 git 작업을 끝내기(merge는 `commit --no-edit`, 나머지는 `--continue`, 풀지 않은 파일이 있으면 거절) 또는 취소(`--abort`) |
 | `git_pull` | `gitPull` | `path` | `string` | upstream의 커밋 받기(`git pull`, 설정이 없으면 merge). 충돌이면 merge를 남기고 오류 → [커밋·받기·푸시·PR](../features/worktrees/commit-push.md) |
 | `pr_draft` | `prDraft` | `projectRoot`, `path` | `PrDraft { title, body, draft }` | 변경 탭 PR 칸이 처음 보여 줄 제목·설명(PR 카드와 같은 초안) |
 | `create_pr` | `createPr` | `projectRoot`, `path`, `title`, `body`, `draft` | `MergeResult` | 프로젝트 병합 방식과 상관없이 워커의 PR을 바로 만듦: PR 모드 요청을 넣고 곧바로 승인. GitHub 준비가 안 됐으면 오류 |

@@ -3,13 +3,13 @@ import { ipc } from "./ipc";
 import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowDown, ArrowUp, CaretIcon, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
 import { samePath } from "./attention";
 import { isImeComposing } from "./ime";
-import { changeCode, parseRightTab, RIGHT_TAB_KEY, splitPath, splitStaged, type RightTab } from "./rightPanelModel";
+import { changeCode, conflictPrompt, finishLabel, parseRightTab, RIGHT_TAB_KEY, splitPath, splitStaged, type RightTab } from "./rightPanelModel";
 import type { AgentStatus, GitState, MergeMode } from "./types";
 
 export const DRAG_MIME = "application/x-maestro-path";
@@ -598,7 +598,7 @@ function useBranchChanges(root: string | null, path: string | null, files: FileC
  */
 function GitBar({ root, path, state, worker, onDone }: { root: string; path: string; state: GitState; worker: boolean; onDone: () => void }) {
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState<"" | "commit" | "push" | "pull" | "merge" | "pr">("");
+  const [busy, setBusy] = useState<"" | "commit" | "push" | "pull" | "merge" | "pr" | "end" | "ai">("");
   const [said, setSaid] = useState("");
   const [mode, setMode] = useState<MergeMode>("local");
   // the PR form, open with its fields
@@ -640,6 +640,21 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
     await run("push", () => ipc.gitPush(path, force));
   };
   const pull = () => run("pull", () => ipc.gitPull(path));
+  // the conflict card (Orca's): the folder's agent resolves it and finishes, or the user finishes or abandons it
+  const op = state.busy && state.busy !== "index.lock" ? state.busy : null;
+  const resolveWithAi = () =>
+    op &&
+    run("ai", async () => {
+      const files = (await ipc.gitStatus(path)).filter((f) => changeCode(f.code).kind === "conflict").map((f) => f.path);
+      await ipc.send(root, path, conflictPrompt(op, files, path));
+      useStore.getState().select(path, true);
+      return "에이전트에게 충돌 해결을 맡겼어요";
+    });
+  const endOp = async (finish: boolean) => {
+    if (!op) return;
+    if (!finish && !(await ask({ title: `git ${op}을(를) 취소할까요?`, body: "이 작업을 시작하기 전으로 돌아가요. 충돌을 푼 내용도 사라져요.", confirm: "작업 취소", danger: true }))) return;
+    await run("end", () => ipc.gitEndOperation(root, path, finish));
+  };
   const finish = () =>
     run("merge", async () => {
       await ipc.requestMerge(root, path);
@@ -672,7 +687,33 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
 
   return (
     <div className="git-bar">
-      {state.busy && <div className="muted small">git {state.busy} 진행 중</div>}
+      {state.busy && !op && <div className="muted small">git {state.busy} 진행 중</div>}
+      {op && (
+        <div className="git-conflict">
+          <div className="small">
+            <b>git {op} 진행 중</b>
+            <span className={state.conflicts > 0 ? "err" : "muted"}>{state.conflicts > 0 ? ` · 충돌 ${state.conflicts}개` : " · 풀지 않은 충돌 없음"}</span>
+          </div>
+          <div className="git-acts">
+            {op !== "bisect" && (
+              <button className="ghost" disabled={!!busy} title="이 폴더의 에이전트가 풀고 끝내요" onClick={() => void resolveWithAi()}>
+                <Bot size={14} />
+                {busy === "ai" ? "보내는 중…" : "AI로 해결"}
+              </button>
+            )}
+            {op !== "bisect" && (
+              <button className="ghost" disabled={!!busy || state.conflicts > 0} title={state.conflicts > 0 ? "충돌을 풀고 올린(스테이징한) 뒤 끝내세요" : undefined} onClick={() => void endOp(true)}>
+                <Check size={14} />
+                {busy === "end" ? "끝내는 중…" : finishLabel(op)}
+              </button>
+            )}
+            <button className="ghost" disabled={!!busy} onClick={() => void endOp(false)}>
+              <X size={14} />
+              취소
+            </button>
+          </div>
+        </div>
+      )}
       {state.dirty > 0 && (
         <div className="git-commit">
           <input

@@ -553,6 +553,8 @@ export type GitState = {
   toBase: number;
   /** a git operation under way (merge, rebase …) */
   busy: string | null;
+  /** files still unmerged (a conflict not resolved yet) while `busy` */
+  conflicts: number;
 };
 
 /** A message the user sent while the agent works, waiting in the chat runtime's queue ("agent://queue", `queued_prompts`). */
