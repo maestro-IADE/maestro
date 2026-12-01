@@ -10,20 +10,11 @@ import { b64ToBytes, ipc } from "../ipc";
 import { useStore, useWorktree } from "../store";
 import { FULL_MIME } from "../RightPanel";
 import { ChevronDown, ChevronUp, X } from "../icons";
-import { dropPath, IMAGE_EXT, keyAction, typedPath } from "./termKeys";
+import { dropPath, fileB64, IMAGE_EXT, keyAction, typedPath } from "./termKeys";
 import type { AgentRuntimePayload, PtyDataPayload, PtySnapshot } from "../types";
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isMac = /Mac/i.test(navigator.platform);
-
-/** A file's bytes as base64 (no data-URL head). */
-const fileB64 = (f: File) =>
-  new Promise<string>((ok, fail) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
-    r.onerror = () => fail(r.error);
-    r.readAsDataURL(f);
-  });
 
 /**
  * A backend PTY in xterm: the agent's real terminal (CLI view), or a settings setup terminal.

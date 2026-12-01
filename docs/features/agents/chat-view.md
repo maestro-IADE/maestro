@@ -2,7 +2,7 @@
 title: 채팅 뷰
 area: agents
 status: done
-files: [src/nodes/AgentNode.tsx, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs]
+files: [src/nodes/AgentNode.tsx, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs]
 related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md]
 updated: 2026-12-01
 ---
@@ -54,6 +54,12 @@ updated: 2026-12-01
   - 작업 중에는 멈춤(Esc)을 보낼 수 있어요.
   - 기록에 아무것도 남기지 않는 명령(`/help` 같은 TUI 대화창)을 보내면 턴이 시작되지 않아 "생각 중"으로 남아요. 이때 멈춤을 누르면 Esc로 대화창이 닫히고, 2초 뒤에도 보낸 뒤로 기록에 새 이벤트가 없으면 상태를 대기로 돌려요(`Agent::interrupt`).
 - **승인:** 권한 확인이 필요하면 입력창 위에 승인 카드가 떠요. → [승인](approvals.md)
+- **입력창 기억(Claude Code·Orca와 같아요):**
+  - ↑: 커서가 첫 줄에 있으면 보냈던 글을 최근 것부터 하나씩 불러와요. ↓는 다시 최근 쪽으로 가고, 가장 최근 것을 지나면 쓰던 글로 돌아와요. 커서가 가운데 줄이면 화살표는 그냥 줄을 옮겨요. `/` 메뉴가 떠 있으면 화살표는 메뉴를 골라요.
+  - 불러오는 글은 이 대화에 남은 내 글과 명령(앱을 다시 켜도 남아요)과, 이번에 보냈지만 아직 대화에 없는 글(줄 서 있는 글)이에요. `!` 셸 줄과 연달아 같은 글은 빼요. 불러온 글을 고치면 그게 새 초안이에요.
+  - 보내지 않은 글은 에이전트마다 남아요. 탭을 닫거나 앱을 다시 켜도 입력창에 그대로 있어요(브라우저 저장소 `maestro.draft:<경로>`).
+- **이미지 붙여넣기:** 글 없이 이미지만 있는 클립보드(스크린샷)를 붙여 넣으면 임시 폴더에 저장하고 첨부 칩으로 붙여요(`save_paste_image`). 보낼 때 다른 첨부처럼 `@경로`로 가요.
+- **생각:** 에이전트의 생각(thinking)이 흐린 한 줄 "생각"(도는 중이면 "생각 중")과 첫 줄로 보여요. 누르면 펼쳐서 전체를 봐요. 빈 생각은 그리지 않아요.
 - **터미널이 답을 기다릴 때:** 에이전트의 터미널이 자기 선택지(권한 질문 등)를 띄우고 있으면 입력창 위에 "…이(가) 터미널에서 답을 기다려요" 띠와 "터미널에서 답하기" 버튼이 떠요(누르면 터미널 보기로 바뀌어요). 입력창은 잠겨요: Enter와 보내기가 안 되고 안내가 "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요"로 바뀌어요. 쓰던 글은 남아요. 중단 버튼은 그대로예요(Esc가 "아니요"로 답해요). → [승인](approvals.md)
 - **다시 시작·대화 전환:** 에이전트가 다시 시작되거나, 트랜스크립트가 짧아지거나, 다른 대화를 읽게 되면(새 Antigravity 대화를 가져올 때. `/clear`·더 최근 agy 대화 따라가기는 R3에서 꺼져 있어요) 목록을 새로 받아 그려요. 보이는 모습은 같아요.
 **보기(채팅 / 터미널).** 보기를 정하는 값은 둘뿐이에요.
@@ -94,7 +100,7 @@ updated: 2026-12-01
 - 화면 모델(인터페이스 PRD I1): 순수 `src/chatFold.ts`. 공통 이벤트를 하나씩 접는 리듀서 `reduceChat(상태, { epoch, seq, event, at })`와, 기록을 한 번에 접는 `loadChat({ epoch, seq, events })`예요. 이벤트 → 항목 표는 [공통 이벤트](../../architecture/runtime-events.md#화면-모델chatfoldts)에 있어요.
   - 항목(`ChatItem`): user, text, thinking, tool, approval, error, notice, turnStart·turnEnd(실시간으로 본 턴은 `ms`), unknown(원본 `raw` 그대로, 모르는 이벤트 type도 통째로). 항목마다 `key`(받은 순서로 매긴 번호, 같은 기록이면 같은 키)와 `turnId`가 있어요.
   - 상태(`ChatState`): `epoch`, `seq`, 지난 턴마다 배열 하나(`turns`)와 그 턴이 가진 항목의 종류 + id 집합(`marks`, 턴이 닫힐 때 한 번 만들어요), 마지막 턴(`tail`), 마지막 턴 id(`turn`), `durable`(접은 durable 이벤트 수).
-  - 그리는 것은 지금까지와 같아요(`isDrawn`): 사용자 말풍선, 빈 글이 아닌 답 글, 도구 줄, notice 줄(`failed`면 빨간 줄: 채팅 런타임이 실패로 끝낸 턴의 이유). 생각, 승인, 오류, 턴 경계, unknown은 항목으로만 있고 I2 카드에서 그려요. `turnEnded`를 그리지 않는 이유는 그대로예요(터미널 방식의 API 오류는 이미 그 턴의 `agentText`).
+  - 그리는 것은 지금까지와 같아요(`isDrawn`): 사용자 말풍선, 빈 글이 아닌 답 글, 도구 줄, notice 줄(`failed`면 빨간 줄: 채팅 런타임이 실패로 끝낸 턴의 이유). 빈 글이 아닌 생각은 `isDrawn` 밖에서 `Turn`이 `ThinkingRow`로 그려요(`isDrawn`은 R3 이전 fold와 비교하는 시험의 기준이라 그대로 둬요). 승인, 오류, 턴 경계, unknown은 항목으로만 있고 I2 카드에서 그려요. `turnEnded`를 그리지 않는 이유는 그대로예요(터미널 방식의 API 오류는 이미 그 턴의 `agentText`).
   - `lastText(상태)`: 끝에서부터 빈 글이 아닌 답 글이나 사용자 글의 마지막 세 줄(작게 줄인 블록, 워커 카드). `hasDrawn(상태)`: 그릴 게 있는지(없으면 "무엇을 할지 아래에 입력하세요"). `chatItems(상태)`: 평평한 목록(테스트용).
 - `useChat(root, path)`(AgentNode.tsx, 예전 `useTranscript`): 리스너를 먼저 붙이고 `get_transcript`로 `{ epoch, seq, events }`를 받아 `loadChat`으로 접어요. 그 뒤 `agent://event`를 이렇게 다뤄요.
   - 받는 중이면 받은 시각과 함께 줄 세워 뒀다가 받은 뒤 처리해요.
@@ -104,6 +110,8 @@ updated: 2026-12-01
   - 카드 요약(WorktreeCard.tsx)은 `durable`을 계기로 써요. 실시간 델타로는 바뀌지 않아요 → [답변 요약](answer-summaries.md)
   - 보기 전환은 새 epoch(`reset switch`)를 보내서 목록을 다시 받아요. 전과 같은 트랜스크립트라 항목과 키가 같아요.
 - `Messages`: 지난 턴은 `Turn`(memo) 하나씩, 마지막 턴은 그 뒤 `Turn` 하나로 그려요. 마지막 턴의 이벤트는 지난 턴 배열을 바꾸지 않아서 지난 턴은 다시 그리지 않아요. 마지막 턴의 `Turn` 키는 턴 번호라 다음 턴이 시작돼 지난 턴이 되어도 같은 컴포넌트로 남아요. 줄(`Row`, memo)은 항목 `key`로 그려서, 위의 실시간 글이 빠져도 아래 도구 줄의 펼침이 유지돼요(예전에는 순서 번호가 키였어요).
+- 입력창 기억: `composerHistory.ts`. `promptHistory(items, sent)`(대화의 user 항목 중 셸이 아닌 것 + `rememberSent`로 이번에 보낸 원래 글), `recall(history, at, dir)`(↑/↓ 한 걸음, null = 초안), `atEdge`(첫 줄·끝 줄, 선택 없음), `loadDraft`/`saveDraft`(localStorage, 막혀 있으면 상자에만). `ChatBody`가 `chat`을 `Composer`에 넘겨요. 시험: `scripts/composer-history-check.ts`(`npm test`).
+- 이미지 붙여넣기: textarea `onPaste`가 글이 없고 이미지 파일이 있을 때만 막고 `fileB64`(termKeys.ts) → `save_paste_image` → `files`에 경로(슬래시)로 더해요.
 - 확인: `npm test`의 `scripts/chat-fold-parity.ts`가 Rust 테스트가 적은 픽스처(`src-tauri/tests/fixtures/chat-parity.json`, R3 이전 fold의 항목)를 `loadChat`과 `reduceChat`으로 접어 그리는 항목이 같은지, 두 길의 항목이 같은지 봐요. 픽스처의 `acp-failed` 경우(실패·중단으로 끝난 ACP 턴)는 R3 이전에 없던 것이라 Rust 사본(`oracle::items`)의 항목과 비교해요. 같은 스크립트가 실시간 델타도 봐요(흐르는 동안 보임, 지운 뒤 완성 블록만, 생각 델타는 안 그림, 답 중간의 `turnEnded`는 글을 남김). `scripts/chat-reduce-check.ts`가 리듀서를 봐요: 델타 이어 붙이기(UTF-16, 같은 델타 두 번은 그대로), `turnStarted`를 사이에 둔 실시간 항목(한 항목으로 남고 지우면 조각이 없음), 지난 턴 표시(`marks`), 도구 갱신, epoch 초기화, 중복 seq, 모르는 이벤트 보존, 턴 소요 시간, 지난 턴 배열 공유, 승인, 입력 상태 불변. `useChat`의 다시 받기는 테스트가 없어요.
 - `ChatBody`, `Messages`, `RichText`(react-markdown + remark-gfm), `ToolRow`, `Composer`가 화면을 나눠 맡아요.
   - `Composer` 첫 글: 마운트할 때 `useState(() => peekSeed(path))`로 스토어 `composerSeed`를 읽어 입력칸을 시작하고, 씨앗이 있었으면 마운트 효과에서 `dropSeed(path)` 후 입력칸에 포커스해요. 렌더 중에 스토어를 바꾸지 않으려고 읽기와 지우기를 나눴어요(계획의 `takeSeed`). 키는 경로를 대소문자·슬래시 무시로 맞춘 것이에요.
@@ -136,6 +144,8 @@ updated: 2026-12-01
 - 승인 항목은 실시간으로 본 것만 있고, 턴 소요 시간은 시작과 끝을 둘 다 실시간으로 받은 턴에만 있어요(이벤트에 시각이 없어요). 둘 다 I2 전에는 그리지 않아요.
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 터미널 입력 다음으로 "채팅 입력창"): ↑/↓로 보냈던 글 불러오기, 보내지 않은 글 남기기, 스크린샷 붙여넣기, 생각 보이기를 더했어요. Orca 채팅과 Claude Code에서 매일 쓰는 것인데 Maestro에 없던 것들이에요(Orca: `native-chat-sent-prompt-history.ts`, IndexedDB 초안, 이미지 알약, 접히는 reasoning 줄). 이미지는 Orca처럼 내용 블록으로 보내지 않고 임시 파일의 `@경로`로 보내요. 첨부가 이미 `@경로`로 가는 길이라 새 길을 만들지 않았어요. 초안은 Orca의 IndexedDB 대신 localStorage예요(글 한 덩어리라 충분해요).
 
 - 2026-12-01 (사용자: "캔버스 추천을 없애고 시각 max를 시각auto로 바꾸자", 이어서 "아니다 그냥 auto 토글로 하고 max 유지", 그리고 Claude 앱의 노력 메뉴 아래 Ultracode 스위치 화면을 보이며 "이것 처럼 말이야"): 권한 칩의 팝업이 권한 | 정보량 두 칸이 되고, 정보량 아래에 auto 스위치가 생겼어요. 스위치를 바꿔도 팝업은 남아요. 칩의 흐린 글은 "<정보량>"이고 켜져 있으면 " · auto"가 붙어요. → [auto](auto-toggle.md)
 - 2026-11-25 (사용자: "대화폭이 지금 대체로 좀 큰 거 같아. 좁게는 유지하고 2가지 기준 모두 조금 씩줄일 필요가 있을 거 같아."): 대화 폭의 보통을 820에서 760px로, 넓게를 1040에서 920px로 줄였어요. 좁게(680px)는 그대로예요. 설정이 없을 때의 CSS 기본값(`var(--chat-width, …)`)도 760px로 맞췄어요.

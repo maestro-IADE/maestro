@@ -3,6 +3,15 @@
 /** Image kinds a paste or drop takes, by MIME type: the file is saved and its path typed (Claude attaches it). */
 export const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
 
+/** A file's bytes as base64 (no data-URL head). */
+export const fileB64 = (f: File) =>
+  new Promise<string>((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(f);
+  });
+
 /** A path as typed into a terminal: quoted when it has spaces or shell characters. */
 export const typedPath = (p: string) => (/[\s"'&|;<>()$`^%!,]/.test(p) ? `"${p}"` : p);
 

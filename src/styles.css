@@ -957,6 +957,10 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .md input[type="checkbox"]:disabled { opacity: 1; cursor: default; }
 .md img { max-width: 100%; height: auto; }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
+/* the agent's thinking (AgentNode.tsx ThinkingRow): one muted line, open to its text */
+.thinking-head { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
+.thinking-head > .ellipsis { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+.thinking-text { margin: 4px 0 0 18px; padding-left: 10px; border-left: 2px solid var(--mae-border); color: var(--mae-text-2); font-size: 12px; }
 .tool[data-error] { border-color: color-mix(in srgb, var(--mae-err) 50%, transparent); }
 .tool-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
 /* a long tool name (an MCP tool's) gives way like the target next to it */

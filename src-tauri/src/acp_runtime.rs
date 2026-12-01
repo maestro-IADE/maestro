@@ -73,6 +73,9 @@ enum Phase {
     Closed,
 }
 
+/// What a queued prompt dropped by the stop button says under its bubble.
+const STOPPED_UNSENT: &str = "멈춰서 보내지 않았어요";
+
 /// A prompt waiting for its turn: the text as the CLI gets it (attachments as `@path`), and the worker notes it carries.
 struct Queued {
     n: u64,
@@ -118,6 +121,8 @@ pub struct AcpRuntime {
     /// a session/prompt is waiting for its response (a cancel then ends that prompt's turn)
     responding: AtomicBool,
     cancelling: AtomicBool,
+    /// the last prompt queued when stop was pressed: the user's prompts up to it are dropped once the turn ends
+    stop_upto: AtomicU64,
     /// the adapter said nobody is logged in (`_auth/status_update` kind none)
     logged_out: AtomicBool,
     on_boot_failed: OnBootFailed,
@@ -155,6 +160,7 @@ impl AcpRuntime {
             perms: Mutex::default(),
             responding: AtomicBool::new(false),
             cancelling: AtomicBool::new(false),
+            stop_upto: AtomicU64::new(0),
             logged_out: AtomicBool::new(false),
             on_boot_failed,
             on_exit,
@@ -559,7 +565,10 @@ impl AcpRuntime {
                 }
                 _ => Err(RpcError { kind: RpcErrorKind::Io, message: "세션이 없어요".into() }),
             };
-            let user_seen = self.settle(&q, result);
+            let (user_seen, cancelled) = self.settle(&q, result);
+            if cancelled {
+                self.drop_queued();
+            }
             // never delivered: the notes it carried are kept for the next start
             if !user_seen && !q.kept.is_empty() && !self.client().is_some_and(|c| c.alive()) {
                 crate::control::keep_notes(&self.ctx.files.notes(), &q.kept);
@@ -569,9 +578,33 @@ impl AcpRuntime {
         }
     }
 
+    /// Stop pressed (the turn ended cancelled): the user's prompts still waiting go too, as Orca's stop does, each
+    /// shown as not sent. Worker notes stay queued (never lost): they go next.
+    fn drop_queued(&self) {
+        let dropped: Vec<Queued> = {
+            let mut s = self.send.lock().unwrap();
+            // (one sent after the stop press stays: it is the next thing the user wants)
+            let upto = self.stop_upto.load(Ordering::SeqCst);
+            let (gone, stay): (Vec<Queued>, Vec<Queued>) = s.queue.drain(..).partition(|q| q.kept.is_empty() && q.n <= upto);
+            s.queue.extend(stay);
+            gone
+        };
+        if dropped.is_empty() {
+            return;
+        }
+        if let Some(tail) = self.tail.lock().unwrap().as_mut() {
+            for q in &dropped {
+                tail.synth_prompt(&format!("p:{}", q.n), &q.text);
+                // Cancelled, not Failed: a worker's Lead gets no "실패" note for what the user stopped
+                tail.close_turn(TurnOutcome::Cancelled, Some((NoticeKind::Interrupted, STOPPED_UNSENT)));
+            }
+        }
+    }
+
     /// The prompt's turn is over (its response came): read the file until it shows the end, else end the turn
-    /// here (and show the prompt, if the file never got it). Returns whether the file had the prompt.
-    fn settle(&self, q: &Queued, result: Result<Value, RpcError>) -> bool {
+    /// here (and show the prompt, if the file never got it). Returns whether the file had the prompt, and whether the
+    /// turn was cancelled.
+    fn settle(&self, q: &Queued, result: Result<Value, RpcError>) -> (bool, bool) {
         let mut open = true;
         let mut user_seen = false;
         for wait in SETTLE_TICKS {
@@ -599,7 +632,7 @@ impl AcpRuntime {
         let cancelled = self.cancelling.load(Ordering::SeqCst) || matches!(&result, Ok(v) if v["stopReason"] == "cancelled");
         self.live.lock().unwrap().finish_prompt(!cancelled);
         self.cancelling.store(false, Ordering::SeqCst);
-        user_seen
+        (user_seen, cancelled)
     }
 
     /// The adapter is gone. A running one going by itself counts as a crash (`acp_setup::record_crash`); prompts
@@ -712,8 +745,8 @@ impl Runtime for AcpRuntime {
     /// session/cancel for the open turn: a prompt's, or one Claude Code started by itself (a background task
     /// finished: the adapter's autonomous cycle, no prompt waiting, but the transcript shows it). Nothing open, nothing
     /// sent (the CLI would record an interruption of a turn that already ended). Open permission prompts are answered
-    /// `cancelled` only along with a cancel; queued prompts stay (worker notes among them are never lost): they go
-    /// after the cancelled turn.
+    /// `cancelled` only along with a cancel. Once the cancelled prompt's turn ends, the user's queued prompts are
+    /// dropped (`drop_queued`); worker notes among them stay and go after it.
     fn cancel(&self) -> Result<(), String> {
         let responding = self.responding.load(Ordering::SeqCst);
         let open = responding || self.tail.lock().unwrap().as_ref().and_then(|t| t.open_turn()).is_some();
@@ -722,6 +755,7 @@ impl Runtime for AcpRuntime {
         if responding {
             self.cancelling.store(true, Ordering::SeqCst);
         }
+        self.stop_upto.store(self.n.load(Ordering::SeqCst), Ordering::SeqCst);
         c.notify("session/cancel", json!({ "sessionId": sid })).map_err(|e| e.message)?;
         for f in self.perms.lock().unwrap().values() {
             f.store(true, Ordering::SeqCst);
