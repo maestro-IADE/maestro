@@ -38,6 +38,8 @@ deepStrictEqual(agentPatch({ ...was, model: "opus" }, { ...was, model: "" }, fal
 deepStrictEqual(agentPatch(was, { ...was, effort: "high" }, false), { patch: { effort: "high" }, changed: true, restart: true }, "the reasoning level is a launch setting too");
 deepStrictEqual(agentPatch(was, { ...was, suggest: "auto" }, false), { patch: { suggest: "auto" }, changed: true, restart: true }, "auto is in the brief: a restart");
 deepStrictEqual(agentPatch(was, { ...was, infoLevel: "max" }, false), { patch: { infoLevel: "max" }, changed: true, restart: true }, "the 정보량 is in the brief too: a restart");
+deepStrictEqual(agentPatch(was, { ...was, permissionMode: "default", model: "opus", effort: "high" }, false, true).restart, false, "the chat runtime takes mode, model and effort as it runs");
+deepStrictEqual(agentPatch(was, { ...was, model: "opus", infoLevel: "max" }, false, true).restart, true, "with the brief changed too: a restart");
 deepStrictEqual(agentPatch(was, { ...was, baseBranch: "dev" }, false), { patch: {}, changed: false, restart: false }, "a plain agent has no base branch to change");
 deepStrictEqual(agentPatch(was, { ...was, name: "다른 이름", baseBranch: "dev" }, true), { patch: { baseBranch: "dev" }, changed: true, restart: true }, "the Maestro: no name, a base branch that goes into its brief");
 

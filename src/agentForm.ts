@@ -43,7 +43,9 @@ export type AgentPatch = Omit<UpdateAgentReq, "projectRoot" | "worktreePath">;
  * agent takes it only on a restart (the permission mode, the model, the reasoning level; auto, the 정보량 and the
  * Maestro's base branch in its brief).
  */
-export function agentPatch(was: AgentFields, now: AgentFields, maestro: boolean): { patch: AgentPatch; changed: boolean; restart: boolean } {
+/** `live`: the agent runs on the chat runtime, which takes a permission mode, model or reasoning level as it runs
+ * (`update_agent` → `apply_live`): only what is in the brief (auto, 정보량, the Lead's base branch) needs a restart. */
+export function agentPatch(was: AgentFields, now: AgentFields, maestro: boolean, live = false): { patch: AgentPatch; changed: boolean; restart: boolean } {
   const patch: AgentPatch = {};
   if (!maestro && now.name.trim() !== was.name.trim()) patch.name = now.name.trim();
   if (now.description.trim() !== was.description.trim()) patch.description = now.description.trim();
@@ -53,6 +55,6 @@ export function agentPatch(was: AgentFields, now: AgentFields, maestro: boolean)
   if (now.suggest !== was.suggest) patch.suggest = now.suggest;
   if (now.infoLevel !== was.infoLevel) patch.infoLevel = now.infoLevel;
   if (maestro && now.baseBranch !== was.baseBranch) patch.baseBranch = now.baseBranch;
-  const restart = [patch.permissionMode, patch.model, patch.effort, patch.suggest, patch.infoLevel, patch.baseBranch].some((v) => v !== undefined);
+  const restart = [...(live ? [] : [patch.permissionMode, patch.model, patch.effort]), patch.suggest, patch.infoLevel, patch.baseBranch].some((v) => v !== undefined);
   return { patch, changed: Object.keys(patch).length > 0, restart };
 }

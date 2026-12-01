@@ -80,7 +80,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   }, []);
 
   // only what changed is sent: the backend checks only that (an agent made before a rule keeps working)
-  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro);
+  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
   const idle = wt.status === "IDLE";
   const working = wt.status === "RUNNING";
   const restartable = idle && !!wt.adapterId;

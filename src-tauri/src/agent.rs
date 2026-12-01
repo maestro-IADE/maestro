@@ -252,6 +252,23 @@ pub fn applied(alive: bool, before: &AgentMeta, after: &AgentMeta) -> Applied {
     }
 }
 
+/// What of a saved change the running chat runtime can take without a restart (`Runtime::apply_live`): only the
+/// permission mode, the model and the reasoning level; None when nothing of those changed or something in the brief
+/// did too (auto, 정보량, the Maestro's base branch: the system prompt is fixed for a session).
+pub fn live_change(before: &AgentMeta, after: &AgentMeta) -> Option<crate::runtime::LiveChange> {
+    let brief = |m: &AgentMeta| (m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone());
+    if brief(before) != brief(after) {
+        return None;
+    }
+    let changed = |a: &Option<String>, b: &Option<String>| (a.as_deref().unwrap_or("") != b.as_deref().unwrap_or("")).then(|| b.clone().unwrap_or_default());
+    let ch = crate::runtime::LiveChange {
+        mode: (before.permission_mode != after.permission_mode).then(|| after.permission_mode.clone()),
+        model: changed(&before.model, &after.model),
+        effort: changed(&before.effort, &after.effort),
+    };
+    (ch != crate::runtime::LiveChange::default()).then_some(ch)
+}
+
 /// Why a restart isn't possible now (`restart_agent`).
 pub const RESTART_OFF: &str = "꺼져 있어요. 다음 시작부터 적용돼요";
 pub const RESTART_BUSY: &str = "작업이 끝나면 다시 시작할 수 있어요";
@@ -1379,6 +1396,14 @@ impl Agent {
         self.rt().steer(n)
     }
 
+    /// A changed mode, model or reasoning level taken by the running session (chat runtime); Err: restart instead.
+    pub fn apply_live(&self, ch: &crate::runtime::LiveChange) -> Result<(), String> {
+        if !self.alive() || self.switching_now() {
+            return Err("다시 시작해야 바뀌어요".into());
+        }
+        self.rt().apply_live(ch)
+    }
+
     /// Kept worker notes, pasted as one message; a runtime that can't deliver them after all keeps them again.
     pub fn send_note(&self, text: &str, kept: &[(String, String)]) -> Result<(), String> {
         self.send_prompt(Prompt { text: text.into(), files: vec![], kept: kept.to_vec(), steer: false })
@@ -2283,6 +2308,35 @@ mod tests {
         // 60 characters fit, 61 don't (characters, not bytes)
         assert!(m.patched(&AgentPatch { name: Some("가".repeat(NAME_MAX)), ..patch() }, false).is_ok());
         assert!(m.patched(&AgentPatch { name: Some("가".repeat(NAME_MAX + 1)), ..patch() }, false).is_err());
+    }
+
+    #[test]
+    fn a_running_chat_takes_mode_model_and_effort_without_a_restart() {
+        use crate::runtime::LiveChange;
+        let m = AgentMeta { adapter_id: "claude-code".into(), permission_mode: "default".into(), model: Some("opus".into()), ..Default::default() };
+        let with = |f: &dyn Fn(&mut AgentMeta)| {
+            let mut n = m.clone();
+            f(&mut n);
+            n
+        };
+        // each of the three, alone or together; "" is the CLI's default
+        assert_eq!(live_change(&m, &with(&|n| n.permission_mode = "plan".into())), Some(LiveChange { mode: Some("plan".into()), ..Default::default() }));
+        assert_eq!(live_change(&m, &with(&|n| n.model = None)), Some(LiveChange { model: Some("".into()), ..Default::default() }));
+        assert_eq!(
+            live_change(&m, &with(&|n| {
+                n.model = Some("sonnet".into());
+                n.effort = Some("high".into());
+            })),
+            Some(LiveChange { model: Some("sonnet".into()), effort: Some("high".into()), ..Default::default() })
+        );
+        // nothing of them changed, or the brief did too: a restart (the system prompt is the session's)
+        assert_eq!(live_change(&m, &m.clone()), None);
+        assert_eq!(live_change(&m, &with(&|n| n.name = Some("x".into()))), None);
+        assert_eq!(live_change(&m, &with(&|n| {
+            n.permission_mode = "plan".into();
+            n.suggest = Some("auto".into());
+        })), None);
+        assert_eq!(live_change(&m, &with(&|n| n.info_level = Some("max".into()))), None);
     }
 
     #[test]

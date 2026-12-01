@@ -925,13 +925,14 @@ struct UpdateAgentResult {
 }
 
 /// The agent settings dialog: name, description, permission mode, model and (the Maestro's) base branch of an
-/// agent made before. Saved at once; a running agent keeps what it started with until it restarts
-/// (`applied: "restart"`, `restart_agent`). Under the start lock, so no start reads the meta half-way, and as one
+/// agent made before. Saved at once. A running chat runtime takes a new mode, model or reasoning level as it runs
+/// (`Agent::apply_live`); otherwise a running agent keeps what it started with until it restarts (`applied:
+/// "restart"`, `restart_agent`). Under the start lock, so no start reads the meta half-way, and as one
 /// `update_meta`, so a turn writing its conversation id meanwhile neither undoes the change nor is undone by it.
 #[tauri::command]
 async fn update_agent(app: AppHandle, state: State<'_, AppState>, req: UpdateAgentReq) -> Result<UpdateAgentResult, String> {
     let lock = state.start_lock(&req.worktree_path);
-    let applied = {
+    let (applied, live) = {
         let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
         let f = files(&app, &req.project_root, &req.worktree_path)?;
         let alive = state.get(&req.worktree_path).is_some_and(|a| a.alive());
@@ -947,9 +948,20 @@ async fn update_agent(app: AppHandle, state: State<'_, AppState>, req: UpdateAge
                 check_base_branch(&req.project_root, after.base_branch.as_deref().unwrap_or(""))?;
             }
             *m = after;
-            Ok(agent::applied(alive, &before, m))
+            Ok((agent::applied(alive, &before, m), agent::live_change(&before, m)))
         })?
         .ok_or("이 워크트리에는 에이전트가 없어요")?
+    };
+    // the chat runtime takes a mode, model or reasoning level as it runs (as Orca's chat): no restart then
+    let applied = match (applied, live, state.get(&req.worktree_path)) {
+        (agent::Applied::Restart, Some(ch), Some(a)) => {
+            let took = tauri::async_runtime::spawn_blocking(move || a.apply_live(&ch)).await.map_err(|e| e.to_string())?;
+            if let Err(e) = &took {
+                eprintln!("[maestro] live settings not taken, restart instead: {e}");
+            }
+            if took.is_ok() { agent::Applied::Saved } else { agent::Applied::Restart }
+        }
+        (applied, _, _) => applied,
     };
     let key = util::path_key(&req.worktree_path);
     let info = worktree_infos(&app, &state, &req.project_root)?.into_iter().find(|w| util::path_key(&w.path) == key).ok_or("저장했지만 에이전트 목록에서 찾지 못했어요")?;

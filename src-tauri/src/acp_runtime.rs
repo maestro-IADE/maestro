@@ -15,7 +15,7 @@ use crate::approval::{ApprovalReq, Choice};
 use crate::catalog;
 use crate::claude;
 use crate::events::{DeltaChannel, NoticeKind, ResetReason, RuntimeEvent, TurnOutcome};
-use crate::runtime::{self, LaunchFailure, Prompt, QueuedPrompt, Readiness, Runtime, Sent, ToolMatch};
+use crate::runtime::{self, LaunchFailure, LiveChange, Prompt, QueuedPrompt, Readiness, Runtime, Sent, ToolMatch};
 use crate::stream::Emitter;
 use crate::transcript::{LiveTail, TailHook};
 use serde_json::{json, Value};
@@ -881,6 +881,27 @@ impl Runtime for AcpRuntime {
 
     fn queued(&self) -> Vec<QueuedPrompt> {
         Self::listed(&self.send.lock().unwrap())
+    }
+
+    /// The session's own switches, as Orca's chat does: `session/set_mode`, then the `model` and `effort` config
+    /// options (the model first: a model switch may reset the reasoning level). "" goes as the adapter's `default`.
+    /// Mid-turn too: the adapter serializes them, and the next request takes them.
+    fn apply_live(&self, ch: &LiveChange) -> Result<(), String> {
+        if !matches!(self.phase(), Phase::Ready) {
+            return Err("에이전트가 아직 준비 중이에요".into());
+        }
+        let (Some(c), Some(sid)) = (self.client(), self.session_id()) else { return Err("세션이 없어요".into()) };
+        let or_default = |v: &str| if v.is_empty() { "default".to_string() } else { v.to_string() };
+        if let Some(mode) = ch.mode.as_deref().filter(|m| !m.is_empty()) {
+            c.request("session/set_mode", json!({ "sessionId": sid, "modeId": mode }), Some(CALL_LIMIT)).map_err(|e| format!("권한을 바꾸지 못했어요: {}", e.message))?;
+        }
+        if let Some(model) = &ch.model {
+            c.request("session/set_config_option", json!({ "sessionId": sid, "configId": "model", "value": or_default(model) }), Some(CALL_LIMIT)).map_err(|e| format!("모델을 바꾸지 못했어요: {}", e.message))?;
+        }
+        if let Some(effort) = &ch.effort {
+            c.request("session/set_config_option", json!({ "sessionId": sid, "configId": "effort", "value": or_default(effort) }), Some(CALL_LIMIT)).map_err(|e| format!("추론 수준을 바꾸지 못했어요: {}", e.message))?;
+        }
+        Ok(())
     }
 
     fn unqueue(&self, n: u64) -> Option<QueuedPrompt> {
@@ -1876,6 +1897,27 @@ mod live {
         let mut all = record[..record.len() - durable_live].to_vec();
         all.extend(live);
         tests::fold(&all)
+    }
+
+    /// Settings taken by a running session (`apply_live`): a mode, a model and a reasoning level go through; a model
+    /// the adapter doesn't know is refused (the caller restarts instead).
+    #[test]
+    #[ignore]
+    fn acp_live_settings() {
+        let Some(l) = Live::new("settings") else { return };
+        let (rt, _got, fell) = l.start("", no_ask());
+        ready(&rt, &fell);
+        let r = rt.apply_live(&LiveChange { mode: Some("plan".into()), model: Some("sonnet".into()), effort: Some("high".into()) });
+        println!("plan + sonnet + high: {r:?}");
+        assert_eq!(r, Ok(()));
+        let r = rt.apply_live(&LiveChange { mode: Some("acceptEdits".into()), model: Some("".into()), effort: Some("".into()) });
+        println!("back to defaults: {r:?}");
+        assert_eq!(r, Ok(()));
+        let bad = rt.apply_live(&LiveChange { model: Some("no-such-model-xyz".into()), ..Default::default() });
+        println!("unknown model: {bad:?}");
+        assert!(bad.is_err());
+        rt.kill();
+        l.cleanup();
     }
 
     /// The queue cards and steering on a real adapter: a second prompt waits (listed), is taken out and put back,

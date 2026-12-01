@@ -58,6 +58,15 @@ pub struct Prompt {
     pub steer: bool,
 }
 
+/// Settings a running agent takes without a restart (the chat runtime's session options): each Some is the new
+/// value ("" = the CLI's own default).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveChange {
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 /// A user's prompt waiting in a runtime's own queue (ACP sends one turn at a time): the chat shows it as a card
 /// above the composer, to take back, drop or put into the running turn. Worker notes are never listed.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -109,6 +118,11 @@ pub trait Runtime: Send + Sync {
     /// Nothing queued or in flight inside the runtime (ACP's client-side queue). PTY: always.
     fn settled(&self) -> bool {
         true
+    }
+    /// Applies a changed permission mode, model or reasoning level to the running session. Err: it can't (PTY: they
+    /// are launch flags), and the caller restarts it instead.
+    fn apply_live(&self, _change: &LiveChange) -> Result<(), String> {
+        Err("다시 시작해야 바뀌어요".into())
     }
     /// The user's prompts waiting in the runtime's own queue, in order. PTY: none (the TUI queues them itself).
     fn queued(&self) -> Vec<QueuedPrompt> {
