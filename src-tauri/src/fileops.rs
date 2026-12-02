@@ -42,8 +42,13 @@ fn is_git(name: &str) -> bool {
 
 /// `rel` (forward or back slashes) inside `base`: no absolute path, no `..`, no `.git` part.
 fn check_rel(rel: &str) -> Result<(), String> {
-    let p = Path::new(rel);
-    for c in p.components() {
+    // read the same on every OS: a backslash is a separator (callers turn it into `/`) and `C:` is a drive
+    let norm = rel.replace('\\', "/");
+    let b = norm.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return Err(format!("{rel}: 이 폴더 밖이에요"));
+    }
+    for c in Path::new(&norm).components() {
         match c {
             Component::Normal(s) if is_git(&s.to_string_lossy()) => return Err(".git 안은 바꿀 수 없어요".into()),
             Component::Normal(_) | Component::CurDir => {}
