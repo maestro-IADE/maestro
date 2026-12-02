@@ -528,7 +528,8 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
   const allWts = useStore((s) => s.worktrees);
   // worktrees made outside the app with no agent attached stay off the list unless the setting shows them
   const showBare = useSettings((s) => s.showBareWorktrees);
-  const wts = allWts.filter((w) => w.root === r.root && (showBare || !!w.adapterId));
+  // a same-folder worker that reported and closed stays off the list (unless it is the one on screen)
+  const wts = allWts.filter((w) => w.root === r.root && (showBare || !!w.adapterId) && (!w.closed || w.path === selectedPath));
   const { waiting, running } = useProjectSummary(r.root);
   const compact = useSettings((s) => s.sidebarDensity === "one");
   const foldedAgents = useAgentFold((s) => s.folded);
@@ -693,12 +694,14 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
   const noAgent = meta.line2 === "noAgent";
   const waiting = meta.line2 === "approval" || meta.line2 === "tui" || meta.line2 === "trust" || meta.line2 === "merge";
   const reason = busy ? (busy === "check" ? "확인 중…" : "지우는 중…") : reasonText(meta);
-  const line2Text = reason ?? [w.branch, pr?.text].filter(Boolean).join(" · ");
+  // a same-folder worker shows that instead of its folder's branch
+  const where = w.here ? "같은 폴더" : w.branch;
+  const line2Text = reason ?? [where, pr?.text].filter(Boolean).join(" · ");
   const fold = () => toggleAgentFold(w.path);
   const chipTitle = [`워커 ${kids}`, hiddenWaiting > 0 ? `승인 대기 ${hiddenWaiting}` : null, folded ? "펴기" : "접기"].filter(Boolean).join(" · ");
   const deep = row.depth > row.shown ? `${row.depth}단계 아래 워커` : null;
-  const head = compact ? `${w.name}\n${line2Text}` : w.name !== w.branch ? `${w.name}\n브랜치 ${w.branch}` : w.name;
-  const title = [head, deep, w.path].filter(Boolean).join("\n");
+  const head = compact ? `${w.name}\n${line2Text}` : w.here ? `${w.name}\n같은 폴더 · 브랜치 ${w.branch}` : w.name !== w.branch ? `${w.name}\n브랜치 ${w.branch}` : w.name;
+  const title = [head, deep, w.folder].filter(Boolean).join("\n");
 
   // brought into view when it becomes the agent on screen (Ctrl+Shift+↑/↓, a tab, the last place on start)
   useEffect(() => {
@@ -794,7 +797,7 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
               ) : (
                 <>
                   <AgentLogo id={w.adapterId} size={12} />
-                  <span className="sess-branch ellipsis">{w.branch}</span>
+                  <span className="sess-branch ellipsis">{where}</span>
                   {pr && <span className="sess-meta sess-pr" data-tone={pr.tone} title={pr.title}>· {pr.text}</span>}
                 </>
               )}

@@ -102,7 +102,7 @@ fn run(app: &AppHandle, root: &str, path: &str, brief: &str) -> Result<String, S
         .map(String::from),
     );
     let mut cmd = Command::new(&a[0]);
-    cmd.args(&a[1..]).current_dir(path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.args(&a[1..]).current_dir(crate::util::folder_of(path)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     for k in host_session_env(std::env::vars().map(|(k, _)| k)) {
         cmd.env_remove(k);
     }

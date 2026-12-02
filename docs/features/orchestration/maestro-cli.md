@@ -45,7 +45,7 @@ updated: 2026-12-01
 |---|---|---|
 | `maestro whoami` | 없음 | 프로젝트 경로, 내 워크트리, 상위(`parent`), 내 워커들, 나에게 연결된 참조 문서(`references`: path, title) |
 | `maestro worktree list` | 없음 | 프로젝트의 모든 에이전트 카드. 각 항목에 `role`(`"maestro"` 또는 `""`)과 `parent` 이름 |
-| `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code\|antigravity` `--model` `--description` `--branch` `--base` `--checkout` | 새 워크트리와 에이전트를 만들고 나의 워커로 연결. 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄: 워커가 시작하기 전에 워커의 `.notes.json`에 보관하고, 터미널 방식의 Claude는 그것을 명령줄의 첫 메시지로 받아요(Claude가 자기 시작 창을 다 지난 뒤 보내요). 채팅 런타임이나 Antigravity는 입력창이 뜬 뒤 보내요. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 워커는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 워커의 `.notes.json`에 보관했다가 워커의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(워커가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
+| `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code\|antigravity` `--model` `--description` `--branch` `--base` `--checkout` `--here true` `--keep-open true` | 새 워크트리와 에이전트를 만들고 나의 워커로 연결. `--here true`면 워크트리 없이 내 폴더에 띄우는 같은 폴더 워커예요: 브랜치·준비·병합이 없고 보고하면 닫혀요(`--keep-open true`면 켜 둠) → [같은 폴더 워커](same-folder-workers.md). 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄: 워커가 시작하기 전에 워커의 `.notes.json`에 보관하고, 터미널 방식의 Claude는 그것을 명령줄의 첫 메시지로 받아요(Claude가 자기 시작 창을 다 지난 뒤 보내요). 채팅 런타임이나 Antigravity는 입력창이 뜬 뒤 보내요. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 워커는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 워커의 `.notes.json`에 보관했다가 워커의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(워커가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
 | `maestro branch list` | 없음 | `base`(Lead 기준 브랜치)와 `branches`(name, remote, inUse) |
 | `maestro library list` | 없음 | Maestro 문서: 페르소나 폴더와 분류 폴더(`~/.maestro/library/<분류>`)의 마크다운 목록 |
 | `maestro ref list` | `--to` | 그 에이전트(기본은 나)의 참조 문서. 각 항목에 `persona` 여부 |
@@ -89,12 +89,13 @@ updated: 2026-12-01
 
 - 바이너리: `src-tauri/src/bin/maestro-cli.rs`. std와 `serde_json`만 써요.
   - `parse(args)`: `--`로 시작하지 않는 인자는 경로 단어, `--k v`는 JSON 본문 필드예요. 테스트: `words_become_route_and_flags_become_body`.
-  - `call(route, body)`: `TcpStream`으로 `MAESTRO_URL`에 HTTP/1.1 `POST /api/<route>`를 보내요. 헤더 `X-Maestro-Token: $MAESTRO_TOKEN`, `X-Maestro-Worktree: $MAESTRO_WORKTREE`.
+  - `call(route, body)`: `TcpStream`으로 `MAESTRO_URL`에 HTTP/1.1 `POST /api/<route>`를 보내요. 헤더 `X-Maestro-Token: $MAESTRO_TOKEN`, `X-Maestro-Worktree: $MAESTRO_AGENT`(없으면 `$MAESTRO_WORKTREE`).
   - `MAESTRO_URL` 또는 `MAESTRO_TOKEN`이 없으면 "Maestro가 띄운 에이전트 터미널에서 실행하세요" 오류예요.
 - 환경 변수: `agent::maestro_env()`가 에이전트를 띄울 때 넣어요.
   - `MAESTRO_URL`: `127.0.0.1:<port>` (`Approvals::addr()`, 실행마다 포트가 바뀜)
   - `MAESTRO_TOKEN`: 그 워크트리 전용 토큰 (`Approvals::agent_token(worktree)`, 실행마다 새 키로 만든 해시). 서버는 이 토큰이 `MAESTRO_WORKTREE`의 것과 맞을 때만 받아요.
-  - `MAESTRO_WORKTREE`: 그 에이전트의 워크트리 경로(호출자 식별)
+  - `MAESTRO_WORKTREE`: 그 에이전트의 폴더(워크트리 경로)
+  - `MAESTRO_AGENT`: 그 에이전트의 키(호출자 식별). 보통은 폴더와 같고, 같은 폴더 워커는 `<폴더>|<이름>`이에요. 토큰도 이 키로 만들어요 → [같은 폴더 워커](same-folder-workers.md)
   - `PATH`: 앞에 `~/.maestro/bin` 추가
 - 설치: `agent::install_cli(home)`이 앱 시작 때(`main()`의 `setup`) 앱 실행 파일 옆의 `maestro-cli(.exe)`를 `~/.maestro/bin/maestro(.exe)`로 복사해요. `.cmd` 대신 복사본을 쓰는 이유는 Git Bash(Windows에서 Claude의 Bash 도구)도 찾게 하려는 것이에요. 실행 중인 에이전트가 이전 복사본을 쓰고 있으면 복사가 조용히 실패하고 다음 시작 때 바뀌어요.
 - 빌드: `Cargo.toml`의 `default-run = "maestro"`, `tauri.conf.json`의 `beforeDevCommand`가 `cargo build --bin maestro-cli`를 먼저 실행해요.

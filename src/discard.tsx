@@ -38,6 +38,12 @@ export function useDiscard(wt: Worktree | undefined) {
     if (!wt || busy) return;
     setBusy("check");
     try {
+      // a same-folder worker: only it goes, its folder (and what it changed there) stays
+      if (wt.here) {
+        setBusy(null);
+        if (await ask({ title: `같은 폴더 워커 폐기 · ${wt.name}`, body: "폴더와 고친 내용은 그대로 두고 이 워커와 대화 기록만 지워요.", confirm: "폐기", danger: true })) await finish("clean");
+        return;
+      }
       // the Maestro and outside worktrees only lose the agent: their folder and branch stay
       if (wt.isMaestro || wt.external) {
         // its workers' PRs stay (each on its own worker's block from then on); their notes go to nobody

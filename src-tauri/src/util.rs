@@ -11,6 +11,26 @@ pub fn path_key(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
+/// Between a folder and a same-folder worker's name in its agent key (`<folder>|<slug>`): a character no Windows
+/// path has (docs/features/orchestration/same-folder-workers.md).
+pub const HERE_SEP: char = '|';
+
+/// The folder an agent works in: its key itself, or the part before `|` for a same-folder worker.
+pub fn folder_of(key: &str) -> &str {
+    key.split_once(HERE_SEP).map_or(key, |(f, _)| f)
+}
+
+/// A same-folder worker's slug (the part after `|`); None for an agent with a folder of its own.
+pub fn here_slug(key: &str) -> Option<&str> {
+    key.split_once(HERE_SEP).map(|(_, s)| s).filter(|s| !s.is_empty())
+}
+
+/// A same-folder worker's key: `<folder>|<slug>`, the slug from its name (letters, digits and `-`, the rest `_`).
+pub fn here_key(folder: &str, name: &str) -> String {
+    let slug: String = name.trim().chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    format!("{}{HERE_SEP}{slug}", folder.replace('\\', "/").trim_end_matches('/'))
+}
+
 /// A temp folder name no other call in this process uses (the PR poller and a click can run at the same ms):
 /// `<temp>/<prefix>-<pid>-<ms>-<n>`. The caller creates and removes it.
 pub fn unique_temp_dir(prefix: &str) -> PathBuf {
@@ -39,6 +59,16 @@ pub fn tail_bytes(s: &str, max: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_same_folder_key_keeps_its_folder() {
+        let k = super::here_key(r"C:\p\wt\", "코드 리뷰");
+        assert_eq!(k, "C:/p/wt|코드_리뷰");
+        assert_eq!(super::folder_of(&k), "C:/p/wt");
+        assert_eq!(super::here_slug(&k), Some("코드_리뷰"));
+        assert_eq!(super::folder_of("C:/p/wt"), "C:/p/wt");
+        assert_eq!(super::here_slug("C:/p/wt"), None);
+    }
+
     use super::*;
 
     #[test]

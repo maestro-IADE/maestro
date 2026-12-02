@@ -34,6 +34,10 @@ equal(MAX_DEPTH, 3);
 deepStrictEqual(rows.map((r) => r.shown), [0, 1, 2, 3, 3, 0, 1], "drawn no deeper than three levels");
 deepStrictEqual(rows.map((r) => r.loose), [false, false, false, false, false, true, true], "independent agents (and their workers) after the Maestro's tree");
 
+// a1: a same-folder worker (key `<folder>|<name>`) sits under the agent that made it, not under its folder's
+const here = treeRows([wt("C:/p", { isMaestro: true, workers: ["C:/p/w1", "C:/p|리뷰"] }), wt("C:/p/w1", { workers: ["C:/p/w1|테스트"] }), wt("C:/p/w1|테스트"), wt("C:/p|리뷰")]);
+deepStrictEqual(here.map((r) => [r.w.path, r.depth]), [["C:/p", 0], ["C:/p/w1", 1], ["C:/p/w1|테스트", 2], ["C:/p|리뷰", 1]], "same-folder workers nest under their makers");
+
 // a2: an agent's subtree, its own workers (the count chip), and folding one away
 deepStrictEqual(subtree(rows, 1).map((r) => r.w.path), ["C:\\p\\w2", "C:\\p\\w3", "C:\\p\\w4"], "w1's workers and theirs, not the agents after them");
 deepStrictEqual(subtree(rows, 4), [], "the last of a branch has none");

@@ -44,6 +44,12 @@ export type Worktree = {
   runtimeNote: FallbackReason | null;
   /** a chat ↔ CLI switch waiting for the turn to end ("agent://switch"), to this view */
   switchPending: AgentView | null;
+  /** the folder it works in (git, files, terminal): `path`, or a same-folder worker's folder */
+  folder: string;
+  /** a same-folder worker (docs/features/orchestration/same-folder-workers.md) */
+  here: boolean;
+  /** a same-folder worker that reported and closed */
+  closed: boolean;
 };
 
 /**
@@ -319,6 +325,9 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   runtime: w.runtime ?? null,
   runtimeNote: w.runtimeNote ?? null,
   switchPending: prev?.switchPending ?? null,
+  folder: w.folder || w.path,
+  here: !!w.here,
+  closed: !!w.closed,
 });
 
 const same = (a: string, b: string | null) => !!b && a.toLowerCase() === b.toLowerCase();

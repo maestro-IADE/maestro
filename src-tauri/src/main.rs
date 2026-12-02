@@ -131,6 +131,12 @@ pub(crate) fn home(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn files(app: &AppHandle, project_root: &str, worktree_path: &str) -> Result<Files, String> {
+    // a same-folder worker: its folder's agent's files with `~<slug>` (`<folder's>~<slug>.json`)
+    if let Some(slug) = util::here_slug(worktree_path) {
+        let of = files(app, project_root, util::folder_of(worktree_path))?.meta;
+        let stem = of.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        return Ok(Files { meta: of.with_file_name(format!("{stem}~{slug}.json")) });
+    }
     let pdir = worktree::project_dir(&home(app)?, project_root);
     if is_root(project_root, worktree_path) {
         // the Maestro agent works on the project folder itself
@@ -167,7 +173,16 @@ pub(crate) fn ensure_with(app: &AppHandle, state: &AppState, project_root: &str,
         return Ok((a, false));
     }
     let f = files(app, project_root, worktree_path)?;
-    let meta = f.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
+    let mut meta = f.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
+    if meta.closed {
+        // a same-folder worker that reported and closed opens again (`control::close_here`)
+        meta.closed = false;
+        let _ = f.update_meta(|m| {
+            m.closed = false;
+            Ok(())
+        });
+        let _ = app.emit("maestro://worktrees", project_root);
+    }
     let want = start_want(want, *state.view_default.lock().unwrap());
     // the ACP runtime starts in the background: this returns at once either way
     let a = Agent::spawn(app.clone(), &home(app)?, worktree_path, &f, meta, want)?;
@@ -737,6 +752,12 @@ pub(crate) struct WorktreeInfo {
     runtime: Option<catalog::Runtime>,
     /// why the chat runs on the terminal (`FallbackReason::view`: kind, message, ...)
     runtime_note: Option<serde_json::Value>,
+    /// the folder it works in: `path` itself, or a same-folder worker's folder (`path` is then `<folder>|<slug>`)
+    pub(crate) folder: String,
+    /// a same-folder worker (`maestro worktree create --here`): no branch or merge of its own
+    pub(crate) here: bool,
+    /// a same-folder worker that reported and was closed: not shown in the sidebar
+    pub(crate) closed: bool,
 }
 
 /// The name the project's coordinating agent (role "maestro") is shown and addressed by. It is fixed (the agent
@@ -770,6 +791,9 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         base_branch: meta.base_branch,
         merge_mode: None,
         docs: vec![],
+        folder: util::folder_of(&path).to_string(),
+        here: util::here_slug(&path).is_some(),
+        closed: meta.closed,
         path,
         branch,
     }
@@ -789,6 +813,23 @@ pub(crate) fn worktree_infos(app: &AppHandle, state: &AppState, project_root: &s
         let mut w = info(state, &files(app, project_root, &path)?, path, branch);
         w.external = !worktree::is_managed(&w.path, &pdir);
         out.push(w);
+    }
+    // same-folder workers: found in their parents' worker lists (on their folder's branch)
+    let mut i = 0;
+    while i < out.len() {
+        let (folder, branch, kids) = (out[i].folder.clone(), out[i].branch.clone(), out[i].workers.clone());
+        for k in kids.iter().filter(|k| util::here_slug(k).is_some()) {
+            if out.iter().any(|w| w.path.eq_ignore_ascii_case(k)) {
+                continue;
+            }
+            let f = files(app, project_root, k)?;
+            // its folder's branch, when its folder is another agent's than the parent's
+            let branch = if util::folder_of(k).eq_ignore_ascii_case(&folder) { branch.clone() } else { out.iter().find(|w| w.path.eq_ignore_ascii_case(util::folder_of(k))).map(|w| w.branch.clone()).unwrap_or_default() };
+            if f.meta.exists() {
+                out.push(info(state, &f, k.clone(), branch));
+            }
+        }
+        i += 1;
     }
     let home = home(app)?;
     for w in &mut out {
@@ -1005,7 +1046,22 @@ fn agent_files(app: &AppHandle, project_root: &str) -> Result<Vec<(String, Files
         let f = files(app, project_root, &p)?;
         out.push((p, f));
     }
-    Ok(out.into_iter().filter(|(_, f)| f.meta.exists()).collect())
+    let mut out: Vec<(String, Files)> = out.into_iter().filter(|(_, f)| f.meta.exists()).collect();
+    // same-folder workers, from their parents' worker lists
+    let mut i = 0;
+    while i < out.len() {
+        let kids = out[i].1.read_meta().map(|m| m.workers).unwrap_or_default();
+        for k in kids.into_iter().filter(|k| util::here_slug(k).is_some()) {
+            if !out.iter().any(|(p, _)| p.eq_ignore_ascii_case(&k)) {
+                let f = files(app, project_root, &k)?;
+                if f.meta.exists() {
+                    out.push((k, f));
+                }
+            }
+        }
+        i += 1;
+    }
+    Ok(out)
 }
 
 /// Makes `child` a worker of `parent`: a tree, so the child leaves any previous parent, and a link
@@ -1061,6 +1117,16 @@ fn relink(tree: &[(String, Vec<String>)], parent: &str, child: &str) -> Result<V
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn same_folder_workers_get_canvases_of_their_own() {
+        let (a, b) = (super::canvas_file_key("agent-1|리뷰"), super::canvas_file_key("agent-1|검토"));
+        assert_ne!(a, b);
+        assert!(a.starts_with("agent-1~7c") && a.chars().all(|c| c.is_ascii_alphanumeric() || "-_~".contains(c)));
+        // the old keys stay as they were saved
+        assert_eq!(super::canvas_file_key("agent-1"), "agent-1");
+        assert_eq!(super::canvas_file_key("a.b"), "a_b");
+    }
+
     use super::*;
 
     #[test]
@@ -1232,6 +1298,10 @@ fn link_worktrees(app: AppHandle, project_root: String, parent: String, child: S
 
 #[tauri::command]
 fn unlink_worktrees(app: AppHandle, project_root: String, parent: String, child: String) -> Result<(), String> {
+    // a same-folder worker is found through its parent's list: unlinked, it would be lost
+    if util::here_slug(&child).is_some() {
+        return Err("같은 폴더 워커는 연결을 끊을 수 없어요 (지우려면 그 워커를 버려요)".into());
+    }
     let f = files(&app, &project_root, &parent)?;
     f.update_meta(|m| {
         m.workers.retain(|w| !w.eq_ignore_ascii_case(&child));
@@ -1392,6 +1462,55 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
             prep::forget(&path);
             // don't leave an orphan worktree behind a failed start
             let _ = worktree::discard(&req.project_root, &path, &branch, &req.base_branch, keep_branch, worktree::DiscardChoice::Clean, &[]);
+            let _ = std::fs::remove_file(&f.meta);
+            Err(e)
+        }
+    }
+}
+
+/// A same-folder worker (`maestro worktree create --here`): an agent in `folder` (its maker's) with no worktree,
+/// branch or setup of its own, keyed `<folder>|<slug>` (docs/features/orchestration/same-folder-workers.md). `branch` is
+/// the folder's, shown on its row. Its first prompt goes as with `create_worktree`.
+pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq, folder: &str, branch: String, keep_open: bool) -> Result<WorktreeInfo, String> {
+    check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
+    // agy keeps one conversation per folder: a second agent there would take over its folder agent's
+    if req.adapter_id == antigravity::ID {
+        return Err("같은 폴더 워커는 Claude Code만 돼요 (Antigravity는 폴더마다 대화가 하나예요). --here 없이 새 워크트리로 만드세요".into());
+    }
+    let suggest = agent::suggest_level(&req.suggest)?;
+    let info_level = agent::info_level(&req.info_level)?;
+    let name = req.name.trim().to_string();
+    let key = util::here_key(folder, &name);
+    let f = files(app, &req.project_root, &key)?;
+    if f.meta.exists() {
+        return Err(format!("이 폴더에 '{name}' 워커가 이미 있어요. 다시 맡기려면 maestro send --to {name} 를 쓰세요"));
+    }
+    let some = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    let meta = AgentMeta {
+        adapter_id: req.adapter_id,
+        permission_mode: req.permission_mode,
+        name: Some(name),
+        description: some(req.description),
+        model: some(req.model),
+        suggest,
+        info_level,
+        keep_open,
+        ..Default::default()
+    };
+    let lock = state.start_lock(&key);
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let want = start_want(None, *state.view_default.lock().unwrap());
+    if let Some((caller, prompt)) = &req.first_prompt {
+        control::keep_prompt(&f.notes(), caller, prompt);
+    }
+    match f.write_meta(&meta).and_then(|_| Agent::spawn(app.clone(), &home(app)?, &key, &f, meta, want)) {
+        Ok(a) => {
+            state.agents.lock().unwrap().insert(key.to_lowercase(), a);
+            state.roots.lock().unwrap().insert(key.to_lowercase(), req.project_root.to_lowercase());
+            Ok(info(state, &f, key, branch))
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(f.notes());
             let _ = std::fs::remove_file(&f.meta);
             Err(e)
         }
@@ -2052,7 +2171,8 @@ async fn get_transcript(app: AppHandle, project_root: String, worktree_path: Str
 
 /// Made by Maestro, so discarding removes its folder; the Maestro and worktrees made outside are only detached.
 fn owns_folder(app: &AppHandle, project_root: &str, worktree_path: &str) -> Result<bool, String> {
-    Ok(!is_root(project_root, worktree_path) && worktree::is_managed(worktree_path, &worktree::project_dir(&home(app)?, project_root)))
+    // a same-folder worker never owns the folder it works in
+    Ok(!is_root(project_root, worktree_path) && util::here_slug(worktree_path).is_none() && worktree::is_managed(worktree_path, &worktree::project_dir(&home(app)?, project_root)))
 }
 
 /// What discarding would lose (uncommitted files, commits the base branch lacks); the trash button asks this
@@ -2107,7 +2227,9 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         // for good: no switch or fallback starts it again
         a.retire();
     }
-    if gone.is_some() || setup_stopped {
+    // the same-folder workers in its folder go with it (the folder's agent is gone, or the folder itself)
+    let helpers = if util::here_slug(&worktree_path).is_none() { drop_here_workers(&app, &state, &project_root, &worktree_path)? } else { 0 };
+    if gone.is_some() || setup_stopped || helpers > 0 {
         std::thread::sleep(Duration::from_millis(300)); // let the processes release file handles (Windows)
     }
     let mut saved = None;
@@ -2138,6 +2260,18 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         let _ = app.emit("maestro://pr-done", serde_json::json!({ "workerPath": worktree_path }));
     }
     Ok(saved)
+}
+
+/// Stops and forgets the same-folder workers whose folder is `folder` (its agent is being discarded); how many.
+fn drop_here_workers(app: &AppHandle, state: &AppState, project_root: &str, folder: &str) -> Result<usize, String> {
+    let keys: Vec<String> = agent_files(app, project_root)?.into_iter().map(|(k, _)| k).filter(|k| util::here_slug(k).is_some() && util::path_key(util::folder_of(k)) == util::path_key(folder)).collect();
+    for k in &keys {
+        if let Some(a) = state.agents.lock().unwrap().remove(&k.to_lowercase()) {
+            a.retire();
+        }
+        forget_agent(app, project_root, k)?;
+    }
+    Ok(keys.len())
 }
 
 /// Drops an agent's link from every worker list and deletes all its files (meta and what spawning writes next to it).
@@ -2533,8 +2667,18 @@ fn md_title(path: String) -> String {
 
 /// One file per canvas: `overview` (the project's worktree cards) or a worktree's folder name.
 pub(crate) fn canvas_path(app: &AppHandle, project_root: &str, key: &str) -> Result<PathBuf, String> {
-    let key: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    Ok(worktree::project_dir(&home(app)?, project_root).join("canvases").join(format!("{key}.json")))
+    Ok(worktree::project_dir(&home(app)?, project_root).join("canvases").join(format!("{}.json", canvas_file_key(key))))
+}
+
+/// A canvas key as a file name. A same-folder worker's (`<folder>|<slug>`, the slug often Korean) has every other
+/// character spelled out, so two helpers of one folder never share a file; any other key keeps the old `_`.
+fn canvas_file_key(key: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if key.contains(util::HERE_SEP) {
+        key.chars().map(|c| if plain(c) { c.to_string() } else { format!("~{:x}", c as u32) }).collect()
+    } else {
+        key.chars().map(|c| if plain(c) { c } else { '_' }).collect()
+    }
 }
 
 /// The canvas's own format version ("1.0.0" in the file, written by the frontend): its major is checked here.

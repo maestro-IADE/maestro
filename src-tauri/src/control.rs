@@ -6,7 +6,7 @@
 //! merges after the user approves the card (merge.rs).
 
 use crate::agent::AgentState;
-use crate::{base_branch, events, runtime, create_worktree, ensure, files, home, library, library_folders, link, read_repos, set_reference, worktree, worktree_infos, AppState, CreateAgentReq, WorktreeInfo};
+use crate::{base_branch, events, runtime, create_here, create_worktree, ensure, files, home, library, library_folders, link, read_repos, set_reference, worktree, worktree_infos, AppState, CreateAgentReq, WorktreeInfo};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const ROUTES: &[(&str, &str)] = &[
     ("whoami", "내 워크트리, 상위 블록, 내 워커들, 나에게 연결된 참조 문서"),
     ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태"),
-    ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치]"),
+    ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 워커를 띄워요. 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. Claude Code만)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 Lead 기준 브랜치"),
     ("library list", "Maestro 문서 (페르소나, 지침, 문서 등 분류별 마크다운): 참조로 걸 수 있는 문서"),
     ("ref list", "[--to 워크트리]  (그 에이전트가 참조하는 문서, 기본은 나)"),
@@ -173,7 +173,12 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             // the first instruction is kept for the worker before it starts: Claude in a terminal takes it on its
             // command line (`take_for_argv`); the chat runtime gets it once its session is up (`flush_kept`)
             let first_prompt = Some((me.path.clone(), prompt.clone())).filter(|_| !prompt.is_empty());
-            let info = create_worktree(app, &state, CreateAgentReq {
+            // --here: a same-folder worker in my folder (no worktree, no branch: docs/features/orchestration/same-folder-workers.md)
+            let here = flag_on(&arg("here"));
+            if here && (!checkout.is_empty() || !arg("branch").is_empty() || !arg("base").is_empty()) {
+                return Err("--here 는 --branch·--base·--checkout 과 함께 쓸 수 없어요 (같은 폴더라 브랜치가 따로 없어요)".into());
+            }
+            let req = CreateAgentReq {
                 project_root: root.clone(),
                 adapter_id,
                 permission_mode,
@@ -186,7 +191,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 suggest,
                 info_level,
                 first_prompt,
-            })?;
+            };
+            let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), flag_on(&arg("keep-open")))? } else { create_worktree(app, &state, req)? };
             // made by you → it's your worker (a line from your card on the project canvas)
             link(app, &root, &me.path, &info.path)?;
             let _ = app.emit("maestro://worktrees", &root); // the UI reloads this project's worktrees
@@ -223,7 +229,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         "ref/add" | "ref/remove" => {
             let to = target(app, &state, &root, &Some(arg("to")).filter(|t| !t.is_empty()).unwrap_or(me.path.clone()))?;
             let on = route == "ref/add";
-            let path = md_path(&me.path, &arg("path"), on)?;
+            let path = md_path(&me.folder, &arg("path"), on)?;
             set_reference(app, &state, &root, &to.path, &path, on)?;
             let _ = app.emit("maestro://worktrees", &root); // canvases add or drop the Markdown block
             let to = target(app, &state, &root, &to.path)?;
@@ -317,7 +323,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(json!({ "defined": id, "relations": crate::relations::listing(&f) }))
         }
         "draw" => {
-            let (mut spec, raw) = if arg("json").is_empty() { drawing(&me.path, &arg("file"))? } else { drawing_text(&arg("json"))? };
+            let (mut spec, raw) = if arg("json").is_empty() { drawing(&me.folder, &arg("file"))? } else { drawing_text(&arg("json"))? };
             // checked against the canvas as last saved and the relations before this drawing declares any
             let saved = saved_canvas(app, &root, &me);
             let nodes = crate::canvas::nodes_of(&saved, &|_| None);
@@ -346,7 +352,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         // a file of mine shown on my canvas (view-block.md): queued like a drawing
         "show" => {
             let stamp = crate::merge::now_ms();
-            let view = showing(&me.path, &arg("file"), &arg("title"), &format!("view_{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
+            let view = showing(&me.folder, &arg("file"), &arg("title"), &format!("view_{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
             let out = json!({ "shown": view["path"], "kind": view["kind"], "note": "캔버스에 보기 블록을 놓았어요. 파일을 다시 쓰면 블록이 스스로 다시 읽어요(다시 show 할 필요 없어요). 같은 파일을 다시 show 하면 블록은 하나로 남고 제목만 바뀌어요. 치울 때는 `maestro erase --view <파일>`" });
             enqueue(app, &state, &me.path, &say, &tag, json!({ "show": view }));
             Ok(out)
@@ -356,7 +362,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 return Err("질문 묶음(--file)은 캔버스에만 놓여요. 채팅에는 질문을 하나씩 띄워요 (--in chat --title … --choices …)".into());
             }
             let p = Path::new(&arg("file")).to_path_buf();
-            let p = if p.is_absolute() { p } else { Path::new(&me.path).join(p) };
+            let p = if p.is_absolute() { p } else { Path::new(&me.folder).join(p) };
             let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", worktree::norm(&p)))?;
             let spec: Value = serde_json::from_str(&text).map_err(|e| format!("질문 JSON을 읽지 못했어요: {e}"))?;
             let stamp = crate::merge::now_ms();
@@ -709,6 +715,9 @@ pub(crate) fn new_merge_request(app: &AppHandle, root: &str, requester: &str, w:
 /// `new_merge_request` in `mode` (None: the project's): the 변경 panel's PR 만들기 makes a PR whatever the project's
 /// merge mode is.
 pub(crate) fn new_merge_request_in(app: &AppHandle, root: &str, requester: &str, w: &WorktreeInfo, verified: &str, mode: Option<crate::project::MergeMode>) -> Result<crate::merge::MergeRequest, String> {
+    if w.here {
+        return Err(format!("'{}'은(는) 같은 폴더 워커라 합칠 브랜치가 없어요. 고친 내용은 이미 그 폴더에 있어요", w.name.as_deref().unwrap_or(&w.branch)));
+    }
     let home = home(app)?;
     let mode = mode.unwrap_or_else(|| crate::project::merge_mode(&home, root));
     let base = base_branch(app, root);
@@ -835,6 +844,26 @@ pub fn worker_done(app: &AppHandle, path: &str, turn_id: &str, outcome: &events:
     let evs = history_of(app, &root, &me.path).unwrap_or_default();
     let note = worker_note(name, turn_id, outcome, &evs);
     let _ = tell(app, &root, &parent.path, name, &note);
+    if me.here {
+        close_here(app, &state, &root, &me.path);
+    }
+}
+
+/// A same-folder worker reported: it closes (process stopped, row hidden) unless made with `--keep-open true`. Its
+/// meta and conversation stay; a `maestro send` to it starts it again on the same conversation (`ensure`).
+fn close_here(app: &AppHandle, state: &AppState, root: &str, key: &str) {
+    let Ok(f) = files(app, root, key) else { return };
+    if f.read_meta().is_none_or(|m| m.keep_open) {
+        return;
+    }
+    let _ = f.update_meta(|m| {
+        m.closed = true;
+        Ok(())
+    });
+    if let Some(a) = state.get(key) {
+        a.kill();
+    }
+    let _ = app.emit("maestro://worktrees", root);
 }
 
 /// The note for a worker's ended turn, with only that turn's text: a failed turn never shows an earlier answer. A
@@ -1318,12 +1347,26 @@ fn declare_drawn_relations(app: &AppHandle, root: &str, spec: &mut Value) -> Res
     Ok(())
 }
 
+/// A `--flag true` given (`true`, `1`, `yes`).
+fn flag_on(v: &str) -> bool {
+    matches!(v.trim().to_lowercase().as_str(), "true" | "1" | "yes")
+}
+
 fn parent_of<'a>(all: &'a [WorktreeInfo], path: &str) -> Option<&'a WorktreeInfo> {
     all.iter().find(|w| w.workers.iter().any(|p| p.eq_ignore_ascii_case(path)))
 }
 
 fn card(w: &WorktreeInfo) -> Value {
-    json!({ "name": w.name.clone().unwrap_or(w.branch.clone()), "branch": w.branch, "agent": w.adapter_id, "status": w.state, "path": w.path })
+    let mut c = json!({ "name": w.name.clone().unwrap_or(w.branch.clone()), "branch": w.branch, "agent": w.adapter_id, "status": w.state, "path": w.path });
+    if w.here {
+        // a same-folder worker: its folder is another agent's (`path` is its key)
+        c["here"] = json!(true);
+        c["folder"] = json!(w.folder);
+        if w.closed {
+            c["closed"] = json!(true);
+        }
+    }
+    c
 }
 
 /// The caller's project and its own worktree. git names the caller's repo in one call; scanning every
@@ -1338,7 +1381,8 @@ pub(crate) fn locate(app: &AppHandle, state: &AppState, caller: &str) -> Result<
     }
     let me = worktree::norm(std::path::Path::new(caller));
     let repos = read_repos(app)?;
-    let guess = worktree::main_checkout(caller).and_then(|m| repos.iter().find(|r| r.replace('\\', "/").eq_ignore_ascii_case(&m)).cloned());
+    // (a same-folder worker's caller is its key, `<folder>|<slug>`: git is asked about the folder)
+    let guess = worktree::main_checkout(crate::util::folder_of(caller)).and_then(|m| repos.iter().find(|r| r.replace('\\', "/").eq_ignore_ascii_case(&m)).cloned());
     for root in guess.iter().chain(repos.iter().filter(|r| Some(*r) != guess.as_ref())) {
         if let Some(w) = worktree_infos(app, state, root)?.into_iter().find(|w| w.path.eq_ignore_ascii_case(&me)) {
             return Ok((root.clone(), w));
