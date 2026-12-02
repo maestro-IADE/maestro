@@ -21,7 +21,7 @@ updated: 2026-12-02
 - 부른 에이전트의 폴더에서 바로 시작해요. Lead가 부르면 프로젝트 폴더예요. 워커가 부르면 그 워커의 워크트리예요.
 - 아무 에이전트나 부를 수 있고, 부른 쪽이 부모예요(사이드바와 캔버스의 연결).
 - 권한, auto, 정보량은 보통 워커처럼 부모 것을 물려받아요. 첫 지시(`--prompt`)도 보통 워커처럼 보내요.
-- `--branch`, `--base`, `--checkout`과는 함께 못 써요. Claude Code만 돼요(Antigravity는 폴더마다 대화가 하나라서예요).
+- `--branch`, `--base`, `--checkout`과는 함께 못 써요. Antigravity는 안 돼요(폴더마다 대화가 하나라서예요). Claude Code와 Codex는 돼요: `--here true --agent codex`로 "Claude가 짜고 Codex가 리뷰"를 해요. → [Codex](../agents/codex.md)
 - 같은 폴더에 같은 이름이 이미 있으면 거절하고 `maestro send --to <이름>`을 쓰라고 알려요.
 
 **일하는 동안**

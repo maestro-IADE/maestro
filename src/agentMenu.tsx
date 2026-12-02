@@ -7,6 +7,7 @@ import { useDiscard } from "./discard";
 import { copyText, openInSplit, openInWindow, requestMerge, showAgentAs, turnOffAgent } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
 import { keysOf } from "./shortcuts";
+import { chatOnly } from "./agents";
 import { openInItems } from "./openIn";
 
 /**
@@ -42,7 +43,7 @@ export function useAgentMenu(w: Worktree | undefined): { open: (at: MenuAt, owne
           "sep",
           { label: "에이전트 설정…", icon: <Settings2 size={14} />, shortcut: keysOf("rename"), onSelect: () => s.openAgentSettings({ path: w.path }) },
           { label: "워커 추가", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) },
-          { label: flip.menu, icon: flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />, onSelect: () => showAgentAs(w.path, flip.to) },
+          ...(!chatOnly(w.adapterId) ? [{ label: flip.menu, icon: flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />, onSelect: () => showAgentAs(w.path, flip.to) }] : []),
           // 슬립: its process goes, the conversation stays (docs/features/agents/away-stop.md "슬립")
           ...(w.status !== "TERMINATED" ? [{ label: "슬립", icon: <Moon size={14} />, onSelect: () => void turnOffAgent(w) }] : []),
           // a worker's work merged (or a PR made) without a Lead: the card comes up on its own screen

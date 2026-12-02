@@ -78,9 +78,24 @@ pub(crate) fn find_in(bin: &str, dirs: impl IntoIterator<Item = PathBuf>, window
 /// started before an install (or from Finder) can have a PATH without them.
 pub fn find(def: &AgentDef) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let extra = home().map(|h| def.dirs.iter().map(|d| h.join(d)).collect::<Vec<_>>()).unwrap_or_default();
+    let extra = home().map(|h| def.dirs.iter().flat_map(|d| expand(&h, d)).collect::<Vec<_>>()).unwrap_or_default();
     let dirs = std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()).chain(extra);
     find_in(def.bin, dirs, cfg!(windows))
+}
+
+/// An install folder under `home`; one ending in `/*` is each folder in it, the newest first (an app that keeps a
+/// folder per build).
+fn expand(home: &Path, dir: &str) -> Vec<PathBuf> {
+    let Some(parent) = dir.strip_suffix("/*") else { return vec![home.join(dir)] };
+    let mut subs: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(home.join(parent))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    subs.sort_by(|a, b| b.0.cmp(&a.0));
+    subs.into_iter().map(|(_, p)| p).collect()
 }
 
 /// The argv prefix that starts `exe`. An npm `.cmd` shim only runs the package's own exe next to it, so that is
@@ -291,7 +306,7 @@ pub fn status(recheck: bool) -> CliStatus {
     CliStatus { agents, npm, node: crate::acp_setup::find_node().map(|(_, v)| v) }
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelChoice {
     /// what `--model` / `/model` takes
@@ -361,6 +376,7 @@ pub fn models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
     match &def.models {
         None => Ok(vec![]),
         Some(Models::Claude(fallback)) => Ok(claude_models(def).map(|l| offered(&l)).unwrap_or_else(|| fixed(fallback))),
+        Some(Models::Codex) => codex_models(def),
         Some(Models::Command(args)) => {
             let exe = command(def)?;
             let mut cmd = Command::new(&exe[0]);
@@ -369,6 +385,20 @@ pub fn models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
             Ok(parse_models(&String::from_utf8_lossy(&out.stdout)))
         }
     }
+}
+
+/// Codex's list for this account, asked at most once every ten minutes (a start of its app-server: a second or two).
+fn codex_models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
+    static KEPT: std::sync::Mutex<Option<(Instant, Vec<ModelChoice>)>> = std::sync::Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, list)) = kept.as_ref() {
+        if at.elapsed() < MODELS_FRESH {
+            return Ok(list.clone());
+        }
+    }
+    let list: Vec<ModelChoice> = crate::codex::models(&command(def)?)?.into_iter().map(|(id, label, _)| ModelChoice { id, label, listed: true }).collect();
+    *kept = Some((Instant::now(), list.clone()));
+    Ok(list)
 }
 
 /// One tab-separated `id<TAB>label` per line (`agy models`); other lines are progress text.
@@ -428,7 +458,8 @@ mod tests {
     fn lists_models_per_agent() {
         let got = parse_models("Fetching available models...\ngemini-4-argon-high\tGemini 4 Argon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n");
         assert_eq!(got.iter().map(|m| (m.id.as_str(), m.label.as_str())).collect::<Vec<_>>(), [("gemini-4-argon-high", "Gemini 4 Argon (High)"), ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)")]);
-        assert!(models(catalog::get("codex").unwrap()).unwrap().is_empty());
+        // Codex is asked through its app-server (`codex::models`; not here: that starts the CLI)
+        assert!(matches!(catalog::get("codex").unwrap().models, Some(Models::Codex)));
         // Claude Code is asked for its own list (not here: that starts the CLI); what it falls back on names no
         // version and has no "default"
         let Some(Models::Claude(fallback)) = &catalog::get("claude-code").unwrap().models else { panic!("Claude Code's models are asked from it") };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AgentLogo, agentLabel } from "./agents";
+import { AgentLogo, agentLabel, chatOnly } from "./agents";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
@@ -38,7 +38,7 @@ function AgentTabIcon({ w }: { w: Worktree }) {
 function LayoutToggle({ group }: { group: Group }) {
   const layout = useTabLayout(group);
   const global = useSettings((s) => s.agentView);
-  const terminal = useStore((s) => effectiveView(group.path ?? "", s.viewOverride, global)) === "cli";
+  const terminal = useStore((s) => !chatOnly(s.worktrees.find((w) => w.path === group.path)?.adapterId) && effectiveView(group.path ?? "", s.viewOverride, global) === "cli");
   if (!layout || !group.path) return null;
   const set = (to: "full" | "canvas") => to !== layout && useStore.getState().setTabLayout(group.id, group.path!, to);
   const fullLabel = terminal ? "터미널로 보기" : "채팅으로 보기";

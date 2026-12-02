@@ -9,6 +9,8 @@ mod approval;
 mod canvas;
 mod catalog;
 mod claude;
+mod codex;
+mod codex_runtime;
 mod cli;
 mod commands;
 mod control;
@@ -1283,7 +1285,8 @@ mod tests {
         assert!(check_new_agent("claude-code", "default", "").is_ok());
         assert!(check_new_agent("claude-code", "default", " opus[1m] ").is_ok());
         assert!(check_new_agent("antigravity", "default", "").is_err());
-        assert!(check_new_agent("codex", "default", "").is_err()); // not launchable yet
+        assert!(check_new_agent("codex", "default", "").is_ok());
+        assert!(check_new_agent("codex", "plan", "").is_err()); // no plan mode in Codex
         assert!(check_new_agent("nope", "default", "").is_err());
         // a model that would run as a command under `cmd.exe /c call <cli>.cmd`
         assert!(check_new_agent("claude-code", "default", "opus&calc").is_err());

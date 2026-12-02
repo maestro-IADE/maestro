@@ -70,6 +70,8 @@ pub enum Models {
     /// Claude Code's own list with the names it gives them ("Opus 5.5"), asked over its control channel
     /// (`claude::models`); this (alias, name) list when it can't answer
     Claude(&'static [(&'static str, &'static str)]),
+    /// Codex's `model/list`, asked from a short-lived `codex app-server` (`codex::models`)
+    Codex,
 }
 
 #[derive(Serialize)]
@@ -229,31 +231,25 @@ pub static AGENTS: [AgentDef; 3] = [
         name: "Codex",
         logo: "codex.svg",
         bin: "codex",
-        dirs: &["AppData/Roaming/npm", ".local/bin"],
+        // npm's global folder; the Codex desktop app's own copy (`bin/<build>/codex.exe`, newest build first)
+        dirs: &["AppData/Roaming/npm", ".local/bin", "AppData/Local/OpenAI/Codex/bin/*"],
         install: Install::Npm { package: "@openai/codex" },
         login_cmd: "codex login",
-        runtimes: &[], // no transcript reader or argv yet
-        acp: Some(Acp {
-            package: Some("@agentclientprotocol/codex-acp"),
-            version: Some("2.6.0"),
-            args: &[],
-            executable_env: Some("CODEX_PATH"),
-            min_version: "0.160.0", // Paradev acpCatalogue.ts (conservative); not run here
-            entry: "dist/index.js",
-            node_min: "20.0.0", // not checked
-            dev_dir_env: None,
-        }),
+        // the chat view only, through `codex app-server` (codex_runtime.rs); no terminal view yet
+        runtimes: &[Runtime::Acp],
+        acp: None,
         version_args: &["--version"],
-        min_version: None,
+        // `app-server` with thread/turn v2 and `turn/steer` (Orca's minimum is 0.136; 0.167 is what was run here)
+        min_version: Some("0.136.0"),
         login: Login::Codex,
         login_hints: &["sign in with chatgpt", "not logged in"],
         slash: Slash::None,
         slash_builtins: &[],
-        models: None,
-        // not launchable yet: Claude's list until its runtime says otherwise
-        permission_modes: CLAUDE_MODES,
-        efforts: &[],
-        features: Features { approval_hook: false, image_input: false, session_resume: false, model_command: false, assistant: None },
+        models: Some(Models::Codex),
+        // no plan mode: Codex has no such thing (codex.rs `policy`)
+        permission_modes: &["default", "acceptEdits", "auto", "bypassPermissions"],
+        efforts: &["low", "medium", "high", "xhigh", "max"],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
     },
 ];
 
@@ -304,8 +300,10 @@ pub fn default_id() -> &'static str {
 }
 
 impl AgentDef {
+    /// It can run as an agent now: some runtime runs it (the terminal, its fallback; or a chat runtime of its own,
+    /// Codex's)
     pub fn launchable(&self) -> bool {
-        self.runtimes.contains(&Runtime::Pty)
+        !self.runtimes.is_empty()
     }
 
     /// The ACP adapter it runs under, when ACP is one of its runtimes (not just researched).
@@ -336,7 +334,8 @@ mod tests {
             assert!(a.min_version.is_some(), "{}", a.id);
             assert!(a.login_hints.iter().all(|h| *h == h.to_lowercase()), "{}", a.id);
         }
-        assert!(!get("codex").unwrap().launchable());
+        // Codex runs in the chat view only (codex_runtime.rs)
+        assert!(get("codex").is_some_and(|a| a.launchable() && !a.runtimes.contains(&Runtime::Pty)));
         assert!(get(crate::antigravity::ID).is_some_and(|a| a.launchable())); // the PTY runtime's own branch
 
         assert!(require("nope").is_err());

@@ -4,14 +4,14 @@ area: agents
 status: partial
 files: [src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/agent.rs, src-tauri/src/antigravity.rs, src/agents.tsx, src/main.tsx, src/assets/agents, src-tauri/src/runtime.rs, src-tauri/src/claude.rs]
 related: [features/agents/chat-runtime.md, architecture/agent-runtime.md, architecture/agent-adapter-spec.md, features/agents/cli-install.md, features/agents/slash-commands.md, features/agents/answer-summaries.md, architecture/runtime-events.md]
-updated: 2026-11-13
+updated: 2026-12-02
 ---
 
 # 에이전트 종류와 카탈로그
 
 ## 요약
 
-Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 지금 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`)와 Antigravity CLI(`agy`)이고, Codex(`codex`)는 설치·로그인까지만 돼요.
+Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`, 채팅 보기만)예요. → [Codex](codex.md)
 
 ## 동작
 
@@ -19,13 +19,13 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 |---|---|---|---|---|---|
 | Claude Code | `claude-code` | `claude` | PTY | 2.0.54 | 채팅, CLI, 승인, 슬래시 명령, 모델 선택 다 돼요 |
 | Antigravity | `antigravity` | `agy` | PTY | 1.4.4 | 채팅, CLI 돼요. 승인 카드와 슬래시 명령 목록은 없어요. 끝까지 확인 안 됨 |
-| Codex | `codex` | `codex` | 없음 | 없음 | 설치·로그인 터미널만 돼요. 새 워크트리에서는 "(준비 중)"으로 보이고 고를 수 없어요 |
+| Codex | `codex` | `codex` | 채팅(`codex app-server`) | 없음 | 채팅 보기로만 열려요. 터미널 보기는 아직 없어요 → [Codex](codex.md) |
 
 - 에이전트 로고는 사이드바, 카드, 새 워크트리 창, 설정에 보여요(`src/assets/agents/`, 카탈로그의 `logo` 파일 이름). 로고 파일은 배경 없는 마크만 둬요(Antigravity는 앱이 함께 싣는 그라데이션 마크 `antigravity.svg`). 화면에서는 모든 에이전트 로고가 같은 어두운 둥근 사각형 타일(`#141518`, 모서리 28%) 위에 크기의 72%로 놓여요. 타일 안쪽에 얇은 불투명 회색 선(`#3a3c42`, 0.75px) 하나가 어두운 배경에서 경계를 잡아 주고, 밝은 배경에서는 검은 타일 자체가 드러나서 어느 테마·배경에서도 보여요(`AgentLogo`, styles.css `.agent-logo-tile`). 입력창의 둥근 닫기 버튼만 타일 없이 마크만 써요(`AgentLogo bare`).
 - 설정에서 설치돼 있어도 끌 수 있어요(`disabledAgents`). 꺼진 에이전트는 새 워크트리에서 안 보여요.
 - 고를 수 있는 조건(`agentUsable`): 런타임이 있고, 상태가 "준비됨" 또는 "로그인 필요"이고, 설정에서 끄지 않은 것. "설치 필요"와 "버전 낮음"은 막아요. "로그인 필요"는 파일로 추정한 거라 막지 않고 안내만 해요.
 
-- **런타임:** Claude Code는 `runtimes: ["pty", "acp"]`예요. 채팅은 조건이 맞으면 ACP 어댑터(`claude-agent-acp@0.102.0`, `entry: dist/index.js`, `nodeMin: 22.0.0`, `devDirEnv: MAESTRO_ACP_CLAUDE_DIR`)로, 아니면 PTY로 돌아요. Antigravity는 `acp` 정보를 갖고 있지만 `runtimes`가 `["pty"]`라 PTY만 써요(`agy acp`는 R4 이후). Codex는 아직 실행할 수 없어요. `AgentDef::acp_adapter()`가 `runtimes`에 `acp`가 있을 때만 어댑터를 줘요. → [채팅 런타임](chat-runtime.md)
+- **런타임:** Claude Code는 `runtimes: ["pty", "acp"]`예요. 채팅은 조건이 맞으면 ACP 어댑터(`claude-agent-acp@0.102.0`, `entry: dist/index.js`, `nodeMin: 22.0.0`, `devDirEnv: MAESTRO_ACP_CLAUDE_DIR`)로, 아니면 PTY로 돌아요. Antigravity는 `acp` 정보를 갖고 있지만 `runtimes`가 `["pty"]`라 PTY만 써요(`agy acp`는 R4 이후). Codex는 `runtimes: ["acp"]`이고 `acp`는 없어요. ACP 어댑터가 아니라 자기 채팅 런타임(`codex_runtime.rs`)으로 돌아요. `AgentDef::acp_adapter()`가 `runtimes`에 `acp`가 있을 때만 어댑터를 줘요. → [채팅 런타임](chat-runtime.md)
 
 ## 구현
 
@@ -34,13 +34,13 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
   - `id`, `name`, `logo`, `bin`(실행 파일 이름), `dirs`(PATH 다음에 찾아볼 설치 폴더, 홈 기준)
   - `install`: `Npm { package }` 또는 `Guide { url, text }`(Antigravity: 앱 설치 안내)
   - `login_cmd`: 설치 터미널이 설치 뒤 실행하는 명령(`claude`, `agy`, `codex login`)
-  - `runtimes`: 지금 실행할 수 있는 런타임. Claude Code는 `[Pty, Acp]`, Antigravity는 `[Pty]`. 비어 있으면 실행 불가(Codex). `Pty`는 늘 폴백이라 `launchable()`은 `Pty`를 봐요
+  - `runtimes`: 지금 실행할 수 있는 런타임. Claude Code는 `[Pty, Acp]`, Antigravity는 `[Pty]`. Codex는 `[Acp]`(채팅만). 비어 있으면 실행 불가예요. `launchable()`은 런타임이 하나라도 있는지 봐요
   - `acp`: ACP 어댑터 정보(패키지, 고정 버전, 인자, 실행 파일 경로를 넘기는 env, CLI 최소 버전, `entry`, `node_min`, `dev_dir_env`). 근거는 `docs/architecture/acp-runtime-research.md`
   - `version_args`(`--version`), `min_version`
   - `login`: 로그인 확인 방법(`Login::Claude` / `Codex` / `Antigravity`), `login_hints`: 시작 화면에서 로그인이 필요하다는 뜻의 글자(소문자)
   - `slash`(`Slash::Claude` / `None`), `slash_builtins`(이름, 설명, 안내)
   - `models`: `Fixed`(Claude 별칭 목록) 또는 `Command`(`agy models`)
-  - `permission_modes`(프런트 `permissionModes`): 그 에이전트가 받는 권한 모드, 고르는 목록 순서대로. Claude Code `default, acceptEdits, auto, bypassPermissions, plan`, Antigravity `acceptEdits, auto, bypassPermissions, plan`("매번 묻기"가 없어요), Codex는 아직 실행할 수 없어 Claude와 같게 둬요. 이름과 설명은 [용어](../ui/terms.md) "권한 모드"
+  - `permission_modes`(프런트 `permissionModes`): 그 에이전트가 받는 권한 모드, 고르는 목록 순서대로. Claude Code `default, acceptEdits, auto, bypassPermissions, plan`, Antigravity `acceptEdits, auto, bypassPermissions, plan`("매번 묻기"가 없어요), Codex `default, acceptEdits, auto, bypassPermissions`(계획이 없어요). 이름과 설명은 [용어](../ui/terms.md) "권한 모드"
   - `features`: `approval_hook`, `image_input`, `session_resume`, `model_command`(채팅 `/model` 목록), `assistant`(보조 모델로 쓸 수 있으면 기본 모델, `""`는 CLI 기본값)
 - `get(id)`, `require(id)`, `default_id()`(첫 항목, 다른 정보가 없을 때의 기본 에이전트), `launchable()`, `npm_package()`
 - `validate_permission(adapter_id, mode)`: 카탈로그에 없는 에이전트("알 수 없는 에이전트"), 빈 모드("권한을 골라 주세요"), 그 에이전트의 `permission_modes`에 없는 모드("<이름>에서는 쓸 수 없는 권한이에요: <모드>")를 거절해요. 사용자가 고르는 곳(`create_agent`, `attach_agent`, `create_maestro`, `update_agent`)이 써요. `maestro worktree create`의 Lead 권한 상속(control.rs)은 거치지 않아요
@@ -94,7 +94,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 
 ## 제약과 알려진 문제
 
-- Codex 어댑터(트랜스크립트 읽기, argv)는 아직 없어요.
+- Codex는 터미널 보기(TUI argv, 훅)가 아직 없어요. → [Codex](codex.md)
 - Antigravity는 승인 훅이 없어서 권한 확인을 CLI 뷰에서 답해야 해요. `maestro` 명령 자동 허용 규칙도 넘기지 못해요.
 - 브리프 규칙 폴더를 대화형 실행(TUI)에서 읽는지, 그 폴더에 신뢰 확인을 묻는지는 실제로 확인하지 않았어요. 확인한 건 `-p` 실행뿐이에요.
 - Antigravity의 `login_hints`는 실제로 로그아웃된 상태에서 본 문구가 아니에요. 확인 안 됨.
