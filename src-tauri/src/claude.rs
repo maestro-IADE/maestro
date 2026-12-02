@@ -48,6 +48,8 @@ pub fn session_file_in(config: &Path, cwd: &str, session_id: &str) -> PathBuf {
 /// its hooks, `AgentMeta::cli_transcript`, goes first: `runtime::transcript_path`). A relative `CLAUDE_CONFIG_DIR`
 /// is the CLI's: it runs in the worktree. A hashed slug (`slug_hashed`) isn't handled: that path never exists.
 pub fn session_file(home: &Path, cwd: &str, session_id: &str) -> PathBuf {
+    // a same-folder worker's key: its folder is where Claude runs
+    let cwd = crate::util::folder_of(cwd);
     let dir = config_dir(home);
     let dir = if dir.is_relative() { Path::new(cwd).join(dir) } else { dir };
     session_file_in(&dir, cwd, session_id)

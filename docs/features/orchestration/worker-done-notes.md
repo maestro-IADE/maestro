@@ -54,6 +54,8 @@ updated: 2026-12-01
 상위가 있는 워커는 턴을 끝내는 답의 **맨 앞**에 아래 블록을 써요(브리프 `MAESTRO_HINT`가 시켜요). 메모는 답의 앞 1500자만 싣기 때문에 맨 앞에 둬요. 앱은 이 블록을 만들지 않아요. 워커가 쓴 글이 메모에 그대로 실려 가고, 앱은 표시용으로 읽기만 해요(워커 카드의 `보고` 줄, `maestro canvas`의 `workers[].report`). → [캔버스 읽기와 그림 검사](../canvas/canvas-reading.md)
 
 ```
+- 같은 폴더 워커(`worktree create --here true`)는 이 메모를 보낸 뒤 스스로 닫혀요(`control::close_here`). → [같은 폴더 워커](same-folder-workers.md)
+
 ## 보고
 상태: 완료
 커밋: 3f2a9c1

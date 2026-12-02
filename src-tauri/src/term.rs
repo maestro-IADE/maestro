@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// What an agent's process is given to reach Maestro (agent.rs `maestro_env`): never a terminal's.
-pub const AGENT_ENV: [&str; 3] = ["MAESTRO_URL", "MAESTRO_TOKEN", "MAESTRO_WORKTREE"];
+pub const AGENT_ENV: [&str; 4] = ["MAESTRO_URL", "MAESTRO_TOKEN", "MAESTRO_WORKTREE", "MAESTRO_AGENT"];
 
 /// `path` without the agents' `maestro` command folder (`~/.maestro/bin`), when an agent's environment was inherited
 /// (`MAESTRO_TOKEN` set); None when there is nothing to change.

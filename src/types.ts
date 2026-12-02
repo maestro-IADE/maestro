@@ -60,6 +60,12 @@ export type WorktreeInfo = {
   runtime: AgentRuntime | null;
   /** why its chat runs on the terminal (null: it doesn't, or nothing worth saying) */
   runtimeNote: FallbackReason | null;
+  /** the folder it works in: `path` itself, or a same-folder worker's folder (its `path` is then `<folder>|<name>`) */
+  folder: string;
+  /** a same-folder worker (`maestro worktree create --here`): no branch or merge of its own */
+  here: boolean;
+  /** a same-folder worker that reported and closed: off the sidebar until it is sent something */
+  closed: boolean;
 };
 
 /** "acp": the chat runtime (Claude Agent over ACP) · "pty": the agent's own terminal (TUI) */

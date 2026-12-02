@@ -54,7 +54,8 @@ export function RightPanel({ visible }: { visible: boolean }) {
   };
   // "모두 접기": a new key remounts the tree with every folder shut
   const [treeKey, setTreeKey] = useState(0);
-  const base = wt?.path ?? repo?.root ?? null;
+  // the folder's files and git (a same-folder worker's are its folder's)
+  const base = wt?.folder ?? repo?.root ?? null;
   const changes = useChanges(repo ? base : null, wt?.status, visible, tab === "changes");
   // 작업 중 (what isn't committed, against HEAD) or 브랜치 전체 (everything since the branch left the base)
   const [range, setRange] = useState<"work" | "branch">("work");
@@ -167,7 +168,7 @@ export function RightPanel({ visible }: { visible: boolean }) {
           root={repo.root}
           path={base}
           state={git.state}
-          worker={!!wt && !samePath(wt.path, repo.root)}
+          worker={!!wt && !wt.here && !samePath(wt.path, repo.root)}
           onDone={() => {
             changes.refresh(true);
             git.refresh();

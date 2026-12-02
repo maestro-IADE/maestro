@@ -89,6 +89,12 @@ pub struct AgentMeta {
     /// `CLAUDE_CONFIG_DIR` and the hashed folder names Maestro doesn't compute
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_transcript: Option<CliTranscript>,
+    /// a same-folder worker that reported and was closed (its row hidden; `maestro send` opens it again)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
+    /// a same-folder worker made with `--keep-open true`: it stays running after it reports
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_open: bool,
 }
 
 /// A transcript path with the conversation it belongs to: a record of an earlier conversation is never used.
@@ -513,10 +519,12 @@ pub fn install_cli(home: &Path) {
 pub(crate) fn maestro_env(home: &Path, worktree_path: &str, approvals: &Approvals) -> Vec<(String, String)> {
     let sep = if cfg!(windows) { ";" } else { ":" };
     let path = format!("{}{sep}{}", cli_dir(home).display(), std::env::var("PATH").unwrap_or_default());
+    // MAESTRO_AGENT names the caller (a same-folder worker shares MAESTRO_WORKTREE with its folder's agent)
     vec![
         ("MAESTRO_URL".into(), approvals.addr()),
         ("MAESTRO_TOKEN".into(), approvals.agent_token(worktree_path)),
-        ("MAESTRO_WORKTREE".into(), worktree_path.into()),
+        ("MAESTRO_WORKTREE".into(), crate::util::folder_of(worktree_path).into()),
+        ("MAESTRO_AGENT".into(), worktree_path.into()),
         ("PATH".into(), path),
     ]
 }
@@ -524,8 +532,9 @@ pub(crate) fn maestro_env(home: &Path, worktree_path: &str, approvals: &Approval
 /// Tells Claude the `maestro` command exists (appended to its system prompt).
 const MAESTRO_HINT: &str = "You are running inside Maestro, a desktop app that runs several coding agents, each in its own git worktree of this project. \
 A `maestro` command is on your PATH: `maestro --help` lists it. With it you can see the other worktrees and their agents (`maestro worktree list`), \
-start a new worktree with its own agent for a side task (`maestro worktree create --name … --prompt …`), send another agent instructions (`maestro send --to … --text …`), \
+start a new worktree with its own agent for a side task (`maestro worktree create --name … --prompt …`) or, with `--here true`, a helper agent in your own folder, send another agent instructions (`maestro send --to … --text …`), \
 and read its status and latest answer (`maestro read --to …`). Use it when the user asks you to delegate, parallelize, or coordinate with other agents. If you are someone's worker (`maestro whoami` shows a parent), don't create workers of your own unless your instructions say so. \
+Pick the place by the job: a short helper job that reads more than it writes (a review, running the tests, research, a second model's opinion with `--agent`) goes `--here true`: no worktree, no branch, no merge; it works in your folder, its answer comes back as the usual `[maestro]` note when its turn ends, and then it closes (`maestro send --to <name>` starts it again on the same conversation; `--keep-open true` keeps it running). Tell it which files it may edit, if any. Work that edits files while you or another worker edit the same ones gets its own worktree (the default). \
 `maestro whoami` also shows your parent, your workers, and the reference documents the user linked to you on the canvas: read those documents before starting work. When the user says \"the selected ones\", \"these\", or the like, run `maestro selection` first: it lists the blocks (agents, documents, prompt blocks, question blocks with their answers, and drawn structure: blocks with their notes, areas with what they hold, arrows) they selected on your canvas. \
 The canvas, the questions and the choices described next are there to help, not a ceremony to go through: the user may be using you as a plain coding agent, and that has to work as it does anywhere. For an ordinary request (a question to answer, a bug to fix, a change they described, a command to run, a short exchange) do the work and answer as you normally would: no drawing, no question on the canvas, no choices offered. Reach for them when they earn their place: a structure or a plan worth seeing, a decision the work really hangs on, a result that has to be looked at, or when the user asks for them. \
 Drawing on your canvas: `maestro canvas` reads it (areas, blocks with their notes, arrows with their relations, positions, and a lint); read it before you draw, so you extend what is there instead of repeating names. \
@@ -592,6 +601,12 @@ const PR_MODE_HINT: &str = "이 프로젝트는 PR 모드예요. 위의 --no-ff 
 /// force-pushes, so the base comes in by merge and a pushed branch is never rewritten.
 const WORKER_PR_HINT: &str = "이 프로젝트는 PR 모드예요. 앱이 승인 뒤 이 워크트리의 브랜치를 푸시해 PR을 만들어요. 기준 브랜치를 받아 오거나 충돌을 풀 때는 위의 'merge or rebase' 대신 자기 워크트리에서 git merge <기준>만 쓰세요. 푸시된 브랜치(PR이 열린 브랜치)는 rebase·amend·reset으로 기록을 바꾸지 마세요: 앱은 강제 푸시를 하지 않아서 다음 승인이 거절돼요.";
 
+/// Added to a same-folder worker's brief (`maestro worktree create --here`, docs/features/orchestration/same-folder-workers.md).
+pub(crate) const HERE_HINT: &str = "You are a same-folder worker: you share this folder (and its branch) with the agent that made you (your parent in `maestro whoami`) and maybe other helpers. \
+Do the job you were given. Edit only the files it names or clearly needs; never commit, switch branches, stash, reset, rebase or clean, and stop any server you start. \
+You have no branch of your own and no merge request: what you change is already in the folder. \
+When your turn ends, your answer goes to your parent as a `[maestro]` note and you close; begin it with the `## 보고` block. Don't create workers of your own.";
+
 /// The worker's project (the main checkout its `.git` belongs to, as registered in `~/.maestro/repos.json`)
 /// merges through PRs.
 fn worker_pr_mode(home: &Path, worktree: &str) -> bool {
@@ -648,12 +663,17 @@ pub fn system_brief(home: &Path, meta: &AgentMeta, worktree: &str) -> String {
     if let Some(hint) = auto_hint(meta.suggest.as_deref()) {
         out = format!("{out}\n\n{hint}");
     }
-    if meta.role.as_deref() != Some("maestro") && worker_pr_mode(home, worktree) {
-        out = format!("{out}\n\n{WORKER_PR_HINT}");
-    }
-    // a setup command still running in a new worktree, files that couldn't be copied into it (워크트리 준비)
-    if let Some(prep) = crate::prep::brief(worktree) {
-        out = format!("{out}\n\n{prep}");
+    if crate::util::here_slug(worktree).is_some() {
+        // a same-folder worker: no branch, no merge, no setup of its own
+        out = format!("{out}\n\n{HERE_HINT}");
+    } else {
+        if meta.role.as_deref() != Some("maestro") && worker_pr_mode(home, worktree) {
+            out = format!("{out}\n\n{WORKER_PR_HINT}");
+        }
+        // a setup command still running in a new worktree, files that couldn't be copied into it (워크트리 준비)
+        if let Some(prep) = crate::prep::brief(worktree) {
+            out = format!("{out}\n\n{prep}");
+        }
     }
     if meta.role.as_deref() == Some("maestro") {
         out = format!("{out}\n\n{COORDINATOR_HINT}");
@@ -1014,7 +1034,7 @@ impl Agent {
         if !def.launchable() {
             return Err(format!("{}은(는) 아직 워크트리 에이전트로 실행할 수 없어요", def.name));
         }
-        let (target, kind, note) = match acp_setup::plan_for(def, home, worktree_path, want) {
+        let (target, kind, note) = match acp_setup::plan_for(def, home, crate::util::folder_of(worktree_path), want) {
             Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
             Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
         };
@@ -1179,7 +1199,7 @@ impl Agent {
                 // Claude Code may draw a startup dialog after a pause with input up (the bypass warning, an MCP server
                 // to approve): ready only once its own prompt is up, in any permission mode
                 let needs_prompt = def.id == "claude-code";
-                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(path), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui);
+                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(crate::util::folder_of(path)), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui);
                 // didn't start: what it was to take stays kept for the next start
                 if let (Err(_), Some((_, notes)), Some(f)) = (&rt, &taken, self.notes.as_deref()) {
                     crate::control::keep_notes(f, notes);
@@ -1215,7 +1235,7 @@ impl Agent {
                     }
                 });
                 let acp = AcpRuntime::new(
-                    AcpCtx { home: ctx.home.clone(), cwd: path.into(), files: ctx.files.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id, ask, on_commands, on_trust, on_queue },
+                    AcpCtx { home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id, ask, on_commands, on_trust, on_queue },
                     emitter,
                     Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt, why))),
                     Box::new(on_exit),
@@ -1577,7 +1597,7 @@ impl Agent {
         let owner = self.owner();
         let (target, kind, note) = match restart_want(&owner) {
             Want::Cli => (Target::Pty, catalog::Runtime::Pty, owner.note.clone()),
-            Want::Auto => match acp_setup::plan_for(def, &ctx.home, &self.worktree_path, Want::Auto) {
+            Want::Auto => match acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto) {
                 Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
                 Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
             },
@@ -1746,7 +1766,7 @@ impl Agent {
         let def = catalog::require(&meta.adapter_id)?;
         let (target, kind, note) = match view {
             View::Cli => (Target::Pty, catalog::Runtime::Pty, None),
-            View::Chat => match acp_setup::plan_for(def, &ctx.home, &self.worktree_path, Want::Auto) {
+            View::Chat => match acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto) {
                 Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
                 Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
             },
@@ -1891,11 +1911,11 @@ impl Agent {
         let ctx = self.ctx.as_ref().ok_or("설정 터미널은 전환할 수 없어요")?;
         let meta = ctx.files.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
         let def = catalog::require(&meta.adapter_id)?;
-        let plan = acp_setup::plan_for(def, &ctx.home, &self.worktree_path, Want::Auto).map_err(|_| "갈래를 만들 수 없어요 (채팅 런타임을 쓸 수 없어요)".to_string())?;
+        let plan = acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto).map_err(|_| "갈래를 만들 수 없어요 (채팅 런타임을 쓸 수 없어요)".to_string())?;
         let id = meta.cli_session_id.clone().ok_or("갈래를 만들 대화가 없어요")?;
         let approvals = self.app.state::<Approvals>();
         let env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &maestro_env(&ctx.home, &self.worktree_path, &approvals), None);
-        let new_id = crate::acp_runtime::fork_session(&plan, &env, &self.worktree_path, &id, &system_brief(&ctx.home, &meta, &self.worktree_path), meta.model.as_deref())?;
+        let new_id = crate::acp_runtime::fork_session(&plan, &env, crate::util::folder_of(&self.worktree_path), &id, &system_brief(&ctx.home, &meta, &self.worktree_path), meta.model.as_deref())?;
         let _one = self.switching.lock().unwrap_or_else(|e| e.into_inner());
         // the copy took seconds: the stuck process may have exited meanwhile (it was sent a kill), and the agent is
         // off then. It must stay off: whoever starts it next (`fork_session` on "off") starts the one runtime on the
@@ -2241,6 +2261,11 @@ mod tests {
         // it replaces the --no-ff part, and a pushed branch is never rewritten (the app never force-pushes)
         assert!(PR_MODE_HINT.contains("--no-ff 병합 설명 대신") && PR_MODE_HINT.contains("rebase") && PR_MODE_HINT.contains("강제 푸시"));
         assert!(!system_brief(&home, &AgentMeta::default(), "C:/p/brief-repo").contains(PR_MODE_HINT));
+        // a same-folder worker hears it shares the folder, and nothing about a branch or merge of its own
+        let here = system_brief(&home, &AgentMeta::default(), "C:/p/brief-repo|리뷰");
+        assert!(here.contains(HERE_HINT) && !here.contains(WORKER_PR_HINT));
+        assert!(HERE_HINT.contains("never commit") && HERE_HINT.contains("## 보고"));
+        assert!(MAESTRO_HINT.contains("`--here true`") && MAESTRO_HINT.contains("`--keep-open true`"));
         let _ = std::fs::remove_dir_all(home);
     }
 

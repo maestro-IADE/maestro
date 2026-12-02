@@ -27,7 +27,8 @@ fn parse(args: &[String]) -> Result<(String, serde_json::Map<String, serde_json:
 fn call(route: &str, body: &str) -> Result<(u16, String), String> {
     let env = |k: &str| std::env::var(k).map_err(|_| format!("{k} 가 없어요. Maestro가 띄운 에이전트 터미널에서 실행하세요."));
     let (addr, token) = (env("MAESTRO_URL")?, env("MAESTRO_TOKEN")?);
-    let caller = std::env::var("MAESTRO_WORKTREE").unwrap_or_default();
+    // the agent key (a same-folder worker shares its folder, MAESTRO_WORKTREE, with another agent)
+    let caller = std::env::var("MAESTRO_AGENT").or_else(|_| std::env::var("MAESTRO_WORKTREE")).unwrap_or_default();
     let mut s = TcpStream::connect(&addr).map_err(|e| format!("Maestro에 연결하지 못했어요 ({addr}): {e}"))?;
     let req = format!(
         "POST /api/{route} HTTP/1.1\r\nHost: {addr}\r\nX-Maestro-Token: {token}\r\nX-Maestro-Worktree: {caller}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

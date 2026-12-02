@@ -65,8 +65,8 @@ export function WorktreeCard({ id, data }: NodeProps<WorktreeCardNode>) {
 
   // refresh the change count whenever a turn starts or ends
   useEffect(() => {
-    ipc.gitStatus(data.worktreePath).then((f) => setChanged(f.length)).catch(() => setChanged(null));
-  }, [data.worktreePath, wt?.status]);
+    ipc.gitStatus(wt?.folder ?? data.worktreePath).then((f) => setChanged(f.length)).catch(() => setChanged(null));
+  }, [data.worktreePath, wt?.folder, wt?.status]);
 
   // Haiku summary of the latest answer. The backend keeps one per answer, so a visit shows the cached one
   // at once and Haiku runs only when an answer has no summary yet (right after a turn ends).
