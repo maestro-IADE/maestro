@@ -3,8 +3,8 @@ title: 용어 (화면 글에 쓰는 말)
 area: ui
 status: partial
 files: [src/status.tsx, src/agents.tsx, src/settingsMigrate.ts, src/nodes/XTerm.tsx, src/ui/Confirm.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/PromptNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentNode.tsx]
-related: [features/agents/suggest-level.md, features/ui/themes-and-motion.md, features/ui/menus-and-dialogs.md, features/agents/approvals.md, features/ui/os-notifications.md]
-updated: 2026-11-24
+related: [features/agents/auto-toggle.md, features/agents/info-level.md, features/ui/themes-and-motion.md, features/ui/menus-and-dialogs.md, features/agents/approvals.md, features/ui/os-notifications.md]
+updated: 2026-12-01
 ---
 
 # 용어
@@ -46,9 +46,11 @@ updated: 2026-11-24
 | **폐기** | 에이전트와 워크트리를 없앰(외부 워크트리는 에이전트만 뗌) | 휴지통 아이콘 단독 |
 | **Lead 없애기** | Lead 에이전트만 없앰(프로젝트 폴더는 그대로) | |
 | **목록에서 제거** | 프로젝트를 사이드바에서만 뺌(파일은 그대로) | 저장소 목록에서 제거 |
-| **에이전트 설정** | 만든 뒤 이름·설명·권한·캔버스 추천·모델(Lead는 기준 브랜치) 바꾸기 | 정보 편집, 워커 설정 |
+| **에이전트 설정** | 만든 뒤 이름·설명·권한·정보량·auto·모델(Lead는 기준 브랜치) 바꾸기 | 정보 편집, 워커 설정 |
 | **권한** | 에이전트 CLI 자체의 권한 모드: 무엇을 묻지 않고 하나(아래 "권한 모드"). "허용"은 이쪽에만 써요 | |
-| **캔버스 추천 / 추천 수준** | Maestro만의 방식(캔버스에 그리기·묻기, 보기 블록, 채팅 선택지, 런북 권하기)을 얼마나 먼저 쓰나(아래 "추천 수준"). 칩에서는 "추천 <수준>", 팝업 칸과 대화상자 칸 이름은 "캔버스 추천". Maestro가 자기 방식을 권하는 카드의 배지는 "추천" | 허용(Maestro의 캔버스 쓰기를 말할 때) |
+| **정보량** | 설명을 얼마나 그림으로 보이나(아래 "정보량"). 칩에서는 권한 뒤 흐린 글이에요 | 캔버스 민감도 |
+| **auto** | Maestro만의 방식(캔버스에 묻기, 보기 블록, 그리기)을 권하지 않고 바로 쓰는 켜기/끄기 스위치. 기본은 꺼짐(큰 단계에서 권함). 칩에서는 켜져 있을 때 정보량 뒤에 " · auto" → [auto](../agents/auto-toggle.md) | 캔버스 추천, 추천 수준, 시각auto |
+| **추천** | Maestro가 자기 방식을 권하는 카드의 배지 | 허용(Maestro의 캔버스 쓰기를 말할 때) |
 | **추천 그림: 바로 / 눌러서** | 에이전트가 캔버스에 놓는 것을 바로 보일지, 누를 때마다 하나씩 보일지(설정 → 캔버스) | 시각화 허용: 자동 / 눌러서 |
 | **만들고 열기** | 생성 창 주 버튼 | 만들고 실행 |
 | **변경** | 오른쪽 패널의 git 변경 탭 | 변경사항 |
@@ -64,13 +66,13 @@ updated: 2026-11-24
 | `bypassPermissions` | 모두 허용 (주의) (모두 허용) | 묻지 않고 모든 도구를 실행해요. 작업 폴더 밖 파일도 바뀔 수 있어요 | Claude Code, Antigravity |
 | `plan` | 계획만 (계획만) | 파일을 바꾸지 않고 계획만 세워요 | Claude Code, Antigravity |
 
-**추천 수준** (모든 에이전트, → [캔버스 추천](../agents/suggest-level.md))
-| id | 이름 (칩) | 뜻 |
+**정보량** (모든 에이전트, → [정보량](../agents/info-level.md))
+| id | 이름 | 뜻 |
 |---|---|---|
-| `off` | 끔 (추천 끔) | Maestro 방식은 사용자가 청할 때만 |
-| `normal` | 보통 (추천 보통) | 큰 단계에서 권해요. 기본 |
-| `eager` | 적극 (추천 적극) | 그려 보는 게 나은 설명에도 권해요 |
-| `auto` | 알아서 (추천 알아서) | 그리기·보기 블록·캔버스 묻기는 권하지 않고 바로 하고, 비용이 드는 것만 물어요 |
+| `text` | 텍스트 | 말로만 설명해요. Maestro 방식을 권하지 않고, 청할 때만 그려요 |
+| `visual` | 시각 | 말보다 나을 때 그려요. 기본 |
+| `both` | 텍스트+시각 | 내용 있는 설명마다 묻지 않고 그림을 곁들여요 |
+| `max` | 시각 max | 그림이 먼저이고 글은 적어요. 결정은 캔버스 질문으로 물어요 |
 
 **문구 규칙**(`maestro-web/DESIGN.md` "문구")
 - 버튼·라벨·툴팁·한 문장짜리 안내 끝에 마침표·느낌표를 붙이지 않아요. 여러 문장인 문단만 마침표를 써요.
@@ -81,7 +83,8 @@ updated: 2026-11-24
 
 - 상태 이름: `statusText`(src/status.tsx)가 글리프의 툴팁·이름과 워커 카드의 상태 글자를 같이 줘요.
 - 권한 모드: `PERMISSION_NAMES`(src/agents.tsx)가 다섯 모드의 이름·짧은 이름·설명을 이 표 그대로 가져요(`permissionOf(id)`, 모든 모드는 `PERMISSIONS`). 고르는 곳(새 에이전트 창, 에이전트 설정 창, 설정 → 에이전트의 기본 권한)은 `permissionsFor(id)`로 그 에이전트가 받는 모드만 보여요(카탈로그 `permission_modes`, catalog.rs). 그래서 Antigravity에는 "매번 묻기"가 없어요.
-- 추천 수준: `SUGGEST_NAMES`(src/agents.tsx)가 이름(`label`)과 칩 글(`short`)을 가져요. 순서는 `SUGGEST_LEVELS`.
+- auto: `autoOn`(src/agents.tsx)이 켜짐(`"auto"`)을 판단해요. 툴팁은 `AUTO_TITLE` "Maestro 방식을 묻지 않고 바로 써요"예요.
+- 정보량: `INFO_NAMES`(src/agents.tsx)가 이름을 가져요. 순서는 `INFO_LEVELS`, 모르는 값은 `infoOf`가 시각으로 봐요.
 - 확인 창의 제목·버튼 글: 호출하는 곳마다 `ask({ title, confirm })`로 줘요. → [메뉴와 확인 창](menus-and-dialogs.md)
 
 ## 제약과 알려진 문제
@@ -91,6 +94,8 @@ updated: 2026-11-24
 
 ## 결정 기록
 
+- 2026-12-01 (사용자: "캔버스 추천을 없애고 시각 max를 시각auto로 바꾸자", 이어서 "아니다 그냥 auto 토글로 하고 max 유지", 그리고 Claude 앱의 노력 메뉴 아래 Ultracode 스위치 화면을 보이며 "이것 처럼 말이야"): "캔버스 추천"과 "추천 수준"(끔 · 보통 · 적극 · 알아서)을 쓰지 않아요. 그 자리는 스위치 "auto"예요. 화면 글도 영어 소문자 "auto" 그대로예요. "추천"은 Maestro가 권하는 카드의 배지에만 남아요.
+- 2026-12-01 (사용자: "지금 캔버스 민감도를 정보량으로 바꾸고 텍스트, 시각, 텍스트+시각, 시각 max 로 하자", "권한을 추가로 선택 가능하게 하자. 판단수준과 분리해서 3개의 드롭다운으로 하고 캔버스가 2열로 처리하면 되겠네"): 얼마나 그리는지를 "정보량"으로 부르고 추천 수준에서 떼었어요. 추천 수준은 이제 Maestro 방식을 권하는 정도만 말해요.
 - 2026-11-24: 운영체제 알림을 "OS 알림"으로 불러요. 확인할 일을 "알림"이라 부르지 않기로 한 것과 섞이지 않게 "OS"를 붙였어요. → [OS 알림](os-notifications.md)
 - 2026-11-24 (사용자: "시각화라던가 우리 마에스트로의 독점적인 캔버스 사용 기능은 허용이 아니라 추천이라는 것으로 흐름을 좀 나누자. 뭐 허용은 퓨어 에이전트의 기능인데", "추천이라고만 쓰니까 조금 불친절하다. 캔버스라는 단어를 넣을까? 팝업에만?"): "허용"은 에이전트 CLI의 권한에만 쓰고, Maestro만의 캔버스 쓰기는 "추천"으로 불러요. 설정 "시각화 허용 [자동 | 눌러서]"는 "추천 그림 [바로 | 눌러서]"가 됐어요. 고르는 칸 이름은 "캔버스 추천"이고, 자리가 없는 칩만 "추천 <수준>"이에요.
 

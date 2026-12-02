@@ -53,6 +53,28 @@ pub struct Prompt {
     /// the kept worker notes (worker, note) this text carries (`control::pass_notes`): a runtime that queues the
     /// prompt and then exits before sending it keeps them again, so none is lost
     pub kept: Vec<(String, String)>,
+    /// into the running turn rather than after it (Ctrl+Enter, as Orca's): ACP `_session/steering`; nothing running
+    /// (or a runtime that can't) and it is an ordinary prompt
+    pub steer: bool,
+}
+
+/// Settings a running agent takes without a restart (the chat runtime's session options): each Some is the new
+/// value ("" = the CLI's own default).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveChange {
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// A user's prompt waiting in a runtime's own queue (ACP sends one turn at a time): the chat shows it as a card
+/// above the composer, to take back, drop or put into the running turn. Worker notes are never listed.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedPrompt {
+    pub n: u64,
+    pub text: String,
+    pub files: Vec<String>,
 }
 
 /// What `Runtime::prompt` did with a message.
@@ -88,6 +110,10 @@ pub trait Runtime: Send + Sync {
         self.kill()
     }
     fn alive(&self) -> bool;
+    /// How its process ended, once it has: the PTY's exit code (prep.rs reads the 준비 터미널's). None otherwise.
+    fn exit_code(&self) -> Option<u32> {
+        None
+    }
     /// Its process is still there, whatever the runtime's own state says (ACP: a closed session's node may not have
     /// exited yet). The switch's single-writer check reads this, not `alive`.
     fn process_alive(&self) -> bool {
@@ -96,6 +122,23 @@ pub trait Runtime: Send + Sync {
     /// Nothing queued or in flight inside the runtime (ACP's client-side queue). PTY: always.
     fn settled(&self) -> bool {
         true
+    }
+    /// Applies a changed permission mode, model or reasoning level to the running session. Err: it can't (PTY: they
+    /// are launch flags), and the caller restarts it instead.
+    fn apply_live(&self, _change: &LiveChange) -> Result<(), String> {
+        Err("다시 시작해야 바뀌어요".into())
+    }
+    /// The user's prompts waiting in the runtime's own queue, in order. PTY: none (the TUI queues them itself).
+    fn queued(&self) -> Vec<QueuedPrompt> {
+        vec![]
+    }
+    /// Takes the user's queued prompt `n` out (to edit or drop it). None: it already went, or never was.
+    fn unqueue(&self, _n: u64) -> Option<QueuedPrompt> {
+        None
+    }
+    /// Puts the user's queued prompt `n` into the running turn now.
+    fn steer(&self, _n: u64) -> Result<(), String> {
+        Err("이 에이전트는 끼워 넣기를 못 해요".into())
     }
     /// (name, description) of the slash commands the agent itself reports (ACP `available_commands_update`);
     /// None = it doesn't say.

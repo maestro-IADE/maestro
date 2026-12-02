@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src/settings.ts, src/palette.ts, src/settingsMigrate.ts, src/ui/useOsNotify.ts, scripts/view-check.ts, src/App.tsx, src/store.ts, src/StageTabs.tsx, src/UpdateNotice.tsx, src/Sidebar.tsx, src/RightPanel.tsx, src/nodes/PrCard.tsx, src/rightPanelModel.ts, src/ui/ProjectForm.tsx]
 related: [reference/storage-layout.md, architecture/overview.md]
-updated: 2026-11-24
+updated: 2026-11-30
 ---
 
 # 설정 키 목록
@@ -29,7 +29,7 @@ updated: 2026-11-24
 | `chatFont` | `"default" \| "system" \| "serif" \| "mono"` | `"default"` | 채팅 글꼴(앱 글꼴 / 시스템 / 명조 / 고정폭). 설정 → 채팅. → [채팅 보기](../features/agents/chat-view.md) |
 | `chatSize` | `"sm" \| "md" \| "lg"` | `"md"` | 채팅 글자 크기. 전체 화면 13/14/16px, 캔버스 블록·아래 입력창 12/13/14px. |
 | `chatLeading` | `"tight" \| "normal" \| "loose"` | `"normal"` | 채팅 줄 간격 1.6 / 1.75 / 1.95. |
-| `chatWidth` | `"narrow" \| "normal" \| "wide"` | `"normal"` | 전체 화면 대화 칸의 폭 680 / 820 / 1040px. |
+| `chatWidth` | `"narrow" \| "normal" \| "wide"` | `"normal"` | 전체 화면 대화 칸의 폭 680 / 760 / 920px. |
 | `chatBubble` | `"narrow" \| "normal" \| "wide"` | `"normal"` | 내 메시지 말풍선이 넓어질 수 있는 폭, 칸의 65 / 85 / 100%. |
 | `canvasGap` | `number` | `24` | 캔버스 무늬 간격(px): 12 / 24 / 48 / 96 |
 | `canvasAlpha` | `number` | `100` | 캔버스 무늬 진하기(%), 10–100 |
@@ -41,7 +41,7 @@ updated: 2026-11-24
 | `panelStyle` | `"cards" \| "lines" \| "full"` | `"full"` | 패널 구분: 분리 / 통합 / 와이드(여백 없음, 기본). `<html data-panels>`로 들어가요. 설정 v5까지의 기본값은 `"cards"`였어요(아래 v6) |
 | `autoSave` | `boolean` | `false` | 코드 편집기 자동 저장(입력을 멈추고 1초 뒤). 설정 → 일반 → 파일 편집 |
 | `defaultAgent` | `string` | `"auto"` | 새 에이전트의 기본 에이전트 CLI id. `"auto"`는 쓸 수 있는 첫 에이전트. 설정 → 에이전트 → 기본값 카드 한 곳에서만 골라요 |
-| `defaultPermission` | `string` | `"acceptEdits"` | 새 에이전트가 시작할 권한 모드(설정 → 에이전트 "새 에이전트의 권한"). 고른 에이전트가 받지 않는 값이면 새 에이전트 창이 `acceptEdits`(없으면 그 에이전트의 첫 모드)로 바꿔 시작해요(`permissionFor`, agents.tsx). 이미 있는 에이전트는 에이전트 설정 창에서 바꿔요 |
+| `defaultPermission` | `string` | `"bypassPermissions"` | 새 에이전트가 시작할 권한 모드(설정 → 에이전트 "새 에이전트의 권한"). 기본은 모두 허용(`bypassPermissions`)이에요(Orca와 같아요, 2026-11-30). 설정 v7까지의 기본값은 `"acceptEdits"`였어요(아래 v8). 고른 에이전트가 받지 않는 값이면 새 에이전트 창이 `acceptEdits`(없으면 그 에이전트의 첫 모드)로 바꿔 시작해요(`permissionFor`, agents.tsx). 이미 있는 에이전트는 에이전트 설정 창에서 바꿔요 |
 | `disabledAgents` | `string[]` | `[]` | 설치돼 있지만 꺼 둔 에이전트(설정 → 에이전트 행의 스위치). 새 에이전트 창에서 고를 수 없어요 |
 | `agentModels` | `Record<string, string>` | `{}` | 에이전트별 새 에이전트의 기본 `--model`(설정 → 에이전트 → 관리 → 기본 모델). 없으면 CLI 기본값 |
 | `assistantAgent` | `string` | `"claude-code"` | 가벼운 백그라운드 작업(프로젝트 캔버스 요약)에 쓸 에이전트 CLI, 또는 `"off"` |
@@ -54,7 +54,7 @@ updated: 2026-11-24
 | `showBareWorktrees` | `boolean` | `false` | 사이드바에 에이전트가 없는 워크트리(다른 도구나 세션이 앱 밖에서 만든 것)도 보여요(`true` = 보이기). 숨기기면 빠지고 Ctrl+Shift+↑/↓도 건너뛰어요. 새 키라 저장 형식 버전은 그대로예요. 설정 → 일반 → "에이전트 없는 워크트리" [숨기기 | 보이기] → [사이드바](../features/ui/side-panels.md) |
 | `osNotify` | `"all"` / `"waiting"` / `"off"` | `"all"` | Maestro 창에 포커스가 없을 때의 OS 알림: 기다리기 시작함·질문과 정말 끝남(모두) / 기다리기 시작함·질문만(기다릴 때만) / 없음(끔). 메인 창의 `useOsNotify`(ui/useOsNotify.ts)가 읽어요. 모르는 값은 기다릴 때만처럼 동작해요. 새 키라 저장 형식 버전은 그대로예요(없으면 기본값). 설정 → 일반 → "OS 알림" → [OS 알림](../features/ui/os-notifications.md) |
 
-저장 형식은 zustand `persist` 기본 형식(`{ state: {...}, version }`)이고 지금 `version`은 6이에요(`SETTINGS_VERSION`). 옛 형식은 순수 함수 `migrateSettings(old, from)`(src/settingsMigrate.ts)가 단계를 차례로 모두 적용해요: v0 → v1 테마를 기본 테마, 이징을 `standard`로 한 번 바꿔요. v1 → v2 이 테마의 id가 `chrome`에서 `default`로 바뀌어서 옮겨요. v2 → v3 `fullView`(전체 화면의 채팅/터미널)를 `agentView`로 이름을 바꿔요(값 `"chat"`/`"cli"`는 이어받고 옛 키는 지워요. 다른 값이면 버리고 기본값). v3 → v4 기본 연결선이 곡선에서 꺾은선(그때 이름은 직선, 값 `"straight"`)이 되어, 저장된 `edgeShape: "curve"`(옛 기본값)를 한 번 `"straight"`로 바꿔요. v4 → v5 꺾은선의 값이 `"step"`이 되고 `"straight"`는 곧은 직선을 뜻하게 되어, 저장된 `"straight"`를 한 번 `"step"`으로 바꿔요(선 모양은 그대로). 예전에는 v0에서 바로 돌려줘 뒤 단계를 건너뛰었어요. `npm test`의 `scripts/view-check.ts`가 v0·v1·v2 입력을 확인해요. `set` 함수는 JSON에 들어가지 않아요. v5 → v6 기본 패널 구분이 분리에서 와이드가 되어, 저장된 `panelStyle: "cards"`(옛 기본값)를 한 번 `"full"`로 바꿔요. 분리를 일부러 골라 둔 사람도 한 번 와이드가 되니 다시 골라야 해요. 그 뒤에 고른 분리는 그대로 남아요.
+저장 형식은 zustand `persist` 기본 형식(`{ state: {...}, version }`)이고 지금 `version`은 8이에요(`SETTINGS_VERSION`). 옛 형식은 순수 함수 `migrateSettings(old, from)`(src/settingsMigrate.ts)가 단계를 차례로 모두 적용해요: v0 → v1 테마를 기본 테마, 이징을 `standard`로 한 번 바꿔요. v1 → v2 이 테마의 id가 `chrome`에서 `default`로 바뀌어서 옮겨요. v2 → v3 `fullView`(전체 화면의 채팅/터미널)를 `agentView`로 이름을 바꿔요(값 `"chat"`/`"cli"`는 이어받고 옛 키는 지워요. 다른 값이면 버리고 기본값). v3 → v4 기본 연결선이 곡선에서 꺾은선(그때 이름은 직선, 값 `"straight"`)이 되어, 저장된 `edgeShape: "curve"`(옛 기본값)를 한 번 `"straight"`로 바꿔요. v4 → v5 꺾은선의 값이 `"step"`이 되고 `"straight"`는 곧은 직선을 뜻하게 되어, 저장된 `"straight"`를 한 번 `"step"`으로 바꿔요(선 모양은 그대로). 예전에는 v0에서 바로 돌려줘 뒤 단계를 건너뛰었어요. `npm test`의 `scripts/view-check.ts`가 v0·v1·v2 입력을 확인해요. `set` 함수는 JSON에 들어가지 않아요. v5 → v6 기본 패널 구분이 분리에서 와이드가 되어, 저장된 `panelStyle: "cards"`(옛 기본값)를 한 번 `"full"`로 바꿔요. 분리를 일부러 골라 둔 사람도 한 번 와이드가 되니 다시 골라야 해요. 그 뒤에 고른 분리는 그대로 남아요. v6 → v7 자리 비운 프로젝트 정리가 기본으로 꺼져서, 저장된 `awayMinutes: 15`(옛 기본값)를 한 번 `0`으로 바꿔요. v7 → v8 새 에이전트의 기본 권한이 모두 허용이 되어(Orca와 같아요), 저장된 `defaultPermission: "acceptEdits"`(옛 기본값)를 한 번 `"bypassPermissions"`로 바꿔요. 파일 수정 자동 허용을 일부러 골라 둔 사람도 한 번 모두 허용이 되니 다시 골라야 해요. 그 뒤에 고른 `acceptEdits`와 다른 값(`default`, `auto`, `plan`)은 그대로 남아요. 이미 만든 에이전트의 권한은 바뀌지 않아요(에이전트마다 저장돼요). `scripts/view-check.ts`가 v6 → v7, v7 → v8도 확인해요.
 
 ## 그 밖의 localStorage 키
 
@@ -82,6 +82,7 @@ updated: 2026-11-24
 
 ## 결정 기록
 
+- 2026-11-30 (사용자: "Orca처럼 바꿔줘", "새 에이전트의 기본 권한도 Orca처럼 '묻지 않기'로 바꿀까요?"에 답하며): `defaultPermission`의 기본값을 `"acceptEdits"`에서 `"bypassPermissions"`(모두 허용)로 바꾸고 `SETTINGS_VERSION`을 8로 올렸어요. Orca는 에이전트를 처음부터 모든 권한으로 띄워요(Claude는 `--dangerously-skip-permissions`). 옛 기본값을 그대로 저장해 둔 사람도 새 기본을 받도록 v8에서 한 번 옮겨요(v6·v7과 같은 방식). 이미 있는 에이전트, Lead가 만드는 워커가 Lead의 권한을 물려받는 규칙(`not_looser`), 받지 않는 권한일 때의 대체(`permissionFor`의 `acceptEdits`)는 그대로예요. Claude가 이 모드를 처음 쓸 때 띄우는 확인 창은 Maestro가 대신 답하지 않아요 → [에이전트 설정](../features/agents/agent-settings.md)
 - 2026-11-24: `osNotify`를 더했어요(OS 알림). `showBareWorktrees`처럼 새 키라서 `SETTINGS_VERSION`은 올리지 않았어요. zustand `persist`가 저장된 값을 기본값 위에 얹어서, 키가 없는 옛 설정은 기본값 `"all"`을 받아요. → [OS 알림](../features/ui/os-notifications.md)
 - 2026-11-24 (프로젝트 추가 메뉴): `maestro.projectParent`를 더했어요. 복제·새 프로젝트는 보통 같은 폴더(예: `~/code`)에 쌓이니, 마지막 위치를 기억하면 창을 열고 URL만 붙여 넣으면 돼요. 실패한 위치는 저장하지 않아요. → [프로젝트 추가 메뉴](../features/ui/add-project.md)
 - 2026-11-24 (사용자가 Orca의 새 프로젝트 창을 보여 주며: "orca는 보이는 이미지와 같이 적절한 기본값으로 만들어 준다는데 그것도 우리가 해줘야 하지 않을까?"): `maestro.projectParent`가 없을 때의 위치를 목록 맨 끝 프로젝트가 있는 폴더(없으면 홈 폴더)에서 `~/maestro/projects`(Orca의 `~/orca/projects`와 같은 꼴)로 바꿨어요. 키 이름과 값 형식, 성공했을 때만 저장하는 것은 그대로예요. 위 기록의 "복제"는 지금 이름으로 저장소 클론이에요. → [프로젝트 추가 메뉴](../features/ui/add-project.md)

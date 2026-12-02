@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AGENTS, AgentLogo, agentDef, agentLabel, agentLaunchable, agentUsable, defaultAgentOf, permissionFor, permissionOf, permissionsFor, useModels } from "../agents";
+import { AGENTS, AgentLogo, agentDef, agentLabel, agentLaunchable, agentUsable, defaultAgentOf, permissionFor, permissionOf, permissionsFor, useCliDefault, useModels } from "../agents";
 import { useSettings } from "../settings";
 import { ipc } from "../ipc";
 import { XTerm } from "../nodes/XTerm";
@@ -77,6 +77,7 @@ function AssistantRow() {
   const s = useSettings();
   const cli = useStore((st) => st.cli);
   const models = useModels(s.assistantAgent);
+  const cliDefault = useCliDefault(s.assistantAgent);
   // agents that can answer one-off questions (catalog `assistant`) and are installed
   const choices = AGENTS.filter((a) => a.features.assistant !== null && cli?.agents.find((c) => c.id === a.id)?.installed);
   const defaultModel = agentDef(s.assistantAgent)?.features.assistant;
@@ -89,7 +90,7 @@ function AssistantRow() {
         </select>
         {s.assistantAgent !== "off" && (
           <select aria-label="보조 모델" value={s.assistantModel} disabled={!models} onChange={(e) => s.set({ assistantModel: e.target.value })}>
-            <option value="">{defaultModel ? `${defaultModel} (기본)` : "CLI 기본값"}</option>
+            <option value="">{defaultModel ? `${defaultModel} (기본)` : cliDefault ? `CLI 기본값 · ${cliDefault}` : "CLI 기본값"}</option>
             {models?.filter(([v]) => v !== defaultModel).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
         )}
@@ -223,6 +224,7 @@ function Sub({ title, children }: { title: string; children: React.ReactNode }) 
 function InstalledDetails({ id, st, acp, inst }: { id: string; st: CliAgent; acp: AcpStatus | null; inst: AcpInstall }) {
   const s = useSettings();
   const models = useModels(id);
+  const cliDefault = useCliDefault(id);
   return (
     <>
       <Sub title="상태·로그인">
@@ -237,7 +239,7 @@ function InstalledDetails({ id, st, acp, inst }: { id: string; st: CliAgent; acp
       <Sub title="기본 모델">
         <Row label="새 에이전트의 모델" desc={models ? undefined : "모델 목록 불러오는 중…"}>
           <select aria-label="기본 모델" value={s.agentModels[id] ?? ""} disabled={!models} onChange={(e) => s.set({ agentModels: { ...s.agentModels, [id]: e.target.value } })}>
-            <option value="">CLI 기본값</option>
+            <option value="">{cliDefault ? `CLI 기본값 · ${cliDefault}` : "CLI 기본값"}</option>
             {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
         </Row>

@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/App.tsx, src/Sidebar.tsx, src/ui/ImportDialog.tsx, src/ui/ProjectForm.tsx, src-tauri/src/main.rs, src-tauri/src/project.rs, src/ipc.ts, src/types.ts, src/sidebarModel.ts, src/discard.tsx, src/agentActions.ts, src/settingsMigrate.ts, src/RightPanel.tsx, src/rightPanelModel.ts, src/styles.css, src/store.ts, src/settings.ts, src/status.tsx, src/ui/Confirm.tsx, src/ui/Menu.tsx, src/ui/useShortcuts.ts, src/Workspace.tsx, src/attention.ts, src/AgentSettingsDialog.tsx, scripts/sidebar-check.ts]
 related: [features/ui/attention.md, features/ui/add-project.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md, features/ui/split-and-windows.md, features/ui/shortcuts.md, features/orchestration/worker-hierarchy.md, features/worktrees/discard-worktree.md, features/worktrees/external-worktrees.md, features/editor/file-explorer.md, features/canvas/canvas-controls.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 사이드바와 양쪽 패널
@@ -38,15 +38,17 @@ updated: 2026-11-24
 - **쉐브론**을 누르면 그 프로젝트만 접거나 펴요. 접힌 프로젝트는 앱을 다시 켜도 접혀 있어요.
 - **나머지 자리**를 누르면 그 프로젝트 지도가 바로 열려요(기다림 없음). 이미 어떤 묶음에 보이고 있으면 그 묶음으로 가요. 키보드로는 머리에 포커스를 두고 Enter나 Space.
 - 접혀 있을 때만 오른쪽에 요약(11px)이 보여요: 기다리는 일이 있으면 "승인 대기 N"(경고색), 없고 작업 중인 에이전트가 있으면 "작업 중 N"(흐린 글자), 둘 다 없으면 비어 있어요. N은 그 프로젝트 에이전트들의 도구 승인·터미널 질문·병합 요청 개수예요.
-- 마우스를 올리거나 머리 안에 포커스가 있거나 메뉴가 열려 있으면 오른쪽 끝에 20×20 버튼 둘이 요약을 덮어요(글 폭은 그대로): `Plus` "새 에이전트", `Ellipsis` "프로젝트 메뉴".
+- 마우스를 올리거나 머리 안에 포커스가 있거나 메뉴가 열려 있으면 오른쪽 끝에 20×20 버튼 셋이 요약을 덮어요(글 폭은 그대로): `SquareTerminal` "터미널 열기"(그 프로젝트 폴더의 셸을 그 프로젝트 탭 묶음에 탭으로, → [터미널 탭](terminal-tab.md)), `Plus` "새 에이전트", `Ellipsis` "프로젝트 메뉴".
 - **프로젝트 메뉴**(⋯ 또는 머리 우클릭, 메뉴 키·Shift+F10):
   1. 새 에이전트
   2. Lead 만들기(Lead가 있으면 "Lead 열기": Lead를 고정 탭으로 열어요)
   3. 분할로 열기: 지금 묶음 오른쪽에 분할로 열어요. 이미 보이고 있으면 그 묶음으로 가요. 예전 "프로젝트 더블클릭"이 여기로 옮겨졌어요. → [워크스페이스](split-and-windows.md)
-  4. 프로젝트 설정…: 설정 창의 프로젝트 섹션(병합 방식)을 열어요.
-  5. 폴더 경로 복사
-  6. ─
-  7. 목록에서 제거…(빨강): 확인 창("'<이름>'을 목록에서 제거할까요?", [목록에서 제거])을 거쳐 사이드바에서만 빼요. 디스크의 파일과 워크트리는 그대로예요.
+  4. 터미널 열기: 머리의 터미널 버튼과 같아요.
+  5. 탐색기에서 열기, 그리고 PATH에 있는 편집기마다 "VS Code로 열기" 등. → [메뉴, 확인 창, 토스트](menus-and-dialogs.md) "밖에서 열기"
+  6. 프로젝트 설정…: 설정 창의 프로젝트 섹션(병합 방식)을 열어요.
+  7. 폴더 경로 복사
+  8. ─
+  9. 목록에서 제거…(빨강): 확인 창("'<이름>'을 목록에서 제거할까요?", [목록에서 제거])을 거쳐 사이드바에서만 빼요. 디스크의 파일과 워크트리는 그대로예요.
 - "새 에이전트"와 "Lead 만들기"는 그 프로젝트 지도를 연 뒤 새 에이전트 창을 띄워요.
 - 프로젝트 사이는 8px 떨어져 있어요(한 프로젝트 안의 행 사이 2px보다 넓게 해서 묶음이 갈려 보여요).
 
@@ -95,12 +97,12 @@ updated: 2026-11-24
 - 행, 프로젝트 머리, 맨 위 `문서`·`런북` 줄은 가운데 화면으로 끌어 놓으면 거기서 열려요. 묶음 가장자리에 놓으면 분할이에요. → [워크스페이스](split-and-windows.md) "사이드바에서 끌기"
 - 마우스를 올리거나 행 안에 포커스가 있거나 메뉴가 열려 있으면 첫 줄 오른쪽 끝에 20×20 `Ellipsis` "에이전트 메뉴"가 행과 같은 면으로 이름 끝을 덮어요(글 폭은 그대로). 폐기 버튼은 행에 두지 않아요.
 - **행 메뉴**(⋯ 또는 우클릭, 메뉴 키·Shift+F10, 폭 220):
-  1. 열기(미리보기 탭) · 고정 탭으로 열기 · 분할로 열기(지금 묶음 오른쪽에 새 묶음) · 새 창으로 열기(고정 탭으로 연 뒤 그 탭을 새 창으로)
+  1. 열기(미리보기 탭) · 고정 탭으로 열기 · 분할로 열기(지금 묶음 오른쪽에 새 묶음) · 새 창으로 열기(고정 탭으로 연 뒤 그 탭을 새 창으로) · 터미널 열기(그 에이전트 폴더의 셸, → [터미널 탭](terminal-tab.md)) · 탐색기에서 열기 · (찾은 편집기마다) VS Code로 열기 등(→ [메뉴, 확인 창, 토스트](menus-and-dialogs.md) "밖에서 열기")
   2. ─
-  3. 에이전트 설정…(오른쪽에 `F2`, 이름·설명·권한·모델을 바꾸는 창 → [에이전트 설정](../agents/agent-settings.md)) · 워커 추가(새 에이전트 창, 이 에이전트의 워커로) · 터미널로 보기 / 채팅으로 돌아가기(그 에이전트만 잠시, 지금 보이는 보기의 반대. 에이전트 보기가 터미널이면 "채팅으로 보기" / "터미널로 돌아가기". 그 에이전트를 고정 탭으로 열고 터미널이면 전체 화면 → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(작업 중이면 먼저 물어요 → [에이전트 끄기](../agents/away-stop.md)) · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사
+  3. 에이전트 설정…(오른쪽에 `F2`, 이름·설명·권한·모델을 바꾸는 창 → [에이전트 설정](../agents/agent-settings.md)) · 워커 추가(새 에이전트 창, 이 에이전트의 워커로) · 터미널로 보기 / 채팅으로 돌아가기(그 에이전트만 잠시, 지금 보이는 보기의 반대. 에이전트 보기가 터미널이면 "채팅으로 보기" / "터미널로 돌아가기". 그 에이전트를 고정 탭으로 열고 터미널이면 전체 화면 → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(작업 중이면 먼저 물어요 → [에이전트 끄기](../agents/away-stop.md)) · (워커) 병합·PR 요청(→ [커밋·푸시](../worktrees/commit-push.md)) · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사
   4. ─
   5. 폐기…(빨강. Lead는 "Lead 없애기…"): 에이전트 헤더 ⋯ 메뉴의 폐기와 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
-  - 에이전트가 없는 행: 열기 · 에이전트 연결…(고정 탭으로 열어 에이전트 붙이기 화면을 보여요) · 폴더 경로 복사.
+  - 에이전트가 없는 행: 열기 · 에이전트 연결…(고정 탭으로 열어 에이전트 붙이기 화면을 보여요) · 터미널 열기 · 탐색기에서 열기 · (찾은 편집기마다) …로 열기 · 폴더 경로 복사.
 - **촘촘 모드**(설정 키 `sidebarDensity: "one"`): 28px 한 줄, 레인 + 이름 + 오른쪽 끝 PR 번호(11px). 둘째 줄 내용은 툴팁으로 보여요. 행 사이는 똑같이 2px. 설정 → 일반 → "사이드바 줄"에서 골라요. 기본은 두 줄(`"two"`)이에요.
 - 에이전트가 하나도 없는 프로젝트에는 28px 줄 `Plus` "새 에이전트"가 하나 있어요. 누르면 새 에이전트 창이 떠요.
 

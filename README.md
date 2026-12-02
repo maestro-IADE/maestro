@@ -57,9 +57,9 @@ Build a team from **personas** (planner, implementer, reviewer, and so on) and *
 
 - **Isolation.** Each agent works on its own branch in its own git worktree. Your original folder stays untouched.
 - **Parallelism.** Several workers build at the same time, and the maestro is told each time one finishes.
-- **Control.** When an agent wants to run a command or change a file, an approval card appears. Agents never merge on their own either: the app merges once you approve.
+- **Control.** When an agent wants to run a command or change a file, an approval card appears. Merging goes through the app by default: the maestro asks, you approve, and the app merges.
 - **Bring your own agents.** Maestro does not build a new agent. It launches the CLI agents you already use and puts its interface on top. Your subscriptions and settings stay as they are.
-- **Honest limits.** A worktree separates files; it is not a sandbox that contains the agent. The guard that blocks risky commands is there to catch mistakes, not to act as a security boundary.
+- **Honest limits.** A worktree separates files; it is not a sandbox that contains the agent. Like Orca, Maestro does not block agent commands itself: the agent CLI's own permission prompt, shown as the approval card, is the only gate (in skip-approval mode commands run directly).
 - **On your machine.** Maestro itself sends no usage data anywhere. Its state lives in `~/.maestro` on your computer. Your code and conversations go only where each agent CLI sends them (Anthropic, Google, and so on).
 
 ## What works today

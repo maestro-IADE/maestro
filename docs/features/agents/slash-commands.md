@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src-tauri/src/catalog.rs, src-tauri/src/commands.rs, src-tauri/src/cli.rs, src/slashCommands.ts, src/nodes/AgentNode.tsx, src-tauri/src/agent.rs]
 related: [features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/agent-adapters.md, architecture/agent-runtime.md]
-updated: 2026-11-18
+updated: 2026-11-24
 ---
 
 # 슬래시 명령, bash 모드, 모델 선택
@@ -37,6 +37,7 @@ updated: 2026-11-18
   - 기본 명령이 먼저(카탈로그 순서, 출처 "기본"), 그다음 `Slash::Claude`면 `claude_custom`(이름순, 같은 이름은 프로젝트가 이김)
   - `SlashCommand { name, description, source, note? }`
 - 모델 목록: `cli::models(def)` → `agent_models(id)` → `ipc.agentModels(id)`의 `{ id, label, listed }`. `id`는 `--model`과 `/model`이 받는 값, `label`은 이름, `listed`는 고르는 곳에 내놓는지예요(내놓지 않는 것도 이름은 줘서, 그 값이 저장된 에이전트의 칩이 이름으로 보여요).
+  - "기본"(모델을 주지 않음)이 실제로 돌리는 모델: 목록의 `default` 항목 이름을 그 모델 이름으로 바꿔요(`claude::models_in`). 사용자가 직접 정한 모델(`ANTHROPIC_MODEL`, 아니면 `<설정 폴더>/settings.json`의 `model`)이 있으면 그 모델이고(`configured_model`), 없으면 `resolvedModel`이 같은 항목의 이름, 그다음 설명의 앞부분("Opus 5.5 · …")이에요. `default`는 고르는 곳에 내놓지 않아요(`cli::offered`). 화면에서는 `defaultName`/`useCliDefault`(agents.tsx)가 그 이름을 읽어 "기본 · Opus 5.5"로 보여요: 모델 칩과 메뉴, 에이전트 설정, 새 에이전트·가져오기 창("기본 (Opus 5.5)"), 설정 → 에이전트("CLI 기본값 · Opus 5.5"). 이름을 모르면(예전 CLI, 다른 에이전트) 예전처럼 "기본"이에요. 프로젝트의 `.claude/settings.json`이 다른 모델을 정해 두면 그건 반영하지 않아요.
   - **Claude Code**(`Models::Claude`): `claude::models(exe)`가 CLI를 머리 없이 띄워(`-p --output-format stream-json --input-format stream-json --verbose --no-session-persistence --setting-sources local --strict-mcp-config --disable-slash-commands`, 임시 폴더에서) 제어 채널의 첫 메시지 `{"type":"control_request","request":{"subtype":"initialize"}}`를 보내요. CLI는 프롬프트를 받기 전에 `control_response`로 답하고(모델에게 묻는 것이 없어서 비용이 없어요) 입력이 끝나면 나가요. 답의 `response.response.models[]`에서 `value`와 `displayName`을 읽어요(`models_in`). 12초 안에 답이 없으면 그만둬요. 설정·훅·MCP·슬래시 명령을 읽지 않게 해서 사용자의 훅이 돌지 않아요.
   - `cli::offered(list)`가 그 목록에서 내놓을 것을 골라요: 이름이 "<계열> <버전>" 꼴인 것 중 계열마다 가장 높은 버전 하나(같은 버전이 둘이면 앞의 것 = 별칭). "Default (recommended)", "(1M context)", plan mode처럼 그 꼴이 아닌 것은 내놓지 않아요.
   - 답은 10분 동안 기억해요(`claude_models`). 못 물었으면(미설치, 로그인 안 됨, 질문을 모르는 옛 CLI) 1분 뒤에 다시 묻고, 그동안은 카탈로그의 별칭 목록을 버전 없이 써요(Opus · Sonnet · Haiku · Fable).
@@ -55,6 +56,8 @@ updated: 2026-11-18
 - Antigravity 명령 목록은 비어 있어요. agy는 `~/.gemini/antigravity-cli/skills`, `~/.gemini/config/skills`의 스킬과 자체 `/` 명령이 있지만(Orca `antigravity-chat-user-skills.ts`, agy `--disable-slash-commands` 도움말), 어떤 것이 `/`로 불리는지 확인하지 않았어요.
 
 ## 결정 기록
+
+- 2026-11-24 (백로그, 사용자가 11-24에 "기본 값이 일단 모델이 정해져 있는 거잖아. 이건 처리가 안되는 거야?"라고 물은 것, "4를 해봐"): 모델 "기본"이 실제로 어떤 모델인지 이름을 붙였어요("기본 · Opus 5.5"). 기본은 여전히 모델을 고정하지 않아요(계정이나 CLI가 바뀌면 따라가요). 설치된 Claude Code가 주는 목록의 `default` 항목에 `resolvedModel`(예: `claude-opus-5-5`)과 설명("Opus 5.5 · …")이 있는 것을 2026-11-24에 확인했어요. 질문은 `--setting-sources local`로 해서 사용자의 settings.json이 반영되지 않으니, 그 파일의 `model`과 `ANTHROPIC_MODEL`은 따로 읽어요.
 
 - 2026-11-18 (사용자: "모델명이 좀 이상한데?" → 고른 답: "버전이 없음", "Best · Opus Plan · 1M 항목"): 모델 목록을 카탈로그에 적어 둔 별칭 대신 Claude Code에 직접 물어 와요. 별칭이 어느 버전을 뜻하는지는 설치된 CLI마다 달라서(이 컴퓨터의 2.1.302에서 `fable`은 Fable 5.1, 기본값은 Fable 5.2), 앱에 버전을 적어 두면 틀린 이름이 나오기 때문이에요. 그날 앞서 제가 지어 붙였던 이름(Best, Opus Plan, Opus 1M, Sonnet 1M)은 없앴어요. 계열마다 가장 새 버전 하나만 내놓는 것은 제 판단이에요(사용자가 고른 답의 "Opus · Sonnet · Haiku · Fable만 남겨요"를 버전이 여럿인 목록에 맞춘 것).
 

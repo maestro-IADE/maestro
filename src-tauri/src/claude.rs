@@ -114,18 +114,49 @@ const MODELS_ASK: &str = "{\"type\":\"control_request\",\"request_id\":\"maestro
 /// (a start of the CLI takes about two seconds; a CLI that doesn't answer is given up on)
 const MODELS_WAIT: std::time::Duration = std::time::Duration::from_secs(12);
 
-/// The models in Claude Code's answer to `MODELS_ASK`: `(value, displayName)` of each, in its order.
-fn models_in(stdout: &str) -> Vec<(String, String)> {
-    stdout
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .find(|v| v["type"] == "control_response")
-        .map(|v| {
-            let r = &v["response"];
-            let list = if r["response"]["models"].is_array() { &r["response"]["models"] } else { &r["models"] };
-            list.as_array().into_iter().flatten().filter_map(|m| Some((m["value"].as_str()?.trim().to_string(), m["displayName"].as_str()?.trim().to_string()))).filter(|(v, n)| !v.is_empty() && !n.is_empty()).collect()
+/// The models in Claude Code's answer to `MODELS_ASK`: `(value, displayName)` of each, in its order. The `default`
+/// entry (what runs when no model is given) is named by the model it stands for: `chosen` (the user's own setting,
+/// `configured_model`) when there is one, else the entry with the same `resolvedModel`, else the first part of its
+/// description ("Opus 5.5 · Best for …"), else its own name ("Default (recommended)").
+fn models_in(stdout: &str, chosen: Option<&str>) -> Vec<(String, String)> {
+    let Some(v) = stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["type"] == "control_response") else {
+        return vec![];
+    };
+    let r = &v["response"];
+    let raw = if r["response"]["models"].is_array() { &r["response"]["models"] } else { &r["models"] };
+    let text = |m: &Value, k: &str| m[k].as_str().map(str::trim).unwrap_or("").to_string();
+    // (value, name, resolvedModel, description)
+    let all: Vec<(String, String, String, String)> = raw
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| (text(m, "value"), text(m, "displayName"), text(m, "resolvedModel"), text(m, "description")))
+        .filter(|(v, n, ..)| !v.is_empty() && !n.is_empty())
+        .collect();
+    let named = |id: &str| all.iter().find(|(v, _, r, _)| v != "default" && (v == id || r == id)).map(|(_, n, ..)| n.clone());
+    all.iter()
+        .map(|(v, n, r, d)| {
+            if v != "default" {
+                return (v.clone(), n.clone());
+            }
+            let first = d.split(" \u{b7} ").next().unwrap_or("").trim();
+            let name = match chosen {
+                Some(c) => named(c).unwrap_or_else(|| c.to_string()),
+                None => named(r).filter(|_| !r.is_empty()).or_else(|| (!first.is_empty()).then(|| first.to_string())).unwrap_or_else(|| n.clone()),
+            };
+            (v.clone(), name)
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// The model the user gave Claude Code themselves, which it runs when Maestro gives none: `ANTHROPIC_MODEL`, else
+/// `model` in its user settings (`<config dir>/settings.json`). (A project's own settings may still name another.)
+fn configured_model(settings: &Path, env: Option<String>) -> Option<String> {
+    let from_env = env.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
+    from_env.or_else(|| {
+        let v: Value = serde_json::from_slice(&std::fs::read(settings).ok()?).ok()?;
+        v["model"].as_str().map(str::trim).filter(|m| !m.is_empty()).map(String::from)
+    })
 }
 
 /// Claude Code's own model list with the names it gives them (which version an alias means depends on the installed
@@ -157,7 +188,9 @@ pub fn models(exe: Vec<String>) -> Result<Vec<(String, String)>, String> {
     let _ = child.kill();
     let _ = child.wait();
     asked.map_err(|e| e.to_string())?;
-    Ok(models_in(&answer.map_err(|_| "모델 목록을 기다리다 그만뒀어요".to_string())?))
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
+    let chosen = configured_model(&config_dir(&home).join("settings.json"), std::env::var("ANTHROPIC_MODEL").ok());
+    Ok(models_in(&answer.map_err(|_| "모델 목록을 기다리다 그만뒀어요".to_string())?, chosen.as_deref()))
 }
 
 impl PtyAgent for ClaudeAgent {
@@ -486,11 +519,48 @@ mod tests {
             "{\"value\":\"nameless\"},",
             "{\"value\":\"claude-fable-5-2\",\"displayName\":\" Fable 5.2 \"}]}}}\n"
         );
-        assert_eq!(models_in(out), [("default".to_string(), "Default (recommended)".to_string()), ("opus".into(), "Opus 5.5".into()), ("claude-fable-5-2".into(), "Fable 5.2".into())]);
+        // "default" is named by the model it stands for (here the entry whose value is its resolvedModel)
+        assert_eq!(models_in(out, None), [("default".to_string(), "Fable 5.2".to_string()), ("opus".into(), "Opus 5.5".into()), ("claude-fable-5-2".into(), "Fable 5.2".into())]);
+        // the user's own model wins; one the list doesn't know is named as given
+        assert_eq!(models_in(out, Some("opus"))[0].1, "Opus 5.5");
+        assert_eq!(models_in(out, Some("sonnet[1m]"))[0].1, "sonnet[1m]");
         // an older shape (the list right under response), no answer at all
-        assert_eq!(models_in("{\"type\":\"control_response\",\"response\":{\"models\":[{\"value\":\"sonnet\",\"displayName\":\"Sonnet 5.5\"}]}}"), [("sonnet".to_string(), "Sonnet 5.5".to_string())]);
-        assert!(models_in("{\"type\":\"result\"}\n").is_empty());
+        assert_eq!(models_in("{\"type\":\"control_response\",\"response\":{\"models\":[{\"value\":\"sonnet\",\"displayName\":\"Sonnet 5.5\"}]}}", None), [("sonnet".to_string(), "Sonnet 5.5".to_string())]);
+        assert!(models_in("{\"type\":\"result\"}\n", None).is_empty());
         assert!(MODELS_ASK.ends_with('\n') && serde_json::from_str::<Value>(MODELS_ASK.trim()).unwrap()["request"]["subtype"] == "initialize");
+    }
+
+    #[test]
+    fn the_default_model_is_named_by_what_it_runs() {
+        // as Claude Code answered on 2026-11-24: every entry has a resolvedModel, the default's description names it
+        let out = concat!(
+            "{\"type\":\"control_response\",\"response\":{\"response\":{\"models\":[",
+            "{\"value\":\"default\",\"resolvedModel\":\"claude-opus-5-5\",\"displayName\":\"Default (recommended)\",\"description\":\"Opus 5.5 \u{b7} Best for everyday, complex tasks\"},",
+            "{\"value\":\"opus\",\"resolvedModel\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\"},",
+            "{\"value\":\"claude-opus-4-8\",\"resolvedModel\":\"claude-opus-4-8\",\"displayName\":\"Opus 4.8\"}]}}}\n"
+        );
+        assert_eq!(models_in(out, None)[0], ("default".to_string(), "Opus 5.5".to_string()));
+        // a full id the user set is found by its value
+        assert_eq!(models_in(out, Some("claude-opus-4-8"))[0].1, "Opus 4.8");
+        // no other entry runs it: the description's first part; no description either: its own name
+        let alone = "{\"type\":\"control_response\",\"response\":{\"models\":[{\"value\":\"default\",\"resolvedModel\":\"x\",\"displayName\":\"Default\",\"description\":\"Sonnet 5.5 \u{b7} Efficient\"}]}}";
+        assert_eq!(models_in(alone, None)[0].1, "Sonnet 5.5");
+        assert_eq!(models_in("{\"type\":\"control_response\",\"response\":{\"models\":[{\"value\":\"default\",\"displayName\":\"Default\"}]}}", None)[0].1, "Default");
+    }
+
+    #[test]
+    fn the_users_own_model_is_read_from_env_then_settings() {
+        let dir = std::env::temp_dir().join(format!("maestro-claude-model-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        assert_eq!(configured_model(&file, None), None);
+        std::fs::write(&file, "{\"model\": \" sonnet \"}").unwrap();
+        assert_eq!(configured_model(&file, None).as_deref(), Some("sonnet"));
+        assert_eq!(configured_model(&file, Some("claude-opus-4-8".into())).as_deref(), Some("claude-opus-4-8"));
+        assert_eq!(configured_model(&file, Some("  ".into())).as_deref(), Some("sonnet"));
+        std::fs::write(&file, "not json").unwrap();
+        assert_eq!(configured_model(&file, None), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

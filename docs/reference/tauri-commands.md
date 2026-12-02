@@ -2,9 +2,9 @@
 title: Tauri 명령 목록
 area: reference
 status: done
-files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs]
+files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs, src-tauri/src/openin.rs]
 related: [architecture/overview.md, reference/events.md, reference/storage-layout.md, architecture/runtime-events.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # Tauri 명령 목록
@@ -32,23 +32,23 @@ updated: 2026-11-24
 | `remove_group` | `removeGroup` | `root` | 없음 | 그룹만 빼요. 프로젝트는 목록에 남아요 |
 | `list_worktrees` | `listWorktrees` | `projectRoot` | `WorktreeInfo[]` | Lead(있으면 맨 앞) + 저장소의 모든 연결 워크트리(외부 포함) |
 | `list_branches` | `listBranches` | `projectRoot` | `Branch[]` (`{ name, remote, inUse }`) | 로컬 브랜치, 그다음 원격에만 있는 브랜치(짧은 이름) |
-| `create_agent` | `createAgent` | `req: { projectRoot, adapterId, permissionMode, branchName, baseBranch, existingBranch, name, description, model, suggest? }` | `WorktreeInfo` | 새 워크트리 + 에이전트 meta를 만들고 바로 실행(`create_worktree`, `maestro worktree create`와 같은 함수). `suggest`는 캔버스 추천 수준(`""`나 없으면 보통, 목록 밖은 오류: `agent::suggest_level`). 워크트리를 만들기 전에 에이전트(카탈로그에 있고 실행할 수 있음), 권한(`catalog::validate_permission`), 모델 이름(`agent::check_model`: 영문자·숫자와 `. _ : [ ] / @ -`, `-`로 시작 안 함)을 확인해요. 런타임은 앱의 에이전트 보기를 따라요(`start_want`). 워크트리를 만든 뒤 시작 전에 프로젝트의 워크트리 준비를 해요: git이 추적하지 않고 새 워크트리에서 무시되는 로컬 파일 복사(`prep::copy_local`), 준비 명령이 있으면 시작 뒤 백그라운드 실행(`prep::start_setup`, 끝나면 그 에이전트에게 `[maestro]` 메모). 둘 다 실패해도 만들기는 성공 → [워크트리 준비](../features/worktrees/worktree-setup.md). 시작 실패 시 워크트리와 meta를 지워요 |
-| `create_maestro` | `createMaestro` | `req: { projectRoot, adapterId, permissionMode, model, baseBranch, suggest? }` | `WorktreeInfo` | 프로젝트 폴더 자체에서 도는 Lead(role `maestro`)를 만들고 실행. meta를 쓰기 전에 확인: 이미 있거나 meta를 읽지 못하면(손상, 더 새 형식) 에러, 에이전트·권한·모델(`create_agent`와 같음), 커밋이 있는 Git 저장소, `baseBranch`가 비어 있지 않으면 로컬 브랜치. 시작이 실패하면 meta를 지워 다시 만들 수 있어요(`create_with_rollback`) |
-| `attach_agent` | `attachAgent` | `req: { projectRoot, worktreePath, adapterId, permissionMode, model, suggest? }` | 없음 | 에이전트가 없는 워크트리(Maestro 밖에서 만든 것)에 에이전트를 붙이고 실행. 이미 있거나 meta를 읽지 못하면 에러. 에이전트·권한·모델을 먼저 확인하고, 시작이 실패하면 meta를 지워요 |
-| `update_agent` | `updateAgent` | `req: { projectRoot, worktreePath, name?, description?, permissionMode?, model?, effort?, suggest?, baseBranch? }` | `{ info: WorktreeInfo, applied: "saved" \| "restart" }` | 만든 뒤 고치기(에이전트 설정 창). 빠진 필드는 그대로, `""`는 지움(이름 → 브랜치, 모델 → CLI 기본, 기준 브랜치 → 저장소 기본). 시작 잠금 안에서, meta 파일 잠금(`Files::update_meta`) 하나로 읽고 → `AgentMeta::patched`(앞뒤 공백 정리, 이름 60자까지, Lead 이름 변경 거부, `baseBranch`는 Lead만, 모델은 `check_model`, 캔버스 추천은 `suggest_level`: `""`·`"normal"`은 보통으로 지움) → 바뀐 권한은 `validate_permission`, 바뀐 기준 브랜치는 로컬 브랜치인지 확인 → meta 저장. 그 사이 다른 쓰기(턴의 대화 id 등)가 끼지 않아요. `applied`: 켜져 있고 시작할 때 쓰는 값(권한, 모델, 추론 수준, 브리프에 들어가는 캔버스 추천과 Lead의 기준 브랜치)이 바뀌었으면 `restart`, 아니면 `saved`(`agent::applied`) |
-| `restart_agent` | `restartAgent` | `projectRoot`, `worktreePath` | 없음 | 쉬는 에이전트를 같은 대화·같은 보기로 다시 띄워 바뀐 권한·모델·브리프(캔버스 추천, Lead의 기준 브랜치)를 적용(`Agent::restart`). 꺼져 있으면 "꺼져 있어요. 다음 시작부터 적용돼요", 작업 중이면 "작업이 끝나면 다시 시작할 수 있어요", 승인 카드·터미널 질문 대기, 채팅↔터미널 전환 중, 백그라운드 셸이 돌면 이유와 함께 거절(`can_restart`) → [에이전트 실행 방식](../architecture/agent-runtime.md) |
+| `create_agent` | `createAgent` | `req: { projectRoot, adapterId, permissionMode, branchName, baseBranch, existingBranch, name, description, model, suggest?, infoLevel? }` | `WorktreeInfo` | 새 워크트리 + 에이전트 meta를 만들고 바로 실행(`create_worktree`, `maestro worktree create`와 같은 함수). `suggest`는 auto(`"auto"` = 켜짐, `""`나 없으면 꺼짐, 그 밖은 "auto는 켜기(auto)나 끄기만 돼요: …": `agent::suggest_level`) → [auto](../features/agents/auto-toggle.md). `infoLevel`은 정보량(`""`나 없으면 고른 적 없음, 목록 밖은 "없는 정보량이에요: …": `agent::info_level`) → [정보량](../features/agents/info-level.md). 워크트리를 만들기 전에 에이전트(카탈로그에 있고 실행할 수 있음), 권한(`catalog::validate_permission`), 모델 이름(`agent::check_model`: 영문자·숫자와 `. _ : [ ] / @ -`, `-`로 시작 안 함)을 확인해요. 런타임은 앱의 에이전트 보기를 따라요(`start_want`). 워크트리를 만든 뒤 시작 전에 프로젝트의 워크트리 준비를 해요: git이 추적하지 않고 새 워크트리에서 무시되는 로컬 파일 복사(`prep::copy_local`), 준비 명령이 있으면 시작 뒤 백그라운드 실행(`prep::start_setup`, 끝나면 그 에이전트에게 `[maestro]` 메모). 둘 다 실패해도 만들기는 성공 → [워크트리 준비](../features/worktrees/worktree-setup.md). 시작 실패 시 워크트리와 meta를 지워요 |
+| `create_maestro` | `createMaestro` | `req: { projectRoot, adapterId, permissionMode, model, baseBranch, suggest?, infoLevel? }` | `WorktreeInfo` | 프로젝트 폴더 자체에서 도는 Lead(role `maestro`)를 만들고 실행. meta를 쓰기 전에 확인: 이미 있거나 meta를 읽지 못하면(손상, 더 새 형식) 에러, 에이전트·권한·모델(`create_agent`와 같음), 커밋이 있는 Git 저장소, `baseBranch`가 비어 있지 않으면 로컬 브랜치. 시작이 실패하면 meta를 지워 다시 만들 수 있어요(`create_with_rollback`) |
+| `attach_agent` | `attachAgent` | `req: { projectRoot, worktreePath, adapterId, permissionMode, model, suggest?, infoLevel? }` | 없음 | 에이전트가 없는 워크트리(Maestro 밖에서 만든 것)에 에이전트를 붙이고 실행. 이미 있거나 meta를 읽지 못하면 에러. 에이전트·권한·모델을 먼저 확인하고, 시작이 실패하면 meta를 지워요 |
+| `update_agent` | `updateAgent` | `req: { projectRoot, worktreePath, name?, description?, permissionMode?, model?, effort?, suggest?, infoLevel?, baseBranch? }` | `{ info: WorktreeInfo, applied: "saved" \| "restart" }` | 만든 뒤 고치기(에이전트 설정 창). 빠진 필드는 그대로, `""`는 지움(이름 → 브랜치, 모델 → CLI 기본, 기준 브랜치 → 저장소 기본). 시작 잠금 안에서, meta 파일 잠금(`Files::update_meta`) 하나로 읽고 → `AgentMeta::patched`(앞뒤 공백 정리, 이름 60자까지, Lead 이름 변경 거부, `baseBranch`는 Lead만, 모델은 `check_model`, auto는 `suggest_level`: `""`·`"off"`는 꺼짐으로 지움, 정보량은 `info_level`. 정보량을 고른 적 없이 auto가 바뀌면 그 전에 나오던 정보량을 저장해요) → 바뀐 권한은 `validate_permission`, 바뀐 기준 브랜치는 로컬 브랜치인지 확인 → meta 저장. 그 사이 다른 쓰기(턴의 대화 id 등)가 끼지 않아요. `applied`: 켜져 있고 시작할 때 쓰는 값(권한, 모델, 추론 수준, 브리프에 들어가는 auto·정보량과 Lead의 기준 브랜치)이 바뀌었으면 `restart`, 아니면 `saved`(`agent::applied`). 바뀐 것이 권한·모델·추론 수준뿐이고 채팅 런타임으로 돌면 저장 뒤 그 세션에 바로 넣고(`agent::live_change` → `Agent::apply_live`) 성공하면 `saved` |
+| `restart_agent` | `restartAgent` | `projectRoot`, `worktreePath` | 없음 | 쉬는 에이전트를 같은 대화·같은 보기로 다시 띄워 바뀐 권한·모델·브리프(정보량, auto, Lead의 기준 브랜치)를 적용(`Agent::restart`). 꺼져 있으면 "꺼져 있어요. 다음 시작부터 적용돼요", 작업 중이면 "작업이 끝나면 다시 시작할 수 있어요", 승인 카드·터미널 질문 대기, 채팅↔터미널 전환 중, 백그라운드 셸이 돌면 이유와 함께 거절(`can_restart`) → [에이전트 실행 방식](../architecture/agent-runtime.md) |
 | `check_discard` | `checkDiscard` | `projectRoot`, `worktreePath`, `branch` | `DiscardCheck` (`{ base, changes, commits, keepBranch, mergedByPr, backup }`) | 폐기하면 잃는 작업: 커밋하지 않은 파일(미추적 포함)과 기준 브랜치에 없는 커밋(`git cherry`·squash로 같은 내용이면 병합으로 봐요. PR 모드에서 앱이 본 PR 병합의 머리까지는 방식과 상관없이 병합으로 봐요). `mergedByPr`: `{ number, method }`(합쳐진 PR) 또는 `{ number, open: true }`(열린 PR) 또는 `null`. `backup`: 잃을 게 없어도 폐기가 브랜치 백업 ref를 남김(PR 병합 머리가 있을 때만 봐요). PR이 병합을 기다리면(병합 클릭 중, 머지 큐·자동 병합) `pr::PR_MERGE_PENDING`으로 거절. 에이전트는 끄지 않아요. Lead·외부 워크트리는 빈 결과 |
 | `discard_worktree` | `discardWorktree` | `projectRoot`, `worktreePath`, `branch`, `choice` (`"clean"` / `"keep"` / `"discard"`) | `string \| null` (남긴 브랜치나 백업 ref) | 에이전트 종료(아직 도는 준비 명령도 멈추고 메모는 보내지 않음, `prep::forget`) → `worktree::discard`: `clean`은 잃는 게 있으면 거절, 아니면 `git worktree remove`(force 없음) + `git branch -d`. `keep`은 커밋하지 않은 파일을 브랜치에 커밋하고 폴더만 지움. `discard`는 `refs/maestro/trash/<브랜치>` 백업 후 폴더와 브랜치 삭제(`keepBranch`면 브랜치 유지). 그다음 다른 에이전트의 `workers`에서 빼고 meta와 옆 파일 삭제. Lead·외부 워크트리는 meta만 지워요. PR 작업(커밋·푸시·만들기) 중이거나 만들기 결과가 애매해 PR을 아직 찾지 못했으면 거절하고(Lead는 그 프로젝트의 어느 요청이든, 그리고 PR 병합 클릭 중에도), 워커의 PR이 병합을 기다리면(병합 클릭 중, 머지 큐·자동 병합) `PR_MERGE_PENDING`으로 거절해요. 폐기한 워커의 PR 기록은 지워요(`maestro://pr-done`). Lead를 폐기하면 그 Lead의 PR 기록은 `maestroPath`를 비워 다시 보내요(`maestro://pr`) → [워크트리 폐기](../features/worktrees/discard-worktree.md) |
 | `link_worktrees` | `linkWorktrees` | `projectRoot`, `parent`, `child` | 없음 | `child`를 `parent`의 워커로. 트리라서 이전 부모에서 빠지고, 고리가 생기거나 Lead를 자식으로 두면 거절 |
 | `unlink_worktrees` | `unlinkWorktrees` | `projectRoot`, `parent`, `child` | 없음 | `parent` meta의 `workers`에서 `child`를 빼요 |
 
-`WorktreeInfo` 필드(camelCase): `path`, `branch`, `adapterId?`, `permissionMode?`, `name?`, `description?`, `model?`(시작할 때 넘기는 `--model`, 없으면 CLI 기본), `effort?`(추론 수준, 없으면 CLI 기본), `suggest?`(캔버스 추천 수준 `"off"` / `"eager"` / `"auto"`, `null` = 보통), `state` (`{ kind }`), `isMaestro`, `workers`, `refs`, `external`, `personas`(제목), `baseBranch?`, `docs`(제목), `runtime`(`"acp"` / `"pty"`, 에이전트가 꺼져 있으면 `null`), `runtimeNote`(`FallbackReason` = `{ kind, …필드, message }` 또는 `null`). 화면은 스토어의 `Worktree.runtime`/`runtimeNote`로 받아 헤더 이름표 툴팁에 써요.
+`WorktreeInfo` 필드(camelCase): `path`, `branch`, `adapterId?`, `permissionMode?`, `name?`, `description?`, `model?`(시작할 때 넘기는 `--model`, 없으면 CLI 기본), `effort?`(추론 수준, 없으면 CLI 기본), `suggest?`(auto: `"auto"` = 켜짐, `null` = 꺼짐. 예전 `"off"` / `"eager"`도 `null`로 와요), `infoLevel`(쓰는 정보량 `"text"` / `"visual"` / `"both"` / `"max"`, 늘 있음. 고른 적 없으면 예전 캔버스 추천에서 나온 값: `agent::info_of`), `state` (`{ kind }`), `isMaestro`, `workers`, `refs`, `external`, `personas`(제목), `baseBranch?`, `docs`(제목), `runtime`(`"acp"` / `"pty"`, 에이전트가 꺼져 있으면 `null`), `runtimeNote`(`FallbackReason` = `{ kind, …필드, message }` 또는 `null`). 화면은 스토어의 `Worktree.runtime`/`runtimeNote`로 받아 헤더 이름표 툴팁에 써요.
 
 ## 에이전트 실행
 
 | Rust 명령 | `ipc.*` | 인자 | 반환 | 용도 |
 |---|---|---|---|---|
-| `send_message` | `send` | `projectRoot`, `worktreePath`, `text`, `filesAttached` (기본 `[]`) | 없음 | 채팅 입력을 에이전트 터미널에 붙여 넣어요. 필요하면 먼저 시작/이어서 실행(`ensure`). 신뢰 확인을 기다리면 "프로젝트 신뢰 확인이 먼저 필요해요", 시작에 실패하면(로그인 필요 등) 그 이유로 에러 |
+| `send_message` | `send` | `projectRoot`, `worktreePath`, `text`, `filesAttached` (기본 `[]`), `steer?` (기본 `false`) | 없음 | 채팅 입력을 에이전트 터미널에 붙여 넣어요. `steer`(Ctrl+Enter)는 채팅 런타임이 턴을 돌리는 중이고 대기열이 비었으면 그 턴에 끼워 넣어요(`_session/steering`), 아니면 보통 보내기. 필요하면 먼저 시작/이어서 실행(`ensure`). 신뢰 확인을 기다리면 "프로젝트 신뢰 확인이 먼저 필요해요", 시작에 실패하면(로그인 필요 등) 그 이유로 에러 |
 | `ensure_agent` | `ensureAgent` | `projectRoot`, `worktreePath` | 없음 | CLI 뷰가 붙을 터미널이 있게 에이전트를 시작/재개 |
 | `agent_ready` | `agentReady` | `projectRoot`, `worktreePath` | `{ trustPrompt: boolean, failure: { kind: "loginRequired" \| "exited" \| "timeout", message } \| null, runtime: "acp" \| "pty", runtimeNote: FallbackReason \| null }` | TUI가 뜰 때까지 기다려요(최대 45초). 신뢰 확인을 기다리면(채팅 런타임은 Maestro의 질문, 터미널은 Claude의 창) `trustPrompt: true`. 못 뜨면 `failure`에 이유. 실행 파일이 없으면 명령 자체가 에러예요 → [에이전트 실행 방식](../architecture/agent-runtime.md) |
 | `accept_trust` | `acceptTrust` | `worktreePath` | 없음 | 실행 중인 에이전트의 신뢰 확인에 "예"(`Agent::accept_trust`). 살아 있지 않으면 "에이전트가 실행 중이 아니에요". 채팅 런타임은 Maestro의 질문을 풀고, 터미널은 Claude의 창에서 "Yes"를 고르는 키를 눌러요(창을 읽지 못하면 아무것도 누르지 않고 "신뢰 창의 선택지를 알아보지 못했어요. 터미널 보기에서 직접 답해 주세요"로 에러, 창에서 기다리는 중이 아니거나 이미 터미널에서 답했으면 누르지 않고 성공). "예"는 프로젝트의 것으로 남아요(`project.json` `trusted`). 그 뒤 이 에이전트의 보관 메모를 보내고, 같은 프로젝트에서 채팅 런타임으로 신뢰를 기다리던 살아 있는 다른 에이전트도 풀고 그 보관 메모를 보내요. 다른 에이전트의 터미널 창에는 답하지 않아요. `async`, 일은 `spawn_blocking`(키 사이 150ms, 파일 쓰기) → [채팅 런타임](../features/agents/chat-runtime.md) |
@@ -67,6 +67,14 @@ updated: 2026-11-24
 | `pty_snapshot` | `ptySnapshot` | `worktreePath` | `{ dataB64, seq, epoch, terminal }` | 스크롤백(최대 1MB)을 base64로, 그 PTY의 epoch와 함께. 에이전트가 없으면 빈 값과 지금 epoch(`stream::pty_epoch`), `terminal: true`. ACP 런타임이 대화를 쥐고 있으면 `terminal: false` |
 | `pty_write` | `ptyWrite` | `worktreePath`, `data` | 없음 | 키 입력을 PTY에 써요. 에이전트가 없으면 아무것도 안 해요. ACP 런타임이 대화를 쥐고 있으면 에러예요(XTerm은 무시하고 "CLI로 전환" 띠를 보여요) |
 | `pty_resize` | `ptyResize` | `worktreePath`, `cols`, `rows` | 없음 | PTY 크기 변경 |
+| `queued_prompts` | `queuedPrompts` | `worktreePath` | `QueuedPrompt[]` (`{ n, text, files }`) | 채팅 런타임 대기열의 내 글(워커 메모 빼고). 돌고 있지 않거나 터미널 방식이면 빈 목록 → [채팅 뷰](../features/agents/chat-view.md) |
+| `unqueue_prompt` | `unqueuePrompt` | `worktreePath`, `n` | `QueuedPrompt \| null` | 대기열에서 꺼내요(카드의 수정·삭제). 이미 갔으면 `null` |
+| `steer_prompt` | `steerPrompt` | `worktreePath`, `n` | 없음 | 대기열의 글을 돌고 있는 턴에 끼워 넣어요(`_session/steering`). 어댑터가 못 하면 "이 에이전트는 끼워 넣기를 못 해요 …", 이미 갔으면 "이미 보냈어요" |
+| `save_paste_image` | `savePasteImage` | `dataB64`, `ext` | `string` (전체 경로) | 터미널에 붙여 넣거나 끌어놓은 이미지를 `%TEMP%/maestro-paste/paste-<ms>.<ext>`로 저장(`termio::save_image`). `ext`는 png·jpg·jpeg·gif·webp만, 30MB까지. 하루 지난 이미지는 이때 지워요 → [CLI 뷰](../features/agents/cli-view.md) |
+| `open_link` | `openLink` | `url` | 없음 | 터미널에서 Ctrl+클릭한 링크를 기본 브라우저로 열어요(`termio::open_link`, Windows는 `ShellExecuteW`). http/https만, 제어 문자나 `"`가 든 주소는 "웹 주소만 열 수 있어요" |
+| `editors` | `editors` | 없음 | `{ id, label }[]` | PATH에 실행 명령이 있는 편집기(VS Code `code`, Cursor `cursor`, Windsurf `windsurf`, Zed `zed`) → [메뉴, 확인 창, 토스트](../features/ui/menus-and-dialogs.md) "밖에서 열기" |
+| `open_in` | `openIn` | `path`, `app` | 없음 | 폴더를 OS 파일 관리자(`app: "files"`)나 `editors`의 편집기로 열어요(`openin::open_in`). 폴더가 없으면 "폴더가 없어요", 모르는 `app`이면 "모르는 편집기예요" |
+| `quit_app` | `quitApp` | `quit` | 없음 | `app://quit-ask`의 답. `true`면 메인 창을 닫아 앱을 꺼요(이번엔 묻지 않아요), `false`면 그대로 → [창 프레임](../features/ui/window-frame.md) "끄기 전 확인" |
 
 `worktreePath` 자리에 `setup:<id>` 키를 넣으면 설정 창의 설치 터미널에도 똑같이 동작해요.
 
@@ -154,6 +162,7 @@ updated: 2026-11-24
 | `write_text_file` | `writeTextFile` | `base`, `rel`, `text`, `expected`, `force` (기본 `false`) | `number` (새 mtime) | 읽었을 때의 mtime(`expected`)과 다르면 `"CHANGED"`로 거절(`force`면 덮어씀) |
 | `file_mtime` | `fileMtime` | `base`, `rel` | `number` | 파일 mtime(ms). 없으면 `0`. 편집기가 폴링해요 |
 | `file_at_head` | `fileAtHead` | `base`, `rel` | `string` | HEAD 시점의 파일 내용(diff용). 새 파일이면 `""` |
+| `file_at_rev` | `fileAtRev` | `base`, `rev`, `rel` | `string` | 커밋 `rev` 시점의 파일 내용(브랜치 전체 비교). 없으면 `""`. 철자 검사는 `file_at_head`와 같고, `-`로 시작하거나 `:`이 든 rev는 거절 |
 
 `read_text_file`, `write_text_file`, `file_mtime`은 `inside()`로 `rel`이 `base` 밖(`..`, 절대 경로, 밖으로 나가는 링크)이면 거절해요. `file_at_head`는 철자만 검사해요(절대 경로나 `..` 거절).
 
@@ -163,6 +172,22 @@ updated: 2026-11-24
 |---|---|---|---|---|
 | `list_dir` | `listDir` | `path` | `{ name, isDir }[]` | 폴더 목록(`.git` 제외, 폴더 먼저, 이름순) |
 | `git_status` | `gitStatus` | `worktreePath` | `{ code, path }[]` | 변경된 파일 목록 |
+| `create_entry` | `createEntry` | `base`, `dir`, `name`, `isDir` | `string` | 파일 트리의 새 파일·새 폴더(이름 하나, 폴더 밖·`.git` 거절), 만든 것의 상대 경로 → [오른쪽 패널](../features/editor/file-explorer.md) |
+| `rename_entry` | `renameEntry` | `base`, `rel`, `name` | `string` | 같은 폴더 안 이름 바꾸기(같은 이름이 있으면 거절, 대소문자만은 됨), 새 상대 경로 |
+| `trash_entry` | `trashEntry` | `base`, `rel` | `void` | 운영체제 휴지통으로(영구 삭제 안 함; 링크는 링크만) |
+| `term_start` | `termStart` | `id`, `cwd` | `string` | 터미널 탭의 셸(이미 돌면 그것), PTY 키 `term:<id>` → [터미널 탭](../features/ui/terminal-tab.md) |
+| `term_stop` | `termStop` | `id` | `void` | 그 셸을 끝냄 |
+| `prep_term` | `prepTerm` | `id` | `{ key, ended, code }` | 준비 탭의 터미널(키 `term:<id>`): 끝났는지와 종료 코드. 없으면 오류(앱을 다시 켰음) → [워크트리 준비](../features/worktrees/worktree-setup.md) |
+| `git_state` | `gitState` | `projectRoot`, `path` | `GitState` | 브랜치·upstream·원격·ahead/behind·커밋 안 한 파일 수·기준 브랜치·merge-base·기준에 없는 커밋 수·진행 중 git 작업 → [커밋·푸시](../features/worktrees/commit-push.md) |
+| `branch_changes` | `branchChanges` | `projectRoot`, `path` | `{ mergeBase, files }` | merge-base와 지금 폴더 사이의 파일(커밋 + 커밋 안 한 것 + 새 파일 `?`). 기준 위면 `mergeBase: null` |
+| `git_commit` | `gitCommit` | `projectRoot`, `path`, `message` | `string` | 스테이징된 것만, 없으면 커밋 안 한 모든 것을 한 커밋으로(`git add -A`), 새 커밋 짧은 id. 그동안 에이전트의 git 명령은 막지 않아요(2026-11-27에 `commit_lock`을 명령 가드와 함께 없앴어요) |
+| `git_push` | `gitPush` | `path`, `force` (선택) | `string` | 브랜치를 원격에 푸시(`-u`, `force`면 `--force-with-lease`), 비밀번호 창 없음 |
+| `git_files` | `gitFiles` | `path`, `what` (`"stage"` / `"unstage"` / `"discard"`), `files` | `void` | 변경 탭의 파일별 스테이징: 올리기(`add -A`), 내리기(`reset`), 버리기(추적 파일은 `restore --worktree`, 새 파일은 휴지통) → [커밋·받기·푸시·PR](../features/worktrees/commit-push.md) |
+| `git_end_operation` | `gitEndOperation` | `projectRoot`, `path`, `finish` | `string` | 변경 탭 충돌 카드: 진행 중인 git 작업을 끝내기(merge는 `commit --no-edit`, 나머지는 `--continue`, 풀지 않은 파일이 있으면 거절) 또는 취소(`--abort`) |
+| `git_pull` | `gitPull` | `path` | `string` | upstream의 커밋 받기(`git pull`, 설정이 없으면 merge). 충돌이면 merge를 남기고 오류 → [커밋·받기·푸시·PR](../features/worktrees/commit-push.md) |
+| `pr_draft` | `prDraft` | `projectRoot`, `path` | `PrDraft { title, body, draft }` | 변경 탭 PR 칸이 처음 보여 줄 제목·설명(PR 카드와 같은 초안) |
+| `create_pr` | `createPr` | `projectRoot`, `path`, `title`, `body`, `draft` | `MergeResult` | 프로젝트 병합 방식과 상관없이 워커의 PR을 바로 만듦: PR 모드 요청을 넣고 곧바로 승인. GitHub 준비가 안 됐으면 오류 |
+| `request_merge` | `requestMerge` | `projectRoot`, `path` | `number` | 사용자가 직접 만드는 병합 요청(PR 모드는 PR). 요청자 = 그 워커 → [병합 요청](../features/orchestration/merge-request.md) |
 
 ## 자리 비움
 

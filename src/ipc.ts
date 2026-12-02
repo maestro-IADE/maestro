@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { RelFile, Relation } from "./relations";
-import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
+import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
 
@@ -28,7 +28,7 @@ export const ipc = {
   removeGroup: (root: string) => invoke<void>("remove_group", { root }),
   listWorktrees: (projectRoot: string) => invoke<WorktreeInfo[]>("list_worktrees", { projectRoot }),
   /** existingBranch: check out branchName as it is instead of making it new from baseBranch */
-  createAgent: (req: { projectRoot: string; adapterId: string; permissionMode: string; branchName: string; baseBranch: string; existingBranch: boolean; name: string; description: string; model: string; suggest?: string }) =>
+  createAgent: (req: { projectRoot: string; adapterId: string; permissionMode: string; branchName: string; baseBranch: string; existingBranch: boolean; name: string; description: string; model: string; suggest?: string; infoLevel?: string }) =>
     invoke<WorktreeInfo>("create_agent", { req }),
   listBranches: (projectRoot: string) => invoke<Branch[]>("list_branches", { projectRoot }),
   /** Maestro's documents: the personas, then each category (the same for every project) */
@@ -49,7 +49,7 @@ export const ipc = {
   docsRestoreAll: (books: boolean) => invoke<number>("docs_restore_all", { books }),
   personaCreate: (name: string) => invoke<string>("persona_create", { name }),
   mdTitle: (path: string) => invoke<string>("md_title", { path }),
-  createMaestro: (req: { projectRoot: string; adapterId: string; permissionMode: string; model: string; baseBranch: string; suggest?: string }) => invoke<WorktreeInfo>("create_maestro", { req }),
+  createMaestro: (req: { projectRoot: string; adapterId: string; permissionMode: string; model: string; baseBranch: string; suggest?: string; infoLevel?: string }) => invoke<WorktreeInfo>("create_maestro", { req }),
   attachAgent: (req: { projectRoot: string; worktreePath: string; adapterId: string; permissionMode: string; model: string; suggest?: string }) => invoke<void>("attach_agent", { req }),
   /** an agent's name, description, permission mode, model or (Maestro) base branch, saved; applied says whether a restart applies it */
   updateAgent: (req: UpdateAgentReq) => invoke<UpdateAgentResult>("update_agent", { req }),
@@ -59,8 +59,15 @@ export const ipc = {
   unlinkWorktrees: (projectRoot: string, parent: string, child: string) => invoke<void>("unlink_worktrees", { projectRoot, parent, child }),
   /** worktree "" with on=false: drop the reference everywhere */
   setRef: (projectRoot: string, worktree: string, md: string, on: boolean) => invoke<void>("set_ref", { projectRoot, worktree, md, on }),
-  send: (projectRoot: string, worktreePath: string, text: string, filesAttached: string[] = []) =>
-    invoke<void>("send_message", { projectRoot, worktreePath, text, filesAttached }),
+  /** `steer` (Ctrl+Enter): into the running turn when the chat runtime can, else an ordinary send */
+  send: (projectRoot: string, worktreePath: string, text: string, filesAttached: string[] = [], steer = false) =>
+    invoke<void>("send_message", { projectRoot, worktreePath, text, filesAttached, steer }),
+  /** the user's messages waiting in the chat runtime's queue (the cards above the composer) */
+  queuedPrompts: (worktreePath: string) => invoke<QueuedPrompt[]>("queued_prompts", { worktreePath }),
+  /** a queued message taken back out (수정 / 삭제); null: it already went */
+  unqueuePrompt: (worktreePath: string, n: number) => invoke<QueuedPrompt | null>("unqueue_prompt", { worktreePath, n }),
+  /** a queued message put into the running turn now (끼워 넣기) */
+  steerPrompt: (worktreePath: string, n: number) => invoke<void>("steer_prompt", { worktreePath, n }),
   stop: (worktreePath: string) => invoke<void>("stop_agent", { worktreePath }),
   /** the agent's process tree goes (its menu's 슬립); a message or its view starts it again on the same conversation */
   turnOffAgent: (worktreePath: string) => invoke<void>("turn_off_agent", { worktreePath }),
@@ -84,6 +91,14 @@ export const ipc = {
   writeTextFile: (base: string, rel: string, text: string, expected: number, force = false) => invoke<number>("write_text_file", { base, rel, text, expected, force }),
   fileMtime: (base: string, rel: string) => invoke<number>("file_mtime", { base, rel }),
   fileAtHead: (base: string, rel: string) => invoke<string>("file_at_head", { base, rel }),
+  /** the file tree's 새 파일 / 새 폴더: `name` in folder `dir` of `base` ("" = `base`); its path relative to `base` */
+  createEntry: (base: string, dir: string, name: string, isDir: boolean) => invoke<string>("create_entry", { base, dir, name, isDir }),
+  /** the file tree's 이름 바꾸기, in the same folder; the new path relative to `base` */
+  renameEntry: (base: string, rel: string, name: string) => invoke<string>("rename_entry", { base, rel, name }),
+  /** the file tree's 휴지통으로 이동 (the OS trash, never for good) */
+  trashEntry: (base: string, rel: string) => invoke<void>("trash_entry", { base, rel }),
+  /** the file at commit `rev` ("" when it isn't there) */
+  fileAtRev: (base: string, rev: string, rel: string) => invoke<string>("file_at_rev", { base, rev, rel }),
   /** the projects on screen in this window, and after how many minutes away the others' idle agents stop (0 = never) */
   /** the blocks selected on agent `owner`'s canvas, for `maestro selection` */
   /** what the agent `owner` drew with `maestro draw` since its canvas last took it */
@@ -127,6 +142,12 @@ export const ipc = {
   agentModels: (id: string) => invoke<ModelChoice[]>("agent_models", { id }),
   launchPreview: (id: string, permissionMode: string, model: string) => invoke<string>("launch_preview", { id, permissionMode, model }),
   setupStart: (id: string) => invoke<string>("setup_start", { id }),
+  /** a terminal tab's shell in `cwd` (started, or the one running); its pty key (`term:<id>`) */
+  termStart: (id: string, cwd: string) => invoke<string>("term_start", { id, cwd }),
+  /** a terminal tab is gone: its shell stops */
+  termStop: (id: string) => invoke<void>("term_stop", { id }),
+  /** a '준비' tab's terminal (prep.rs): its key, and how it ended once it has */
+  prepTerm: (id: string) => invoke<{ key: string; ended: boolean; code: number | null }>("prep_term", { id }),
   setupStop: (id: string) => invoke<void>("setup_stop", { id }),
   listApprovals: () => invoke<Approval[]>("list_approvals"),
   listTuiWaits: () => invoke<TuiWait[]>("list_tui_waits"),
@@ -208,6 +229,16 @@ export const ipc = {
   ptySnapshot: (worktreePath: string) => invoke<PtySnapshot>("pty_snapshot", { worktreePath }),
   ptyWrite: (worktreePath: string, data: string) => invoke<void>("pty_write", { worktreePath, data }),
   ptyResize: (worktreePath: string, cols: number, rows: number) => invoke<void>("pty_resize", { worktreePath, cols, rows }),
+  /** a pasted or dropped image saved to a temp file: its full path */
+  savePasteImage: (dataB64: string, ext: string) => invoke<string>("save_paste_image", { dataB64, ext }),
+  /** an http(s) link opened in the default browser */
+  openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** the code editors whose launcher is on PATH (openin.rs) */
+  editors: () => invoke<Array<{ id: string; label: string }>>("editors"),
+  /** a folder opened in the OS file manager (`app: "files"`) or an editor from `editors` */
+  openIn: (path: string, app: string) => invoke<void>("open_in", { path, app }),
+  /** the answer to "app://quit-ask": quit anyway, or keep the app open */
+  quitApp: (quit: boolean) => invoke<void>("quit_app", { quit }),
   /** the conversation as common events, and the stream (epoch, seq) it was read at */
   transcript: (projectRoot: string, worktreePath: string) => invoke<{ epoch: number; seq: number; events: RuntimeEvent[] }>("get_transcript", { projectRoot, worktreePath }),
   /** what discarding would lose: uncommitted files and commits the base branch lacks (empty for the Maestro and outside worktrees) */
@@ -216,6 +247,24 @@ export const ipc = {
   discardWorktree: (projectRoot: string, worktreePath: string, branch: string, choice: DiscardChoice) =>
     invoke<string | null>("discard_worktree", { projectRoot, worktreePath, branch, choice }),
   listDir: (path: string) => invoke<Array<{ name: string; isDir: boolean }>>("list_dir", { path }),
+  /** where an agent's branch stands: what a commit or a push would do */
+  gitState: (projectRoot: string, path: string) => invoke<GitState>("git_state", { projectRoot, path }),
+  /** every file the branch changes against the base (its commits and what isn't committed); mergeBase null on the base */
+  branchChanges: (projectRoot: string, path: string) => invoke<{ mergeBase: string | null; files: Array<{ code: string; path: string }> }>("branch_changes", { projectRoot, path }),
+  /** commits everything not committed yet; the new commit's short id */
+  gitCommit: (projectRoot: string, path: string, message: string) => invoke<string>("git_commit", { projectRoot, path, message }),
+  /** pushes the branch to its remote (never forced) and sets it as upstream */
+  gitPush: (path: string, force = false) => invoke<string>("git_push", { path, force }),
+  gitPull: (path: string) => invoke<string>("git_pull", { path }),
+  /** the conflict card: finish the git operation under way (merge, rebase …) or abandon it (`--abort`) */
+  gitEndOperation: (projectRoot: string, path: string, finish: boolean) => invoke<string>("git_end_operation", { projectRoot, path, finish }),
+  /** the 변경 panel's per-file staging: "stage", "unstage", or "discard" (unstaged changes back, new files to the trash) */
+  gitFiles: (path: string, what: "stage" | "unstage" | "discard", files: string[]) => invoke<void>("git_files", { path, what, files }),
+  /** the 변경 panel's PR form: what it starts with, and the PR made from it (main.rs `create_pr`) */
+  prDraft: (projectRoot: string, path: string) => invoke<{ title: string; body: string; draft: boolean }>("pr_draft", { projectRoot, path }),
+  createPr: (projectRoot: string, path: string, title: string, body: string, draft: boolean) => invoke<MergeResult>("create_pr", { projectRoot, path, title, body, draft }),
+  /** a merge request (PR mode: a PR) for this agent from the user, its card on the agent's own panel */
+  requestMerge: (projectRoot: string, path: string) => invoke<number>("request_merge", { projectRoot, path }),
   gitStatus: (worktreePath: string) => invoke<Array<{ code: string; path: string }>>("git_status", { worktreePath }),
   loadCanvas: (projectRoot: string, key: string) => invoke<string | null>("load_canvas_state", { projectRoot, key }),
   saveCanvas: (projectRoot: string, key: string, stateJson: string) => invoke<void>("save_canvas_state", { projectRoot, key, stateJson }),

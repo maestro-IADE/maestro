@@ -24,8 +24,10 @@ export type Worktree = {
   model?: string;
   /** the reasoning level it starts with; undefined = the CLI's own default */
   effort?: string;
-  /** 추천 수준 (agents.tsx `SUGGEST_NAMES`); undefined = 보통 */
+  /** auto: "auto" = on (agents.tsx `autoOn`); undefined = off */
   suggest?: string;
+  /** 정보량 it works with (agents.tsx `INFO_NAMES`) */
+  infoLevel?: string;
   isMaestro: boolean;
   workers: string[];
   refs: string[];
@@ -56,18 +58,22 @@ export type SystemView = "docs" | "playbooks";
  */
 export const SYSTEM_ROOT = "maestro:system";
 /**
- * A tab: an agent (its worktree), or a file. An agent's tab with `zone` is one of its canvas's areas opened as a tab of
- * its own (zones.md "새 탭에서 열기"): the canvas, gone into that area; `zoneName` is what the tab says.
+ * A tab: an agent (its worktree), a file, or a terminal. An agent's tab with `zone` is one of its canvas's areas opened
+ * as a tab of its own (zones.md "새 탭에서 열기"): the canvas, gone into that area; `zoneName` is what the tab says. A
+ * terminal (docs/features/ui/terminal-tab.md) is the user's shell in folder `cwd`, `id` its process key (`term:<id>`);
+ * with `setup`, a new worktree's 준비 터미널 instead (its setup running, prep.rs), named '준비'.
  */
-export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean }) & { preview?: boolean };
-type Editor = { base: string; rel: string; diff: boolean };
+export type TermTab = { kind: "term"; id: string; cwd: string; name: string; setup?: boolean };
+export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean; against?: string } | TermTab) & { preview?: boolean };
+/** `against`: the commit a diff compares with (the whole branch, from where it left the base); none: HEAD. */
+type Editor = { base: string; rel: string; diff: boolean; against?: string };
 /**
  * A tab group: one project (`root`), its tabs, and what it shows (`path`: the agent under the stage, null = the
  * project; `editor`: the file over it). Groups sit in a window's split layout; layouts are not a project's.
  */
-export type Group = { id: string; root: string | null; tabs: StageTab[]; path: string | null; editor: Editor | null; zone?: string | null };
+export type Group = { id: string; root: string | null; tabs: StageTab[]; path: string | null; editor: Editor | null; zone?: string | null; term?: string | null };
 /** A project's tabs while no group shows it, so going back to it brings them back. */
-type Parked = Pick<Group, "tabs" | "path" | "editor">;
+type Parked = Pick<Group, "tabs" | "path" | "editor" | "term">;
 type Win = { layout: Layout; focus: string };
 /**
  * The workspace of every window, kept by the backend (workspace.rs) and shown by each window: windows (their
@@ -189,6 +195,8 @@ type Store = {
   activeRoot: string | null;
   selectedPath: string | null;
   editor: Editor | null;
+  /** the terminal over the stage (its id), in the focused group */
+  term: string | null;
   /** a project, on its own tab: in the group already showing it, else in the focused group */
   setActive: (root: string) => void;
   /** a project in a split of its own beside the focused group (or the group already showing it) */
@@ -202,6 +210,19 @@ type Store = {
   openArea: (path: string, zone: string, zoneName: string, pin?: boolean) => void;
   /** a file over the stage (in the group of its project); null takes it off the stage, its tab stays */
   openEditor: (e: Editor | null, pin?: boolean) => void;
+  /** a new terminal (the user's shell) in folder `cwd` (a project or an agent's), a tab of that project's group */
+  openTerminal: (cwd: string) => void;
+  /** a terminal's tab, opened or shown again (in the group of its project) */
+  openTerminalTab: (tab: TermTab, pin?: boolean) => void;
+  /**
+   * a new worktree's '준비' tab (its setup terminal, "prep://setup"), added to the tabs of project `root` without
+   * showing it: in a group showing the project, else among its remembered tabs. Main window only.
+   */
+  addSetupTab: (root: string, tab: TermTab) => void;
+  /** `from` in folder `base` was renamed to `to` (the file tree): its tabs, and those of files under it, follow */
+  renameFiles: (base: string, from: string, to: string) => void;
+  /** `rel` in folder `base` went to the trash (the file tree): its tabs, and those under it, close everywhere */
+  forgetFiles: (base: string, rel: string) => void;
   /** the shares of a split's children in this window (the split named by its groups, joined by "+") */
   setSplitSizes: (key: string, sizes: number[]) => void;
   /** full screen or canvas for one worktree tab */
@@ -284,6 +305,7 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   model: w.model ?? undefined,
   effort: w.effort ?? undefined,
   suggest: w.suggest ?? undefined,
+  infoLevel: w.infoLevel || undefined,
   isMaestro: w.isMaestro,
   workers: w.workers,
   refs: w.refs,
@@ -302,7 +324,11 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
 const same = (a: string, b: string | null) => !!b && a.toLowerCase() === b.toLowerCase();
 
 const sameTab = (a: StageTab, b: StageTab) =>
-  a.kind === "wt" ? b.kind === "wt" && same(a.path, b.path) && (a.zone ?? null) === (b.zone ?? null) : b.kind === "file" && same(a.base, b.base) && a.rel === b.rel;
+  a.kind === "wt"
+    ? b.kind === "wt" && same(a.path, b.path) && (a.zone ?? null) === (b.zone ?? null)
+    : a.kind === "term"
+      ? b.kind === "term" && a.id === b.id
+      : b.kind === "file" && same(a.base, b.base) && a.rel === b.rel;
 
 // ---------- tabs within a group ----------
 
@@ -322,7 +348,11 @@ const withTab = (list: StageTab[], tab: StageTab, pin: boolean): StageTab[] => {
 
 /** What a group shows once `tab` opens in it. */
 const showing = (g: Group, tab: StageTab): Group =>
-  tab.kind === "file" ? { ...g, editor: { base: tab.base, rel: tab.rel, diff: tab.diff } } : { ...g, path: tab.path, editor: null, zone: tab.zone ?? null };
+  tab.kind === "term"
+    ? { ...g, term: tab.id, editor: null }
+    : tab.kind === "file"
+      ? { ...g, term: null, editor: { base: tab.base, rel: tab.rel, diff: tab.diff, ...(tab.against ? { against: tab.against } : {}) } }
+      : { ...g, path: tab.path, editor: null, term: null, zone: tab.zone ?? null };
 
 /** `g` without `tab`; if it was on screen, its neighbour (or the project) is shown instead. */
 const withoutTab = (g: Group, tab: StageTab): Group => {
@@ -331,17 +361,27 @@ const withoutTab = (g: Group, tab: StageTab): Group => {
   const tabs = g.tabs.filter((_, j) => j !== i);
   if (!isActiveTab(tab, groupView(g))) return { ...g, tabs };
   const next = tabs[i - 1] ?? tabs[i];
-  return next ? showing({ ...g, tabs }, next) : { ...g, tabs, path: null, editor: null, zone: null };
+  return next ? showing({ ...g, tabs }, next) : { ...g, tabs, path: null, editor: null, zone: null, term: null };
 };
 
-/** The tab on screen: the open file's, else the selected worktree's; null = the project's own. */
-export const activeTab = (s: { editor: Editor | null; selectedPath: string | null; zone?: string | null }): StageTab | null =>
-  s.editor ? { kind: "file", ...s.editor } : s.selectedPath ? { kind: "wt", path: s.selectedPath, ...(s.zone ? { zone: s.zone } : {}) } : null;
-export const isActiveTab = (t: StageTab, s: { editor: Editor | null; selectedPath: string | null; zone?: string | null }) => {
+type View = { editor: Editor | null; selectedPath: string | null; zone?: string | null; term?: string | null };
+/**
+ * The tab on screen: the terminal's, else the open file's, else the selected worktree's; null = the project's own. (A
+ * terminal comes back with only its id: enough to tell which tab it is.)
+ */
+export const activeTab = (s: View): StageTab | null =>
+  s.term
+    ? { kind: "term", id: s.term, cwd: "", name: "" }
+    : s.editor
+      ? { kind: "file", ...s.editor }
+      : s.selectedPath
+        ? { kind: "wt", path: s.selectedPath, ...(s.zone ? { zone: s.zone } : {}) }
+        : null;
+export const isActiveTab = (t: StageTab, s: View) => {
   const a = activeTab(s);
   return !!a && sameTab(t, a);
 };
-export const groupView = (g: Group) => ({ editor: g.editor, selectedPath: g.path, zone: g.zone ?? null });
+export const groupView = (g: Group) => ({ editor: g.editor, selectedPath: g.path, zone: g.zone ?? null, term: g.term ?? null });
 
 /**
  * The tabs a group's tab bar shows, in order: its project's own (null), when it has a project, then each tab whose
@@ -355,7 +395,8 @@ export const barTabs = (g: Group, s: Pick<Store, "repos" | "worktrees">): Array<
 /** Goes to a tab of the focused group (null: its project's own), keeping it as lasting or preview as it is. */
 export function openTab(t: StageTab | null) {
   const s = useStore.getState();
-  if (t?.kind === "file") return s.openEditor({ base: t.base, rel: t.rel, diff: t.diff }, !t.preview);
+  if (t?.kind === "term") return s.openTerminalTab(t, !t.preview);
+  if (t?.kind === "file") return s.openEditor({ base: t.base, rel: t.rel, diff: t.diff, ...(t.against ? { against: t.against } : {}) }, !t.preview);
   if (t?.zone) return s.openArea(t.path, t.zone, t.zoneName ?? "", !t.preview);
   s.select(t?.path ?? null, !t?.preview);
 }
@@ -392,15 +433,23 @@ const LAST_CLOSED_KEY = "maestro.lastClosedProject";
 const lastClosed = (): Record<string, Parked> => {
   try {
     const v = JSON.parse(localStorage.getItem(LAST_CLOSED_KEY) ?? "null") as (Parked & { root: string }) | null;
-    return v?.root ? { [v.root]: { tabs: v.tabs ?? [], path: v.path ?? null, editor: v.editor ?? null } } : {};
+    return v?.root ? { [v.root]: { tabs: v.tabs ?? [], path: v.path ?? null, editor: v.editor ?? null, term: v.term ?? null } } : {};
   } catch {
     return {};
   }
 };
 /** `parked` without a project's remembered tabs, which are returned (and leave storage, if it was the last closed). */
+/**
+ * `parked` with a project's tabs `p` remembered. Tabs it remembers already (the same project left from another group)
+ * stay: they are added to, not replaced, so no terminal in them is lost.
+ */
+function parkInto(parked: Record<string, Parked>, root: string, p: Parked): Record<string, Parked> {
+  const had = parked[root];
+  return { ...parked, [root]: had ? { ...p, tabs: had.tabs.reduce((acc, t) => withTab(acc, t, true), p.tabs) } : p };
+}
 function unpark(parked: Record<string, Parked>, root: string): [Record<string, Parked>, Parked] {
   const rest = { ...parked };
-  const back = rest[root] ?? { tabs: [], path: null, editor: null };
+  const back = rest[root] ?? { tabs: [], path: null, editor: null, term: null };
   delete rest[root];
   try {
     if (JSON.parse(localStorage.getItem(LAST_CLOSED_KEY) ?? "null")?.root === root) localStorage.removeItem(LAST_CLOSED_KEY);
@@ -418,9 +467,47 @@ function routeTo(ws: WS, root: string | null): WS {
   if (!w || !f || !root || f.root === root) return ws;
   const other = leaves(w.layout).find((id) => ws.groups[id].root === root);
   if (other) return putWin(ws, ME, { ...w, focus: other });
-  const away = f.root ? { ...ws.parked, [f.root]: { tabs: f.tabs, path: f.path, editor: f.editor } } : ws.parked;
+  const away = f.root ? parkInto(ws.parked, f.root, { tabs: f.tabs, path: f.path, editor: f.editor, term: f.term ?? null }) : ws.parked;
   const [parked, back] = unpark(away, root);
-  return { ...putGroup(ws, { ...f, root, ...back }), parked };
+  return { ...putGroup(ws, { ...f, root, ...back, term: back.term ?? null }), parked };
+}
+
+/**
+ * `ws` without the projects not in `roots` (a workspace saved before they were removed): their groups close and
+ * their remembered tabs go; the system tab stays. Unchanged when nothing is gone.
+ */
+export function withoutProjects(ws: WS, roots: string[], spare: string): WS {
+  const gone = (r: string | null) => !!r && r !== SYSTEM_ROOT && !roots.includes(r);
+  const ids = Object.keys(ws.groups).filter((id) => gone(ws.groups[id].root));
+  const parkedGone = Object.keys(ws.parked).filter(gone);
+  if (!ids.length && !parkedGone.length) return ws;
+  let next: WS = { ...ws, parked: { ...ws.parked } };
+  for (const r of parkedGone) delete next.parked[r];
+  for (const id of ids) if (next.groups[id]) next = removeGroup(next, id, spare);
+  // main's last group can't close: it moves on to another project (or none)
+  for (const id of Object.keys(next.groups).filter((id) => gone(next.groups[id].root))) next = putGroup(next, { ...next.groups[id], root: roots[0] ?? null });
+  return next;
+}
+
+/**
+ * `ws` without the agent tabs of the projects in `read` whose worktree isn't in `alive` any more (a workspace saved
+ * before they were discarded). Unchanged when nothing is gone.
+ */
+export function withoutGoneAgents(ws: WS, read: string[], alive: string[]): WS {
+  let changed = false;
+  const clean = <T extends Parked>(g: T, root: string | null): T => {
+    if (!root || !read.includes(root)) return g;
+    const gone = (p: string) => !alive.some((a) => same(a, p));
+    const tabs = g.tabs.filter((t) => (t.kind === "wt" ? !gone(t.path) : t.kind === "term" ? !gone(t.cwd) : true));
+    const path = g.path && gone(g.path) ? null : g.path;
+    if (tabs.length === g.tabs.length && path === g.path) return g;
+    changed = true;
+    const term = g.term && tabs.some((t) => t.kind === "term" && t.id === g.term) ? g.term : null;
+    return { ...g, tabs, path, term };
+  };
+  const groups = Object.fromEntries(Object.entries(ws.groups).map(([id, g]) => [id, clean(g, g.root)]));
+  const parked = Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, clean(p, r)]));
+  return changed ? { ...ws, groups, parked } : ws;
 }
 
 /**
@@ -495,7 +582,7 @@ function moveGroupWS(ws: WS, id: string, target: string, zone: Side | "center", 
   const t = ws.groups[target];
   if (!g || !t || id === target) return ws;
   if (zone === "center" && g.root === t.root) {
-    const merged = { ...t, tabs: g.tabs.reduce((acc, x) => withTab(acc, x, !x.preview), t.tabs), path: g.path ?? t.path, editor: g.editor };
+    const merged = { ...t, tabs: g.tabs.reduce((acc, x) => withTab(acc, x, !x.preview), t.tabs), path: g.path ?? t.path, editor: g.editor, term: g.term ?? null };
     return focusIn(removeGroup(putGroup(ws, merged), id, spare), target);
   }
   const next = detach(ws, id, spare);
@@ -521,9 +608,27 @@ let latest: { state: WS; version: number } | null = null;
 const view = (ws: WS) => {
   const w = ws.windows[ME];
   const f = w ? ws.groups[w.focus] : undefined;
-  return { ws, layout: w?.layout ?? null, focus: w?.focus ?? null, groups: ws.groups, activeRoot: f?.root ?? null, selectedPath: f?.path ?? null, editor: f?.editor ?? null };
+  return { ws, layout: w?.layout ?? null, focus: w?.focus ?? null, groups: ws.groups, activeRoot: f?.root ?? null, selectedPath: f?.path ?? null, editor: f?.editor ?? null, term: f?.term ?? null };
 };
-const render = () => useStore.setState(view(queue.reduce((w, f) => f(w), confirmed)));
+const render = () => {
+  const ws = queue.reduce((w, f) => f(w), confirmed);
+  useStore.setState(view(ws));
+  stopGoneTerms(ws);
+};
+
+/**
+ * The terminals (their ids) a workspace still has, in a group or a project's remembered tabs. One that is gone (its
+ * tab closed, its window closed with ×, its agent discarded) has its shell stopped, by the main window only.
+ */
+export const termIds = (ws: WS) =>
+  new Set([...Object.values(ws.groups), ...Object.values(ws.parked)].flatMap((g) => g.tabs.flatMap((t) => (t.kind === "term" ? [t.id] : []))));
+let liveTerms = new Set<string>();
+function stopGoneTerms(ws: WS) {
+  if (IS_WINDOW) return;
+  const now = termIds(ws);
+  for (const id of liveTerms) if (!now.has(id)) void ipc.termStop(id).catch(() => {});
+  liveTerms = now;
+}
 
 async function flush() {
   if (inflight) return;
@@ -658,6 +763,8 @@ export const useStore = create<Store>((set, get) => ({
     // an unreadable groups.json leaves the projects ungrouped (and says so) rather than hiding them
     const repoGroups = await ipc.listGroups().catch((e) => (get().setError(e), [] as RepoGroup[]));
     set({ ready: true, repos, repoGroups });
+    // a workspace brought back from the last run (workspace.json) loses the projects removed since
+    if (!IS_WINDOW) apply((ws) => withoutProjects(ws, repos.map((r) => r.root), newGroupId()));
     // the main window starting with no project (a fresh start) goes back to where you were
     if (!IS_WINDOW && !get().activeRoot) {
       const last = savedLocation();
@@ -678,6 +785,12 @@ export const useStore = create<Store>((set, get) => ({
       .map((res, i) => (res.status === "rejected" ? `${repos[i].name}: ${res.reason}` : ""))
       .filter(Boolean);
     if (failed.length) get().setError(`에이전트를 읽지 못한 프로젝트가 있어요\n${failed.join("\n")}`);
+    // and the tabs of agents gone since (only of the projects read just now: one that failed keeps its tabs)
+    if (!IS_WINDOW) {
+      const read = repos.filter((r) => !failed.some((f) => f.startsWith(`${r.name}: `))).map((r) => r.root);
+      const alive = [...get().worktrees.map((w) => w.path), ...repos.map((r) => r.root)];
+      apply((ws) => withoutGoneAgents(ws, read, alive));
+    }
   },
   addRepo: async (path) => {
     const repo = await ipc.addRepo(path);
@@ -752,13 +865,21 @@ export const useStore = create<Store>((set, get) => ({
     set((s) => ({ worktrees: s.worktrees.filter((w) => w.path !== path) }));
     // the discarded worktree's tab and its files' tabs go with it, in every group of every window and every parked project
     apply((ws) => {
-      const gone = (t: StageTab) => same(t.kind === "wt" ? t.path : t.base, path);
-      const clean = <T extends Parked>(g: T): T => ({
-        ...g,
-        tabs: g.tabs.filter((t) => !gone(t)),
-        path: g.path && same(g.path, path) ? null : g.path,
-        editor: g.editor && same(g.editor.base, path) ? null : g.editor,
-      });
+      // terminals in the folder or under it (the backend stops those, main.rs `stop_terms_under`), unless the folder
+      // stays: the Lead's is the project folder, whose terminals are the project's
+      const keepsFolder = get().repos.some((r) => same(r.root, path));
+      const under = (p: string) => same(p, path) || p.replace(/\\/g, "/").toLowerCase().startsWith(`${path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}/`);
+      const gone = (t: StageTab) => (t.kind === "term" ? !keepsFolder && under(t.cwd) : same(t.kind === "wt" ? t.path : t.base, path));
+      const clean = <T extends Parked>(g: T): T => {
+        const tabs = g.tabs.filter((t) => !gone(t));
+        return {
+          ...g,
+          tabs,
+          path: g.path && same(g.path, path) ? null : g.path,
+          editor: g.editor && same(g.editor.base, path) ? null : g.editor,
+          term: g.term && tabs.some((t) => t.kind === "term" && t.id === g.term) ? g.term : null,
+        };
+      };
       return {
         ...ws,
         groups: Object.fromEntries(Object.entries(ws.groups).map(([id, g]) => [id, clean(g)])),
@@ -782,6 +903,7 @@ export const useStore = create<Store>((set, get) => ({
   activeRoot: null,
   selectedPath: null,
   editor: null,
+  term: null,
   // the open file belongs to the worktree on screen, so going elsewhere takes it off the stage (its tab stays).
   // A project coming back from its remembered tabs opens as it was left instead.
   setActive: (root) => {
@@ -790,7 +912,7 @@ export const useStore = create<Store>((set, get) => ({
       const r = routeTo(ws, root);
       const g = focused(r);
       const restored = !!f && !!g && g.id === f.id && f.root !== root;
-      return restored ? r : onFocused(r, (x) => ({ ...x, path: null, editor: null }));
+      return restored ? r : onFocused(r, (x) => ({ ...x, path: null, editor: null, term: null }));
     });
   },
   openProject: (root) => {
@@ -813,7 +935,7 @@ export const useStore = create<Store>((set, get) => ({
       if (zone === "center" && t.root === root) return focusIn(ws, target);
       const [parked, back] = unpark(ws.parked, root);
       // an empty group (no project yet) takes it
-      if (zone === "center" && !t.root) return { ...focusIn(putGroup(ws, { ...t, root, ...back }), target), parked };
+      if (zone === "center" && !t.root) return { ...focusIn(putGroup(ws, { ...t, root, ...back, term: back.term ?? null }), target), parked };
       return { ...putWin(putGroup(ws, { id, root, ...back }), l, { layout: insertAt(ws.windows[l].layout, target, id, zone === "center" ? "right" : zone), focus: id }), parked };
     });
   },
@@ -823,17 +945,80 @@ export const useStore = create<Store>((set, get) => ({
     // a new tab opens on its role's first screen (settings maestroLayout / agentLayout); an open one keeps its own
     const newLayout = roleLayout(!!path && !!get().worktrees.find((w) => same(w.path, path))?.isMaestro);
     apply((ws) =>
-      onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, zone: null, tabs: path ? withTab(g.tabs, { kind: "wt", path, layout: newLayout }, pin) : g.tabs })),
+      onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, term: null, zone: null, tabs: path ? withTab(g.tabs, { kind: "wt", path, layout: newLayout }, pin) : g.tabs })),
     );
   },
   openArea: (path, zone, zoneName, pin = true) => {
     const root = rootOf(get(), path);
-    apply((ws) => onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, zone, tabs: withTab(g.tabs, { kind: "wt", path, zone, zoneName, layout: "canvas" }, pin) })));
+    apply((ws) => onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, term: null, zone, tabs: withTab(g.tabs, { kind: "wt", path, zone, zoneName, layout: "canvas" }, pin) })));
+  },
+  openTerminal: (cwd) => {
+    const s = get();
+    const root = rootOf(s, cwd);
+    if (!root) return;
+    // the folder's name, numbered when this project already has terminals of that name (Lead 2, Lead 3 …)
+    const base = s.worktrees.find((w) => same(w.path, cwd))?.name ?? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "터미널";
+    const taken = new Set(
+      Object.values(s.ws.groups)
+        .concat(Object.values(s.ws.parked) as Group[])
+        .flatMap((g) => g.tabs.flatMap((t) => (t.kind === "term" ? [t.name] : []))),
+    );
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+    s.openTerminalTab({ kind: "term", id: newGroupId(), cwd, name }, true);
+  },
+  renameFiles: (base, from, to) => {
+    const moved = (r: string) => (r === from ? to : r.startsWith(`${from}/`) ? to + r.slice(from.length) : null);
+    apply((ws) => {
+      const fix = <T extends Parked>(g: T): T => ({
+        ...g,
+        tabs: g.tabs.map((t) => (t.kind === "file" && same(t.base, base) && moved(t.rel) !== null ? { ...t, rel: moved(t.rel)! } : t)),
+        editor: g.editor && same(g.editor.base, base) && moved(g.editor.rel) !== null ? { ...g.editor, rel: moved(g.editor.rel)! } : g.editor,
+      });
+      return {
+        ...ws,
+        groups: Object.fromEntries(Object.entries(ws.groups).map(([id, g]) => [id, fix(g)])),
+        parked: Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, fix(p)])),
+      };
+    });
+  },
+  forgetFiles: (base, rel) => {
+    const gone = (b: string, r: string) => same(b, base) && (r === rel || r.startsWith(`${rel}/`));
+    const ws = get().ws;
+    const tabKeys = [...Object.values(ws.groups), ...Object.values(ws.parked)].flatMap((g) => g.tabs.flatMap((t) => (t.kind === "file" && gone(t.base, t.rel) ? [fileKey(t.base, t.rel)] : [])));
+    const keys = [...new Set([...tabKeys, ...get().dirtyFiles.filter((k) => gone(k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)))])];
+    keys.forEach((k) => void ipc.wsDraftSet(k, null));
+    set((s) => ({ dirtyFiles: s.dirtyFiles.filter((k) => !keys.includes(k)) }));
+    apply((ws) => {
+      const clean = <T extends Parked>(g: T): T => {
+        if (!g.tabs.some((t) => t.kind === "file" && gone(t.base, t.rel)) && !(g.editor && gone(g.editor.base, g.editor.rel))) return g;
+        const tabs = g.tabs.filter((t) => !(t.kind === "file" && gone(t.base, t.rel)));
+        return { ...g, tabs, editor: g.editor && gone(g.editor.base, g.editor.rel) ? null : g.editor };
+      };
+      return {
+        ...ws,
+        groups: Object.fromEntries(Object.entries(ws.groups).map(([id, g]) => [id, clean(g)])),
+        parked: Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, clean(p)])),
+      };
+    });
+  },
+  openTerminalTab: (tab, pin = true) => {
+    const root = rootOf(get(), tab.cwd);
+    apply((ws) => onFocused(routeTo(ws, root), (g) => showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab)));
+  },
+  addSetupTab: (root, tab) => {
+    if (IS_WINDOW) return;
+    apply((ws) => {
+      const g = Object.values(ws.groups).find((g) => g.root === root);
+      if (g) return putGroup(ws, { ...g, tabs: withTab(g.tabs, tab, true) });
+      const p = ws.parked[root] ?? { tabs: [], path: null, editor: null, term: null };
+      return { ...ws, parked: { ...ws.parked, [root]: { ...p, tabs: withTab(p.tabs, tab, true) } } };
+    });
   },
   openEditor: (editor, pin = false) => {
     const root = editor ? rootOf(get(), editor.base) : null;
     apply((ws) =>
-      onFocused(editor ? routeTo(ws, root) : ws, (g) => ({ ...g, editor, tabs: editor ? withTab(g.tabs, { kind: "file", ...editor }, pin) : g.tabs })),
+      onFocused(editor ? routeTo(ws, root) : ws, (g) => ({ ...g, editor, ...(editor ? { term: null } : {}), tabs: editor ? withTab(g.tabs, { kind: "file", ...editor }, pin) : g.tabs })),
     );
   },
   setSplitSizes: (key, sizes) => apply((ws) => (mine(ws) ? putWin(ws, ME, { ...mine(ws)!, layout: withSizes(mine(ws)!.layout, key, sizes) }) : ws)),
@@ -875,9 +1060,9 @@ export const useStore = create<Store>((set, get) => ({
       const now = ws.groups[groupId];
       if (!now) return ws;
       const kept = keep ? now.tabs.filter((t) => sameTab(t, keep)) : [];
-      if (!kept.length) return putGroup(ws, { ...now, tabs: [], path: null, editor: null });
+      if (!kept.length) return putGroup(ws, { ...now, tabs: [], path: null, editor: null, term: null });
       // a file kept alone: the agent it covered lost its tab, so the project shows under it
-      return putGroup(ws, showing({ ...now, tabs: kept, ...(kept[0].kind === "file" ? { path: null } : {}) }, kept[0]));
+      return putGroup(ws, showing({ ...now, tabs: kept, ...(kept[0].kind !== "wt" ? { path: null, zone: null } : {}) }, kept[0]));
     });
   },
   dropTab: (tab, root, from, target, zone, copy = false, index) => {
@@ -905,7 +1090,7 @@ export const useStore = create<Store>((set, get) => ({
     set((s) => ({ dirtyFiles: s.dirtyFiles.filter((k) => !keys.includes(k)) }));
     // its tabs are remembered and come back as they were when the project is opened again
     // (the last project closed is also kept across restarts)
-    const kept: Parked = { tabs: g.tabs.map((t) => ({ ...t, preview: false })), path: g.path, editor: g.editor };
+    const kept: Parked = { tabs: g.tabs.map((t) => ({ ...t, preview: false })), path: g.path, editor: g.editor, term: g.term ?? null };
     if (g.root) {
       try {
         localStorage.setItem(LAST_CLOSED_KEY, JSON.stringify({ root: g.root, ...kept }));
@@ -915,7 +1100,7 @@ export const useStore = create<Store>((set, get) => ({
     apply((ws) => {
       const now = ws.groups[groupId];
       if (!now) return ws;
-      const parked = now.root ? { ...ws.parked, [now.root]: kept } : ws.parked;
+      const parked = now.root ? parkInto(ws.parked, now.root, kept) : ws.parked;
       // the group goes; main's last one stays, with no project until one is picked in the sidebar
       if (closesWhenEmpty(ws, groupId)) return { ...removeGroup(ws, groupId, spare), parked };
       return { ...putGroup(ws, emptyGroup(groupId)), parked };
@@ -963,7 +1148,7 @@ export const useStore = create<Store>((set, get) => ({
     set({ nav: { list: s.nav.list, i: j } });
     // its tab may have been closed or replaced by a newer preview since: it comes back as the preview
     const tab = activeTab({ editor: n.editor, selectedPath: n.path });
-    apply((ws) => onFocused(routeTo(ws, n.root), (g) => ({ ...g, path: n.path, editor: n.editor, tabs: tab ? withTab(g.tabs, tab, false) : g.tabs })));
+    apply((ws) => onFocused(routeTo(ws, n.root), (g) => ({ ...g, path: n.path, editor: n.editor, term: null, tabs: tab ? withTab(g.tabs, tab, false) : g.tabs })));
   },
   systemView: "docs",
   openSystem: (view) => {

@@ -433,7 +433,7 @@ const NO_REWRITE: &str = "PR이 열린(푸시된) 워커 브랜치는 rebase·am
 /// "[maestro] PR 생성 …" or, for a PR found and carried on with, "[maestro] 기존 PR #N을 찾아 이어 썼어요 …".
 pub fn note_opened(rec: &PrRecord, commits: usize, how: &str) -> String {
     let draft = if rec.is_draft { ", 초안" } else { "" };
-    let tail = "CI 실패와 병합·닫힘은 [maestro] 메모로 알려요 (리뷰는 알리지 않아요). 병합은 사용자가 앱에서 해요. 워커가 더 고치면 커밋하게 한 뒤 다시 maestro merge-request로 요청하세요 (같은 PR이 갱신돼요). push·gh pr 명령은 직접 쓰지 마세요.";
+    let tail = "CI 실패와 병합·닫힘은 [maestro] 메모로 알려요 (리뷰는 알리지 않아요). 병합은 사용자가 앱에서 해요. 워커가 더 고치면 커밋하게 한 뒤 다시 maestro merge-request로 요청하세요 (같은 PR이 갱신돼요).";
     let tail = format!("{tail} {NO_REWRITE}");
     let what = format!("워커 '{}' ({} → {}) PR #{} {}{draft}. 커밋 {commits}개.", rec.worker_name, rec.branch, rec.base, rec.number, rec.url);
     match how {
@@ -1303,7 +1303,7 @@ fn refresh_record(host: &dyn Host, prs: &Prs, tools: &Tools, old: &PrRecord) -> 
 }
 
 /// S1: `git commit --only` of exactly the files the card showed, with the user's message. Untracked files are never
-/// added. The guard blocks the agent's git writes in that folder meanwhile.
+/// added.
 fn commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &MergeRequest, opts: &PrOptions) -> Result<PrProgress, String> {
     let p = &req.plan;
     let worker = Path::new(&req.worker_path);
@@ -1331,7 +1331,6 @@ fn commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &MergeRequest, o
         g.commit_parent = Some(p.tip_sha.clone());
         g.commit_message = Some(message.clone());
     })?;
-    let _lock = merges.commit_lock(&req.worker_path, &req.root);
     let mut args: Vec<&str> = vec!["--literal-pathspecs"];
     let id = identity(tools, worker);
     args.extend(id.iter().copied());

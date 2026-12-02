@@ -2,9 +2,9 @@
 title: 채팅 뷰
 area: agents
 status: done
-files: [src/nodes/AgentNode.tsx, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs]
-related: [features/agents/agent-settings.md, features/agents/suggest-level.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md]
-updated: 2026-11-24
+files: [src/nodes/AgentNode.tsx, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs]
+related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md]
+updated: 2026-12-01
 ---
 
 # 채팅 뷰
@@ -15,8 +15,8 @@ updated: 2026-11-24
 
 ## 동작
 
-- **입력창**: 둥근 상자 하나(반경 16)에 위에서부터 세 가지가 놓여요. ① 첨부한 파일 칩(있을 때만). ② 메시지: 한 줄에서 시작해 줄 수만큼 늘어나요(블록 160px · 아래 입력창 30% · 전체 화면 40%까지). 전체 화면에서는 두 줄 높이로 시작해요. 빈칸일 때의 글은 "메시지 입력 · /로 명령어"예요. ③ 도구 줄: 왼쪽 끝에 + (테두리 없음). 오른쪽에 모여서 모델 칩(모델 이름, 값이 없으면 "기본 모델". 추론 수준을 골라 뒀으면 이름 옆에 흐린 글로 붙어요: "Opus 5.5 높음"), 권한·추천 칩(권한의 짧은 이름 "매번 묻기 / 수정 자동 / 자동 판단 / 모두 허용 / 계획만" 뒤에 흐린 글로 캔버스 추천 수준: "수정 자동 추천 보통". "모두 허용"이면 권한 이름만 경고색 → [캔버스 추천](suggest-level.md)), 사용량 링(이 에이전트의 CLI 하나의 한도가 찬 만큼 채워져요 → [사용량](../ui/usage.md)), 맨 끝에 (일하는 중이면) ■ 중단과 ↑ 보내기(둥근 30px). 칩은 테두리 없는 조용한 글자 버튼이고 끝에 작은 ⌄가 있어요. **칩을 누르면 그 자리에 작은 팝업이 떠요**(칩의 오른쪽 아래 모서리가 기준이에요: 칩 위로, 오른쪽 끝을 칩의 오른쪽 끝에 맞춰서. 위에 자리가 없을 때만 아래로): 고를 수 있는 것이 이름만 한 줄씩 나오고, 지금 것에 ✓가 있어요. **모델 칩의 팝업은 좌우 두 칸이에요**: 왼쪽 "모델"(기본 + 모델들), 오른쪽 "추론 수준"(기본 / 낮음 / 중간 / 높음 / 매우 높음 / 최대), ✓는 줄 끝에 있어요. 모델 칸이 더 넓어요. 모델을 누르면 팝업은 닫히지 않고 ✓만 옮겨 가서, 이어서 추론 수준을 고를 수 있어요. 추론 수준을 누르면 팝업이 닫혀요. **권한·추천 칩의 팝업도 같은 두 칸이에요**: 왼쪽 "권한", 오른쪽 "캔버스 추천"(끔 / 보통 / 적극 / 알아서). 권한을 누르면 ✓만 옮겨 가고, 캔버스 추천을 누르면 닫혀요. 팝업 밖을 누르거나 Esc를 눌러도 닫히고, 닫힐 때 고른 것이 한 번에 저장돼요(둘을 다 바꿔도 에이전트는 한 번만 다시 시작해요). 추론 수준이 없는 에이전트(지금은 Claude Code만 있어요)는 모델만 있는 보통 메뉴가 뜨고, 고르면 바로 닫히고 저장돼요. 창은 뜨지 않아요. 켜져 있는 에이전트는 같은 대화로 다시 시작해야 바뀐 값을 쓰는데, 쉬고 있으면 바로 다시 시작하고, 일하는 중이면 그 일이 끝났을 때 다시 시작해요(그동안 칩들이 흐려져 있어요). 꺼져 있는 에이전트는 다음에 켜질 때 그 값으로 시작해요. 상자 폭이 340px보다 좁으면 권한·추천 칩의 "추천 …"이 숨고 권한 이름만 남아요. 보내기는 강조색이고 쓸 게 없으면 흐려요. + 는 메뉴예요: 파일 첨부…(이 에이전트 폴더에서 시작하는 고르기 창. 폴더 안 파일은 거기서부터의 경로, 밖의 파일은 전체 경로로 붙어요), 명령어(/)와 셸 명령(!)은 입력칸을 그 글자로 시작해 메뉴를 열어요(채팅 런타임에서는 셸 명령이 없어요). 파일을 끌어와 첨부하는 것도 돼요. "Enter 보내기" 같은 안내 문구는 두지 않아요. 상자의 빈 곳을 눌러도 메시지 칸에 커서가 가요. `!` 셸 모드면 상자 테두리가 분홍이에요.
-- **채팅 모양 설정**(설정 → 채팅): 글꼴(기본 / 시스템 / 명조 / 고정폭), 글자 크기(작게 / 보통 / 크게: 전체 화면 13/14/16px, 캔버스 블록과 아래 입력창은 한 단계 작은 12/13/14px), 줄 간격(좁게 / 보통 / 넓게: 1.6/1.75/1.95), 대화 폭(전체 화면 가운데 칸 680/820/1040px), 말풍선 폭(내 메시지가 칸의 65/85/100%까지). 모두 세 단계(글꼴만 넷)이고 바꾸는 즉시 열린 대화에 적용돼요. 그룹 아래 미리보기에 짧은 대화 한 쌍이 그 모양으로 보여요. 입력칸 글꼴도 같이 바뀌어요. 코드 블록과 도구 줄은 고정폭 그대로예요.
+- **입력창**: 둥근 상자 하나(반경 16)에 위에서부터 세 가지가 놓여요. ① 첨부한 파일 칩(있을 때만). ② 메시지: 한 줄에서 시작해 줄 수만큼 늘어나요(블록 160px · 아래 입력창 30% · 전체 화면 40%까지). 전체 화면에서는 두 줄 높이로 시작해요. 빈칸일 때의 글은 "메시지 입력 · /로 명령어"예요. ③ 도구 줄: 왼쪽 끝에 + (테두리 없음). 오른쪽에 모여서 모델 칩(모델 이름, 값이 없으면 "기본 모델". 추론 수준을 골라 뒀으면 이름 옆에 흐린 글로 붙어요: "Opus 5.5 높음"), 권한 칩(권한의 짧은 이름 "매번 묻기 / 수정 자동 / 자동 판단 / 모두 허용 / 계획만" 뒤에 흐린 글로 정보량, auto가 켜져 있으면 " · auto"까지: "수정 자동 시각 · auto". "모두 허용"이면 권한 이름만 경고색. 누르면 두 칸 팝업 권한 | 정보량과 정보량 아래 auto 스위치 → [정보량](info-level.md), [auto](auto-toggle.md)), 사용량 링(이 에이전트의 CLI 하나의 한도가 찬 만큼 채워져요 → [사용량](../ui/usage.md)), 맨 끝에 (일하는 중이면) ■ 중단과 ↑ 보내기(둥근 30px). 칩은 테두리 없는 조용한 글자 버튼이고 끝에 작은 ⌄가 있어요. **칩을 누르면 그 자리에 작은 팝업이 떠요**(칩의 오른쪽 아래 모서리가 기준이에요: 칩 위로, 오른쪽 끝을 칩의 오른쪽 끝에 맞춰서. 위에 자리가 없을 때만 아래로): 고를 수 있는 것이 이름만 한 줄씩 나오고, 지금 것에 ✓가 있어요. **모델 칩의 팝업은 좌우 두 칸이에요**: 왼쪽 "모델"(기본 + 모델들), 오른쪽 "추론 수준"(기본 / 낮음 / 중간 / 높음 / 매우 높음 / 최대), ✓는 줄 끝에 있어요. 모델 칸이 더 넓어요. 모델을 누르면 팝업은 닫히지 않고 ✓만 옮겨 가서, 이어서 추론 수준을 고를 수 있어요. 추론 수준을 누르면 팝업이 닫혀요. **권한 칩의 팝업도 같은 두 칸이에요**: 왼쪽 "권한", 오른쪽 "정보량"(텍스트 / 시각 / 텍스트+시각 / 시각 max). 정보량 목록 아래 구분선 밑에 "auto" 줄과 스위치가 있어요(Claude 앱의 노력 수준 아래 Ultracode 스위치처럼). 권한을 누르거나 스위치를 바꾸면 팝업은 남고, 정보량을 누르면 닫혀요. 팝업 밖을 누르거나 Esc를 눌러도 닫히고, 닫힐 때 고른 것이 한 번에 저장돼요(셋을 다 바꿔도 에이전트는 한 번만 다시 시작해요). 추론 수준이 없는 에이전트(지금은 Claude Code만 있어요)는 모델만 있는 보통 메뉴가 뜨고, 고르면 바로 닫히고 저장돼요. 창은 뜨지 않아요. 채팅 런타임으로 도는 에이전트는 권한·모델·추론 수준을 그 자리에서 바꿔요(다시 시작 없이, 일하는 중에도. 다음 요청부터 써요). 정보량과 auto는 시스템 프롬프트에 들어가서 같은 대화로 다시 시작해야 써요. 터미널 방식도 권한·모델·추론 수준이 시작 옵션이라 다시 시작해요. 다시 시작은 쉬고 있으면 바로, 일하는 중이면 그 일이 끝났을 때예요(그동안 칩들이 흐려져 있어요). 채팅 런타임이 바꾸기를 거절하면(어댑터가 모르는 모델 등) 다시 시작으로 넘어가요. 꺼져 있는 에이전트는 다음에 켜질 때 그 값으로 시작해요. 상자 폭이 340px보다 좁으면 권한 칩의 흐린 글(정보량과 auto)이 숨고 권한 이름만 남아요. 보내기는 강조색이고 쓸 게 없으면 흐려요. + 는 메뉴예요: 파일 첨부…(이 에이전트 폴더에서 시작하는 고르기 창. 폴더 안 파일은 거기서부터의 경로, 밖의 파일은 전체 경로로 붙어요), 명령어(/)와 셸 명령(!)은 입력칸을 그 글자로 시작해 메뉴를 열어요(채팅 런타임에서는 셸 명령이 없어요). 파일을 끌어와 첨부하는 것도 돼요. "Enter 보내기" 같은 안내 문구는 두지 않아요. 상자의 빈 곳을 눌러도 메시지 칸에 커서가 가요. `!` 셸 모드면 상자 테두리가 분홍이에요.
+- **채팅 모양 설정**(설정 → 채팅): 글꼴(기본 / 시스템 / 명조 / 고정폭), 글자 크기(작게 / 보통 / 크게: 전체 화면 13/14/16px, 캔버스 블록과 아래 입력창은 한 단계 작은 12/13/14px), 줄 간격(좁게 / 보통 / 넓게: 1.6/1.75/1.95), 대화 폭(전체 화면 가운데 칸 680/760/920px), 말풍선 폭(내 메시지가 칸의 65/85/100%까지). 모두 세 단계(글꼴만 넷)이고 바꾸는 즉시 열린 대화에 적용돼요. 그룹 아래 미리보기에 짧은 대화 한 쌍이 그 모양으로 보여요. 입력칸 글꼴도 같이 바뀌어요. 코드 블록과 도구 줄은 고정폭 그대로예요.
 
 **헤더(32px).** 에이전트 보기 맨 위 한 줄이에요. 탭이 이미 보여 주는 것(이름, 상태)은 되풀이하지 않아요.
 | 부분 | 전체 화면(탭 안) | 캔버스 블록 |
@@ -27,13 +27,13 @@ updated: 2026-11-24
 | 칩 | (Lead) 병합, (넘어갔을 때) "터미널로 실행 중". 권한과 모델(추론 수준 포함)은 채팅에서는 입력창의 도구 줄에 있고, 터미널 보기(입력창이 없어요)에서만 여기에 나와요. 여기서도 누르면 같은 작은 메뉴가 떠요 | 같음. 블록 폭이 420px보다 좁으면 칩을 모두 숨겨요. 멀리서 봐서 대화가 줄어든 블록(입력창이 안 보여요)에서는 권한과 모델도 여기에 나와요 |
 | 오른쪽 | (전환 중이면 그 글) · 중단 · 보기 전환 아이콘 · ⋯ | 같음, ⋯ 앞에 "작게 접기" |
 - **칩**(높이 20, 11px, 반경 4, 흐린 테두리)
-  - 권한: 짧은 이름 "매번 묻기 / 수정 자동 / 자동 판단 / 모두 허용 / 계획만". "모두 허용"만 경고색이에요. 툴팁에 전체 이름과 뜻이 있어요. 추천 수준은 보이지 않지만, 누르면 입력창의 권한·추천 칩과 같은 두 칸 팝업(권한 | 캔버스 추천)이 떠요. → [캔버스 추천](suggest-level.md)
+  - 권한: 짧은 이름 "매번 묻기 / 수정 자동 / 자동 판단 / 모두 허용 / 계획만". "모두 허용"만 경고색이에요. 툴팁에 전체 이름과 뜻이 있어요. 정보량과 auto는 보이지 않지만, 누르면 입력창의 권한 칩과 같은 팝업(권한 | 정보량, 정보량 아래 auto 스위치)이 떠요. → [정보량](info-level.md), [auto](auto-toggle.md)
   - 모델: 고정폭 글자로 모델 이름(최대 160px 말줄임), 값이 없으면 "기본 모델"(CLI 기본값). 누르면 입력창과 같은 팝업(모델 | 추론 수준)이 떠요.
   - 병합(Lead만): "병합 · 로컬" 또는 "병합 · PR". 툴팁에 뜻. 누르면 설정의 프로젝트 섹션이 열려요.
   - "터미널로 실행 중"(경고색 글자와 테두리): 채팅이 정말 터미널 방식으로 넘어갔을 때만(설정에서 터미널을 고른 것도, CLI 뷰도 아닐 때). 툴팁은 런타임이 준 이유예요. 누르면 설정의 에이전트 섹션이 열려요.
 - **중단**: 작업 중일 때만 보여요(`Square` + "중단"). 입력창 아래 중단 버튼도 그대로 있어요.
 - **보기 전환 아이콘**(24×24): 지금 채팅이면 `SquareTerminal` "이 에이전트만 터미널로 보기", 이 에이전트만 터미널로 보고 있으면 `MessageSquare` "채팅으로 돌아가기"예요. 에이전트 보기가 터미널이면 반대로 "이 에이전트만 채팅으로 보기" / "터미널로 돌아가기". 아래 "보기"를 보세요.
-- **⋯ 메뉴**: 에이전트 설정… · 워커 추가 · 터미널로 보기 / 채팅으로 돌아가기 · 분할로 열기 · 새 창으로 열기 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 "Lead 없애기…"). 헤더의 휴지통 버튼은 없앴어요. 폐기는 사이드바 행 메뉴와 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
+- **⋯ 메뉴**: 에이전트 설정… · 워커 추가 · 터미널로 보기 / 채팅으로 돌아가기 · 분할로 열기 · 새 창으로 열기 · 탐색기에서 열기 · (찾은 편집기마다) …로 열기 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 "Lead 없애기…"). 헤더의 휴지통 버튼은 없앴어요. 폐기는 사이드바 행 메뉴와 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
 - 전체 화면 ↔ 캔버스 버튼은 헤더가 아니라 탭 줄 오른쪽에 있어요. → [가운데 화면 탭](../ui/stage-tabs.md)
 
 - **준비 전:** CLI가 입력을 받을 수 있을 때까지 "Claude Code 준비 중…" 로딩이 보여요. 처음 여는 프로젝트면 "이 프로젝트를 신뢰할까요?" 카드가 떠요. 아래 회색 줄은 "<에이전트>이(가) 이 프로젝트를 처음 열어서, 안의 파일과 설정을 믿어도 되는지 물어요."이고 버튼은 [신뢰하고 시작] [터미널에서 보기]예요. 한 번의 "예"는 프로젝트 전체의 것이라, 같은 프로젝트의 다른 에이전트는 다시 묻지 않아요. 확인할 일의 [신뢰]나 같은 프로젝트의 다른 에이전트에서 먼저 답하면 이 카드는 준비를 다시 보고 입력창으로 넘어가요. 캔버스 아래 입력창과 워커 카드에는 "처음 여는 프로젝트라 신뢰 확인이 필요해요"와 [신뢰하고 시작]이 떠요(워커 카드는 아래 확인할 일 줄에 [신뢰]가 있는 동안 자기 버튼을 숨겨요). → [채팅 런타임](chat-runtime.md)
@@ -54,6 +54,17 @@ updated: 2026-11-24
   - 작업 중에는 멈춤(Esc)을 보낼 수 있어요.
   - 기록에 아무것도 남기지 않는 명령(`/help` 같은 TUI 대화창)을 보내면 턴이 시작되지 않아 "생각 중"으로 남아요. 이때 멈춤을 누르면 Esc로 대화창이 닫히고, 2초 뒤에도 보낸 뒤로 기록에 새 이벤트가 없으면 상태를 대기로 돌려요(`Agent::interrupt`).
 - **승인:** 권한 확인이 필요하면 입력창 위에 승인 카드가 떠요. → [승인](approvals.md)
+- **입력창 기억(Claude Code·Orca와 같아요):**
+  - ↑: 커서가 첫 줄에 있으면 보냈던 글을 최근 것부터 하나씩 불러와요. ↓는 다시 최근 쪽으로 가고, 가장 최근 것을 지나면 쓰던 글로 돌아와요. 커서가 가운데 줄이면 화살표는 그냥 줄을 옮겨요. `/` 메뉴가 떠 있으면 화살표는 메뉴를 골라요.
+  - 불러오는 글은 이 대화에 남은 내 글과 명령(앱을 다시 켜도 남아요)과, 이번에 보냈지만 아직 대화에 없는 글(줄 서 있는 글)이에요. `!` 셸 줄과 연달아 같은 글은 빼요. 불러온 글을 고치면 그게 새 초안이에요.
+  - 보내지 않은 글은 에이전트마다 남아요. 탭을 닫거나 앱을 다시 켜도 입력창에 그대로 있어요(브라우저 저장소 `maestro.draft:<경로>`).
+- **대기 카드와 끼워 넣기(채팅 런타임, Orca와 같아요):** 에이전트가 일하는 중에 보낸 글은 입력창 바로 위에 카드로 줄 서요. 카드에는 글 한 줄(넘치면 …)과 첨부 수(+N), 그리고 버튼 셋이 있어요: ↳ 지금 끼워 넣기(돌고 있는 턴에 바로 넣어요), ✎ 수정(카드를 빼고 글과 첨부를 입력창으로 돌려줘요. 쓰던 글이 있으면 그 뒤에 붙어요), × 삭제. 턴이 끝나면 맨 앞 카드부터 하나씩 보내져요.
+  - Ctrl+Enter(⌘Enter): 일하는 중이면 입력창의 글을 줄 세우지 않고 돌고 있는 턴에 바로 끼워 넣어요. 쉬고 있으면 그냥 보내기예요. 앞에 기다리는 카드가 있으면 순서를 지키려고 카드로 줄 서요.
+  - Ctrl+Shift+Enter: 맨 앞 카드를 끼워 넣어요.
+  - 끼워 넣은 글은 대화에 내 말풍선으로 남고, 에이전트는 하던 일을 끊거나 도구 호출 사이에서 그 글을 읽어요(어댑터의 `_session/steering`). 그사이 턴이 끝났으면 카드로 돌아가 다음 턴으로 가요.
+  - 터미널 방식(PTY)은 카드가 없어요. Claude Code가 일하는 중 입력을 자기 방식으로 받아요.
+- **이미지 붙여넣기:** 글 없이 이미지만 있는 클립보드(스크린샷)를 붙여 넣으면 임시 폴더에 저장하고 첨부 칩으로 붙여요(`save_paste_image`). 보낼 때 다른 첨부처럼 `@경로`로 가요.
+- **생각:** 에이전트의 생각(thinking)이 흐린 한 줄 "생각"(도는 중이면 "생각 중")과 첫 줄로 보여요. 누르면 펼쳐서 전체를 봐요. 빈 생각은 그리지 않아요.
 - **터미널이 답을 기다릴 때:** 에이전트의 터미널이 자기 선택지(권한 질문 등)를 띄우고 있으면 입력창 위에 "…이(가) 터미널에서 답을 기다려요" 띠와 "터미널에서 답하기" 버튼이 떠요(누르면 터미널 보기로 바뀌어요). 입력창은 잠겨요: Enter와 보내기가 안 되고 안내가 "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요"로 바뀌어요. 쓰던 글은 남아요. 중단 버튼은 그대로예요(Esc가 "아니요"로 답해요). → [승인](approvals.md)
 - **다시 시작·대화 전환:** 에이전트가 다시 시작되거나, 트랜스크립트가 짧아지거나, 다른 대화를 읽게 되면(새 Antigravity 대화를 가져올 때. `/clear`·더 최근 agy 대화 따라가기는 R3에서 꺼져 있어요) 목록을 새로 받아 그려요. 보이는 모습은 같아요.
 **보기(채팅 / 터미널).** 보기를 정하는 값은 둘뿐이에요.
@@ -79,14 +90,14 @@ updated: 2026-11-24
 
 - `AgentPanel`(AgentNode.tsx): 헤더(`header.agent-head`)와 본문이에요. 캔버스 블록(`AgentNode`)과 전체 화면(`AgentFull`, `inTab`)이 같이 써요. 보기는 props로 받지 않고 `useAgentView(path)`로 정해요.
 - 보기 모델(UI 구조 재구성 단계 12)
-  - 순수 `src/settingsMigrate.ts`: `effectiveView(path, override, global)` = `override[viewKey(path)] ?? global`(`viewKey`는 슬래시·끝 슬래시·대소문자를 맞춘 경로), `withOverride(override, path, view | null, global)`(전역과 같거나 null이면 지움), `viewSwitch(view, global)` → `{ to, label, menu }`(헤더 아이콘 툴팁과 메뉴 글). `migrateSettings`(설정 v4)도 여기 있어요. `npm test`의 `scripts/view-check.ts`가 확인해요.
+  - 순수 `src/settingsMigrate.ts`: `effectiveView(path, override, global)` = `override[viewKey(path)] ?? global`(`viewKey`는 슬래시·끝 슬래시·대소문자를 맞춘 경로), `withOverride(override, path, view | null, global)`(전역과 같거나 null이면 지움), `viewSwitch(view, global)` → `{ to, label, menu }`(헤더 아이콘 툴팁과 메뉴 글). `migrateSettings`(설정 v8까지. v8은 새 에이전트의 기본 권한을 모두 허용으로 옮기는 단계예요 → [설정 키](../../reference/settings-keys.md))도 여기 있어요. `npm test`의 `scripts/view-check.ts`가 확인해요.
   - 스토어 `viewOverride`, `setViewOverride(path, view | null)`, 훅 `useAgentView(path)`. `setViewOverride`는 다른 창에 `view://override { from, path, view }`를 보내고, 창마다 모듈이 뜰 때 `view://hello`를 보내 다른 창의 `view://overrides` 전체를 받아요(자기 창 것은 `ME`로 걸러요). `useSettings.subscribe`가 `agentView`가 바뀌면 예외를 모두 지워요(다른 창에서 바꾼 것은 storage 이벤트의 rehydrate로 와요).
   - 헤더 아이콘과 ⋯ 항목은 `useRuntimeSwitch(wt, v => setViewOverride(path, v)).toggle(flip.to)`. 전환 로직은 그대로예요. 사이드바 행 메뉴와 "터미널에서 답하기"는 `agentActions.ts` `showAgentAs(path, view)`(예외 + `select(path, true)` + 터미널이면 그 탭 `setTabLayout(.., "full")`). 캔버스 아래 입력창(`AgentBar`)의 터미널 질문 버튼은 `setViewOverride(path, "cli")` 뒤 전체 화면으로 가요.
   - `ViewBand`(AgentNode.tsx, `.view-band` 28px): 보기가 `cli`이고 전역과 다를 때 터미널 위에 그려요. 버튼은 헤더 아이콘과 같은 `toggle("chat")`.
   - 노드 `data.view`는 읽지도 쓰지도 않아요(`types.ts`에서도 뺐어요). 예전 캔버스 파일에 남은 값은 무시돼요.
   - 메인 창 `App`이 시작할 때와 `agentView`가 바뀔 때 `ipc.setViewDefault(agentView)`(`set_view_default`)를 불러요. → [Tauri 명령](../../reference/tauri-commands.md)
   - `inTab`이면 글리프와 이름을 그리지 않고 `AgentKind`(로고 + 이름)와 브랜치를 그려요. 블록은 글리프, 이름, 로고만.
-  - `useRunMenus(wt)`(nodes/RunPicker.tsx): 모델 칩과 권한·추천 칩의 팝업 `RunPanel`(좌우 두 칸 `left`·`right`, 열린 칩의 `kind`가 `"model"` / `"perm"`. `.menu.run-panel`, 칸은 `.run-col`. 고른 것을 안에 들고 있다가 닫힐 때 `onClose(picked)`로 한 번 넘겨요. 닫히는 때: 오른쪽 칸을 누름, 밖을 누름, Esc, 휠, 창이 포커스를 잃거나 크기가 바뀜)이에요. 훅이 주는 `panel`(열린 팝업, `document.body`에 그려요)을 칩 옆에 넣어요. `openMenu`(ui/Menu.tsx)로 그 칩 아래에 띄우고, 지금 값에 `Check`를 달아요. 모델 이름은 `modelsOnce(adapterId)`(agents.tsx: `agent_models`를 앱이 켜진 동안 에이전트마다 한 번만 물어요), 추론 수준은 카탈로그의 `efforts`와 `effortLabel`, 권한은 `permissionsFor`, 캔버스 추천은 `SUGGEST_LEVELS`와 `SUGGEST_NAMES`(agents.tsx). 고르면 `changeAgent(wt, patch)`(agentActions.ts): `update_agent`로 저장하고, 답이 `restart`면 쉬는 중(`IDLE`)일 때 `restart_agent`를 부르고, 아니면 `useRestartDue`에 적어 둬요. `restartIfDue(wt)`가 그 에이전트가 쉬게 됐을 때 다시 시작해요(이 메뉴를 쓰는 입력창이나 헤더가 화면에 있을 때만). `Composer`의 도구 줄(`.composer-chips`의 `.composer-chip` 둘: 모델 칩 안의 `.composer-chip-sub`가 추론 수준, 권한·추천 칩(`data-kind="perm"`) 안의 `.composer-chip-label`이 권한(`data-warn`), `.composer-chip-sub`가 추천 수준)과 `HeadChips({ wt, run })`가 같이 써요. `HeadChips`는 `run`(터미널 보기이거나 `lod`)일 때만 권한·모델·추론 수준을 그리고, Lead 병합(`mergeMode`, `openSettings({ section: "projects", root })`)과 폴백(`runtime === "pty"`이고 `runtimeNote.message`가 있고 `kind !== "forced"`, `openSettings({ section: "agents", agent: adapterId })`)은 늘 그려요.
+  - `useRunMenus(wt)`(nodes/RunPicker.tsx): 모델 칩과 권한 칩의 팝업 `RunPanel`(칸 목록 `cols`: 모델 칩은 모델 | 추론 수준 두 칸, 권한 칩은 권한 | 정보량 두 칸과 `toggle`(auto). `toggle`은 마지막 칸 아래 `.menu-sep` 밑에 `.run-toggle` 줄과 `Switch`로 그려지고, 바꿔도 팝업이 닫히지 않아요. 열린 칩의 `kind`가 `"model"` / `"perm"`. `.menu.run-panel`, 칸은 `.run-col`. 마지막 칸이 아닌 칸을 누르면 ✓만 옮겨요. 스위치 값은 고른 것 끝에 `"1"`(켜짐)이나 `""`로 붙어요. 고른 것을 안에 들고 있다가 닫힐 때 `onClose(picked)`로 한 번 넘겨요. 닫히는 때: 마지막 칸을 누름, 밖을 누름, Esc, 휠, 창이 포커스를 잃거나 크기가 바뀜)이에요. 훅이 주는 `panel`(열린 팝업, `document.body`에 그려요)을 칩 옆에 넣어요. `openMenu`(ui/Menu.tsx)로 그 칩 아래에 띄우고, 지금 값에 `Check`를 달아요. 모델 이름은 `modelsOnce(adapterId)`(agents.tsx: `agent_models`를 앱이 켜진 동안 에이전트마다 한 번만 물어요), 추론 수준은 카탈로그의 `efforts`와 `effortLabel`, 권한은 `permissionsFor`, 정보량은 `INFO_LEVELS`와 `INFO_NAMES`, auto는 `autoOn`과 툴팁 `AUTO_TITLE`(agents.tsx). 고르면 `changeAgent(wt, patch)`(agentActions.ts): `update_agent`로 저장하고, 답이 `restart`면 쉬는 중(`IDLE`)일 때 `restart_agent`를 부르고, 아니면 `useRestartDue`에 적어 둬요. `restartIfDue(wt)`가 그 에이전트가 쉬게 됐을 때 다시 시작해요(이 메뉴를 쓰는 입력창이나 헤더가 화면에 있을 때만). `Composer`의 도구 줄(`.composer-chips`의 `.composer-chip` 둘: 모델 칩 안의 `.composer-chip-sub`가 추론 수준, 권한 칩(`data-kind="perm"`) 안의 `.composer-chip-label`이 권한(`data-warn`), `.composer-chip-sub`가 정보량과 켜져 있으면 " · auto")과 `HeadChips({ wt, run })`가 같이 써요. `HeadChips`는 `run`(터미널 보기이거나 `lod`)일 때만 권한·모델·추론 수준을 그리고, Lead 병합(`mergeMode`, `openSettings({ section: "projects", root })`)과 폴백(`runtime === "pty"`이고 `runtimeNote.message`가 있고 `kind !== "forced"`, `openSettings({ section: "agents", agent: adapterId })`)은 늘 그려요.
   - 헤더가 CSS 컨테이너(`container-type: inline-size`)라 `@container (max-width: 419px)`에서 `.head-chips`를 숨겨요.
   - ⋯는 `openMenu`(ui/Menu.tsx). 분할·새 창·복사는 `agentActions.ts`(사이드바 행 메뉴와 같은 함수), 폐기는 `useDiscard`(discard.tsx).
   - `Worktree.permissionMode`는 `list_worktrees`가 이미 보내던 `WorktreeInfo.permissionMode`를 스토어로 옮긴 거예요(`fromInfo`).
@@ -94,7 +105,7 @@ updated: 2026-11-24
 - 화면 모델(인터페이스 PRD I1): 순수 `src/chatFold.ts`. 공통 이벤트를 하나씩 접는 리듀서 `reduceChat(상태, { epoch, seq, event, at })`와, 기록을 한 번에 접는 `loadChat({ epoch, seq, events })`예요. 이벤트 → 항목 표는 [공통 이벤트](../../architecture/runtime-events.md#화면-모델chatfoldts)에 있어요.
   - 항목(`ChatItem`): user, text, thinking, tool, approval, error, notice, turnStart·turnEnd(실시간으로 본 턴은 `ms`), unknown(원본 `raw` 그대로, 모르는 이벤트 type도 통째로). 항목마다 `key`(받은 순서로 매긴 번호, 같은 기록이면 같은 키)와 `turnId`가 있어요.
   - 상태(`ChatState`): `epoch`, `seq`, 지난 턴마다 배열 하나(`turns`)와 그 턴이 가진 항목의 종류 + id 집합(`marks`, 턴이 닫힐 때 한 번 만들어요), 마지막 턴(`tail`), 마지막 턴 id(`turn`), `durable`(접은 durable 이벤트 수).
-  - 그리는 것은 지금까지와 같아요(`isDrawn`): 사용자 말풍선, 빈 글이 아닌 답 글, 도구 줄, notice 줄(`failed`면 빨간 줄: 채팅 런타임이 실패로 끝낸 턴의 이유). 생각, 승인, 오류, 턴 경계, unknown은 항목으로만 있고 I2 카드에서 그려요. `turnEnded`를 그리지 않는 이유는 그대로예요(터미널 방식의 API 오류는 이미 그 턴의 `agentText`).
+  - 그리는 것은 지금까지와 같아요(`isDrawn`): 사용자 말풍선, 빈 글이 아닌 답 글, 도구 줄, notice 줄(`failed`면 빨간 줄: 채팅 런타임이 실패로 끝낸 턴의 이유). 빈 글이 아닌 생각은 `isDrawn` 밖에서 `Turn`이 `ThinkingRow`로 그려요(`isDrawn`은 R3 이전 fold와 비교하는 시험의 기준이라 그대로 둬요). 승인, 오류, 턴 경계, unknown은 항목으로만 있고 I2 카드에서 그려요. `turnEnded`를 그리지 않는 이유는 그대로예요(터미널 방식의 API 오류는 이미 그 턴의 `agentText`).
   - `lastText(상태)`: 끝에서부터 빈 글이 아닌 답 글이나 사용자 글의 마지막 세 줄(작게 줄인 블록, 워커 카드). `hasDrawn(상태)`: 그릴 게 있는지(없으면 "무엇을 할지 아래에 입력하세요"). `chatItems(상태)`: 평평한 목록(테스트용).
 - `useChat(root, path)`(AgentNode.tsx, 예전 `useTranscript`): 리스너를 먼저 붙이고 `get_transcript`로 `{ epoch, seq, events }`를 받아 `loadChat`으로 접어요. 그 뒤 `agent://event`를 이렇게 다뤄요.
   - 받는 중이면 받은 시각과 함께 줄 세워 뒀다가 받은 뒤 처리해요.
@@ -104,6 +115,9 @@ updated: 2026-11-24
   - 카드 요약(WorktreeCard.tsx)은 `durable`을 계기로 써요. 실시간 델타로는 바뀌지 않아요 → [답변 요약](answer-summaries.md)
   - 보기 전환은 새 epoch(`reset switch`)를 보내서 목록을 다시 받아요. 전과 같은 트랜스크립트라 항목과 키가 같아요.
 - `Messages`: 지난 턴은 `Turn`(memo) 하나씩, 마지막 턴은 그 뒤 `Turn` 하나로 그려요. 마지막 턴의 이벤트는 지난 턴 배열을 바꾸지 않아서 지난 턴은 다시 그리지 않아요. 마지막 턴의 `Turn` 키는 턴 번호라 다음 턴이 시작돼 지난 턴이 되어도 같은 컴포넌트로 남아요. 줄(`Row`, memo)은 항목 `key`로 그려서, 위의 실시간 글이 빠져도 아래 도구 줄의 펼침이 유지돼요(예전에는 순서 번호가 키였어요).
+- 입력창 기억: `composerHistory.ts`. `promptHistory(items, sent)`(대화의 user 항목 중 셸이 아닌 것 + `rememberSent`로 이번에 보낸 원래 글), `recall(history, at, dir)`(↑/↓ 한 걸음, null = 초안), `atEdge`(첫 줄·끝 줄, 선택 없음), `loadDraft`/`saveDraft`(localStorage, 막혀 있으면 상자에만). `ChatBody`가 `chat`을 `Composer`에 넘겨요. 시험: `scripts/composer-history-check.ts`(`npm test`).
+- 대기 카드: `useQueued(path, acp)`가 `queued_prompts`로 읽고 `agent://queue`(`{ worktreePath, items }`)로 따라가요. `QueueCards`의 버튼은 `steer_prompt`, `unqueue_prompt`(수정은 돌려받은 글을 입력창에). Ctrl+Enter는 `ipc.send(.., steer: true)`.
+- 이미지 붙여넣기: textarea `onPaste`가 글이 없고 이미지 파일이 있을 때만 막고 `fileB64`(termKeys.ts) → `save_paste_image` → `files`에 경로(슬래시)로 더해요.
 - 확인: `npm test`의 `scripts/chat-fold-parity.ts`가 Rust 테스트가 적은 픽스처(`src-tauri/tests/fixtures/chat-parity.json`, R3 이전 fold의 항목)를 `loadChat`과 `reduceChat`으로 접어 그리는 항목이 같은지, 두 길의 항목이 같은지 봐요. 픽스처의 `acp-failed` 경우(실패·중단으로 끝난 ACP 턴)는 R3 이전에 없던 것이라 Rust 사본(`oracle::items`)의 항목과 비교해요. 같은 스크립트가 실시간 델타도 봐요(흐르는 동안 보임, 지운 뒤 완성 블록만, 생각 델타는 안 그림, 답 중간의 `turnEnded`는 글을 남김). `scripts/chat-reduce-check.ts`가 리듀서를 봐요: 델타 이어 붙이기(UTF-16, 같은 델타 두 번은 그대로), `turnStarted`를 사이에 둔 실시간 항목(한 항목으로 남고 지우면 조각이 없음), 지난 턴 표시(`marks`), 도구 갱신, epoch 초기화, 중복 seq, 모르는 이벤트 보존, 턴 소요 시간, 지난 턴 배열 공유, 승인, 입력 상태 불변. `useChat`의 다시 받기는 테스트가 없어요.
 - `ChatBody`, `Messages`, `RichText`(react-markdown + remark-gfm), `ToolRow`, `Composer`가 화면을 나눠 맡아요.
   - `Composer` 첫 글: 마운트할 때 `useState(() => peekSeed(path))`로 스토어 `composerSeed`를 읽어 입력칸을 시작하고, 씨앗이 있었으면 마운트 효과에서 `dropSeed(path)` 후 입력칸에 포커스해요. 렌더 중에 스토어를 바꾸지 않으려고 읽기와 지우기를 나눴어요(계획의 `takeSeed`). 키는 경로를 대소문자·슬래시 무시로 맞춘 것이에요.
@@ -137,6 +151,14 @@ updated: 2026-11-24
 
 ## 결정 기록
 
+- 2026-12-01 (사용자: "재시작 없이 바꾸기", Orca와 맞추는 작업의 네 번째): 채팅 런타임은 권한·모델·추론 수준을 다시 시작 없이 바꿔요. Orca 채팅은 SDK의 `set_model`/`set_permission_mode`로 바로 바꾸는데, Maestro는 바꿀 때마다 에이전트를 다시 띄워서 plan 모드에서 나오거나 모델을 바꾸는 것만으로 흐름이 끊겼어요. 어댑터의 `session/set_mode`, `session/set_config_option`(`model`, `effort`)을 써요.
+
+- 2026-12-01 (사용자: "대기 카드 해 줘", Orca와 맞추는 작업의 세 번째): 일하는 중에 보낸 글을 입력창 위 카드로 보이고 끼워 넣기·수정·삭제를 붙였어요. 전에는 줄 선 글이 보이지 않아 보냈는지 모르고, 고치거나 뺄 수 없었어요. 키는 Orca와 같아요(Ctrl+Enter 끼워 넣기, Ctrl+Shift+Enter 맨 앞 카드). Orca는 설정으로 Enter의 기본(줄 서기/끼워 넣기)을 바꿀 수 있지만 그 설정은 두지 않았어요. Claude Code와 같게 Enter는 줄 서기예요. 워커 메모는 카드로 보이지 않아요(사용자가 쓴 글이 아니에요).
+
+- 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 터미널 입력 다음으로 "채팅 입력창"): ↑/↓로 보냈던 글 불러오기, 보내지 않은 글 남기기, 스크린샷 붙여넣기, 생각 보이기를 더했어요. Orca 채팅과 Claude Code에서 매일 쓰는 것인데 Maestro에 없던 것들이에요(Orca: `native-chat-sent-prompt-history.ts`, IndexedDB 초안, 이미지 알약, 접히는 reasoning 줄). 이미지는 Orca처럼 내용 블록으로 보내지 않고 임시 파일의 `@경로`로 보내요. 첨부가 이미 `@경로`로 가는 길이라 새 길을 만들지 않았어요. 초안은 Orca의 IndexedDB 대신 localStorage예요(글 한 덩어리라 충분해요).
+
+- 2026-12-01 (사용자: "캔버스 추천을 없애고 시각 max를 시각auto로 바꾸자", 이어서 "아니다 그냥 auto 토글로 하고 max 유지", 그리고 Claude 앱의 노력 메뉴 아래 Ultracode 스위치 화면을 보이며 "이것 처럼 말이야"): 권한 칩의 팝업이 권한 | 정보량 두 칸이 되고, 정보량 아래에 auto 스위치가 생겼어요. 스위치를 바꿔도 팝업은 남아요. 칩의 흐린 글은 "<정보량>"이고 켜져 있으면 " · auto"가 붙어요. → [auto](auto-toggle.md)
+- 2026-11-25 (사용자: "대화폭이 지금 대체로 좀 큰 거 같아. 좁게는 유지하고 2가지 기준 모두 조금 씩줄일 필요가 있을 거 같아."): 대화 폭의 보통을 820에서 760px로, 넓게를 1040에서 920px로 줄였어요. 좁게(680px)는 그대로예요. 설정이 없을 때의 CSS 기본값(`var(--chat-width, …)`)도 760px로 맞췄어요.
 - 2026-11-24 (사용자: "채팅창이 가로 스크롤이 생기는 문제 좀 해결해줘"): 채팅이 옆으로 스크롤되던 원인을 고쳤어요.
   - 주된 원인은 코드 블록의 긴 줄이었어요. 에이전트 답변 줄(`.msg-agent`)은 칸 하나짜리 그리드인데, 그 칸이 내용의 가장 긴 끊기지 않는 줄만큼 넓어졌어요. 그래서 코드 블록 안에서 스크롤돼야 할 줄이 답변 전체를 넓혀 채팅이 옆으로 밀렸어요. 넓은 표도 같은 이유였어요. 이제 칸은 채팅 폭을 넘지 않아요(`grid-template-columns: minmax(0, 1fr)`). 긴 줄은 코드 블록·표 안에서만 옆으로 스크롤돼요.
   - 같이 고친 것:
@@ -155,7 +177,8 @@ updated: 2026-11-24
   - 블록 색 자체를 내리면 캔버스의 영역·묶음에서 블록이 묻혀서 채팅 바닥만 떼어 냈어요. → [테마와 모션](../ui/themes-and-motion.md)
 
 - 2026-11-24 (사용자: 새 프로젝트의 워커가 모두 신뢰 확인에서 멈춘 실행 뒤 "방법 찾아봐", 제안 뒤 "응, 고쳐줘"): 신뢰 카드의 말을 "폴더"에서 "프로젝트"로 바꿨어요("이 프로젝트를 신뢰할까요?", "처음 여는 프로젝트라 신뢰 확인이 필요해요"). 이제 "예" 하나가 그 에이전트의 폴더가 아니라 프로젝트 전체를 신뢰해서예요. 다른 곳에서 답하면 카드가 스스로 다시 확인하게 한 것도 같은 이유예요: 한 곳의 답으로 같은 프로젝트의 다른 에이전트도 풀리는데, 그 에이전트의 카드가 남아 있으면 이미 끝난 질문을 계속 보여 줘요. → [채팅 런타임](chat-runtime.md)
-- 2026-11-24 (사용자: "판단 수준의 방패 아이콘도 빼자", "왼쪽에 있는 모델 선택과 비슷한 ui로 한번에 팝업이 하나로", "슬래쉬 없애자", "이상한 민트색 말고 추론 수준처럼 연하게"): 권한 칩을 권한·추천 칩으로 바꿨어요. 방패를 빼고, 권한 메뉴 대신 모델 칩과 같은 두 칸 팝업(권한 | 캔버스 추천)을 띄워요. "추천 …"은 추론 수준처럼 흐린 글자예요(청록색을 써 봤다가 뺐어요). 좁은 상자에서는 방패 대신 권한 이름이 남아요. → [캔버스 추천](suggest-level.md)
+- 2026-12-01 (사용자: "지금 캔버스 민감도를 정보량으로 바꾸고 텍스트, 시각, 텍스트+시각, 시각 max 로 하자", "권한을 추가로 선택 가능하게 하자. 판단수준과 분리해서 3개의 드롭다운으로 하고 캔버스가 2열로 처리하면 되겠네"): 권한 칩의 팝업이 권한 | 캔버스 추천 | 정보량 세 칸이 됐어요(캔버스 쪽 두 칸). 칩의 흐린 글에 정보량이 붙어요. → [정보량](info-level.md)
+- 2026-11-24 (사용자: "판단 수준의 방패 아이콘도 빼자", "왼쪽에 있는 모델 선택과 비슷한 ui로 한번에 팝업이 하나로", "슬래쉬 없애자", "이상한 민트색 말고 추론 수준처럼 연하게"): 권한 칩을 권한·추천 칩으로 바꿨어요. 방패를 빼고, 권한 메뉴 대신 모델 칩과 같은 두 칸 팝업(권한 | 캔버스 추천)을 띄워요. "추천 …"은 추론 수준처럼 흐린 글자예요(청록색을 써 봤다가 뺐어요). 좁은 상자에서는 방패 대신 권한 이름이 남아요. → [캔버스 추천](auto-toggle.md)
 
 - 2026-11-18 (사용자: "다른 데 보니까 마지막 채팅 텍스트 아래에 여백이 좀 있네. 그리고 채팅마다 시간이랑 카피 버튼 있고", "그걸 구현해달라는 거야"): 마지막 메시지 아래 여백, 메시지마다 시간과 복사 버튼을 넣었어요. 시간은 그동안 채팅까지 전달되지 않아서, 기록의 줄 시간을 `Stamp` 이벤트로 흘려보내는 길을 새로 만들었어요(기존 이벤트는 건드리지 않았어요: `events.rs` `Stamp { at }`, Claude 정규화기가 사용자 메시지나 답 글이 나오는 줄 앞에 넣고, `chatFold.ts`가 그 뒤의 메시지에 `at`으로 붙여요). 줄을 평소에 숨기고 올렸을 때만 보이게 한 것(마지막 메시지는 늘 보임)은 제 판단이에요: 답 글 블록이 도구 줄 사이에 여러 개 끼어 있어서 모두 늘 보이면 어수선해요.
 
@@ -171,7 +194,8 @@ updated: 2026-11-24
 
 - 2026-11-15: 분할 화면에서는 지금 고른(누른) 칸의 전체 화면 에이전트만 헤더 줄을 보여요. 다른 칸은 탭 줄과 대화만 남아요(`.split .group:not([data-focused])`, styles.css). 칸을 누르면 그 칸의 헤더가 다시 나와요. 그 전에 헤더 줄을 없애고 조작을 탭 줄로, 정보를 대화 첫 줄 → 입력창 위 ⓘ 토글로 옮겨 봤지만 "난잡하다"고 해서 되돌렸어요(사용자: "원상복구하고 화면을 클릭해서 있을 때만 보여주는 편이").
 
-- 2026-11-15: 입력창을 다시 짰어요(사용자: "입력창이 초기 버전 그대로"). 전: 두 줄 고정 입력칸, 아래에 "파일을 끌어와 첨부" 글과 글자 버튼 [중단] [보내기], 안내는 placeholder에 몰려 있었어요. 후: 상자 하나 안에 칩·메시지·도구 줄을 넣고, 메시지는 `field-sizing: content`로 줄 수만큼 자라요. 버튼은 둥근 아이콘(↑ 보내기, ■ 중단), 안내는 도구 줄의 흐린 글로 옮기고 placeholder는 "메시지 입력"만 남겼어요. 같은 날 앞에 + 메뉴를 더했어요(사용자: "앞에 플러스 버튼도 있어야"): 끌어오기만 있던 첨부를 고르기 창으로도 하고, /·! 를 모르는 사람도 찾게 하려고요. 이어서 한 줄로 줄였어요(사용자: "채팅창을 한 줄 처리, Enter 보내기 같은 글은 지우자, 이걸 쓴다면 중급자는 될 테니까, + 의 둥근 테두리는 없애"). 도구 줄과 안내 문구를 없애고 + · 메시지 · 버튼을 한 줄에 놓았어요.
+- 2026-11-15: 입력창을 다시 짰어요(사용자: "입력창이 초기 버전 그대로"). 전: 두 줄 고정 입력칸, 아래에 "파일을 끌어와 첨부" 글과 글자 버튼 [중단] [보내기], 안내는 placeholder에 몰려 있었어요. 후: 상자 하나 안에 칩·메시지·도구 줄을 넣고, 메시지는 `field-sizing: content`로 줄 수만큼 자라요. 버튼은 둥근 아이콘(↑ 보내기, ■ 중단), 안내는 도구 줄의 흐린 글로 옮기고 placeholder는 "메시지 입력"만 남겼어요. 같은 날 앞에 + 메뉴를 더했어요(사용자: "앞에 플러스 버튼도 있어야"): 끌어오기만 있던 첨부를 고르기 창으로도 하고, /·! 를 모르는 사람도 찾게 하려고요.
+ 이어서 한 줄로 줄였어요(사용자: "채팅창을 한 줄 처리, Enter 보내기 같은 글은 지우자, 이걸 쓴다면 중급자는 될 테니까, + 의 둥근 테두리는 없애"). 도구 줄과 안내 문구를 없애고 + · 메시지 · 버튼을 한 줄에 놓았어요.
 
 - 2026-11-15: 채팅 모양 설정을 더했어요(사용자: "폰트랑 텍스트 크기, 말풍선 가로 길이 3단계로 나누는 등 채팅 인터페이스 설정"). 값은 자유 입력이 아니라 단계로만: 어떤 조합이든 읽히게 하려고요. CSS 변수(`--chat-font`, `--chat-fs`, `--chat-fs-block`, `--chat-leading`, `--chat-width`, `--chat-bubble`)를 settings.ts `applySettings`가 <html>에 놓고, 채팅 CSS가 읽어요. 보통 단계는 원래 값(14px, 820px, 85%)이라 고르지 않으면 그대로예요. 줄 간격은 같은 날 "대체로 좀 짧다"고 해서 한 단계씩 올렸어요(1.45/1.6/1.8 → 1.6/1.75/1.95, 보통이 예전 1.6보다 넓어요).
 

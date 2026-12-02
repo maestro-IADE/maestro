@@ -2,6 +2,7 @@ import type { LucideIcon, LucideProps } from "lucide-react";
 import {
   ArrowDownToLine as LArrowDownToLine,
   ArrowLeft as LArrowLeft,
+  ArrowDown as LArrowDown,
   ArrowUp as LArrowUp,
   ArrowRight as LArrowRight,
   Bell as LBell,
@@ -19,6 +20,7 @@ import {
   Moon as LMoon,
   CircleHelp as LCircleHelp,
   Columns2 as LColumns2,
+  CodeXml as LCodeXml,
   Copy as LCopy,
   CopyPlus as LCopyPlus,
   Ellipsis as LEllipsis,
@@ -30,6 +32,7 @@ import {
   FolderOpen as LFolderOpen,
   FolderGit2 as LFolderGit2,
   FolderPlus as LFolderPlus,
+  FilePlus as LFilePlus,
   Frame as LFrame,
   Layers as LLayers,
   Link as LLink,
@@ -48,6 +51,7 @@ import {
   Palette as LPalette,
   Paperclip as LPaperclip,
   Pencil as LPencil,
+  CornerDownRight as LCornerDownRight,
   PanelLeft as LPanelLeft,
   PencilRuler as LPencilRuler,
   PanelRight as LPanelRight,
@@ -105,6 +109,7 @@ export const CloseIcon = icon(LX, 16);
 export const Plus = icon(LPlus);
 export const X = icon(LX);
 export const FolderPlus = icon(LFolderPlus);
+export const FilePlus = icon(LFilePlus);
 export const Frame = icon(LFrame);
 export const Layers = icon(LLayers);
 export const ImageIcon = icon(LImage);
@@ -132,6 +137,7 @@ const filledPanel = (side: "left" | "right") => {
 export const PanelLeftFilled = filledPanel("left");
 export const PanelRightFilled = filledPanel("right");
 export const ArrowLeft = icon(LArrowLeft);
+export const ArrowDown = icon(LArrowDown);
 export const ArrowUp = icon(LArrowUp);
 export const ArrowRight = icon(LArrowRight);
 export const Bell = icon(LBell);
@@ -158,6 +164,8 @@ export const SquarePlus = icon(LSquarePlus);
 export const Network = icon(LNetwork);
 export const SquareSplitVertical = icon(LSquareSplitVertical);
 export const Columns2 = icon(LColumns2);
+/** …로 열기 (an editor, openIn.tsx) */
+export const CodeXml = icon(LCodeXml);
 export const ExternalLink = icon(LExternalLink);
 export const Square = icon(LSquare);
 export const Paperclip = icon(LPaperclip);
@@ -195,6 +203,8 @@ export const Info = icon(LInfo);
 export const Copy = icon(LCopy);
 export const CopyPlus = icon(LCopyPlus);
 export const Pencil = icon(LPencil);
+/** a queued message put into the running turn (AgentNode.tsx QueueCards) */
+export const CornerDownRight = icon(LCornerDownRight);
 /** 빠른 이동's input (QuickSwitch.tsx) */
 export const Search = icon(LSearch);
 // the developer tests' controls (DevTools.tsx): run to the end, stop, one step, start over

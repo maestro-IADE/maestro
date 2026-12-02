@@ -24,7 +24,8 @@ import { SystemDashboard } from "./LibraryPanel";
 import { LogoLoading, Spinner } from "./LogoMotion";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
-import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useTabLayout, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView } from "./store";
+import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useTabLayout, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
+import { TermView } from "./TermView";
 import { AttentionButton } from "./nodes/Attention";
 import { ipc } from "./ipc";
 import type { AgentRuntimePayload, AgentStatePayload, AgentSwitchPayload, Approval, MergeDonePayload, MergeRequest, PrPollPayload, PullRequest, TuiWait } from "./types";
@@ -112,6 +113,8 @@ export function useAgentEvents() {
       listen<PrPollPayload>("maestro://pr-poll", (e) => setPrPoll(e.payload)),
       // an agent ran `maestro worktree create`
       listen<string>("maestro://worktrees", (e) => useStore.getState().refreshWorktrees(e.payload).catch(setError)),
+      // a click on an OS notification about an agent (sent to the main window only, main.rs `on_action`): open it
+      listen<string>("maestro://notify-open", (e) => useStore.getState().select(e.payload, true)),
     ];
     return () => {
       gone = true;
@@ -323,6 +326,7 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
   const agentLayout = useTabLayout(group);
   const [zone, setZone] = useState<Side | "center" | null>(null);
   const fileTabs = group.tabs.filter((t): t is Extract<StageTab, { kind: "file" }> => t.kind === "file");
+  const termTabs = group.tabs.filter((t): t is TermTab => t.kind === "term");
   const { focusGroup, pinTab, openNewAgent } = useStore.getState();
   const systemView = useStore((s) => s.systemView);
   // a drag that ended anywhere (dropped elsewhere, Esc) takes the drop preview with it
@@ -393,11 +397,14 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
                   base={t.base}
                   rel={t.rel}
                   diff={t.diff}
+                  against={t.against}
                   active={!!group.editor && group.editor.base === t.base && group.editor.rel === t.rel}
                 />
               ))}
             </Suspense>
           )}
+          {/* terminals too: each stays mounted, so its shell's screen survives tab switches */}
+          {root && termTabs.map((t) => <TermView key={t.id} groupId={group.id} tab={t} active={group.term === t.id} />)}
           {zone && (
             <div
               className="drop-layer"

@@ -1073,14 +1073,346 @@ pub fn show_at(root: &str, rev: &str, rel: &str) -> Result<String, String> {
     git_raw(Path::new(root), &["show", &format!("{rev}:{rel}")])
 }
 
-/// `git config --get alias.<name>` (the guard follows aliases).
-pub(crate) fn alias(dir: &str, name: &str) -> Option<String> {
-    git(Path::new(dir), &["config", "--get", &format!("alias.{name}")]).ok().filter(|a| !a.trim().is_empty())
+// ---------- the user's own commit and push, and the branch-wide diff (the 변경 panel's buttons) ----------
+
+/// Where a folder's branch stands, for the 변경 panel: what a commit and a push would do.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitState {
+    /// None: detached (nothing to push)
+    pub branch: Option<String>,
+    /// its upstream, e.g. "origin/feat/x" (None: never pushed)
+    pub upstream: Option<String>,
+    /// the remote a push goes to (None: the repo has no remote)
+    pub remote: Option<String>,
+    /// commits a push would send: ahead of the upstream, or (never pushed) the ones the base lacks
+    pub ahead: u64,
+    /// upstream commits not here (a push would be refused until they are taken)
+    pub behind: u64,
+    /// files with uncommitted changes (untracked included)
+    pub dirty: usize,
+    /// the project's base branch
+    pub base: String,
+    /// where this branch left the base (None: on the base itself, or no common commit)
+    pub merge_base: Option<String>,
+    /// commits this branch has that the base lacks
+    pub to_base: u64,
+    /// a git operation under way (merge, rebase …): no commit or push now
+    pub busy: Option<&'static str>,
+    /// files git still marks unmerged (a conflict not resolved yet), while an operation is under way
+    pub conflicts: usize,
 }
 
-/// Whether `arg` names a commit in `dir`'s repo.
-pub(crate) fn is_rev(dir: &str, arg: &str) -> bool {
-    !arg.starts_with('-') && git(Path::new(dir), &["rev-parse", "--verify", "--quiet", &format!("{arg}^{{commit}}")]).is_ok()
+fn count(dir: &Path, range: &str) -> u64 {
+    git(dir, &["rev-list", "--count", range]).ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// The remote a push from `dir` goes to: the branch's own, else `origin`, else the only one.
+fn push_remote(dir: &Path, branch: &str) -> Option<String> {
+    if let Ok(r) = git(dir, &["config", "--get", &format!("branch.{branch}.remote")]) {
+        if !r.is_empty() && r != "." {
+            return Some(r);
+        }
+    }
+    let remotes = git(dir, &["remote"]).ok()?;
+    let list: Vec<&str> = remotes.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if list.contains(&"origin") {
+        Some("origin".into())
+    } else if list.len() == 1 {
+        Some(list[0].to_string())
+    } else {
+        None
+    }
+}
+
+pub fn git_state(path: &str, base: &str) -> Result<GitState, String> {
+    let dir = Path::new(path);
+    let branch = head_branch(path);
+    let upstream = git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).ok().filter(|u| !u.is_empty());
+    let on_base = branch.as_deref() == Some(base);
+    let merge_base = if on_base { None } else { git(dir, &["merge-base", base, "HEAD"]).ok() };
+    let to_base = if merge_base.is_some() { count(dir, &format!("{base}..HEAD")) } else { 0 };
+    let (ahead, behind) = match &upstream {
+        Some(_) => (count(dir, "@{upstream}..HEAD"), count(dir, "HEAD..@{upstream}")),
+        None => (if on_base { count(dir, "HEAD") } else { to_base }, 0),
+    };
+    Ok(GitState {
+        remote: branch.as_deref().and_then(|b| push_remote(dir, b)),
+        branch,
+        upstream,
+        ahead,
+        behind,
+        dirty: status(path)?.len(),
+        base: base.to_string(),
+        merge_base,
+        to_base,
+        conflicts: unmerged_files(dir).len(),
+        busy: in_progress(dir)?,
+    })
+}
+
+/// The files that differ between where the branch left the base (`merge_base`) and the folder now: its commits and
+/// its uncommitted changes together, untracked files included. (git's letter, path) like `status`.
+pub fn branch_changes(path: &str, merge_base: &str) -> Result<Vec<(String, String)>, String> {
+    let dir = Path::new(path);
+    let names = git_raw(dir, &["diff", "-z", "--no-color", "--no-ext-diff", "--name-status", "-M", merge_base])?;
+    let mut out = vec![];
+    let mut it = names.split('\0');
+    while let Some(st) = it.next().filter(|s| !s.is_empty()) {
+        let code = st[..1].to_string();
+        if code == "R" || code == "C" {
+            it.next();
+        }
+        out.push((code, it.next().unwrap_or("").to_string()));
+    }
+    for (code, p) in status(path)? {
+        if code == "??" && !out.iter().any(|(_, q)| q == &p) {
+            out.push(("?".into(), p));
+        }
+    }
+    Ok(out)
+}
+
+/// A file's content at commit `rev` (`rel` relative to `path`); Err when it isn't there.
+pub fn show_rev(path: &str, rev: &str, rel: &str) -> Result<String, String> {
+    if rev.starts_with('-') || rev.contains(':') {
+        return Err("잘못된 커밋이에요".into());
+    }
+    git_raw(Path::new(path), &["show", &format!("{rev}:./{}", rel.replace('\\', "/"))])
+}
+
+/// The commit message as given: trimmed, not empty.
+pub fn check_message(message: &str) -> Result<String, String> {
+    let m = message.trim();
+    if m.is_empty() {
+        return Err("커밋 메시지를 적어 주세요".into());
+    }
+    Ok(m.to_string())
+}
+
+/// Whether the index differs from HEAD (something staged; with no HEAD yet, anything in the index).
+fn has_staged(dir: &Path) -> Result<bool, String> {
+    match git_out(dir, &[], &["diff", "--cached", "--quiet"])? {
+        (0, _, _) => Ok(false),
+        (1, _, _) => Ok(true),
+        (_, _, err) => Err(err.trim().to_string()),
+    }
+}
+
+/// Commits `path`'s staged files, or when none are staged everything that isn't committed (untracked files too,
+/// ignored ones not), as one commit with `message`; the new commit's short id. Signed as Maestro when the repo has
+/// no git identity. Hooks run.
+pub fn commit_changes(path: &str, message: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let message = check_message(message)?;
+    if let Some(op) = in_progress(dir)? {
+        return Err(format!("git {op}이(가) 진행 중이라 커밋하지 않았어요"));
+    }
+    if status(path)?.is_empty() {
+        return Err("커밋할 변경이 없어요".into());
+    }
+    // what's staged goes alone (Orca); nothing staged, everything (new files too), as this button always did
+    if !has_staged(dir)? {
+        git(dir, &["add", "-A"])?;
+    }
+    let mut args: Vec<&str> = identity_args(dir, &[]);
+    args.extend(["commit", "-q", "-m", &message]);
+    git(dir, &args)?;
+    git(dir, &["rev-parse", "--short", "HEAD"])
+}
+
+/// Pushes `path`'s branch to its remote and makes that its upstream; what was sent, in a line. `force`: over what
+/// the remote has (Orca's force push, `--force-with-lease`: refused when the remote moved since this folder last
+/// saw it). No password prompt in a hidden terminal: git fails instead (a credential helper still works).
+pub fn push_branch(path: &str, force: bool) -> Result<String, String> {
+    let dir = Path::new(path);
+    let branch = head_branch(path).ok_or("브랜치가 아니라(detached HEAD) 푸시할 수 없어요")?;
+    let remote = push_remote(dir, &branch).ok_or("푸시할 원격 저장소가 없어요 (git remote add로 먼저 추가하세요)")?;
+    if let Some(op) = in_progress(dir)? {
+        return Err(format!("git {op}이(가) 진행 중이라 푸시하지 않았어요"));
+    }
+    let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0"))];
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let mut args = vec!["push", "--porcelain", "-u"];
+    if force {
+        args.push("--force-with-lease");
+    }
+    args.extend([remote.as_str(), refspec.as_str()]);
+    match git_out(dir, &env, &args)? {
+        (0, _, _) if force => Ok(format!("{remote}/{branch}에 강제로 푸시했어요")),
+        (0, _, _) => Ok(format!("{remote}/{branch}에 푸시했어요")),
+        (_, out, _) if force && out.contains("[rejected]") => Err(format!("{remote}/{branch}가 마지막으로 본 뒤에 바뀌어 강제 푸시하지 않았어요. 먼저 받아서 확인하세요")),
+        (_, out, err) if out.contains("[rejected]") || err.contains("non-fast-forward") || err.contains("fetch first") => {
+            Err(format!("{remote}/{branch}에 여기 없는 커밋이 있어 푸시하지 않았어요. 먼저 받아서(pull) 합친 뒤 다시 푸시하세요"))
+        }
+        (_, _, err) => Err(format!("푸시 실패: {}", err.trim())),
+    }
+}
+
+// ---------- the conflict card: finishing or abandoning the git operation under way (Orca's) ----------
+
+/// Files git marks unmerged in `dir`: a conflict not resolved (and staged) yet.
+fn unmerged_files(dir: &Path) -> Vec<String> {
+    git(dir, &["diff", "--name-only", "--diff-filter=U"]).map(|o| o.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// The git command of an operation `in_progress` names, for `--continue` / `--abort`; `rebase-apply` is `am` while a
+/// mailbox is applied, else a rebase.
+fn op_command(dir: &Path, op: &str) -> Result<&'static str, String> {
+    Ok(match op {
+        "merge" => "merge",
+        "rebase" => "rebase",
+        "rebase/am" => {
+            let applying = git(dir, &["rev-parse", "--git-path", "rebase-apply/applying"]).is_ok_and(|p| git_path_exists(dir, &p));
+            if applying { "am" } else { "rebase" }
+        }
+        "cherry-pick" => "cherry-pick",
+        "revert" => "revert",
+        "bisect" => "bisect",
+        _ => return Err(format!("git {op}은(는) 여기서 끝내거나 취소할 수 없어요. 터미널에서 확인하세요")),
+    })
+}
+
+/// The 변경 panel's conflict card: `finish` completes the operation under way in `path` (Orca's "Complete merge": a
+/// merge commits with git's own message, `git commit --no-edit --cleanup=strip`; a rebase, cherry-pick, revert or am
+/// goes on with `--continue`), refused while a file is still unmerged; else it is abandoned (`--abort`, a bisect
+/// `reset`), the folder back to before it. What happened, in a line. No editor opens (`GIT_EDITOR=true`).
+pub fn end_operation(path: &str, finish: bool) -> Result<String, String> {
+    let dir = Path::new(path);
+    let op = in_progress(dir)?.ok_or("진행 중인 git 작업이 없어요")?;
+    let cmd = op_command(dir, op)?;
+    let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0")), ("GIT_EDITOR", OsStr::new("true"))];
+    if !finish {
+        let args: &[&str] = if cmd == "bisect" { &["bisect", "reset"] } else { &[cmd, "--abort"] };
+        git_env(dir, &env, args)?;
+        return Ok(format!("git {cmd}을(를) 취소했어요"));
+    }
+    if cmd == "bisect" {
+        return Err("bisect는 끝낼 수 없어요. 취소만 돼요".into());
+    }
+    let open = unmerged_files(dir);
+    if !open.is_empty() {
+        return Err(format!("아직 풀지 않은 충돌이 있어요: {}. 풀고 올린(스테이징한) 뒤 끝내세요", open.join(", ")));
+    }
+    let mut args: Vec<&str> = identity_args(dir, &env);
+    if cmd == "merge" {
+        args.extend(["commit", "--no-edit", "--cleanup=strip"]);
+    } else {
+        args.extend([cmd, "--continue"]);
+    }
+    let result = git_out(dir, &env, &args)?;
+    match (result, in_progress(dir)?) {
+        // a rebase (or a cherry-pick of several) stopped again on the next commit
+        (_, Some(_)) if !unmerged_files(dir).is_empty() => Ok(format!("git {cmd}이(가) 다음 커밋에서 다시 충돌로 멈췄어요: {}", unmerged_files(dir).join(", "))),
+        ((0, _, _), None) => Ok(format!("git {cmd}을(를) 끝냈어요 ({})", git(dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default())),
+        ((0, _, _), Some(_)) => Ok(format!("git {cmd}이(가) 아직 진행 중이에요. 터미널에서 git status로 확인하세요")),
+        ((_, out, err), _) => Err(format!("git {cmd}을(를) 끝내지 못했어요: {}", if err.trim().is_empty() { out.trim() } else { err.trim() })),
+    }
+}
+
+// ---------- staging: the 변경 panel's per-file stage, unstage and discard (Orca's source control) ----------
+
+/// The files as git status gave them: relative, never `..` or absolute (they come from the panel).
+fn check_files(files: &[String]) -> Result<(), String> {
+    if files.is_empty() {
+        return Err("고른 파일이 없어요".into());
+    }
+    for f in files {
+        let u = f.replace('\\', "/");
+        // a root, or a drive (`C:`)
+        if u.is_empty() || u.starts_with('/') || u.chars().nth(1) == Some(':') || u.split('/').any(|s| s == "..") {
+            return Err(format!("{f}: 이 폴더 안의 파일이 아니에요"));
+        }
+    }
+    Ok(())
+}
+
+/// `git --literal-pathspecs <args> -- <files>`, the files a part at a time (Windows' command line has a limit).
+fn on_files(dir: &Path, args: &[&str], files: &[String]) -> Result<(), String> {
+    for part in files.chunks(200) {
+        let mut a: Vec<&str> = vec!["--literal-pathspecs"];
+        a.extend(args);
+        a.push("--");
+        a.extend(part.iter().map(String::as_str));
+        git(dir, &a)?;
+    }
+    Ok(())
+}
+
+/// Stages `files` of `path` as they are now: changed, new or deleted (`git add -A -- <files>`).
+pub fn stage_files(path: &str, files: &[String]) -> Result<(), String> {
+    check_files(files)?;
+    on_files(Path::new(path), &["add", "-A"], files)
+}
+
+/// Takes `files` of `path` out of the index, back to HEAD's (`git reset -- <files>`); their changes stay in the
+/// folder. With no commit yet, out of the index altogether.
+pub fn unstage_files(path: &str, files: &[String]) -> Result<(), String> {
+    check_files(files)?;
+    let dir = Path::new(path);
+    if git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok() {
+        on_files(dir, &["reset", "-q"], files)
+    } else {
+        on_files(dir, &["rm", "--cached", "-q", "-r", "--ignore-unmatch"], files)
+    }
+}
+
+/// Drops the unstaged changes of `files` in `path`: a tracked file goes back to what is staged (or HEAD's: `git
+/// restore --worktree`), an untracked one to the Recycle Bin (macOS Trash, fileops.rs), never deleted for good.
+/// What is staged stays.
+pub fn discard_files(path: &str, files: &[String]) -> Result<(), String> {
+    check_files(files)?;
+    let dir = Path::new(path);
+    let tracked = tracked_among(dir, files)?;
+    let same = |a: &str, b: &str| a.replace('\\', "/") == b.replace('\\', "/");
+    let (known, new): (Vec<String>, Vec<String>) = files.iter().cloned().partition(|f| tracked.iter().any(|t| same(t, f)));
+    if !known.is_empty() {
+        on_files(dir, &["restore", "--worktree"], &known)?;
+    }
+    for f in &new {
+        crate::fileops::trash(path, f)?;
+    }
+    Ok(())
+}
+
+/// Takes the upstream's new commits into `path`'s branch, as Orca's pull: `git pull` with the repo's own
+/// `pull.rebase` / `pull.ff` when it has one, else a merge (`--no-rebase`, what Orca falls back to when git asks how
+/// to reconcile; asked up front here, as git's messages are localized). Never with a git operation under way. A
+/// conflict leaves the merge (or rebase) in the folder, for the user or the agent to finish.
+pub fn pull_branch(path: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let branch = head_branch(path).ok_or("브랜치가 아니라(detached HEAD) 받을 수 없어요")?;
+    let upstream = git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+        .ok()
+        .filter(|u| !u.is_empty())
+        .ok_or("아직 푸시하지 않은 브랜치라 받을 곳이 없어요")?;
+    if let Some(op) = in_progress(dir)? {
+        return Err(format!("git {op}이(가) 진행 중이라 받지 않았어요"));
+    }
+    // no prompt for a password or a merge message (a hidden terminal)
+    let env = [("GIT_TERMINAL_PROMPT", OsStr::new("0")), ("GIT_EDITOR", OsStr::new("true"))];
+    let set = |k: &str| matches!(git_out(dir, &env, &["config", k]), Ok((0, o, _)) if !o.trim().is_empty());
+    let own = set("pull.rebase") || set("pull.ff") || set(&format!("branch.{branch}.rebase"));
+    let mut args: Vec<&str> = identity_args(dir, &env);
+    args.extend(["pull", "--no-edit"]);
+    if !own {
+        args.push("--no-rebase");
+    }
+    let before = git(dir, &["rev-parse", "HEAD"])?;
+    match git_out(dir, &env, &args)? {
+        (0, _, _) => {
+            let after = git(dir, &["rev-parse", "HEAD"])?;
+            let n = count(dir, &format!("{before}..{after}"));
+            Ok(if n == 0 { format!("{upstream}에서 받을 커밋이 없어요") } else { format!("{upstream}에서 커밋 {n}개를 받았어요") })
+        }
+        (_, _, err) => match in_progress(dir)? {
+            Some(op) => {
+                let list = unmerged_files(dir).join(", ");
+                Err(format!("{upstream}에서 받다가 충돌이 났어요 (git {op} 진행 중): {list}. 변경 탭의 충돌 카드에서 풀거나 취소하세요"))
+            }
+            None => Err(format!("받기 실패: {}", err.trim())),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -1123,6 +1455,134 @@ mod tests {
         }
         git(d, &["add", "-A"]).unwrap();
         git(d, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", message]).unwrap();
+    }
+
+    #[test]
+    fn the_user_commits_and_pushes_a_worker_and_sees_its_whole_branch() {
+        let (dir, root, wt) = repo_with_worktree("vcs");
+        let remote = norm(&dir.join("remote.git"));
+        git(Path::new(&root), &["init", "--bare", "-b", "main", &remote]).unwrap();
+        git(Path::new(&root), &["remote", "add", "origin", &remote]).unwrap();
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.branch.as_deref(), st.upstream.as_deref(), st.remote.as_deref(), st.ahead, st.dirty), (Some("wt"), None, Some("origin"), 0, 0));
+        assert!(st.merge_base.is_some() && st.busy.is_none());
+        assert!(commit_changes(&wt, "x").unwrap_err().contains("변경이 없어요"));
+        std::fs::write(Path::new(&wt).join("a.txt"), "a2
+").unwrap();
+        std::fs::write(Path::new(&wt).join("b.txt"), "b
+").unwrap();
+        assert_eq!(git_state(&wt, "main").unwrap().dirty, 2);
+        assert!(commit_changes(&wt, "  ").unwrap_err().contains("메시지"));
+        commit_changes(&wt, "  두 파일  ").unwrap();
+        assert_eq!(git(Path::new(&wt), &["log", "-1", "--format=%s"]).unwrap(), "두 파일");
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.dirty, st.to_base, st.ahead), (0, 1, 1));
+        // the whole branch: the commit and what isn't committed yet
+        std::fs::write(Path::new(&wt).join("c.txt"), "c
+").unwrap();
+        let mb = st.merge_base.unwrap();
+        let mut ch = branch_changes(&wt, &mb).unwrap();
+        ch.sort();
+        assert_eq!(ch, [("?".to_string(), "c.txt".to_string()), ("A".into(), "b.txt".into()), ("M".into(), "a.txt".into())]);
+        assert_eq!(show_rev(&wt, &mb, "a.txt").unwrap(), "a
+");
+        assert!(show_rev(&wt, "--output=x", "a.txt").is_err());
+        // pushed: it has an upstream and nothing ahead
+        assert!(push_branch(&wt, false).unwrap().contains("origin/wt"));
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.upstream.as_deref(), st.ahead, st.behind), (Some("origin/wt"), 0, 0));
+        // someone else pushes to the same branch: 받기 takes it, merging when both moved
+        let other = norm(&dir.join("other"));
+        git(Path::new(&root), &["clone", "-q", "-b", "wt", &remote, &other]).unwrap();
+        let o = Path::new(&other);
+        let theirs = |file: &str, text: &str, msg: &str| {
+            std::fs::write(o.join(file), text).unwrap();
+            git(o, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qam", msg]).or_else(|_| git(o, &["add", "-A"]).and_then(|_| git(o, &["-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", msg]))).unwrap();
+            git(o, &["push", "-q", "origin", "wt"]).unwrap();
+        };
+        theirs("d.txt", "d\n", "theirs 1");
+        assert!(pull_branch(&wt).unwrap().contains("1개를 받았어요"));
+        assert!(pull_branch(&wt).unwrap().contains("받을 커밋이 없어요"));
+        theirs("e.txt", "e\n", "theirs 2");
+        std::fs::write(Path::new(&wt).join("f.txt"), "f\n").unwrap();
+        commit_changes(&wt, "mine").unwrap();
+        assert!(pull_branch(&wt).is_ok(), "diverged: merged");
+        assert!(Path::new(&wt).join("e.txt").exists() && in_progress(Path::new(&wt)).unwrap().is_none());
+        // both change one line: the merge stays for someone to finish
+        push_branch(&wt, false).unwrap();
+        git(o, &["pull", "-q", "--no-rebase", "origin", "wt"]).unwrap();
+        theirs("a.txt", "theirs\n", "theirs 3");
+        std::fs::write(Path::new(&wt).join("a.txt"), "mine\n").unwrap();
+        commit_changes(&wt, "mine 2").unwrap();
+        let e = pull_branch(&wt).unwrap_err();
+        assert!(e.contains("충돌") && e.contains("a.txt"), "{e}");
+        assert!(pull_branch(&wt).unwrap_err().contains("진행 중"));
+        git(Path::new(&wt), &["merge", "--abort"]).unwrap();
+        // a plain push is refused now; a forced one goes over theirs
+        assert!(push_branch(&wt, false).unwrap_err().contains("받아서"));
+        assert!(push_branch(&wt, true).unwrap().contains("강제로"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_conflict_is_finished_once_resolved_or_abandoned() {
+        let (dir, root, wt) = repo_with_worktree("end-op");
+        let w = Path::new(&wt);
+        std::fs::write(w.join("a.txt"), "mine\n").unwrap();
+        commit_changes(&wt, "mine").unwrap();
+        std::fs::write(Path::new(&root).join("a.txt"), "theirs\n").unwrap();
+        commit_all(&root, "theirs");
+        assert!(end_operation(&wt, true).unwrap_err().contains("진행 중인"));
+        // a merge: refused while unmerged, finished once resolved and staged, with git's own message
+        assert!(git_out(w, &[], &["merge", "main"]).unwrap().0 != 0);
+        let st = git_state(&wt, "main").unwrap();
+        assert_eq!((st.busy, st.conflicts), (Some("merge"), 1));
+        assert!(end_operation(&wt, true).unwrap_err().contains("a.txt"));
+        std::fs::write(w.join("a.txt"), "both\n").unwrap();
+        stage_files(&wt, &["a.txt".to_string()]).unwrap();
+        assert!(end_operation(&wt, true).unwrap().contains("끝냈어요"));
+        assert!(in_progress(w).unwrap().is_none() && status(&wt).unwrap().is_empty());
+        assert!(git(w, &["log", "-1", "--format=%s"]).unwrap().starts_with("Merge branch"));
+        // a rebase onto a newer main: abandoned, the branch as it was
+        std::fs::write(Path::new(&root).join("a.txt"), "theirs 2\n").unwrap();
+        commit_all(&root, "theirs 2");
+        let before = git(w, &["rev-parse", "HEAD"]).unwrap();
+        assert!(git_out(w, &[], &["-c", "user.name=t", "-c", "user.email=t@t", "rebase", "main"]).unwrap().0 != 0);
+        assert_eq!(git_state(&wt, "main").unwrap().busy, Some("rebase"));
+        assert!(end_operation(&wt, false).unwrap().contains("rebase을(를) 취소했어요"));
+        assert!(in_progress(w).unwrap().is_none());
+        assert_eq!(git(w, &["rev-parse", "HEAD"]).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn staged_files_are_committed_alone_and_unstaged_changes_can_go() {
+        let (dir, _root, wt) = repo_with_worktree("stage");
+        let w = Path::new(&wt);
+        let code = |f: &str| status(&wt).unwrap().into_iter().find(|(_, p)| p == f).map(|(c, _)| c);
+        std::fs::write(w.join("a.txt"), "a2\n").unwrap();
+        std::fs::write(w.join("n.txt"), "n\n").unwrap();
+        stage_files(&wt, &["n.txt".to_string()]).unwrap();
+        assert_eq!((code("n.txt").as_deref(), code("a.txt").as_deref()), (Some("A "), Some(" M")));
+        unstage_files(&wt, &["n.txt".to_string()]).unwrap();
+        assert_eq!(code("n.txt").as_deref(), Some("??"));
+        // staged and then changed again: both halves
+        stage_files(&wt, &["a.txt".to_string()]).unwrap();
+        std::fs::write(w.join("a.txt"), "a3\n").unwrap();
+        assert_eq!(code("a.txt").as_deref(), Some("MM"));
+        // discarding keeps what is staged
+        discard_files(&wt, &["a.txt".to_string()]).unwrap();
+        assert_eq!(std::fs::read_to_string(w.join("a.txt")).unwrap().replace('\r', ""), "a2\n");
+        assert_eq!(code("a.txt").as_deref(), Some("M "));
+        // only the staged file is committed; the new one stays
+        commit_changes(&wt, "a only").unwrap();
+        assert_eq!(git(w, &["show", "--name-only", "--format=", "HEAD"]).unwrap(), "a.txt");
+        assert_eq!(code("n.txt").as_deref(), Some("??"));
+        // nothing staged: everything, as before
+        commit_changes(&wt, "the rest").unwrap();
+        assert!(status(&wt).unwrap().is_empty());
+        assert!(stage_files(&wt, &["../x".to_string()]).is_err() && stage_files(&wt, &[]).is_err() && unstage_files(&wt, &["C:/x".to_string()]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

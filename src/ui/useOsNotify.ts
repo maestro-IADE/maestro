@@ -6,7 +6,7 @@ import { useAsked } from "../asked";
 import { useChatAsks } from "../chatAsks";
 // (its `maestro://draw` listener reads canvas questions in for a closed canvas)
 import "../canvasGate";
-import { askedAfter, BURST_MS, coalesce, heldAfter, live, loaded, notices, waitingAsks, type Notice, type NotifyAgent, type NotifySnap } from "../osNotify";
+import { askedAfter, BURST_MS, heldAfter, live, loaded, notices, waitingAsks, type Notice, type NotifyAgent, type NotifySnap, toasts } from "../osNotify";
 import { useSettings } from "../settings";
 import { reasonText, rowMeta } from "../sidebarModel";
 import { selectAttention, useStore } from "../store";
@@ -36,11 +36,12 @@ export type Delivery = "sent" | "none" | "focused" | "denied";
  * Sends `out` as OS notifications, as the notifier does: unless it's empty, `onlyAway` and a Maestro window has focus
  * (the app always asks for that; the developer test's 바로 doesn't), or the OS refused (asked once per run).
  */
-export async function deliver(out: ReadonlyArray<{ title: string; body: string }>, onlyAway = true): Promise<Delivery> {
+export async function deliver(out: ReadonlyArray<{ title: string; body: string; path?: string }>, onlyAway = true): Promise<Delivery> {
   if (!out.length) return "none";
   if (onlyAway && (await appFocused())) return "focused";
   if (!(await permitted())) return "denied";
-  for (const n of out) sendNotification({ title: n.title, body: n.body });
+  // the agent's folder rides along: a click on the toast brings the app forward and opens that agent (main.rs `on_action`)
+  for (const n of out) sendNotification({ title: n.title, body: n.body, ...(n.path ? { extra: { path: n.path } } : {}) });
   return "sent";
 }
 
@@ -82,7 +83,7 @@ export function useOsNotify(main: boolean) {
 
     const flush = async () => {
       timer = undefined;
-      const out = coalesce(live(pending, snapOf(srcOf(useStore.getState()), held), useSettings.getState().osNotify));
+      const out = toasts(live(pending, snapOf(srcOf(useStore.getState()), held), useSettings.getState().osNotify));
       pending = [];
       await deliver(out);
     };

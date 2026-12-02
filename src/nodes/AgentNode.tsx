@@ -1,10 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Columns2, Copy, DocIcon, Ellipsis, ExternalLink, GitBranch, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Moon, Plus, Settings2, Check, Slash, Square, SquareTerminal, Trash2, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Columns2, Copy, CornerDownRight, DocIcon, Ellipsis, ExternalLink, GitBranch, GitMerge, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Moon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, Trash2, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
-import { copyText, openInSplit, openInWindow, turnOffAgent } from "../agentActions";
+import { copyText, openInSplit, openInWindow, requestMerge, turnOffAgent } from "../agentActions";
 import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
 import { gate } from "../canvasGate";
@@ -18,8 +18,10 @@ import { ipc, type DocFile } from "../ipc";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
 import { XTerm } from "./XTerm";
+import { fileB64, IMAGE_EXT } from "./termKeys";
+import { atEdge, loadDraft, promptHistory, recall, rememberSent, saveDraft, sentOf } from "./composerHistory";
 import { AttachAgent } from "./AttachAgent";
-import { AgentLogo, agentDef, agentLabel, permissionOf, SUGGEST_NAMES } from "../agents";
+import { AgentLogo, agentDef, agentLabel, INFO_NAMES, permissionOf } from "../agents";
 import { ask } from "../ui/Confirm";
 import { useDiscard } from "../discard";
 import { ApprovalCards } from "./ApprovalCards";
@@ -29,7 +31,7 @@ import { PrChip } from "./PrCard";
 import { matchCommands, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
-import type { AgentEventPayload, AgentView, Picked, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
+import type { AgentEventPayload, AgentView, Picked, QueuedPrompt, QueuePayload, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
 import { emptyChat, hasDrawn, isDrawn, lastText, loadChat, reduceChat, type ChatItem, type ChatState } from "../chatFold";
 
 const LOD_ZOOM = 0.6;
@@ -414,6 +416,8 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
       ...(wt.status !== "TERMINATED" ? [{ label: "슬립", icon: <Moon size={14} />, onSelect: () => void turnOffAgent(wt) }] : []),
       { label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => openInSplit(wt) },
       { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => openInWindow(wt) },
+      { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(wt.path) },
+      ...(!wt.isMaestro ? [{ label: "병합·PR 요청", icon: <GitMerge size={14} />, onSelect: () => void requestMerge(wt) }] : []),
       { label: "브랜치 이름 복사", icon: <GitBranch size={14} />, onSelect: () => copyText(wt.branch) },
       { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(wt.path) },
       "sep",
@@ -478,9 +482,9 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
               {sw.acp ? (
                 // starts on the terminal when nothing runs; while the chat runtime holds the conversation (here or in
                 // another place showing the chat) a bar offers to take it over: never on mount
-                <XTerm root={wt.root} path={wt.path} start={() => sw.start("cli")} takeOver={() => toggle("cli")} />
+                <XTerm root={wt.root} path={wt.path} start={() => sw.start("cli")} takeOver={() => toggle("cli")} agent cwd={wt.path} />
               ) : (
-                <XTerm root={wt.root} path={wt.path} />
+                <XTerm root={wt.root} path={wt.path} agent cwd={wt.path} />
               )}
             </>
           ) : (
@@ -819,7 +823,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
         <Messages chat={chat} running={running} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
-        <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} />
+        <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
       </>
     );
   return (
@@ -898,8 +902,29 @@ const lastSaid = (items: readonly ChatItem[]) => {
 
 /** `last`: the key of the chat's last message, when it is among these (the latest turn, at rest). */
 const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; last?: string }) {
-  return <>{items.map((it) => (isDrawn(it) ? <Row key={it.key} it={it} last={it.key === last} /> : null))}</>;
+  return (
+    <>
+      {items.map((it) =>
+        isDrawn(it) ? <Row key={it.key} it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow key={it.key} it={it} /> : null,
+      )}
+    </>
+  );
 });
+
+/** The agent's thinking, folded to one muted line (as Orca's reasoning row); open, its text. */
+function ThinkingRow({ it }: { it: Extract<ChatItem, { kind: "thinking" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="thinking-row">
+      <div className="thinking-head muted small" onClick={() => setOpen(!open)}>
+        <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
+        {it.live ? "생각 중" : "생각"}
+        {!open && <span className="ellipsis">{it.text.trim().split("\n")[0]}</span>}
+      </div>
+      {open && <RichText text={it.text} className="msg-text thinking-text" />}
+    </div>
+  );
+}
 
 /** "오후 3:04" for today, "11월 17일 오후 3:04" for another day. */
 const saidAt = (at: number) => {
@@ -1036,13 +1061,73 @@ function TuiWaitBand({ path, onOpenCli }: { path: string; onOpenCli?: () => void
 const BOOK = "런북";
 
 /** acp: the chat runtime runs the conversation (no `!` shell lines; unsupported `/` commands say "터미널에서") */
-function Composer({ root, path, running, acp = false, prefix }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string }) {
+/** The user's messages waiting for the turn to end (the chat runtime's own queue), kept in step with the backend. */
+function useQueued(path: string, acp: boolean): QueuedPrompt[] {
+  const [items, setItems] = useState<QueuedPrompt[]>([]);
+  useEffect(() => {
+    setItems([]);
+    if (!acp) return;
+    let gone = false;
+    ipc.queuedPrompts(path).then((q) => !gone && setItems(q)).catch(() => {});
+    const un = listen<QueuePayload>("agent://queue", (e) => samePath(e.payload.worktreePath, path) && setItems(e.payload.items));
+    return () => {
+      gone = true;
+      un.then((f) => f());
+    };
+  }, [path, acp]);
+  return items;
+}
+
+/**
+ * Cards above the composer, one per waiting message (as Orca's queue): its text, then 끼워 넣기 (into the running turn
+ * now), 수정 (back into the box) and 삭제.
+ */
+function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt[]; onEdit: (q: QueuedPrompt) => void }) {
+  const setError = useStore((s) => s.setError);
+  if (!items.length) return null;
+  const take = (n: number) => ipc.unqueuePrompt(path, n).catch((e) => (setError(e), null));
+  return (
+    <div className="queue-cards nodrag">
+      {items.map((q) => (
+        <div key={q.n} className="queue-card">
+          <span className="queue-text" title={q.text}>{q.text}</span>
+          {!!q.files.length && <span className="muted small">+{q.files.length}</span>}
+          <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
+            <CornerDownRight size={14} />
+          </button>
+          <button className="icon" title="수정" aria-label="수정" onClick={() => void take(q.n).then((got) => got && onEdit(got))}>
+            <Pencil size={14} />
+          </button>
+          <button className="icon" title="삭제" aria-label="삭제" onClick={() => void take(q.n)}>
+            <X size={14} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Composer({ root, path, running, acp = false, prefix, chat }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState }) {
   // the terminal waits for an answer: anything sent would land in its question (the backend refuses it too); the
   // draft stays
   const tui = !!useTuiWait(path);
   // the new agent dialog's 할 일 starts the box (not sent: Enter sends it), focused; taken once it's in
   const [seed] = useState(() => useStore.getState().peekSeed(path));
-  const [text, setText] = useState(seed ?? "");
+  // what was left unsent here comes back (closing the tab or the app doesn't lose it)
+  const [text, setText] = useState(() => seed ?? loadDraft(path));
+  useEffect(() => saveDraft(path, text), [path, text]);
+  // ↑ / ↓ through what was sent (Claude Code's and Orca's prompt history): `at` the place in it, null the draft
+  const [at, setAt] = useState<number | null>(null);
+  const stash = useRef("");
+  const history = useMemo(() => (chat ? promptHistory([...chat.turns.flat(), ...chat.tail], sentOf(path)) : [...sentOf(path)]), [chat, path, at]);
+  const browse = (dir: -1 | 1) => {
+    const next = recall(history, at, dir);
+    if (next === at) return false;
+    if (at === null) stash.current = text;
+    setAt(next);
+    setText(next === null ? stash.current : history[next]);
+    return true;
+  };
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (seed === undefined) return;
@@ -1149,7 +1234,8 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
     }
   }, [running]);
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
-  const send = async (t = text) => {
+  const queued = useQueued(path, acp);
+  const send = async (t = text, steer = false) => {
     if (!t.trim() || tui || sending) return;
     if (modelCommand && t.trim() === "/model") return setText("/model "); // open the model list instead of the TUI picker
     setSending(true);
@@ -1158,9 +1244,11 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
       const plain = !/^[/!]/.test(t);
       const ahead = plain ? [book && bookLine(book), prefix].filter(Boolean).join("\n\n") : "";
       if (plain && book) gate.loosen(path, true);
-      await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files);
+      await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files, steer);
       useStore.getState().pinTab({ kind: "wt", path }); // worked in, so its tab stays (no longer a preview)
+      rememberSent(path, t);
       setText("");
+      setAt(null);
       setFiles([]);
     } catch (e) {
       setError(e);
@@ -1207,6 +1295,16 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
           ))}
         </div>
       )}
+      <QueueCards
+        path={path}
+        items={queued}
+        onEdit={(q) => {
+          setText((cur) => (cur.trim() ? `${cur}\n${q.text}` : q.text));
+          setFiles((cur) => [...cur, ...q.files.filter((f) => !cur.includes(f))]);
+          setAt(null);
+          box.current?.focus();
+        }}
+      />
       {bash && (
         <div className="bash-hint small">
           {acp ? "채팅에서는 셸 명령(!)을 쓸 수 없어요 · 터미널에서 실행" : "! Bash 모드 · 에이전트 터미널에서 이 명령을 바로 실행해요"}
@@ -1241,8 +1339,23 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
         placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : "메시지 입력 · /로 명령어"}
         onChange={(e) => {
           setText(e.target.value);
+          setAt(null); // an edited recalled prompt is the draft now
           setHi(0);
           setMenuClosed(false);
+        }}
+        // a pasted image (a screenshot: no text beside it) is saved and attached like a picked file, as Orca does
+        onPaste={(e) => {
+          const dt = e.clipboardData;
+          if (dt.getData("text/plain")) return;
+          const images = [...dt.files].filter((f) => IMAGE_EXT[f.type]);
+          if (!images.length) return;
+          e.preventDefault();
+          void (async () => {
+            for (const f of images) {
+              const p = (await ipc.savePasteImage(await fileB64(f), IMAGE_EXT[f.type])).replace(/\\/g, "/");
+              setFiles((cur) => (cur.includes(p) ? cur : [...cur, p]));
+            }
+          })().catch(setError);
         }}
         onKeyDown={(e) => {
           // don't act while a Korean syllable is still being composed (ime.ts). The Enter that comes right after the
@@ -1271,6 +1384,20 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
               return pick(cur);
             }
           }
+          if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            const dir = e.key === "ArrowUp" ? -1 : 1;
+            const el = e.currentTarget;
+            if (atEdge(el.value, el.selectionStart, el.selectionEnd, dir) && browse(dir)) e.preventDefault();
+            return;
+          }
+          // Ctrl+Enter: into the running turn (Orca's steer); Ctrl+Shift+Enter: the first waiting card goes in
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && running && acp) {
+            e.preventDefault();
+            if (e.shiftKey) {
+              if (queued[0]) ipc.steerPrompt(path, queued[0].n).catch(setError);
+            } else send(text, true);
+            return;
+          }
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
@@ -1297,17 +1424,17 @@ function Composer({ root, path, running, acp = false, prefix }: { root: string; 
               <ChevronDown size={12} />
             </button>
             {run.panel}
-            {/* 권한 / 추천: the agent's own permission mode and Maestro's 추천 수준, one panel of both (like the model's) */}
+            {/* 권한 / 정보량 / auto: the agent's own permission mode, then Maestro's 정보량 and auto, one panel (like the model's) */}
             <button
               className="composer-chip"
               data-kind="perm"
-              title="권한 · 캔버스 추천"
-              aria-label={`권한 · ${perm?.label ?? "알 수 없음"} · 캔버스 추천 · ${SUGGEST_NAMES[run.suggestNow].label}`}
+              title="권한 · 정보량 · auto"
+              aria-label={`권한 · ${perm?.label ?? "알 수 없음"} · 정보량 · ${INFO_NAMES[run.infoNow]}${run.autoNow ? " · auto" : ""}`}
               aria-haspopup="dialog"
               onClick={(e) => run.perm(e.currentTarget)}
             >
               {perm && <span className="composer-chip-label" data-warn={perm.warn || undefined}>{perm.short}</span>}
-              <span className="composer-chip-sub">{SUGGEST_NAMES[run.suggestNow].short}</span>
+              <span className="composer-chip-sub">{INFO_NAMES[run.infoNow]}{run.autoNow ? " · auto" : ""}</span>
               <ChevronDown size={12} />
             </button>
           </span>

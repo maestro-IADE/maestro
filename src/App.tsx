@@ -12,6 +12,8 @@ import { useShortcuts } from "./ui/useShortcuts";
 import { FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
 import { dragWindow, NavButtons, SettingsButton, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { AttentionButton } from "./nodes/Attention";
+import { useQuitAsk } from "./quitAsk";
+import { useSetupTabs } from "./setupTabs";
 
 // Per-viewer panel visibility; storage may be unavailable, so default to shown.
 function usePanelPref(key: string) {
@@ -94,6 +96,9 @@ export default function App() {
   useShortcuts();
   // 확인할 일 outside the window: "(N) " before the title, the taskbar flashing when something new waits
   useWindowAttention(true);
+  // closing while agents work asks first (the backend holds the close)
+  useQuitAsk();
+  useSetupTabs();
   // until the repo list is read, "add a repo" would be wrong
   const ready = useStore((s) => s.ready);
   // the backend starts agents no view asked for (delegations, resumes, quick prompts) on the app's 에이전트 보기:

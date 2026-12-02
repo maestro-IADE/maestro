@@ -5,16 +5,17 @@
 ## 브랜치
 
 - 워커는 자기 워크트리 브랜치에서만 커밋한다. 다른 브랜치로 체크아웃하거나 기준 브랜치에 직접 커밋하지 않는다
-- 합치기와 push, PR은 앱이 사용자 승인을 받아 한다(`maestro merge-request`). 에이전트는 직접 하지 않는다
+- 합치기는 보통 앱이 사용자 승인을 받아 한다(`maestro merge-request`). 기준 브랜치에 직접 합치는 건 사용자가 부탁할 때만 한다
+- push와 PR 만들기·병합은 사용자가 직접 부탁할 때만 한다. PR 모드 프로젝트는 merge-request로 요청하면 앱이 푸시하고 PR을 만든다
 - 기준 브랜치를 받아 올 때는 자기 워크트리에서 기준 브랜치를 merge한다(PR 모드가 아니면 rebase도 된다)
 
-## 하지 않는 것
+## 사용자가 부탁할 때만 하는 것
 
 - 강제 푸시. 푸시가 거절되면 멈추고 보고한다
 - 공유 작업 폴더(프로젝트 폴더)에서 `git stash`
 - 넓게 지우는 명령: `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .`, `git branch -D`
 - `--no-verify`로 훅 건너뛰기. 훅이 실패하면 원인을 고친다
-- 요청받지 않은 `git commit --amend`. 푸시된 커밋은 amend·rebase·reset으로 다시 쓰지 않는다
+- `git commit --amend`, 푸시된 커밋을 amend·rebase·reset으로 다시 쓰기
 - `git config` 바꾸기(사용자 이름, 메일, 서명, 훅 경로 포함)
 
 ## 커밋

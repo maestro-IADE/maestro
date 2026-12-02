@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ipc } from "./ipc";
 import { Spinner } from "./LogoMotion";
 import { useStore } from "./store";
+import { X } from "./icons";
 import type { PullRequest } from "./types";
 
 /**
@@ -42,7 +43,12 @@ export function PrLogDialog({ p, onClose }: { p: PullRequest; onClose: () => voi
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal pr-log" onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}>
-        <h3>CI 실패 로그 · PR #{p.number}</h3>
+        <h3 className="modal-title">
+          <span className="ellipsis">CI 실패 로그 · PR #{p.number}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" disabled={busy} onClick={onClose}>
+            <X size={14} />
+          </button>
+        </h3>
         {err ? (
           <div className="err small wrap">{err}</div>
         ) : text == null ? (
@@ -56,7 +62,6 @@ export function PrLogDialog({ p, onClose }: { p: PullRequest; onClose: () => voi
             <button data-on={to === "maestro" || undefined} disabled={!p.maestroPath} title={p.maestroPath ? undefined : "이 PR을 요청한 Lead가 없어요"} onClick={() => setTo("maestro")}>Lead</button>
           </span>
           <span className="spacer" />
-          <button disabled={busy} onClick={onClose}>취소</button>
           <button className="primary" disabled={busy || !text?.trim()} onClick={send}>{busy ? <Spinner /> : "보내기"}</button>
         </div>
       </div>

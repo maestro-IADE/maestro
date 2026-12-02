@@ -1,6 +1,9 @@
 //! Merge requests (D4): the conductor asks (`maestro merge-request`, control.rs), the user approves or rejects on a
-//! card, and the app merges (`worktree::merge_into_base`, `git merge --no-ff` in the project folder). Agents never
-//! merge or push themselves (guard.rs blocks it for Claude Code). Kept apart from tool approvals (approval.rs): a
+//! card, and the app merges (`worktree::merge_into_base`, `git merge --no-ff` in the project folder). Agents normally
+//! don't merge into the base branch themselves: their brief says merging goes through `maestro merge-request`, and
+//! merging directly only when the user asks (Maestro blocks no command in code, like Orca; the agent's own
+//! permission prompt is the gate). They may push and open PRs
+//! when the user asks, behind the normal approval card. Kept apart from tool approvals (approval.rs): a
 //! request isn't in the runtime stream and doesn't make its agent busy. Pending requests are kept on disk
 //! (`~/.maestro/merge-requests.json`), one per worker, so a restart doesn't lose a card.
 
@@ -76,12 +79,9 @@ struct Inner {
 
 pub struct Merges {
     inner: Mutex<Inner>,
-    /// what is busy right now: "root:<project folder>" while the app merges into it (one merge at a time, the guard's
-    /// `merging`), "pr:<worker>" while a PR action for that worker runs (one at a time per worker)
+    /// what is busy right now: "root:<project folder>" while the app merges into it (one merge at a time),
+    /// "pr:<worker>" while a PR action for that worker runs (one at a time per worker)
     busy: Mutex<HashSet<String>>,
-    /// worker folders the app is committing in (PR mode, the user ticked "커밋하고 진행"): the guard blocks git writes there
-    /// (worker folder, its project folder), both keys
-    committing: Mutex<HashSet<(String, String)>>,
     file: PathBuf,
 }
 
@@ -113,7 +113,7 @@ impl Merges {
         let list: Vec<MergeRequest> = crate::durable::read_or_default(&file, FILE_VERSION);
         let next_id = list.iter().map(|r| r.id).max().unwrap_or(0) + 1;
         let pending = list.into_iter().map(|r| (r.id, r)).collect();
-        Merges { inner: Mutex::new(Inner { next_id, pending }), busy: Mutex::default(), committing: Mutex::default(), file }
+        Merges { inner: Mutex::new(Inner { next_id, pending }), busy: Mutex::default(), file }
     }
 
     /// Written under the lock on every change; a failure is logged and shown once (callers that must not go on
@@ -272,11 +272,6 @@ impl Merges {
         self.lock_key(format!("pr:{}", key(worker_path))).ok_or_else(|| "이 워커의 PR 작업이 진행 중이에요".into())
     }
 
-    /// The app is merging into this project folder now (the guard blocks git writes there meanwhile).
-    pub fn merging(&self, root: &str) -> bool {
-        self.busy.lock().unwrap_or_else(|e| e.into_inner()).contains(&format!("root:{}", key(root)))
-    }
-
     /// A PR action for this worker runs now.
     pub fn pr_busy(&self, worker_path: &str) -> bool {
         self.busy.lock().unwrap_or_else(|e| e.into_inner()).contains(&format!("pr:{}", key(worker_path)))
@@ -292,32 +287,6 @@ impl Merges {
     /// The worker's request is unresolved, or a PR action runs for it: it can't be discarded now.
     pub fn pr_unresolved(&self, worker_path: &str) -> bool {
         self.pr_busy(worker_path) || self.of_worker(worker_path).is_some_and(|r| r.pr.as_ref().is_some_and(crate::pr::PrProgress::unresolved))
-    }
-
-    /// Marks a worker folder of project `root` as being committed in by the app until the guard is dropped.
-    pub fn commit_lock(&self, worker_path: &str, root: &str) -> CommitGuard<'_> {
-        let k = (key(worker_path), key(root));
-        self.committing.lock().unwrap_or_else(|e| e.into_inner()).insert(k.clone());
-        CommitGuard { merges: self, key: k }
-    }
-
-    /// The worker folders the app commits in right now (for the guard): those of project `root`, or of every
-    /// project when the agent's project is unknown.
-    pub fn committing(&self, root: Option<&str>) -> Vec<String> {
-        let root = root.map(key);
-        self.committing.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, r)| root.as_ref().is_none_or(|k| k == r)).map(|(w, _)| w.clone()).collect()
-    }
-}
-
-/// Held while the app commits in a worker folder; dropping it frees the folder.
-pub struct CommitGuard<'a> {
-    merges: &'a Merges,
-    key: (String, String),
-}
-
-impl Drop for CommitGuard<'_> {
-    fn drop(&mut self) {
-        self.merges.committing.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.key);
     }
 }
 
@@ -351,6 +320,11 @@ pub fn verified(text: &str) -> Option<String> {
 }
 
 /// The `[maestro] 병합 …` note for the conductor. `outcome` None: the user rejected (with `reason`, if given).
+/// The user asked from the worker's own menu or 변경 panel (no Lead): the card and the note are the worker's own.
+pub fn by_user(req: &MergeRequest) -> bool {
+    key(&req.maestro_path) == key(&req.worker_path)
+}
+
 pub fn merge_note(req: &MergeRequest, outcome: Option<&Outcome>, reason: Option<&str>) -> String {
     let (name, p) = (&req.worker_name, &req.plan);
     match outcome {
@@ -363,10 +337,11 @@ pub fn merge_note(req: &MergeRequest, outcome: Option<&Outcome>, reason: Option<
             s
         }
         Some(Outcome::Stale { now }) => format!(
-            "[maestro] 병합하지 않음: 요청 뒤 기준 브랜치({base})가 바뀌었어요 ({} → {}). 워커가 자기 워크트리에서 최신 기준 브랜치({base})를 합치거나 rebase하고 다시 확인한 뒤 maestro merge-request로 다시 요청하세요.",
+            "[maestro] 병합하지 않음: 요청 뒤 기준 브랜치({base})가 바뀌었어요 ({} → {}). 워커가 자기 워크트리에서 최신 기준 브랜치({base})를 합치거나 rebase하고 다시 확인한 뒤 {again}.",
             sha7(&p.base_sha),
             sha7(now),
-            base = p.base
+            base = p.base,
+            again = if by_user(req) { "사용자에게 다시 병합을 부탁하세요" } else { "maestro merge-request로 다시 요청하세요" }
         ),
         Some(Outcome::Conflict { files }) => format!(
             "[maestro] 병합 충돌로 취소: 워커 '{name}' → {base}. 충돌 파일: {}. 프로젝트 폴더는 원래 상태로 돌렸어요. 워커 워크트리에서 기준 브랜치({base})를 합쳐 충돌을 푼 뒤 다시 요청하세요.",
@@ -541,16 +516,9 @@ mod tests {
         assert!(last.list().is_empty());
         // one merge per project folder at a time
         let g = m.lock_root("C:/p/repo").unwrap();
-        assert!(m.merging("c:\\P\\repo\\") && m.lock_root("C:/p/repo").is_err());
+        assert!(m.lock_root("c:\\P\\repo\\").is_err());
         drop(g);
-        assert!(!m.merging("C:/p/repo"));
-        // the app's commit locks a worker folder for its own project's agents (all, when the project is unknown)
-        let c = m.commit_lock("C:/w/api", "C:/p/repo");
-        assert_eq!(m.committing(Some("c:\\P\\repo\\")), vec![key("C:/w/api")]);
-        assert!(m.committing(Some("C:/p/other")).is_empty());
-        assert_eq!(m.committing(None).len(), 1);
-        drop(c);
-        assert!(m.committing(None).is_empty());
+        assert!(m.lock_root("C:/p/repo").is_ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 

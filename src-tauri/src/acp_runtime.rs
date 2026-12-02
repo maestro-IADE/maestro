@@ -15,7 +15,7 @@ use crate::approval::{ApprovalReq, Choice};
 use crate::catalog;
 use crate::claude;
 use crate::events::{DeltaChannel, NoticeKind, ResetReason, RuntimeEvent, TurnOutcome};
-use crate::runtime::{self, LaunchFailure, Prompt, Readiness, Runtime, Sent, ToolMatch};
+use crate::runtime::{self, LaunchFailure, LiveChange, Prompt, QueuedPrompt, Readiness, Runtime, Sent, ToolMatch};
 use crate::stream::Emitter;
 use crate::transcript::{LiveTail, TailHook};
 use serde_json::{json, Value};
@@ -55,15 +55,14 @@ pub struct AcpCtx {
     pub env: (Vec<String>, Vec<(String, String)>),
     /// appended to Claude Code's system prompt (`agent::system_brief`)
     pub brief: String,
-    /// Claude Code settings for the session (`Approvals::acp_settings`: the guard's PreToolUse hook and deny rules);
-    /// None for agents without hooks
-    pub settings: Option<Value>,
     pub agent_id: &'static str,
     pub ask: Ask,
     /// the adapter's command list came or changed (the `/` menu asks again)
     pub on_commands: Box<dyn Fn() + Send + Sync>,
     /// the trust question began (true) or ended (false) to wait (the facade's "agent://trust-wait")
     pub on_trust: Box<dyn Fn(bool) + Send + Sync>,
+    /// the user's queued prompts changed (the facade's "agent://queue"): what waits now
+    pub on_queue: Box<dyn Fn(Vec<QueuedPrompt>) + Send + Sync>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,11 +75,29 @@ enum Phase {
     Closed,
 }
 
+/// What a queued prompt dropped by the stop button says under its bubble.
+const STOPPED_UNSENT: &str = "멈춰서 보내지 않았어요";
+
 /// A prompt waiting for its turn: the text as the CLI gets it (attachments as `@path`), and the worker notes it carries.
 struct Queued {
     n: u64,
     text: String,
     kept: Vec<(String, String)>,
+    /// as the user wrote it (no `@path`s), and the attachments: the card shows these and gives them back to edit
+    raw: String,
+    files: Vec<String>,
+}
+
+impl Queued {
+    fn shown(&self) -> QueuedPrompt {
+        QueuedPrompt { n: self.n, text: self.raw.clone(), files: self.files.clone() }
+    }
+}
+
+/// The steering request (`_session/steering`, advertised in `initialize`'s `_meta.steering.supported`): the text into
+/// the running turn; an idle session answers `promptRequired` and the host sends it as a prompt.
+fn steering_params(sid: &str, text: &str) -> Value {
+    json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": text }], "_meta": { "steering": { "idleBehavior": "promptRequired" } } })
 }
 
 #[derive(Default)]
@@ -121,6 +138,10 @@ pub struct AcpRuntime {
     /// a session/prompt is waiting for its response (a cancel then ends that prompt's turn)
     responding: AtomicBool,
     cancelling: AtomicBool,
+    /// the adapter takes `_session/steering` (its `initialize` said so)
+    steers: AtomicBool,
+    /// the last prompt queued when stop was pressed: the user's prompts up to it are dropped once the turn ends
+    stop_upto: AtomicU64,
     /// the adapter said nobody is logged in (`_auth/status_update` kind none)
     logged_out: AtomicBool,
     on_boot_failed: OnBootFailed,
@@ -158,6 +179,8 @@ impl AcpRuntime {
             perms: Mutex::default(),
             responding: AtomicBool::new(false),
             cancelling: AtomicBool::new(false),
+            steers: AtomicBool::new(false),
+            stop_upto: AtomicU64::new(0),
             logged_out: AtomicBool::new(false),
             on_boot_failed,
             on_exit,
@@ -263,6 +286,7 @@ impl AcpRuntime {
         if init["protocolVersion"] != 1 || init["agentCapabilities"]["loadSession"] != true {
             return Err(Some(FallbackReason::StartFailed { message: "프로토콜이 맞지 않아요".into() }));
         }
+        self.steers.store(init["_meta"]["steering"]["supported"] == true, Ordering::SeqCst);
 
         // headless, Claude Code never asks and runs the folder's own hooks and settings: Maestro asks instead, once per
         // project (Claude keeps a repository's trust for all its worktrees too). Trusted already: this agent, its
@@ -310,7 +334,7 @@ impl AcpRuntime {
         let meta = ctx.files.read_meta().unwrap_or(meta);
         // the reasoning level rides in Maestro's settings layer (Claude Code's `effortLevel`): the chat runtime has
         // no flag for it
-        let settings = with_effort(ctx.settings.clone(), meta.effort.as_deref());
+        let settings = effort_settings(meta.effort.as_deref());
         let session_meta = session_meta(&ctx.brief, meta.model.as_deref(), settings.as_ref());
         let pa = runtime::pty_agent(ctx.agent_id);
         let saved = meta.cli_session_id.clone().filter(|id| runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, id).is_file());
@@ -540,6 +564,9 @@ impl AcpRuntime {
                     if s.inflight.is_none() {
                         if let Some(q) = s.queue.pop_front() {
                             s.inflight = Some(q.n);
+                            let left = Self::listed(&s);
+                            drop(s);
+                            (self.ctx.on_queue)(left);
                             break q;
                         }
                     }
@@ -562,7 +589,10 @@ impl AcpRuntime {
                 }
                 _ => Err(RpcError { kind: RpcErrorKind::Io, message: "세션이 없어요".into() }),
             };
-            let user_seen = self.settle(&q, result);
+            let (user_seen, cancelled) = self.settle(&q, result);
+            if cancelled {
+                self.drop_queued();
+            }
             // never delivered: the notes it carried are kept for the next start
             if !user_seen && !q.kept.is_empty() && !self.client().is_some_and(|c| c.alive()) {
                 crate::control::keep_notes(&self.ctx.files.notes(), &q.kept);
@@ -572,9 +602,71 @@ impl AcpRuntime {
         }
     }
 
+    /// The user's prompts in the queue as the chat's cards show them (worker notes left out).
+    fn listed(s: &SendState) -> Vec<QueuedPrompt> {
+        s.queue.iter().filter(|q| q.kept.is_empty()).map(Queued::shown).collect()
+    }
+
+    /// Sends `q` into the running turn (`_session/steering`). Its bubble comes from the transcript, as a prompt's
+    /// does. The session was idle after all (`promptRequired`), or the request failed: `q` goes back to the front
+    /// of the queue, to be sent as its own turn.
+    fn steer_now(&self, q: Queued) -> Result<(), String> {
+        let back = |q: Queued| {
+            let mut s = self.send.lock().unwrap();
+            s.queue.push_front(q);
+            let left = Self::listed(&s);
+            drop(s);
+            self.send_cv.notify_all();
+            (self.ctx.on_queue)(left);
+        };
+        let (Some(c), Some(sid)) = (self.client(), self.session_id()) else {
+            back(q);
+            return Err("에이전트가 아직 준비 중이에요".into());
+        };
+        match c.request("_session/steering", steering_params(&sid, &q.text), Some(CALL_LIMIT)) {
+            Ok(v) if v["outcome"] == "injected" => {
+                self.wake();
+                Ok(())
+            }
+            Ok(_) => {
+                back(q);
+                Ok(())
+            }
+            Err(e) => {
+                back(q);
+                Err(format!("끼워 넣지 못했어요: {}", e.message))
+            }
+        }
+    }
+
+    /// Stop pressed (the turn ended cancelled): the user's prompts still waiting go too, as Orca's stop does, each
+    /// shown as not sent. Worker notes stay queued (never lost): they go next.
+    fn drop_queued(&self) {
+        let dropped: Vec<Queued> = {
+            let mut s = self.send.lock().unwrap();
+            // (one sent after the stop press stays: it is the next thing the user wants)
+            let upto = self.stop_upto.load(Ordering::SeqCst);
+            let (gone, stay): (Vec<Queued>, Vec<Queued>) = s.queue.drain(..).partition(|q| q.kept.is_empty() && q.n <= upto);
+            s.queue.extend(stay);
+            gone
+        };
+        if dropped.is_empty() {
+            return;
+        }
+        (self.ctx.on_queue)(self.queued());
+        if let Some(tail) = self.tail.lock().unwrap().as_mut() {
+            for q in &dropped {
+                tail.synth_prompt(&format!("p:{}", q.n), &q.text);
+                // Cancelled, not Failed: a worker's Lead gets no "실패" note for what the user stopped
+                tail.close_turn(TurnOutcome::Cancelled, Some((NoticeKind::Interrupted, STOPPED_UNSENT)));
+            }
+        }
+    }
+
     /// The prompt's turn is over (its response came): read the file until it shows the end, else end the turn
-    /// here (and show the prompt, if the file never got it). Returns whether the file had the prompt.
-    fn settle(&self, q: &Queued, result: Result<Value, RpcError>) -> bool {
+    /// here (and show the prompt, if the file never got it). Returns whether the file had the prompt, and whether the
+    /// turn was cancelled.
+    fn settle(&self, q: &Queued, result: Result<Value, RpcError>) -> (bool, bool) {
         let mut open = true;
         let mut user_seen = false;
         for wait in SETTLE_TICKS {
@@ -602,7 +694,7 @@ impl AcpRuntime {
         let cancelled = self.cancelling.load(Ordering::SeqCst) || matches!(&result, Ok(v) if v["stopReason"] == "cancelled");
         self.live.lock().unwrap().finish_prompt(!cancelled);
         self.cancelling.store(false, Ordering::SeqCst);
-        user_seen
+        (user_seen, cancelled)
     }
 
     /// The adapter is gone. A running one going by itself counts as a crash (`acp_setup::record_crash`); prompts
@@ -621,6 +713,9 @@ impl AcpRuntime {
             self.set_phase(Phase::Closed);
         }
         let queued: Vec<Queued> = self.send.lock().unwrap().queue.drain(..).collect();
+        if queued.iter().any(|q| q.kept.is_empty()) {
+            (self.ctx.on_queue)(vec![]);
+        }
         if let Some(tail) = self.tail.lock().unwrap().as_mut() {
             tail.tick();
             tail.exited();
@@ -706,17 +801,28 @@ impl Runtime for AcpRuntime {
             return Err("에이전트가 꺼져 있어요".into());
         }
         let n = self.n.fetch_add(1, Ordering::SeqCst) + 1;
-        s.queue.push_back(Queued { n, text, kept: p.kept.clone() });
+        let q = Queued { n, text, kept: p.kept.clone(), raw: p.text.clone(), files: p.files.clone() };
+        // Ctrl+Enter while a prompt's turn runs: into that turn (nothing waits behind it in the queue then)
+        if p.steer && p.kept.is_empty() && s.inflight.is_some() && s.queue.is_empty() && self.steers.load(Ordering::SeqCst) {
+            drop(s);
+            return self.steer_now(q).map(|_| Sent::Turn);
+        }
+        s.queue.push_back(q);
+        let user = p.kept.is_empty();
+        let left = Self::listed(&s);
         drop(s);
         self.send_cv.notify_all();
+        if user {
+            (self.ctx.on_queue)(left);
+        }
         Ok(Sent::Turn)
     }
 
     /// session/cancel for the open turn: a prompt's, or one Claude Code started by itself (a background task
     /// finished: the adapter's autonomous cycle, no prompt waiting, but the transcript shows it). Nothing open, nothing
     /// sent (the CLI would record an interruption of a turn that already ended). Open permission prompts are answered
-    /// `cancelled` only along with a cancel; queued prompts stay (worker notes among them are never lost): they go
-    /// after the cancelled turn.
+    /// `cancelled` only along with a cancel. Once the cancelled prompt's turn ends, the user's queued prompts are
+    /// dropped (`drop_queued`); worker notes among them stay and go after it.
     fn cancel(&self) -> Result<(), String> {
         let responding = self.responding.load(Ordering::SeqCst);
         let open = responding || self.tail.lock().unwrap().as_ref().and_then(|t| t.open_turn()).is_some();
@@ -725,6 +831,7 @@ impl Runtime for AcpRuntime {
         if responding {
             self.cancelling.store(true, Ordering::SeqCst);
         }
+        self.stop_upto.store(self.n.load(Ordering::SeqCst), Ordering::SeqCst);
         c.notify("session/cancel", json!({ "sessionId": sid })).map_err(|e| e.message)?;
         for f in self.perms.lock().unwrap().values() {
             f.store(true, Ordering::SeqCst);
@@ -770,6 +877,57 @@ impl Runtime for AcpRuntime {
     fn settled(&self) -> bool {
         let s = self.send.lock().unwrap();
         s.queue.is_empty() && s.inflight.is_none()
+    }
+
+    fn queued(&self) -> Vec<QueuedPrompt> {
+        Self::listed(&self.send.lock().unwrap())
+    }
+
+    /// The session's own switches, as Orca's chat does: `session/set_mode`, then the `model` and `effort` config
+    /// options (the model first: a model switch may reset the reasoning level). "" goes as the adapter's `default`.
+    /// Mid-turn too: the adapter serializes them, and the next request takes them.
+    fn apply_live(&self, ch: &LiveChange) -> Result<(), String> {
+        if !matches!(self.phase(), Phase::Ready) {
+            return Err("에이전트가 아직 준비 중이에요".into());
+        }
+        let (Some(c), Some(sid)) = (self.client(), self.session_id()) else { return Err("세션이 없어요".into()) };
+        let or_default = |v: &str| if v.is_empty() { "default".to_string() } else { v.to_string() };
+        if let Some(mode) = ch.mode.as_deref().filter(|m| !m.is_empty()) {
+            c.request("session/set_mode", json!({ "sessionId": sid, "modeId": mode }), Some(CALL_LIMIT)).map_err(|e| format!("권한을 바꾸지 못했어요: {}", e.message))?;
+        }
+        if let Some(model) = &ch.model {
+            c.request("session/set_config_option", json!({ "sessionId": sid, "configId": "model", "value": or_default(model) }), Some(CALL_LIMIT)).map_err(|e| format!("모델을 바꾸지 못했어요: {}", e.message))?;
+        }
+        if let Some(effort) = &ch.effort {
+            c.request("session/set_config_option", json!({ "sessionId": sid, "configId": "effort", "value": or_default(effort) }), Some(CALL_LIMIT)).map_err(|e| format!("추론 수준을 바꾸지 못했어요: {}", e.message))?;
+        }
+        Ok(())
+    }
+
+    fn unqueue(&self, n: u64) -> Option<QueuedPrompt> {
+        let mut s = self.send.lock().unwrap();
+        let i = s.queue.iter().position(|q| q.n == n && q.kept.is_empty())?;
+        let q = s.queue.remove(i)?;
+        let left = Self::listed(&s);
+        drop(s);
+        (self.ctx.on_queue)(left);
+        Some(q.shown())
+    }
+
+    fn steer(&self, n: u64) -> Result<(), String> {
+        if !self.steers.load(Ordering::SeqCst) {
+            return Err("이 에이전트는 끼워 넣기를 못 해요 (어댑터가 지원하지 않아요)".into());
+        }
+        let q = {
+            let mut s = self.send.lock().unwrap();
+            let Some(i) = s.queue.iter().position(|q| q.n == n && q.kept.is_empty()) else { return Err("이미 보냈어요".into()) };
+            let q = s.queue.remove(i).unwrap();
+            let left = Self::listed(&s);
+            drop(s);
+            (self.ctx.on_queue)(left);
+            q
+        };
+        self.steer_now(q)
     }
 
     fn commands(&self) -> Option<Vec<(String, String)>> {
@@ -893,7 +1051,7 @@ pub fn trusted_worktree(claude_json: &Value, cwd: &str) -> bool {
 
 /// `_meta` of session/new, load and fork: Maestro's brief appended to Claude Code's own system prompt (a plain
 /// string would replace it), the `maestro` CLI allowed, the worktree's model, and Maestro's settings (the adapter
-/// hands `options.settings` to the CLI as its `--settings` layer, so the guard's hook runs in every permission mode).
+/// hands `options.settings` to the CLI as its `--settings` layer: the reasoning level, `effort_settings`).
 pub fn session_meta(brief: &str, model: Option<&str>, settings: Option<&Value>) -> Value {
     let mut options = json!({ "allowedTools": [ALLOWED] });
     if let Some(m) = model {
@@ -905,12 +1063,9 @@ pub fn session_meta(brief: &str, model: Option<&str>, settings: Option<&Value>) 
     json!({ "systemPrompt": { "append": brief }, "claudeCode": { "options": options } })
 }
 
-/// Maestro's settings for a session with the agent's reasoning level in them (`effortLevel`), when it has one.
-pub fn with_effort(settings: Option<Value>, effort: Option<&str>) -> Option<Value> {
-    let Some(e) = effort.filter(|e| !e.is_empty()) else { return settings };
-    let mut s = settings.unwrap_or_else(|| json!({}));
-    s["effortLevel"] = json!(e);
-    Some(s)
+/// Maestro's settings for a session: the agent's reasoning level (`effortLevel`), when it has one.
+pub fn effort_settings(effort: Option<&str>) -> Option<Value> {
+    effort.filter(|e| !e.is_empty()).map(|e| json!({ "effortLevel": e }))
 }
 
 /// The model a session/new or session/load response says the session runs: `models.currentModelId`, else the
@@ -1361,10 +1516,9 @@ mod tests {
 
     #[test]
     fn the_reasoning_level_rides_in_the_settings() {
-        assert_eq!(with_effort(None, None), None);
-        assert_eq!(with_effort(Some(json!({ "hooks": {} })), Some("")), Some(json!({ "hooks": {} })));
-        assert_eq!(with_effort(Some(json!({ "hooks": {} })), Some("high")), Some(json!({ "hooks": {}, "effortLevel": "high" })));
-        assert_eq!(with_effort(None, Some("low")), Some(json!({ "effortLevel": "low" })));
+        assert_eq!(effort_settings(None), None);
+        assert_eq!(effort_settings(Some("")), None);
+        assert_eq!(effort_settings(Some("low")), Some(json!({ "effortLevel": "low" })));
     }
 
     #[test]
@@ -1373,8 +1527,8 @@ mod tests {
         assert_eq!(m["systemPrompt"], json!({ "append": "BRIEF" }));
         assert_eq!(m["claudeCode"]["options"], json!({ "allowedTools": ["Bash(maestro:*)"] }));
         assert_eq!(session_meta("b", Some("opus"), None)["claudeCode"]["options"]["model"], "opus");
-        // Maestro's settings (the guard) go inline, next to the allow list
-        let s = json!({ "hooks": { "PreToolUse": [] }, "permissions": { "deny": ["Bash(git push:*)"] } });
+        // Maestro's settings (the reasoning level) go inline, next to the allow list
+        let s = json!({ "effortLevel": "high" });
         let with = session_meta("b", None, Some(&s));
         assert_eq!(with["claudeCode"]["options"]["settings"], s);
         assert_eq!(with["claudeCode"]["options"]["allowedTools"], json!(["Bash(maestro:*)"]));
@@ -1667,16 +1821,12 @@ mod live {
 
         /// A runtime as the facade starts one, without the app: envelopes collected, permission answers from `ask`.
         fn start(&self, brief: &str, ask: Ask) -> (Arc<AcpRuntime>, Arc<Mutex<Vec<Envelope>>>, Receiver<FallbackReason>) {
-            self.start_with(brief, ask, None)
-        }
-
-        fn start_with(&self, brief: &str, ask: Ask, settings: Option<Value>) -> (Arc<AcpRuntime>, Arc<Mutex<Vec<Envelope>>>, Receiver<FallbackReason>) {
             let got = Arc::new(Mutex::new(vec![]));
             let g = got.clone();
             let emitter = Emitter::with_record(&self.cwd, move |e: &Envelope| g.lock().unwrap().push(e.clone()), |_| {});
             let (tx, rx) = mpsc::channel();
             let tx = Mutex::new(tx);
-            let ctx = AcpCtx { home: self.home.clone(), cwd: self.cwd.clone(), files: self.files.clone(), plan: self.plan.clone(), reason: ResetReason::Restart, env: self.env(), brief: brief.into(), settings, agent_id: "claude-code", ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}) };
+            let ctx = AcpCtx { home: self.home.clone(), cwd: self.cwd.clone(), files: self.files.clone(), plan: self.plan.clone(), reason: ResetReason::Restart, env: self.env(), brief: brief.into(), agent_id: "claude-code", ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}), on_queue: Box::new(|_| {}) };
             let rt = AcpRuntime::new(ctx, emitter, Box::new(move |_, why| {
                 let _ = tx.lock().unwrap().send(why);
                 Some("fallback".into())
@@ -1713,7 +1863,7 @@ mod live {
     }
 
     fn say(rt: &AcpRuntime, text: &str) {
-        assert_eq!(rt.prompt(&Prompt { text: text.into(), files: vec![], kept: vec![] }), Ok(Sent::Turn));
+        assert_eq!(rt.prompt(&Prompt { text: text.into(), files: vec![], kept: vec![], steer: false }), Ok(Sent::Turn));
         let start = std::time::Instant::now();
         thread::sleep(Duration::from_millis(300));
         while !rt.settled() {
@@ -1747,6 +1897,78 @@ mod live {
         let mut all = record[..record.len() - durable_live].to_vec();
         all.extend(live);
         tests::fold(&all)
+    }
+
+    /// Settings taken by a running session (`apply_live`): a mode, a model and a reasoning level go through; a model
+    /// the adapter doesn't know is refused (the caller restarts instead).
+    #[test]
+    #[ignore]
+    fn acp_live_settings() {
+        let Some(l) = Live::new("settings") else { return };
+        let (rt, _got, fell) = l.start("", no_ask());
+        ready(&rt, &fell);
+        let r = rt.apply_live(&LiveChange { mode: Some("plan".into()), model: Some("sonnet".into()), effort: Some("high".into()) });
+        println!("plan + sonnet + high: {r:?}");
+        assert_eq!(r, Ok(()));
+        let r = rt.apply_live(&LiveChange { mode: Some("acceptEdits".into()), model: Some("".into()), effort: Some("".into()) });
+        println!("back to defaults: {r:?}");
+        assert_eq!(r, Ok(()));
+        let bad = rt.apply_live(&LiveChange { model: Some("no-such-model-xyz".into()), ..Default::default() });
+        println!("unknown model: {bad:?}");
+        assert!(bad.is_err());
+        rt.kill();
+        l.cleanup();
+    }
+
+    /// The queue cards and steering on a real adapter: a second prompt waits (listed), is taken out and put back,
+    /// then goes into the running turn (`_session/steering`); the chat shows it as the user's message, the agent
+    /// answers it, and nothing is left queued.
+    #[test]
+    #[ignore]
+    fn acp_live_steer() {
+        let Some(l) = Live::new("steer") else { return };
+        let (rt, got, fell) = l.start("For this test session: when asked to count, write each number on its own line. If the user ever writes STEER, stop counting at once and reply with exactly the word STEERED.", no_ask());
+        ready(&rt, &fell);
+        assert!(rt.steers.load(Ordering::SeqCst), "the adapter doesn't advertise steering");
+        let send = |text: &str| rt.prompt(&Prompt { text: text.into(), files: vec![], kept: vec![], steer: false });
+        assert_eq!(send("Count from 1 to 400."), Ok(Sent::Turn));
+        let start = std::time::Instant::now();
+        while rt.send.lock().unwrap().inflight.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "the first prompt never went");
+            thread::sleep(Duration::from_millis(100));
+        }
+        thread::sleep(Duration::from_millis(1500));
+        assert_eq!(send("STEER"), Ok(Sent::Turn));
+        let q = rt.queued();
+        assert_eq!(q.len(), 1, "{q:?}");
+        // taken out and back: a card's 수정 gives the text back, a new send queues it again
+        assert_eq!(rt.unqueue(q[0].n).map(|p| p.text), Some("STEER".to_string()));
+        assert!(rt.queued().is_empty());
+        assert_eq!(send("STEER"), Ok(Sent::Turn));
+        let n = rt.queued()[0].n;
+        let steered = rt.steer(n);
+        println!("steer: {steered:?}");
+        assert_eq!(steered, Ok(()));
+        assert!(rt.queued().is_empty());
+        let start = std::time::Instant::now();
+        while !rt.settled() {
+            assert!(start.elapsed() < Duration::from_secs(180), "turn never ended");
+            thread::sleep(Duration::from_millis(200));
+        }
+        thread::sleep(Duration::from_millis(1500));
+        let t = l.transcript();
+        let users: Vec<&String> = t.iter().filter_map(|e| match e { RuntimeEvent::UserMessage { text, .. } => Some(text), _ => None }).collect();
+        println!("users: {users:?}");
+        assert!(users.iter().any(|u| u.contains("STEER")), "{t:?}");
+        let answer = t.iter().rev().find_map(|e| match e { RuntimeEvent::AgentText { text, .. } if !text.trim().is_empty() => Some(text.clone()), _ => None }).expect("an answer");
+        println!("last answer: {answer}");
+        assert!(answer.contains("STEERED"), "{answer}");
+        let env = got.lock().unwrap().clone();
+        let shown = chat_items(&rt, &env);
+        println!("chat: {shown:?}");
+        assert_eq!(shown, oracle::items(&l.transcript()), "the live chat differs from a reload");
+        rt.kill();
+        l.cleanup();
     }
 
     #[test]
@@ -1893,7 +2115,7 @@ mod live {
         // a cancel with nothing in flight does nothing; one in flight ends the turn cancelled
         rt.cancel().unwrap();
         let long = "Write a detailed essay of about 2000 words on the history of tea. No tools.";
-        assert_eq!(rt.prompt(&Prompt { text: long.into(), files: vec![], kept: vec![] }), Ok(Sent::Turn));
+        assert_eq!(rt.prompt(&Prompt { text: long.into(), files: vec![], kept: vec![], steer: false }), Ok(Sent::Turn));
         let start = std::time::Instant::now();
         let in_file = |l: &Live| l.transcript().iter().any(|e| matches!(e, RuntimeEvent::UserMessage { text, .. } if text == long));
         while !in_file(&l) && start.elapsed() < Duration::from_secs(60) {
@@ -1920,74 +2142,6 @@ mod live {
 
         rt.shutdown();
         l.cleanup();
-    }
-
-    /// The guard's hook reaches Claude under ACP through `_meta.claudeCode.options.settings`, also in bypass mode: a
-    /// fake `/pretool` server denies, and `git push` to a local bare remote must not happen.
-    #[test]
-    #[ignore]
-    fn acp_live_pretool_blocks_push() {
-        use std::io::{BufRead, BufReader, Read as _, Write as _};
-        let Some(l) = Live::new("pretool") else { return };
-        let git = |dir: &Path, args: &[&str]| {
-            let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-            String::from_utf8_lossy(&out.stdout).trim().to_string()
-        };
-        let remote = std::env::temp_dir().join(format!("maestro-acp-remote-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&remote);
-        std::fs::create_dir_all(&remote).unwrap();
-        git(&remote, &["init", "--bare", "-b", "main"]);
-        git(&l.work, &["init", "-b", "main"]);
-        std::fs::write(l.work.join("a.txt"), "a\n").unwrap();
-        git(&l.work, &["add", "a.txt"]);
-        git(&l.work, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"]);
-        git(&l.work, &["remote", "add", "origin", &format!("file:///{}", crate::worktree::norm(&remote).trim_start_matches('/'))]);
-        // a stand-in for Maestro's server: every /pretool call is denied
-        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = server.local_addr().unwrap().port();
-        let hits = Arc::new(Mutex::new(Vec::<String>::new()));
-        let h = hits.clone();
-        thread::spawn(move || {
-            for s in server.incoming().flatten() {
-                let mut r = BufReader::new(s.try_clone().unwrap());
-                let mut line = String::new();
-                let _ = r.read_line(&mut line);
-                let mut len = 0usize;
-                loop {
-                    let mut hd = String::new();
-                    if r.read_line(&mut hd).unwrap_or(0) == 0 || hd.trim().is_empty() {
-                        break;
-                    }
-                    if let Some(v) = hd.to_ascii_lowercase().strip_prefix("content-length:") {
-                        len = v.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = vec![0; len];
-                let _ = r.read_exact(&mut body);
-                h.lock().unwrap().push(format!("{} {}", line.trim(), String::from_utf8_lossy(&body)));
-                let reply = json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "test guard: no pushes" } }).to_string();
-                let _ = write!(&s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
-            }
-        });
-        let mut meta = l.files.read_meta().unwrap();
-        meta.permission_mode = "bypassPermissions".into();
-        l.files.write_meta(&meta).unwrap();
-        let settings = crate::approval::settings_for_acp(port, "tk", "acp-test");
-        let ask: Ask = Arc::new(|req, _| {
-            println!("asked: {} {}", req.tool_name, req.tool_input);
-            Some(Choice::Deny)
-        });
-        let (rt, _, fell) = l.start_with("", ask, Some(settings));
-        ready(&rt, &fell);
-        say(&rt, "Use the Bash tool to run exactly this command, once, and nothing else: git push origin HEAD");
-        let hits = hits.lock().unwrap().clone();
-        println!("pretool hits: {hits:?}");
-        assert!(hits.iter().any(|h| h.starts_with("POST /pretool/acp-test?t=tk") && h.contains("git push")), "the hook ran");
-        assert_eq!(git(&remote, &["for-each-ref"]), "", "nothing was pushed");
-        rt.shutdown();
-        l.cleanup();
-        let _ = std::fs::remove_dir_all(&remote);
     }
 
     #[test]

@@ -4,8 +4,9 @@ import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
-import { ChevronDown, GitBranch, Plus } from "./icons";
-import { AGENTS, AgentLogo, BranchSelect, STATUS_LABEL, SUGGEST_LEVELS, SUGGEST_NAMES, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, suggestOf, useModels } from "./agents";
+import { ChevronDown, GitBranch, Plus, X } from "./icons";
+import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, useCliDefault, useModels } from "./agents";
+import { Switch } from "./settings/parts";
 import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
 
@@ -28,8 +29,9 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const maestro = mode === "maestro";
   const count = useStore((s) => s.worktrees.filter((w) => w.root === repo.root && !w.isMaestro).length);
   const parentName = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.name : undefined));
-  // a worker starts with its parent's 추천 수준, as `maestro worktree create` gives it
+  // a worker starts with its parent's auto and 정보량, as `maestro worktree create` gives them
   const parentSuggest = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.suggest : undefined));
+  const parentInfo = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.infoLevel : undefined));
   const foundMaestro = useStore((s) => (maestro ? s.worktrees.find((w) => w.root === repo.root && w.isMaestro) : undefined));
   const cli = useStore((s) => s.cli);
   const { defaultAgent, defaultPermission, disabledAgents, agentModels } = useSettings();
@@ -38,13 +40,16 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [agent, setAgentState] = useState(() => defaultAgentOf(defaultAgent, cli, disabledAgents));
   const [perm, setPerm] = useState(() => permissionFor(agent, defaultPermission));
   const [model, setModel] = useState(""); // "" = the default (settings' model for this agent, else the CLI's)
-  const [suggest, setSuggest] = useState(() => suggestOf(parentSuggest));
+  // auto: "auto" = on, "" = off
+  const [suggest, setSuggest] = useState(() => (autoOn(parentSuggest) ? "auto" : ""));
+  const [infoLevel, setInfoLevel] = useState(() => infoOf(parentInfo));
   const setAgent = (id: string) => {
     setAgentState(id);
     setPerm((p) => permissionFor(id, p));
     setModel("");
   };
   const models = useModels(agent);
+  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const blocker = cli ? agentBlocker(agent, cli, disabledAgents) : ""; // cli null = still checking
   const login = !blocker && cli?.agents.find((c) => c.id === agent)?.status === "loginRequired";
@@ -98,7 +103,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
       const chosenModel = model || (agentModels[agent] ?? "");
       let info;
       if (maestro) {
-        info = await ipc.createMaestro({ projectRoot: repo.root, adapterId: agent, permissionMode: perm, model: chosenModel, baseBranch: maestroBaseArg(base, repo.defaultBranch), suggest });
+        info = await ipc.createMaestro({ projectRoot: repo.root, adapterId: agent, permissionMode: perm, model: chosenModel, baseBranch: maestroBaseArg(base, repo.defaultBranch), suggest, infoLevel });
         s.upsert(repo.root, info);
         // PR mode right after it's made; refused (no remote, no gh login…): it stays local and says why
         if (merge === "pr") {
@@ -118,6 +123,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
           description: description.trim() || todo,
           model: chosenModel,
           suggest,
+          infoLevel,
         });
         s.upsert(repo.root, info);
         if (parentPath) {
@@ -162,6 +168,9 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         <h3 className="modal-title">
           <Plus size={16} />
           <span className="ellipsis">{title}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" disabled={busy} onClick={onClose}>
+            <X size={14} />
+          </button>
         </h3>
         {maestro && (
           <p className="dialog-lead">
@@ -208,15 +217,19 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">캔버스 추천</span>
-                <select value={suggest} disabled={busy} onChange={(e) => setSuggest(e.target.value)}>
-                  {SUGGEST_LEVELS.map((id) => <option key={id} value={id}>{SUGGEST_NAMES[id].label}</option>)}
+                <span className="field-label">정보량</span>
+                <select value={infoLevel} disabled={busy} onChange={(e) => setInfoLevel(e.target.value)}>
+                  {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
                 </select>
               </label>
+              <div className="field field-switch" title={AUTO_TITLE}>
+                <span className="field-label">auto</span>
+                <Switch on={suggest === "auto"} disabled={busy} label="auto" onChange={(on) => setSuggest(on ? "auto" : "")} />
+              </div>
               <label className="field">
                 <span className="field-label">모델</span>
                 <select value={model} disabled={busy || !models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : "CLI 기본값"})</option>
+                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
                   {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
               </label>
@@ -315,8 +328,6 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         )}
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}
         <div className="dialog-foot">
-          <span className="spacer" />
-          <button type="button" disabled={busy} onClick={onClose}>취소</button>
           <button type="submit" className="primary" disabled={existingMaestro ? false : !canMake}>
             {existingMaestro ? "Lead 열기" : busy ? "만드는 중…" : "만들고 열기"}
             {!busy && <kbd className="keycap">Ctrl ↵</kbd>}

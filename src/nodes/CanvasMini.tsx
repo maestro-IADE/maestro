@@ -3,6 +3,7 @@ import { fitText, type Mini, type MiniBox } from "../canvasMini";
 import { ipc } from "../ipc";
 import { colorVar } from "../relations";
 import type { RelColor } from "../relationModel";
+import { withPageMenuBlocked } from "../ui/nativeMenu";
 
 /** The picture is shown no bigger than this (it is drawn smaller to fit, never bigger than the canvas at 100%). */
 const MAX = { w: 420, h: 220 };
@@ -38,7 +39,7 @@ function MiniView({ box, mini, scale }: { box: MiniBox; mini: Mini; scale: numbe
   return (
     <div className="mini-view" style={{ left: pct(box.x, mini.w), top: pct(box.y + head, mini.h), width: pct(box.w, mini.w), height: pct(box.h - head, mini.h) }}>
       {file.kind === "html" ? (
-        <iframe title={box.title} tabIndex={-1} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={file.src} style={{ width: box.w, height: box.h - head, transform: `scale(${scale})` }} />
+        <iframe title={box.title} tabIndex={-1} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={withPageMenuBlocked(file.src)} style={{ width: box.w, height: box.h - head, transform: `scale(${scale})` }} />
       ) : (
         <img src={file.src} alt={box.title} draggable={false} />
       )}

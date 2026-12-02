@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AGENTS, AgentLogo, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionsFor, useModels } from "../agents";
+import { AGENTS, AgentLogo, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionsFor, useCliDefault, useModels } from "../agents";
 import { useSettings } from "../settings";
 import { useStore } from "../store";
+import { X } from "../icons";
 
 /**
  * 가져오기 (docs/features/ui/side-panels.md "그룹"): the repos found right inside a folder, each with a checkbox, and
@@ -86,6 +87,7 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
     setModel("");
   };
   const models = useModels(agent);
+  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const attaching = attach && picked.length > 0;
   const blocker = attaching && cli ? agentBlocker(agent, cli, disabledAgents) : "";
@@ -130,7 +132,12 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
   return (
     <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onDone(null)}>
       <div ref={box} className="modal form-dialog import" role="dialog" aria-modal="true" aria-labelledby={`import-${req.id}`}>
-        <h3 id={`import-${req.id}`}>{both ? `'${req.name}'에서 가져오기` : `'${req.name}' 새 저장소`}</h3>
+        <h3 className="modal-title" id={`import-${req.id}`}>
+          <span className="ellipsis">{both ? `'${req.name}'에서 가져오기` : `'${req.name}' 새 저장소`}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" onClick={() => onDone(null)}>
+            <X size={14} />
+          </button>
+        </h3>
         <div className="import-list" role="group" aria-label="저장소">
           {can.length > 1 && (
             <label className="import-row import-all">
@@ -182,7 +189,7 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
               <label className="field">
                 <span className="field-label">모델</span>
                 <select value={model} disabled={!models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : "CLI 기본값"})</option>
+                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
                   {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
               </label>
@@ -195,8 +202,6 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
           </div>
         )}
         <div className="dialog-foot">
-          <span className="spacer" />
-          <button type="button" onClick={() => onDone(null)}>취소</button>
           {both && (
             <button type="button" disabled={!picked.length || !!blocker} onClick={() => finish("separate")}>별도로 가져오기</button>
           )}

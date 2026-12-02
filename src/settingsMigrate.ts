@@ -3,7 +3,7 @@
 import type { AgentView } from "./types";
 
 /** The `maestro.settings` format this build writes. */
-export const SETTINGS_VERSION = 7;
+export const SETTINGS_VERSION = 8;
 
 /**
  * The theme the v1 and v2 steps move people onto: the default of that time (id "default", called 블랙 now; today's
@@ -24,6 +24,8 @@ const THEME_THEN = "default";
  *   Someone who had picked 분리 on purpose picks it again
  * - v7: 자리 비운 프로젝트 정리 is off by default; a saved 15 minutes (the default until then) moves to off once.
  *   Someone who had picked 15 on purpose picks it again
+ * - v8: like Orca, new agents start with 모두 허용 ("bypassPermissions"); a saved 파일 수정 자동 허용 ("acceptEdits", the
+ *   default until then) moves to it once. Someone who had picked acceptEdits on purpose picks it again
  */
 export function migrateSettings(old: unknown, from: number): Record<string, unknown> {
   let s: Record<string, unknown> = { ...((old ?? {}) as Record<string, unknown>) };
@@ -37,6 +39,7 @@ export function migrateSettings(old: unknown, from: number): Record<string, unkn
   if (from < 5 && s.edgeShape === "straight") s = { ...s, edgeShape: "step" };
   if (from < 6 && s.panelStyle === "cards") s = { ...s, panelStyle: "full" };
   if (from < 7 && s.awayMinutes === 15) s = { ...s, awayMinutes: 0 };
+  if (from < 8 && s.defaultPermission === "acceptEdits") s = { ...s, defaultPermission: "bypassPermissions" };
   return s;
 }
 

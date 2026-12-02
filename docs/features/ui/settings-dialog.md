@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 설정 창
@@ -49,7 +49,7 @@ updated: 2026-11-24
 - 에이전트 CLI가 하나도 없으면 맨 위에 경고 상자 "에이전트 CLI가 하나도 설치돼 있지 않아요. 아래 목록에서 하나를 설치해야 에이전트를 만들 수 있어요".
 - 기본값 카드
   - 기본 에이전트: [자동 | 쓸 수 있는 에이전트(로고 포함)]. 기본 에이전트를 고르는 곳은 여기 하나뿐이에요. 자동은 쓸 수 있는 첫 에이전트예요.
-  - 새 에이전트의 권한: 기본 에이전트(자동이면 쓸 수 있는 첫 에이전트)가 받는 모드만(`permissionsFor`. Claude Code는 "매번 묻기"부터 다섯, Antigravity는 넷). 설명 "새로 만드는 에이전트에만 적용돼요. 이미 있는 에이전트는 에이전트 설정에서 바꿔요". 저장된 값을 기본 에이전트가 받지 않으면 그 값을 맨 위 항목으로 남기고 설명이 "기본 에이전트가 받지 않는 권한이에요. 새 에이전트 창에서 파일 수정 자동 허용으로 시작해요"로 바뀌어요. 고른 모드의 뜻은 선택 상자 툴팁이에요. → [에이전트 설정](../agents/agent-settings.md)
+  - 새 에이전트의 권한: 기본 에이전트(자동이면 쓸 수 있는 첫 에이전트)가 받는 모드만(`permissionsFor`. Claude Code는 "매번 묻기"부터 다섯, Antigravity는 넷). 기본값은 "모두 허용 (주의)"(`bypassPermissions`)이에요(2026-11-30, Orca와 같아요. 그 전은 파일 수정 자동 허용). 설명 "새로 만드는 에이전트에만 적용돼요. 이미 있는 에이전트는 에이전트 설정에서 바꿔요". 저장된 값을 기본 에이전트가 받지 않으면 그 값을 맨 위 항목으로 남기고 설명이 "기본 에이전트가 받지 않는 권한이에요. 새 에이전트 창에서 파일 수정 자동 허용으로 시작해요"로 바뀌어요. 고른 모드의 뜻은 선택 상자 툴팁이에요. → [에이전트 설정](../agents/agent-settings.md)
   - 보조 모델: 요약 같은 가벼운 일에 쓸 에이전트와 모델, 또는 끔. → [답변 요약](../agents/answer-summaries.md), [플레이 제목](../canvas/canvas-flows.md)
 - 에이전트 목록 카드(묶음 제목 오른쪽 "↻ 다시 확인" = `cli_status { recheck: true }`, 막힌 채팅 런타임도 풀어요). 설치된 에이전트가 먼저, 그다음 나머지. 에이전트마다 한 행(최소 56px):
   - 로고 24 → 이름 13/500 + 상태(6px 점 + 11px 글) → 둘째 줄 실행 명령(11px 고정폭, `launch_preview`. 설치 안 됐으면 설치 명령 또는 "앱과 함께 설치돼요", 아직 연결 안 된 에이전트는 "연결 준비 중이에요").
@@ -67,8 +67,8 @@ updated: 2026-11-24
 **프로젝트**
 - 사이드바 순서대로 프로젝트마다 카드 하나. 머리: 이름 13/600 + 경로 11px 고정폭(넘치면 말줄임, 툴팁 전체 경로).
 - 병합 방식: `이름 · 기준 <기준 브랜치>` 대신 "병합 방식 · 기준 <기준 브랜치>"로 쓰는 같은 `MergeModeRow`(`로컬 | PR`). PR을 고를 때 백엔드가 원격·gh·로그인을 확인하고, 안 되면 이유와 "다시 확인"이 그 줄 아래에 떠요. 끝나지 않은 PR 요청이 있으면 어느 쪽으로든 바꾸지 못해요(`pr::PR_UNRESOLVED`). → [PR 모드](../orchestration/pr-mode.md)
-- 워크트리 준비(병합 방식 바로 아래): 작은 제목 "워크트리 준비"와 글칸 두 줄. "복사할 파일"(쉼표로 나눔, placeholder `.env*`)과 "준비 명령"(placeholder `npm install`). 칸을 벗어나거나 Enter로 저장하고, 저장된 값은 백엔드가 다듬은 것으로 다시 보여요. 거절되면(프로젝트 밖 경로, `..`, 여러 줄 명령) 줄 아래에 빨간 글로 이유. 설명 글은 없어요. → [워크트리 준비](../worktrees/worktree-setup.md)
-- Lead: 있으면 "Claude Code · 파일 수정 자동 허용 · (모델) · 기준 main"과 [Lead 설정…](에이전트 설정 창). 없으면 한 줄 설명과 [Lead 만들기](새 에이전트 창, Lead 모드). 둘 다 설정 창을 닫고 대화상자를 열어요.
+- 워크트리 준비(병합 방식 바로 아래): 작은 제목 "워크트리 준비"와 글칸 두 줄. "복사할 파일"(쉼표로 나눔, placeholder `.env*`)과 "준비 명령"(placeholder `npm install`, 비우면 저장소 `orca.yaml`의 `scripts.setup`을 따름). 칸을 벗어나거나 Enter로 저장하고, 저장된 값은 백엔드가 다듬은 것으로 다시 보여요. 거절되면(프로젝트 밖 경로, `..`, 여러 줄 명령) 줄 아래에 빨간 글로 이유. 설명 글은 없어요. → [워크트리 준비](../worktrees/worktree-setup.md)
+- Lead: 있으면 "Claude Code · 모두 허용 (주의) · (모델) · 기준 main"과 [Lead 설정…](에이전트 설정 창). 없으면 한 줄 설명과 [Lead 만들기](새 에이전트 창, Lead 모드). 둘 다 설정 창을 닫고 대화상자를 열어요.
 - 목록에서 제거: "사이드바에서만 빼요. 디스크의 파일과 워크트리는 그대로예요" + 빨간 글 버튼 [목록에서 제거…]. 사이드바 프로젝트 메뉴와 같은 확인 창을 거쳐요.
 - 카드 아래 안내: PR 모드는 GitHub 원격과 로그인된 gh(2.40 이상)가 필요하고, 앱은 로그인 정보를 보관하지 않고 강제 푸시·원격 브랜치 삭제를 하지 않으며, squash는 PR 모드에서만 골라요.
 - 프로젝트가 없으면 "프로젝트가 없어요. 사이드바의 프로젝트 추가로 폴더를 더해요".
@@ -118,7 +118,7 @@ updated: 2026-11-24
 - **캔버스**(`CanvasSection.tsx`): 캔버스에만 있는 것. "에이전트의 시각화"(추천 그림 바로 / 눌러서, 화면 따라가기. 안내 시간은 2026-11-19부터 플레이의 안내 줄에서 바꿔요), "선"(연결선, 선 라벨), "바탕"(무늬, 간격, 진하기).
 - **채팅**(`ChatSection.tsx`): 대화에만 있는 것. 글꼴, 글자 크기, 줄 간격, 대화 폭, 말풍선 폭과 미리보기.
 - **모양**(`LookSection.tsx`): 앱 전체가 함께 쓰는 것만. 테마와 내 팔레트, 패널 구분, 모션.
-- "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 얼마나 먼저 쓰는지는 이 창이 아니라 에이전트마다의 캔버스 추천 수준이에요 → [캔버스 추천](../agents/suggest-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"
+- "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 권하지 않고 바로 쓰는지는 이 창이 아니라 에이전트마다의 auto예요 → [auto](../agents/auto-toggle.md). 얼마나 그리는지는 에이전트마다의 정보량이에요 → [정보량](../agents/info-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"
 - 바로 가는 링크의 목록 id: `general`, `agents`, `projects`, `canvas`, `chat`, `look`, `about`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
 
 ## 결정 기록

@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src-tauri/src/acp.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/proc.rs, src-tauri/src/acp_setup.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/control.rs, src-tauri/src/project.rs, src-tauri/src/pty.rs, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/nodes/Attention.tsx, src/App.tsx, src/settingsMigrate.ts, src/nodes/ApprovalCards.tsx, src/settings/AgentsSection.tsx, src/settings/agentState.ts, src/store.ts, src/Workspace.tsx, src/ipc.ts, src/types.ts]
 related: [architecture/agent-runtime.md, architecture/runtime-events.md, architecture/acp-runtime-research.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/cli-install.md, features/ui/settings-dialog.md, features/ui/attention.md, features/ui/add-project.md, reference/storage-layout.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 채팅 런타임
@@ -40,7 +40,9 @@ Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 
   - `!` 셸 명령: 입력창 안내가 "메시지 입력 · Enter 보내기 · / 명령어 · 셸 명령(!)은 터미널에서"로 바뀌고, `!`를 치면 "채팅에서는 셸 명령(!)을 쓸 수 없어요 · 터미널에서 실행"이 떠요. 보내면 "셸 명령(!)은 CLI 보기에서 실행해요" 오류예요(백엔드 오류 글은 이번 정리 범위 밖).
   - 어댑터가 받지 않는 슬래시 명령: `/` 메뉴에 "채팅에서는 안 돼요 · 터미널에서" 표시가 붙고, 보내면 "/이름 명령은 채팅에서 쓸 수 없어요. CLI 보기에서 실행해 주세요." `/model x`는 Maestro가 직접 모델을 바꿔요. 메뉴는 런타임이 바뀔 때와 어댑터가 명령 목록을 보낼 때마다(세션이 열린 뒤에 와요) 다시 받아요.
   - AskUserQuestion(에이전트가 객관식으로 묻는 도구)은 꺼져요.
-- **그 밖의 차이:** 첨부는 글 뒤의 `@경로`로 가요(지금과 같아요). Stop을 눌러도 큐에 쌓인 글(워커 메모 포함)은 남아서 취소된 턴 뒤에 가요. 백그라운드 작업이 끝나 Claude Code가 스스로 시작한 턴(보낸 글 없이 도는 턴)도 Stop·자리 비움 정지·"지금 중단하고 전환"으로 멈춰요. 채팅 런타임이 아직 뜨는 중이면 보내는 글은 준비될 때까지 기다렸다가 가요(전환 직후 보낸 글도 새 쪽이 입력을 받을 때 가요).
+- **설정 바로 바꾸기:** 권한·모델·추론 수준을 바꾸면 다시 시작하지 않고 그 세션에 바로 넣어요(`session/set_mode`, `session/set_config_option`의 `model`·`effort`, 빈 값은 `default`). 일하는 중이어도 돼요. → [에이전트 설정](agent-settings.md)
+- **대기 카드와 끼워 넣기:** 줄 선 내 글은 채팅 입력창 위 카드로 보이고, 빼거나 돌고 있는 턴에 끼워 넣을 수 있어요. 끼워 넣기는 어댑터의 `_session/steering`(어댑터가 `initialize`의 `_meta.steering.supported`로 알릴 때만)이에요. → [채팅 뷰](chat-view.md)
+- **그 밖의 차이:** 첨부는 글 뒤의 `@경로`로 가요(지금과 같아요). Stop을 누르면 그때까지 큐에 쌓인 내 글도 함께 취소돼요(Orca와 같아요). 취소된 턴이 끝난 뒤 그 글들은 말풍선과 흐린 줄 "멈춰서 보내지 않았어요"로 남고, 보내지는 않아요. 워커 메모는 남아서 취소된 턴 뒤에 가요. Stop 뒤에 새로 보낸 글도 그대로 가요. 백그라운드 작업이 끝나 Claude Code가 스스로 시작한 턴(보낸 글 없이 도는 턴)도 Stop·자리 비움 정지·"지금 중단하고 전환"으로 멈춰요. 채팅 런타임이 아직 뜨는 중이면 보내는 글은 준비될 때까지 기다렸다가 가요(전환 직후 보낸 글도 새 쪽이 입력을 받을 때 가요).
 - **프로젝트 신뢰:** 채팅 런타임의 Claude Code는 화면 없이 돌아서 자기 신뢰 창을 띄우지 않고, 폴더 안의 설정(프로젝트 `.claude/settings.json`의 훅, `apiKeyHelper`, `.mcp.json`의 MCP 서버)을 묻지 않고 실행해요. 그래서 Maestro가 대신 물어요: 채팅에 "이 프로젝트를 신뢰할까요?" 카드가, 확인할 일에 "프로젝트 신뢰 확인"과 [신뢰]가 떠요. 답하기 전에는 그 에이전트에게 글이 가지 않아요("프로젝트 신뢰 확인이 먼저 필요해요"). → [채팅 뷰](chat-view.md), [확인할 일](../ui/attention.md)
   - 한 번의 "예"는 프로젝트 전체의 것이에요. Lead든 워커든 그 프로젝트의 어느 에이전트에서 답해도 Maestro가 프로젝트의 `project.json`에 남기고(`trusted`), 그 프로젝트의 다른 에이전트는 다음에 떠도 묻지 않아요. 그때 이미 채팅 런타임에서 묻고 있던 같은 프로젝트의 에이전트도 함께 풀리고, 그 에이전트에게 보관해 둔 지시와 메모가 그때 가요. 그 순간 아직 질문으로 오는 중이던 에이전트는 질문에 닿은 뒤 0.5초 안에 프로젝트의 신뢰를 보고 스스로 지나가요.
   - 묻지 않는 경우: 새 프로젝트로 만든 프로젝트(처음부터 신뢰해요 → [프로젝트 추가 메뉴](../ui/add-project.md)), Maestro에서 이미 신뢰한 프로젝트, TUI에서 신뢰한 저장소. 저장소 클론과 폴더 열기로 더한 프로젝트는 처음 한 번 물어요. 클론은 같은 경로에 예전에 신뢰한 프로젝트가 있었어도 다시 물어요. 목록에서 뺀 프로젝트는 신뢰도 지워져서, 다시 더하면 다시 물어요.
@@ -58,6 +60,8 @@ Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 
 - 전환: `switch_runtime(projectRoot, worktreePath, view, when)` → `Agent::switch`. 결과 `SwitchResult { status: "done"|"busy"|"stuck"|"superseded", runtime, note, busy: "turn"|"approval"|"shell" }`(기다리는 동안 꺼지면 `Agent::switch`의 `off`를 명령이 받아 새로 띄우고 `done`). 보기가 뜰 때: `start_view(projectRoot, worktreePath, view)`(꺼져 있을 때만 띄움). 갈래: `fork_session(projectRoot, worktreePath, view)`(복사하는 사이 옛 프로세스가 끝나 꺼졌으면 `Agent::fork`의 `off`를 받아 사본 위에 하나만 새로 띄우고 `done`).
 - 설치: `acp_install(id)`(진행은 `acp://install`), `acp_install_cancel(id)`. npm의 stdout·stderr는 바이트로 끝까지 읽어 줄마다 `from_utf8_lossy`로 바꿔요(`run_logged`): UTF-8이 아닌 줄(한국어 Windows의 cmd.exe·lifecycle 스크립트가 내는 CP949)에서 읽기를 멈추면 npm이 아무도 안 읽는 파이프에 쓰다 EPIPE로 죽어요. npm이 끝나면 읽기 스레드가 다 읽을 때까지(최대 2초) 남은 줄을 받은 뒤 결과를 정해서, 실패 문구 "npm이 실패했어요: …"의 마지막 줄이 정말 마지막 줄이에요. 방식: `set_chat_runtime(id, "auto"|"pty")`(다음 시작부터). 상태: `cli_status(recheck?)`의 `agents[].acp`, `node`(`recheck: true` = "다시 확인", 막힘도 풀어요).
 - 화면에 알리는 이벤트: `agent://runtime { worktreePath, runtime, note }`(시작·폴백·전환), `agent://switch { worktreePath, pending }`(턴 끝을 기다리는 중, `null` = 교체 없이 끝남), `agent://commands { worktreePath }`(어댑터의 명령 목록이 왔어요). `agent_ready`·`list_worktrees`에 `runtime`, `runtimeNote`.
+- 설정 바로 바꾸기: `AcpRuntime::apply_live(LiveChange { mode, model, effort })`. 모드 → 모델 → 추론 수준 순서예요(모델이 바뀌면 어댑터가 추론 수준을 다시 맞출 수 있어서). 하나라도 거절되면 Err이고, 부른 쪽(`update_agent`)이 다시 시작으로 넘어가요(다시 시작은 meta의 값을 처음부터 다 넣어요). 확인: `acp_live_settings`(무시된 시험, 실제 어댑터)에서 plan + sonnet + high, 기본값으로 되돌리기가 통하고 모르는 모델은 거절돼요.
+- 대기열: `Queued`에 사용자가 쓴 글(`raw`)과 첨부(`files`)도 있어요. `queued()`는 워커 메모(`kept`)를 뺀 목록, `unqueue(n)`은 꺼내기, `steer(n)`은 꺼내서 `steer_now`. 대기열이 바뀔 때마다(넣기, 보내려고 꺼내기, Stop의 `drop_queued`, 어댑터 종료, 빼기, 끼워 넣기) `AcpCtx.on_queue`가 `agent://queue`를 내요. `steer_now`는 `_session/steering { sessionId, prompt, _meta.steering.idleBehavior: "promptRequired" }`를 보내요. `injected`면 끝, `promptRequired`(그사이 턴이 끝남)나 오류면 대기열 맨 앞으로 돌려요. Ctrl+Enter(`Prompt.steer`)는 보내는 중인 프롬프트가 있고 대기열이 비었을 때만 바로 `steer_now`, 아니면 보통 프롬프트예요.
 - 실패한 턴: `settle_plan`(응답 오류)과 `exited()`(큐에 남은 프롬프트)가 `close_turn(Failed, None)`을 부르면 `TurnTracker::close_with_notice`가 `turnEnded(failed)` 앞에 `notice(failed, transcript::failure_note(error, message))`(항목 `<turnId>:acp`)를 넣어요. `failure_note`는 `acp` 오류에만 "에이전트 오류: " 앞말을 붙여요. `TurnOutcome.message`는 그대로라 워커 실패 메모는 원래 글을 읽어요.
 - 실시간 글: `delta`(항목 `live:<n>:<k>`, `seq: null`). → [공통 이벤트](../../architecture/runtime-events.md#acp-런타임-매핑)
 - 환경: `acp_env`가 호스트 세션 변수와 `CLAUDE_CODE_ENTRYPOINT`를 지우고 `CLAUDE_CODE_EXECUTABLE=<사용자 claude>`를 넣어요. `ANTHROPIC_*`는 남겨요.
@@ -88,6 +92,10 @@ Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 
 - 새 프로젝트가 처음부터 신뢰한 것인지, 클론·폴더 열기가 한 번만 묻는지, 기다리던 워커가 Lead의 "예"로 함께 풀리는지는 이 문서를 쓸 때 앱에서 확인 안 됨이에요. Claude Code 쪽 동작(신뢰한 저장소의 워크트리는 묻지 않음, 2.1.327의 창 순서)은 실제 실행으로 확인했어요(아래 결정 기록).
 
 ## 결정 기록
+
+- 2026-12-01 (사용자: "대기 카드 해 줘", Orca와 맞추는 작업의 세 번째): 대기열을 화면에 보이고 끼워 넣기(`_session/steering`)를 붙였어요. 어댑터 0.102.0의 `steer()`는 돌고 있는 턴의 입력 흐름에 사용자 메시지를 바로 넣어요(생성을 끊거나 도구 호출 사이에 들어가고, 앞에서 돌던 도구는 백그라운드로). `promptRequired`를 고른 것은 턴이 이미 끝났을 때 어댑터가 따로 턴을 띄우지 않고 Maestro가 보통 `session/prompt`로 보내서, 턴 하나에 응답 하나라는 대기열의 규칙이 지켜지게 하려는 것이에요.
+
+- 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 터미널 입력 다음으로 "채팅 입력창"): Stop이 큐의 내 글도 취소하게 했어요(`drop_queued`). Orca의 멈춤이 대기 중인 글을 같이 지워서, Stop을 눌렀는데 줄 서 있던 글이 바로 이어 도는 것이 Orca에서 넘어온 사람에게 어긋나요. 취소 시점의 마지막 번호(`stop_upto`)까지만 지워서 Stop 뒤에 보낸 글은 가요. 워커 메모(`kept`)는 잃으면 안 돼서 남겨요. 지운 글은 `Failed`가 아니라 `Cancelled` + `Interrupted` 알림으로 닫아요. `Failed`면 워커의 Lead에게 "워커 실패" 메모가 가요.
 
 - 2026-11-24 (리뷰): 예전 meta `acpTrusted`를 프로젝트의 신뢰로 넓히지 않아요. 처음에는 프로젝트의 meta 중 하나라도 참이면 프로젝트를 신뢰한 것으로 봤는데, 프로젝트 데이터 폴더는 경로만으로 정해져서 남아 있던 meta가 다른 저장소의 것일 수 있어요(나중에 같은 경로에 온 다른 저장소가 그 답을 물려받아요). 같은 이유로 저장소 클론과 목록에서 빼기가 그 경로의 신뢰를 지워요(`project::untrust`). 대신 TUI에서 신뢰한 적 없는 기존 프로젝트는 업데이트 뒤 한 번 더 물어요.
 - 2026-11-24 (리뷰): 질문에서 기다리는 채팅 런타임 에이전트가 0.5초마다 프로젝트의 신뢰를 다시 읽어요. 다른 에이전트에서 "예"를 한 순간 아직 질문으로 오는 중이던 에이전트는 `accept_trust` 명령이 모으지 못해, 신뢰된 프로젝트에서 혼자 묻고 있을 수 있었어요.

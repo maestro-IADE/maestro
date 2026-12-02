@@ -4,7 +4,7 @@ area: canvas
 status: done
 files: [src/Canvas.tsx, src/lineSides.ts, scripts/sides-check.ts, src/canvasFocus.ts, src/canvasGuide.ts, src/canvasGate.ts, src/visualSteps.ts, scripts/focus-check.ts, src/nodes/ApprovalCards.tsx, src/settings.ts, src/settings/LookSection.tsx, src-tauri/src/control.rs, src-tauri/src/canvas.rs, src/ProjectMap.tsx, src/icons.tsx, src/ui/Menu.tsx, src/styles.css]
 related: [features/canvas/minimap.md, features/ui/side-panels.md, features/canvas/two-level-canvas.md, features/canvas/structure-drawing.md, features/canvas/zones.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md]
-updated: 2026-11-24
+updated: 2026-12-01
 ---
 
 # 캔버스 조작
@@ -151,7 +151,7 @@ updated: 2026-11-24
 
 ## 결정 기록
 
-- 2026-11-24 (사용자: "시각화라던가 우리 마에스트로의 독점적인 캔버스 사용 기능은 허용이 아니라 추천이라는 것으로 흐름을 좀 나누자. 뭐 허용은 퓨어 에이전트의 기능인데"): 설정 "시각화 허용 [자동 | 눌러서]"를 "추천 그림 [바로 | 눌러서]"로 바꿨어요. 키 `guideMode`와 값 `auto` / `manual`은 그대로예요. → [캔버스 추천](../agents/suggest-level.md)
+- 2026-11-24 (사용자: "시각화라던가 우리 마에스트로의 독점적인 캔버스 사용 기능은 허용이 아니라 추천이라는 것으로 흐름을 좀 나누자. 뭐 허용은 퓨어 에이전트의 기능인데"): 설정 "시각화 허용 [자동 | 눌러서]"를 "추천 그림 [바로 | 눌러서]"로 바꿨어요. 키 `guideMode`와 값 `auto` / `manual`은 그대로예요. → [캔버스 추천](../agents/auto-toggle.md)
 - 2026-11-19 (사용자: "앵커 포인트가 묻혀 있는 것 같아. z 인덱스 혹은 오버플로우 때문인지 덜 나와 있어" / "선 지우는 것도 × 표시 말고 쓰레기통 표시로 하는 게 좋겠어. 그냥 닫기 같잖아"): 구조 블록, 문서 블록, 워커 카드, 프롬프트 블록의 연결점이 블록 상자(`.node`, 넘치는 것을 자르는 `overflow: hidden`) 안에 있어서 테두리 밖으로 나온 반쪽이 잘려 있었어요. 연결점을 상자 밖(React Flow 노드 안, 상자 옆)으로 옮겼어요(에이전트 블록은 이미 그랬어요). 올렸을 때 보이는 규칙은 `.react-flow__node:hover > .wt-handle`이에요. 선의 라벨 옆 지우기 버튼은 ×에서 쓰레기통 아이콘으로 바꿨어요. 화면에서 확인하지 않았어요.
 
 - 2026-11-19 (사용자: "런북 여니까 좌우 스크롤이 뜨네?"): 도구 막대가 여는 패널(`.library-body`)은 위아래로만 스크롤돼요(`overflow-x: hidden`). 넘치는 줄은 끝이 …로 잘려요. 런북 목록은 한 칸짜리 격자가 긴 설명 줄 폭만큼 늘어나던 것을 `grid-template-columns: minmax(0, 1fr)`로 막았어요. 원인은 화면에서 보지 않고 코드로 짐작했어요(확인하지 않았어요).

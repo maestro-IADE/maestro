@@ -2,7 +2,7 @@
 import { deepStrictEqual, equal } from "node:assert/strict";
 import { effectiveView, migrateSettings, SETTINGS_VERSION, viewKey, viewSwitch, withOverride } from "../src/settingsMigrate.ts";
 
-equal(SETTINGS_VERSION, 7);
+equal(SETTINGS_VERSION, 8);
 
 // v0 (before the redesign): the default theme and easing once, and fullView renamed, every step in turn
 deepStrictEqual(
@@ -43,6 +43,16 @@ deepStrictEqual(migrateSettings({ awayMinutes: 15, theme: "dark" }, 6), { awayMi
 deepStrictEqual(migrateSettings({ awayMinutes: 60 }, 6), { awayMinutes: 60 });
 deepStrictEqual(migrateSettings({ awayMinutes: 5 }, 6), { awayMinutes: 5 });
 deepStrictEqual(migrateSettings({ awayMinutes: 15 }, 7), { awayMinutes: 15 });
+// v8: new agents start with 모두 허용 like Orca: a saved acceptEdits (the old default) moves to bypassPermissions once;
+// other choices stay, and so does an acceptEdits picked after that
+deepStrictEqual(migrateSettings({ defaultPermission: "acceptEdits", theme: "dark" }, 7), { defaultPermission: "bypassPermissions", theme: "dark" });
+deepStrictEqual(migrateSettings({ defaultPermission: "default" }, 7), { defaultPermission: "default" });
+deepStrictEqual(migrateSettings({ defaultPermission: "auto" }, 7), { defaultPermission: "auto" });
+deepStrictEqual(migrateSettings({ defaultPermission: "plan" }, 7), { defaultPermission: "plan" });
+deepStrictEqual(migrateSettings({ defaultPermission: "bypassPermissions" }, 7), { defaultPermission: "bypassPermissions" });
+deepStrictEqual(migrateSettings({ defaultPermission: "acceptEdits" }, 8), { defaultPermission: "acceptEdits" });
+deepStrictEqual(migrateSettings({ theme: "dark" }, 7), { theme: "dark" }, "nothing saved: the new default comes from settings.ts");
+equal(migrateSettings({ defaultPermission: "acceptEdits", awayMinutes: 15 }, 0).defaultPermission, "bypassPermissions", "an old save gets this step too");
 // nothing saved at all
 deepStrictEqual(migrateSettings(undefined, 0), { theme: "default", easing: "standard" });
 // the input is not changed in place

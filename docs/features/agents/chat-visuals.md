@@ -3,8 +3,8 @@ title: 채팅 창구 (에이전트가 그린 것을 채팅에서 먼저 보고 �
 area: agents
 status: in-progress
 files: [src/nodes/VisualCard.tsx, src/asked.ts, src/nodes/CanvasMini.tsx, src/canvasMini.ts, src/visualSteps.ts, src/canvasGate.ts, src/chatVisuals.ts, src/nodes/ApprovalCards.tsx, src/Canvas.tsx, src/ipc.ts, src/styles.css, src/DevTools.tsx, src/devSteps.ts, scripts/focus-check.ts, scripts/dev-steps-check.ts, src-tauri/src/control.rs, src-tauri/src/main.rs, src-tauri/src/agent.rs, src-tauri/seed/playbooks/default.md]
-related: [features/agents/suggest-level.md, features/canvas/canvas-controls.md, features/canvas/structure-drawing.md, features/canvas/view-block.md, features/canvas/question-block.md, features/agents/chat-choices.md, features/agents/chat-view.md, features/ui/dev-tools.md, features/orchestration/maestro-cli.md, features/ui/os-notifications.md]
-updated: 2026-11-24
+related: [features/agents/auto-toggle.md, features/canvas/canvas-controls.md, features/canvas/structure-drawing.md, features/canvas/view-block.md, features/canvas/question-block.md, features/agents/chat-choices.md, features/agents/chat-view.md, features/ui/dev-tools.md, features/orchestration/maestro-cli.md, features/ui/os-notifications.md]
+updated: 2026-12-01
 ---
 
 # 채팅 창구
@@ -22,7 +22,7 @@ updated: 2026-11-24
 
 **카드의 모양**
 
-- 추천 카드예요(→ [캔버스 추천](suggest-level.md)): 색 없는 가는 테두리에 왼쪽 3px 흐린 막대, 흐린 배지, 패널 바탕. 사방이 경고색 테두리인 승인 카드와 구분돼요.
+- 추천 카드예요(→ [auto](auto-toggle.md) "추천 카드"): 색 없는 가는 테두리에 왼쪽 3px 흐린 막대, 흐린 배지, 패널 바탕. 사방이 경고색 테두리인 승인 카드와 구분돼요.
 - "추천" 표시와 한 줄: 에이전트가 붙인 설명(`--say`)이에요. 설명이 없으면 올리려는 것의 이름이에요(`'설계', '구현', '요구 정리' 외 2개`).
 - 작은 그림: 영역은 점선 테두리와 위쪽 이름, 블록은 상자와 가운데 이름, 질문은 강조색 테두리와 `?`, 문서는 상자 하나, 화살표는 선이에요. **보기 블록은 그 안에 보여 주는 것이 그대로 나와요**: 이미지는 상자에 맞춰서, HTML 페이지는 블록 크기대로 그린 것을 줄여서(캔버스에서처럼 앱에 닿지 못하는 틀 안에서 돌아요). 위쪽에 이름이 한 줄 있어요. 테두리 색을 준 것은 그 색이에요. 크기는 가로 420px, 세로 220px 안에 맞춰 줄여요. 보기 블록만 있는 그림(차트 하나, 페이지 하나)은 가로 480px, 세로 340px까지 써서 보통 캔버스에서와 같은 크기로 보여요. 캔버스의 100%보다 크게 그리지는 않아요. 너무 작아진 상자에는 이름을 적지 않아요.
 - 그림은 보기만 해요. 누르거나 옮길 수 없어요.
@@ -84,7 +84,7 @@ updated: 2026-11-24
 
 ## 결정 기록
 
-- 2026-11-24 (사용자: "시각화라던가 우리 마에스트로의 독점적인 캔버스 사용 기능은 허용이 아니라 추천이라는 것으로 흐름을 좀 나누자", "추천을 선택하는 시각적으로 보여주는 방식도 허용과 조금의 차별점을 주고", "이상한 민트색 말고 추론 수준처럼 연하게"): 카드의 표시를 "캔버스"에서 "추천"으로, 강조색 테두리를 추천 모양(색 없는 테두리, 왼쪽 흐린 막대, 흐린 배지)으로 바꿨어요. 청록색을 써 봤다가 뺐어요. 설정 "시각화 허용 [자동 | 눌러서]"는 "추천 그림 [바로 | 눌러서]"가 됐어요(`guideMode` 그대로). → [캔버스 추천](suggest-level.md)
+- 2026-11-24 (사용자: "시각화라던가 우리 마에스트로의 독점적인 캔버스 사용 기능은 허용이 아니라 추천이라는 것으로 흐름을 좀 나누자", "추천을 선택하는 시각적으로 보여주는 방식도 허용과 조금의 차별점을 주고", "이상한 민트색 말고 추론 수준처럼 연하게"): 카드의 표시를 "캔버스"에서 "추천"으로, 강조색 테두리를 추천 모양(색 없는 테두리, 왼쪽 흐린 막대, 흐린 배지)으로 바꿨어요. 청록색을 써 봤다가 뺐어요. 설정 "시각화 허용 [자동 | 눌러서]"는 "추천 그림 [바로 | 눌러서]"가 됐어요(`guideMode` 그대로). → [캔버스 추천](auto-toggle.md)
 
 - 2026-11-18 (사용자, 채팅 창구 시험을 돌려 보고: "시험 그림이 캔버스에서는 뜨는데 채팅에서는 안 뜨네?"): 카드의 그림에서 보기 블록이 이름만 적힌 빈 상자였어요(처음에 "무엇이 올라가는지 알아보는 데까지만"이라며 그렇게 만들었어요). 차트나 페이지는 그 내용이 곧 보여 줄 것이라, 상자만으로는 채팅에서 미리 본다는 뜻이 없어요. 그래서 이미지와 페이지를 카드에 그대로 그려요. 페이지를 카드에서 누를 수 없게 둔 것은 제 판단이에요: 카드는 "올릴지 버릴지"를 정하는 자리이고, 눌러 쓰는 것은 캔버스에 올린 뒤의 일이에요.
 

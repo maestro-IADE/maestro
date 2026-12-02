@@ -73,18 +73,22 @@ export const EFFORT_NAMES: Record<string, string> = { low: "낮음", medium: "�
 export const effortLabel = (id: string) => EFFORT_NAMES[id] ?? id;
 
 /**
- * 추천 수준, from never to on its own (agent.rs `SUGGEST_LEVELS`, docs/features/agents/suggest-level.md): how readily
- * the agent brings in Maestro's own ways (the canvas, 추천 in the chat, runbooks). `short`: the message box chip's.
+ * auto (agent.rs `suggest_level`, docs/features/agents/auto-toggle.md): on, the agent uses Maestro's own ways (canvas
+ * questions, view blocks, what its 정보량 draws) without offering them first; off, it offers them at big steps.
+ * Saved as the agent's `suggest`: "auto" = on.
  */
-export const SUGGEST_NAMES: Record<string, { label: string; short: string }> = {
-  off: { label: "끔", short: "추천 끔" },
-  normal: { label: "보통", short: "추천 보통" },
-  eager: { label: "적극", short: "추천 적극" },
-  auto: { label: "알아서", short: "추천 알아서" },
-};
-/** The 추천 수준 an agent has: none saved is 보통. */
-export const suggestOf = (id?: string | null): string => (id && SUGGEST_NAMES[id] ? id : "normal");
-export const SUGGEST_LEVELS = Object.keys(SUGGEST_NAMES);
+export const autoOn = (suggest?: string | null): boolean => suggest === "auto";
+/** auto's tooltip (the dialogs' switch, the 권한 panel's row) */
+export const AUTO_TITLE = "Maestro 방식을 묻지 않고 바로 써요";
+
+/**
+ * 정보량, from words to pictures (agent.rs `INFO_LEVELS`, docs/features/agents/info-level.md): how much of what the
+ * agent explains it shows as pictures. Apart from auto, which is about offering Maestro's ways first or not.
+ */
+export const INFO_NAMES: Record<string, string> = { text: "텍스트", visual: "시각", both: "텍스트+시각", max: "시각 max" };
+/** The 정보량 an agent works with (the backend always says it: `agent::info_of`); unknown is 시각. */
+export const infoOf = (id?: string | null): string => (id && INFO_NAMES[id] ? id : "visual");
+export const INFO_LEVELS = Object.keys(INFO_NAMES);
 
 /** Every permission mode, in picker order (an agent takes only some of them: `permissionsFor`). */
 export const PERMISSIONS: Permission[] = Object.keys(PERMISSION_NAMES).map(permissionOf);
@@ -135,6 +139,30 @@ export const modelsOnce = (id: string): Promise<ModelChoice[]> => {
   }
   return p;
 };
+
+/**
+ * The model the CLI runs when it is given none: its `default` entry, which the backend names by that model
+ * (`claude::models_in`: the user's own setting, else what the account's default resolves to). None when the CLI
+ * didn't say (an older CLI's "Default (recommended)", another agent).
+ */
+export const defaultName = (list: ModelChoice[] | null | undefined): string | undefined => {
+  const label = list?.find((m) => m.id === "default")?.label;
+  return label && !/^default\b/i.test(label) ? label : undefined;
+};
+
+/** `defaultName` of an agent's models, once they are known (asked once per run of the app, `modelsOnce`). */
+export function useCliDefault(id: string): string | undefined {
+  const [name, setName] = useState<string>();
+  useEffect(() => {
+    setName(undefined);
+    let live = true;
+    void modelsOnce(id).then((m) => live && setName(defaultName(m))).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return name;
+}
 
 export function useModels(id: string) {
   const [models, setModels] = useState<Array<[string, string]> | null>(null);

@@ -102,7 +102,9 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   const scrollBy = (dir: -1 | 1) => list.current?.scrollBy({ left: dir * Math.max(160, (list.current.clientWidth * 2) / 3), behavior: "smooth" });
   const { closeTab, pinTab, dropTab, splitEmpty, popOutTab, popOutGroup } = useStore.getState();
   const view = groupView(group);
-  const onScreen = activeTab(view);
+  // (a terminal comes back from activeTab with its id only: the group's own tab has its folder and name)
+  const shownTab = activeTab(view);
+  const onScreen = shownTab?.kind === "term" ? (group.tabs.find((t) => isSame(t, shownTab)) ?? null) : shownTab;
   // the system project's tab is named after the board it shows (문서 / 런북)
   const home = root === SYSTEM_ROOT ? { name: systemView === "playbooks" ? "런북" : "문서", root: "Maestro 문서와 런북 (~/.maestro)" } : repo;
   // the tabs as the bar shows them (an agent tab whose worktree is gone is left out)
@@ -256,12 +258,19 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           const on = isActiveTab(t, view);
           const wt = t.kind === "wt" ? worktrees.find((w) => w.path.toLowerCase() === t.path.toLowerCase()) : undefined;
           if (t.kind === "wt" && !wt) return null; // its worktree is gone (or not read yet)
-          const name = t.kind === "wt" ? (t.zone ? t.zoneName || "영역" : wt!.name) : t.rel.split("/").pop()!;
+          const name = t.kind === "wt" ? (t.zone ? t.zoneName || "영역" : wt!.name) : t.kind === "term" ? t.name : t.rel.split("/").pop()!;
           const dirty = t.kind === "file" && dirtyFiles.includes(fileKey(t.base, t.rel));
-          const what = t.kind === "wt" ? (t.zone ? `${wt!.name} › ${name}` : `${wt!.name}\n브랜치 ${wt!.branch}`) : `${t.rel}${t.diff ? "\n변경 비교" : ""}`;
+          const what =
+            t.kind === "wt"
+              ? t.zone
+                ? `${wt!.name} › ${name}`
+                : `${wt!.name}\n브랜치 ${wt!.branch}`
+              : t.kind === "term"
+                ? `터미널\n${t.cwd}`
+                : `${t.rel}${t.diff ? "\n변경 비교" : ""}`;
           return (
             <div
-              key={t.kind === "wt" ? `${t.path}#${t.zone ?? ""}` : fileKey(t.base, t.rel)}
+              key={t.kind === "wt" ? `${t.path}#${t.zone ?? ""}` : t.kind === "term" ? `term:${t.id}` : fileKey(t.base, t.rel)}
               className="stage-tab"
               role="tab"
               aria-selected={on}
@@ -287,6 +296,10 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
                 </span>
               ) : wt ? (
                 <AgentTabIcon w={wt} />
+              ) : t.kind === "term" ? (
+                <span className="tab-icon" aria-hidden>
+                  <SquareTerminal size={14} />
+                </span>
               ) : (
                 <span className="tab-icon" aria-hidden>
                   <File size={14} />
@@ -333,4 +346,8 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
 }
 
 const isSame = (a: StageTab, b: StageTab) =>
-  a.kind === "wt" ? b.kind === "wt" && a.path.toLowerCase() === b.path.toLowerCase() : b.kind === "file" && a.base.toLowerCase() === b.base.toLowerCase() && a.rel === b.rel;
+  a.kind === "wt"
+    ? b.kind === "wt" && a.path.toLowerCase() === b.path.toLowerCase()
+    : a.kind === "term"
+      ? b.kind === "term" && a.id === b.id
+      : b.kind === "file" && a.base.toLowerCase() === b.base.toLowerCase() && a.rel === b.rel;

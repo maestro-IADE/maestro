@@ -35,8 +35,10 @@ export type WorktreeInfo = {
   model: string | null;
   /** the reasoning level it starts with (one of its agent's `efforts`); null = the CLI's own default */
   effort: string | null;
-  /** 추천 수준 (agents.tsx `SUGGEST_NAMES`); null = 보통 */
+  /** auto: "auto" = on (agents.tsx `autoOn`); null = off */
   suggest: string | null;
+  /** 정보량 it works with (agents.tsx `INFO_NAMES`; never empty: agent.rs `info_of`) */
+  infoLevel: string;
   state: { kind: AgentStatus };
   /** the project's Maestro (coordinator) on the project folder itself */
   isMaestro: boolean;
@@ -89,8 +91,10 @@ export type UpdateAgentReq = {
   model?: string;
   /** the reasoning level; "" = the CLI's own default */
   effort?: string;
-  /** 추천 수준; "" = 보통 */
+  /** auto: "auto" = on, "" = off */
   suggest?: string;
+  /** 정보량 (agents.tsx `INFO_NAMES`) */
+  infoLevel?: string;
   baseBranch?: string;
 };
 /** saved: nothing more to do · restart: the running agent keeps what it started with until it restarts (`restart_agent`) */
@@ -527,3 +531,32 @@ export type PtySnapshot = { dataB64: string; seq: number; epoch: number; termina
 export type PtyDataPayload = { worktreePath: string; dataB64: string; seq: number; epoch: number };
 /** "pty://exit": the process under this key ended with this exit code (settings' setup terminals close on 0). */
 export type PtyExitPayload = { worktreePath: string; code: number };
+
+/** Where an agent's branch stands, for the 변경 panel's commit and push (worktree.rs `GitState`). */
+export type GitState = {
+  /** null: detached */
+  branch: string | null;
+  /** e.g. "origin/feat/x"; null: never pushed */
+  upstream: string | null;
+  /** where a push goes; null: the repo has no remote */
+  remote: string | null;
+  /** commits a push would send */
+  ahead: number;
+  /** upstream commits not here */
+  behind: number;
+  /** files not committed */
+  dirty: number;
+  base: string;
+  /** where the branch left the base; null on the base */
+  mergeBase: string | null;
+  /** commits the base lacks */
+  toBase: number;
+  /** a git operation under way (merge, rebase …) */
+  busy: string | null;
+  /** files still unmerged (a conflict not resolved yet) while `busy` */
+  conflicts: number;
+};
+
+/** A message the user sent while the agent works, waiting in the chat runtime's queue ("agent://queue", `queued_prompts`). */
+export type QueuedPrompt = { n: number; text: string; files: string[] };
+export type QueuePayload = { worktreePath: string; items: QueuedPrompt[] };

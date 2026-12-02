@@ -4,6 +4,7 @@ import { ipc } from "../ipc";
 import { ImageIcon, RefreshIcon } from "../icons";
 import { GRID } from "./AgentNode";
 import type { ViewNode } from "../types";
+import { withPageMenuBlocked } from "../ui/nativeMenu";
 
 export const VIEW_SIZE = { width: 16 * GRID, height: 12 * GRID };
 /** dataTransfer type of a file the canvas can show as a view block (RightPanel's file tree sets it): `{ path }`. */
@@ -81,7 +82,7 @@ export function ViewBlock({ data, selected }: NodeProps<ViewNode>) {
       {/* `nodrag nowheel`: inside the picture or page the pointer is its own (the block moves by its head) */}
       <div className="view-body nodrag nowheel">
         {file?.kind === "image" && <img src={file.src} alt={data.title?.trim() || name} draggable={false} />}
-        {file?.kind === "html" && <iframe title={data.title?.trim() || name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={file.src} />}
+        {file?.kind === "html" && <iframe title={data.title?.trim() || name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={withPageMenuBlocked(file.src)} />}
         {!file && !err && <p className="muted">읽는 중…</p>}
         {err && <p className={file ? "view-note" : "err"}>{err}</p>}
       </div>

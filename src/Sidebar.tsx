@@ -17,6 +17,7 @@ import { sidebarDrag } from "./Workspace";
 import { useSettings } from "./settings";
 import { UsageButton } from "./UsageButton";
 import { useAgentMenu } from "./agentMenu";
+import { openInItems } from "./openIn";
 import { copyText, openInSplit, openInWindow, showAgentAs } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
 import { agentKey, blockRepos, childCount, flatAgentOrder, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, treeRows, visibleRows, type TreeRow } from "./sidebarModel";
@@ -325,6 +326,8 @@ export function Sidebar() {
           ? { label: "Lead 열기", onSelect: () => useStore.getState().select(maestro.path, true) }
           : { label: "Lead 만들기", onSelect: () => newAgent(r.root, "maestro") },
         { label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => useStore.getState().openProject(r.root) },
+        { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => useStore.getState().openTerminal(r.root) },
+        ...openInItems(r.root),
         { label: "프로젝트 설정…", icon: <Settings size={14} />, onSelect: () => useStore.getState().openSettings({ section: "projects", root: r.root }) },
         { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(r.root) },
         "sep",
@@ -583,6 +586,19 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
         <span className="repo-name ellipsis">{r.name}</span>
         {summary}
         <span className="repo-actions">
+          {/* the user's own shell in the project folder, a tab of this project (TermView.tsx) */}
+          <button
+            type="button"
+            className="icon"
+            title="터미널 열기"
+            aria-label="터미널 열기"
+            onClick={(e) => {
+              e.stopPropagation();
+              useStore.getState().openTerminal(r.root);
+            }}
+          >
+            <SquareTerminal size={14} />
+          </button>
           <button
             type="button"
             className="icon"

@@ -90,6 +90,21 @@
   --fs-body: 12px;    /* tabs, file rows, header text, buttons */
   --fs-meta: 11px;    /* branches, paths, counts, chips, subheads */
   --fs-micro: 10px;   /* figures and key caps only, never Korean */
+  /* controls (docs/features/ui/themes-and-motion.md "입력 요소"): a desktop tool's, not a web page's. Small (24px,
+     12px text, 4px corners). Fields are sunk a step toward the deepest surface (--mae-bg: darker on dark themes, lighter
+     on light ones) with a hairline; buttons are a light tint of the text colour with a hairline; the one action that
+     matters is the theme's accent. All from tokens every theme already has, so no theme sets these itself. */
+  --h-control: 24px;     /* buttons, fields, selects, segmented controls (2px padding + 18px line + 2px border) */
+  --h-control-lg: 28px;  /* the same in dialogs */
+  --mae-r-input: 4px;    /* their corners (a segmented control's inner part 3px) */
+  --mae-field: color-mix(in srgb, var(--mae-bg) 70%, transparent);
+  --mae-btn: color-mix(in srgb, var(--mae-text) 6%, transparent);
+  --mae-btn-hover: color-mix(in srgb, var(--mae-text) 11%, transparent);
+  /* a chosen part (a segmented control's): a raised grey */
+  --mae-raised: color-mix(in srgb, var(--mae-text) 14%, transparent);
+  --mae-focus: color-mix(in srgb, var(--mae-text) 40%, transparent);
+  /* native parts (a select's list, a checkbox, the date picker) drawn for a dark page; light themes say light */
+  color-scheme: dark;
 }
 
 /* 그래파이트: a true neutral grey ramp (no tint at all), a few steps lighter than 블랙, the upper steps a little wider
@@ -175,6 +190,7 @@
 /* both light themes share the light-surface colours for errors, diffs, toasts and shadows: semantic colours a step
    darker so they read on white, hairlines a little stronger (10%), shadows neutral, soft and small */
 [data-theme="light"], [data-theme="ivory"], [data-theme="stone"], [data-theme="custom-light"] {
+  color-scheme: light;
   --mae-modal-ring: rgb(0 0 0 / .08);
   --mae-edge: color-mix(in srgb, var(--mae-text) 32%, var(--mae-canvas, var(--mae-bg)));
   --mae-grid: color-mix(in srgb, var(--mae-text) 6%, transparent);
@@ -287,22 +303,40 @@ html, body, #root { height: 100%; margin: 0; }
 b, strong { font-weight: 500; }
 body { background: var(--mae-bg); color: var(--mae-text); font: 13px/1.5 var(--mae-font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* control text is the panels' 12px (a component that wants more says so) */
+button, input, select { font-size: var(--fs-body); }
+/* a button: 24 tall from its padding around one 1.5 line of its own text (not a fixed height or line, so a button
+   that wraps still grows and what's inside keeps its own lines), a light tint with a hairline; hover a step up; no
+   movement on press (a desktop button changes colour, it doesn't shrink) */
 button {
-  background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); padding: 4px 12px; cursor: pointer;
-  transition: background-color var(--mae-color) var(--mae-color-ease), border-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease);
+  background: var(--mae-btn); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); padding: calc((var(--h-control) - 2px - 1.5em) / 2) 12px; cursor: pointer;
+  transition: background-color var(--mae-color) var(--mae-color-ease), border-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease);
 }
-button:hover:not(:disabled) { background: var(--mae-hover); }
-button:active:not(:disabled) { transform: scale(.98); }
-:focus-visible { outline: 2px solid var(--mae-text-2); outline-offset: 2px; }
+button:hover:not(:disabled) { background: var(--mae-btn-hover); }
+/* keyboard focus: a thin ring of the text colour just outside the control */
+:focus-visible { outline: 1px solid var(--mae-focus); outline-offset: 1px; }
 button:disabled { opacity: .5; cursor: default; }
+/* the one action that matters here: the theme's accent, medium weight; often the whole width of what it closes */
 button.primary { background: var(--mae-accent); border-color: var(--mae-accent); color: var(--mae-on-accent); font-weight: 500; }
-button.primary:hover:not(:disabled) { background: var(--mae-accent); filter: brightness(1.1); }
-button.danger:hover { color: var(--mae-err); border-color: var(--mae-err); }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--mae-accent) 85%, var(--mae-bg)); border-color: color-mix(in srgb, var(--mae-accent) 85%, var(--mae-bg)); }
+/* a panel's quiet action (변경 막대의 푸시·병합): text only until the pointer is on it */
+button.ghost { background: transparent; border-color: transparent; color: var(--mae-text-2); padding-inline: 6px; }
+button.ghost:hover:not(:disabled) { background: var(--mae-btn); color: var(--mae-text); }
+button.danger:hover:not(:disabled) { color: var(--mae-err); border-color: color-mix(in srgb, var(--mae-err) 60%, transparent); }
 button.icon { background: none; border: none; padding: 0 6px; font-size: 16px; line-height: 20px; color: var(--mae-muted); }
 button.icon:hover { color: var(--mae-text); background: var(--mae-hover); }
 button.icon > svg, button.link > svg { vertical-align: middle; }
-input, select, textarea { background: var(--mae-bg); border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); padding: 4px 8px; transition: border-color var(--mae-color) var(--mae-color-ease); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--mae-text-2); }
+/* a field: sunk a step toward the deepest surface, a hairline that firms up on hover and turns to the focus colour
+   while typing; 24 tall for one line (inputs and selects), the placeholder in the muted text */
+input, select, textarea { background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); padding: 4px 8px; transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease); }
+input, select { padding-block: 2px; line-height: 18px; }
+select { height: var(--h-control); padding-block: 0; cursor: pointer; }
+:is(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--mae-line-strong); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--mae-focus); }
+:is(input, textarea)::placeholder { color: var(--mae-muted); opacity: 1; }
+:is(input, select, textarea):disabled { opacity: .5; cursor: default; }
+/* a checkbox or radio: the system's own box at 14px in the ink colour, none of the field's padding or fill */
+input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--mae-text-2); vertical-align: middle; cursor: pointer; }
 .muted { color: var(--mae-muted); }
 .small { font-size: 12px; }
 .err { color: var(--mae-err); }
@@ -508,10 +542,13 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* the model chip's panel (RunPicker.tsx): the models on the left, the reasoning levels on the right, a small name
    over each column, each row's tick at its end */
 .menu-heading { padding: 4px 10px 2px; font-size: var(--fs-meta); color: var(--mae-muted); cursor: default; user-select: none; }
-.menu.run-panel { display: flex; align-items: stretch; padding: 0; max-width: min(440px, calc(100vw - 16px)); }
+.menu.run-panel { display: flex; align-items: stretch; padding: 0; max-width: min(560px, calc(100vw - 16px)); }
 .run-col { display: grid; align-content: start; min-width: 216px; padding: 4px; }
 .run-col + .run-col { min-width: 104px; border-left: 1px solid var(--mae-line); }
 .run-col .menu-heading { padding: 6px 10px 4px; }
+.run-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 10px 6px; }
+.field.field-switch { flex: none; }
+.field-switch .switch { margin-top: 6px; }
 .run-col .menu-item[aria-selected="true"] .menu-icon { color: var(--mae-text); }
 /* 빠른 이동 (QuickSwitch.tsx, Ctrl+K): 600 wide, a fifth of the way down; over dialogs and toasts, under menus and the confirm dialog */
 .modal-backdrop.quick-backdrop { z-index: 60; place-items: start center; padding: 20vh 16px 0; }
@@ -763,9 +800,36 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .tree-icon[data-kind="folder"], .tree-icon[data-kind="open"] { color: var(--mae-text-2); }
 .tree-row > :last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tree-dir { color: var(--mae-text); }
+.tree-row:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--mae-focus); }
+/* the name being typed (a new file or folder, a new name): the row's height, the field's look */
+.tree-row[data-naming] { cursor: default; }
+.tree-name-input { flex: 1; min-width: 0; height: 20px; padding: 0 6px; font-size: var(--fs-body); border-radius: var(--mae-r-badge); }
 .changes { display: flex; flex-direction: column; min-height: 100%; }
 .changes-err { padding: 4px 12px; }
+/* 작업 중 | 브랜치 전체, under the source line: in a row of its own (every child of the panel is as wide as the
+   panel, `.rightpanel > *`), the switch only as wide as its two parts */
+.chg-range { flex: none; padding: 0 12px 4px; }
+/* commit, push and hand-in under the changes */
+.git-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--mae-border); }
+.git-commit { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* the message and the commit a step taller than a panel's controls (28: something to write in, then the action) */
+.git-commit > :is(input, button) { height: var(--h-control-lg); }
+.git-commit > button { justify-content: center; }
+.git-acts { display: flex; flex-wrap: wrap; gap: 2px; }
+/* a merge or rebase under way: what it is, its unresolved files, and AI로 해결 / 끝내기 / 취소 */
+.git-conflict { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-item); }
+/* the PR form in the commit area's place (Orca's Create PR composer) */
+.git-pr { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.git-pr > input { height: var(--h-control-lg); }
+.git-pr > textarea { resize: vertical; min-height: 64px; font: inherit; }
+.git-pr-acts { display: flex; gap: 6px; }
+.git-pr-acts > .primary { flex: 1; justify-content: center; height: var(--h-control-lg); }
+.git-acts > button { display: inline-flex; align-items: center; gap: 4px; }
 .change-row { gap: 6px; padding: 0 8px 0 12px; }
+/* 스테이징됨 / 변경: a quiet heading with its count, its all-file actions at the end */
+.chg-head { display: flex; align-items: center; gap: 6px; height: var(--h-row); padding: 0 8px 0 12px; margin-top: 4px; font-size: var(--fs-meta); color: var(--mae-muted); }
+.chg-head > .spacer { flex: 1; }
+.chg-count { font: var(--fs-micro) var(--mae-mono); }
 .chg-code { flex: none; width: 16px; text-align: center; font: 600 var(--fs-micro) var(--mae-mono); color: var(--mae-warn); }
 .chg-code[data-kind="add"] { color: var(--mae-add); }
 .chg-code[data-kind="del"] { color: var(--mae-del); }
@@ -797,6 +861,17 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 /* 기본값으로 (a built-in 문서·런북 file that was changed): as tall as the mode switch beside it */
 .cv-reset { flex: none; height: 24px; padding: 0 8px; font-size: 12px; }
 .cv-dirty { color: var(--mae-text-2); }
+/* line comments in 변경 비교 (DiffCommenting.tsx): + under the pointer, a dot on a noted line, a tint on that line */
+.monaco-editor .cmt-add, .monaco-editor .cmt-mark { cursor: pointer; }
+.monaco-editor .cmt-add::before { content: "+"; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px 0 0 2px; border-radius: var(--mae-r-badge); font: 500 12px/1 var(--mae-mono); color: var(--mae-text); background: var(--mae-raised); box-shadow: inset 0 0 0 1px var(--mae-line-strong); }
+.monaco-editor .cmt-mark::before { content: ""; display: block; width: 8px; height: 8px; margin: 6px 0 0 6px; border-radius: 50%; background: var(--mae-text-2); }
+.monaco-editor .cmt-line { background: color-mix(in srgb, var(--mae-text) 6%, transparent); }
+.cmt-pop { position: fixed; z-index: 60; width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
+.cmt-pop textarea { resize: vertical; min-height: 56px; font: inherit; }
+.cmt-acts { display: flex; align-items: center; gap: 6px; }
+.cmt-acts > .spacer { flex: 1; }
+.cmt-send { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.cmt-send > button.primary { height: 24px; padding: 0 8px; font-size: var(--fs-body); line-height: 1; }
 .cv-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; background: color-mix(in srgb, var(--mae-warn) 14%, transparent); border-bottom: 1px solid var(--mae-border); }
 .cv-banner span { flex: 1; }
 .cv-err { padding: 6px 10px; }
@@ -891,8 +966,18 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .md hr { border: 0; border-top: 1px solid var(--mae-border); margin: 12px 0; }
 .md-link { color: var(--mae-text); text-decoration: underline; text-decoration-color: var(--mae-line-strong); text-underline-offset: 2px; cursor: help; }
 .md input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: middle; }
+.md input[type="checkbox"]:disabled { opacity: 1; cursor: default; }
 .md img { max-width: 100%; height: auto; }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
+/* messages waiting for the turn to end (AgentNode.tsx QueueCards), right above the composer box */
+.queue-cards { display: grid; gap: 4px; margin-bottom: 6px; }
+.queue-card { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); background: var(--mae-panel); }
+.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-text-2); }
+.queue-card button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
+/* the agent's thinking (AgentNode.tsx ThinkingRow): one muted line, open to its text */
+.thinking-head { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
+.thinking-head > .ellipsis { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+.thinking-text { margin: 4px 0 0 18px; padding-left: 10px; border-left: 2px solid var(--mae-border); color: var(--mae-text-2); font-size: 12px; }
 .tool[data-error] { border-color: color-mix(in srgb, var(--mae-err) 50%, transparent); }
 .tool-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
 /* a long tool name (an MCP tool's) gives way like the target next to it */
@@ -943,18 +1028,18 @@ header.agent-head button.head-stop { display: inline-flex; align-items: center; 
 header.agent-head button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; }
 header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the reading column: --chat-width (설정 → 채팅) */
-.agent-full .messages, .agent-full .composer, .agent-full .approvals { padding-left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); padding-right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
+.agent-full .messages, .agent-full .composer, .agent-full .approvals { padding-left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); padding-right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
 .agent-full .messages { padding-top: 20px; padding-bottom: 64px; gap: 16px; font-size: var(--chat-fs, 14px); }
 .agent-full .composer { border-top: 0; padding-bottom: 16px; background: none; }
 .agent-full .composer-box textarea { font-size: var(--chat-fs, 14px); min-height: 48px; max-height: 40vh; }
 .agent-full .composer-box { padding: 12px 10px 10px; }
 .composer textarea { font-family: var(--chat-font, inherit); }
 /* the message box on the chat's ground: a step toward the text colour (lighter on dark themes, a faint well on light
-   ones), not the darkest backdrop every other field uses. Full screen it sits on --mae-chat, on the canvas's chat box
-   on the block colour */
+   ones), not sunk like the other fields (tried 2026-11-25, the user kept this). Full screen it sits on --mae-chat, on
+   the canvas's chat box on the block colour */
 .agent-full .composer-box { background: color-mix(in srgb, var(--mae-chat) 93%, var(--mae-text)); }
 .agent-bar .composer-box { background: color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)); }
-.agent-full .slash-menu { left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
+.agent-full .slash-menu { left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
 
 /* chat view while the agent's TUI starts */
 .boot { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; cursor: auto; animation: fade-in var(--mae-dur) var(--mae-ease); }
@@ -964,7 +1049,18 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* CLI view: the agent's real terminal */
 .xterm-host .xterm-viewport { background: transparent !important; } /* xterm paints it inline; let the host's background show */
 .xterm-host { flex: 1; min-height: 0; padding: 6px 4px 4px 8px; background: var(--mae-bg); cursor: text; }
+.xterm-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Ctrl+F in a terminal (XTerm.tsx): a small bar over its top right corner */
+.xterm-find { position: absolute; top: 8px; right: 16px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); background: var(--mae-panel); box-shadow: var(--mae-shadow); cursor: auto; animation: pop-in var(--mae-dur) var(--mae-ease); }
+.xterm-find input { width: 180px; height: 24px; padding: 0 8px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-item); background: var(--mae-bg); outline: none; }
+.xterm-find input:focus { border-color: var(--mae-focus); }
+.xterm-find button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
 /* the chat runtime holds the conversation (or the terminal waits for its turn to end) */
+/* a terminal tab (TermView.tsx): over the stage like a file, every one mounted, the hidden ones not drawn */
+.term-view { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--mae-bg); }
+.term-view[hidden] { display: none; }
+.term-bar { display: flex; align-items: center; gap: 8px; }
+.term-bar > .spacer { flex: 1; }
 .xterm-bar { padding: 4px 10px; border-bottom: 1px solid var(--mae-border); background: var(--mae-panel); cursor: auto; }
 .xterm-bar button.link, .switch-note button.link { color: inherit; }
 /* an agent seen on the terminal for now, the app's 에이전트 보기 being the chat (AgentNode.tsx ViewBand) */
@@ -988,7 +1084,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .choice-card .approval-head > button.icon { flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 6px; }
 .choice-body { font-size: 12px; line-height: 1.5; color: var(--mae-text-2); white-space: pre-wrap; user-select: text; }
 .choice-list { display: grid; gap: 4px; }
-.choice-item { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 1px solid var(--mae-border); border-radius: 8px; background: var(--mae-node); color: var(--mae-text); font-size: 13px; line-height: 20px; text-align: left; }
+.choice-item { font-size: var(--fs-title); display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 1px solid var(--mae-border); border-radius: 8px; background: var(--mae-node); color: var(--mae-text); font-size: 13px; line-height: 20px; text-align: left; }
 .choice-item:hover:not(:disabled) { border-color: var(--mae-accent); background: var(--mae-hover); }
 .choice-item[data-on] { border-color: var(--mae-accent); background: var(--mae-selected); }
 .choice-item > i { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--mae-bg); font: 500 12px/1 var(--mae-mono); font-style: normal; color: var(--mae-muted); }
@@ -1000,7 +1096,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .tui-wait-band .approval-badge { flex: none; }
 .tui-wait-text { flex: 1; min-width: 0; }
 .tui-wait-band button { flex: none; }
-.agent-full .tui-wait-band { margin-left: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); margin-right: max(16px, calc((100% - var(--chat-width, 820px)) / 2)); }
+.agent-full .tui-wait-band { margin-left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); margin-right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
 /* a conductor's merge request (MergeCard): same box as a tool approval, accent instead of warn */
 .merge-card { border-color: var(--mae-line-strong); background: var(--mae-panel); }
 .merge-card .approval-badge { color: var(--mae-text); }
@@ -1092,11 +1188,13 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the message box (AgentNode.tsx Composer): one rounded box. The attached files on top, the message (grows with its
    lines up to a cap), then the tool row: + (no ring) on the left, and on the right the model and the permission mode
    as quiet chips, stop while it works and send */
+/* the chat box keeps a look of its own: 16px corners and its lighter ground (below the reading column rules); its
+   buttons follow the controls (square), except send, the accent circle with an arrow */
 .composer-box { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--mae-line-strong); border-radius: 16px; background: var(--mae-bg); cursor: text; transition: border-color var(--mae-color) var(--mae-color-ease); }
-.composer-box:focus-within { border-color: color-mix(in srgb, var(--mae-text) 32%, transparent); }
+.composer-box:focus-within { border-color: var(--mae-focus); }
 .composer-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composer-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.composer-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-width: 0; max-width: 200px; padding: 0 6px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--mae-text-2); font-size: 12px; line-height: 1; white-space: nowrap; }
+.composer-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; min-width: 0; max-width: 200px; padding: 0 6px 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; color: var(--mae-text-2); font-size: 12px; line-height: 1; white-space: nowrap; }
 .composer-chip:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
 .composer-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .composer-chip > :not(.composer-chip-label) { flex: none; }
@@ -1114,10 +1212,12 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .composer-box textarea { flex: none; width: 100%; box-sizing: border-box; min-width: 0; field-sizing: content; min-height: 24px; max-height: 160px; padding: 0 6px; border: 0; border-radius: 0; background: none; line-height: 1.5; resize: none; overflow-y: auto; }
 .composer-box textarea:focus { border: 0; }
 .composer .chips { padding: 2px 4px; }
-.composer-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-line-strong); background: none; color: var(--mae-text-2); }
-.composer-btn:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
+.composer-btn { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: var(--mae-r-item); border: 1px solid var(--mae-line-strong); background: none; color: var(--mae-text-2); }
+.composer-btn:hover:not(:disabled) { background: var(--mae-btn-hover); color: var(--mae-text); }
 .composer-btn.plain { border-color: transparent; color: var(--mae-muted); }
-.composer-btn.send { border-color: transparent; background: var(--mae-accent); color: var(--mae-on-accent); }
+.composer-btn.send { width: 30px; height: 30px; border-radius: 50%; border-color: transparent; background: var(--mae-accent); color: var(--mae-on-accent); }
+/* a little air before send in the chat's row (8px from the ring or stop beside it, not the row's 4px) */
+.composer-row > .composer-btn.send { margin-left: 4px; }
 .composer-btn.send:hover:not(:disabled) { background: var(--mae-accent); color: var(--mae-on-accent); filter: brightness(1.1); }
 .composer-btn.send:disabled { background: var(--mae-selected); color: var(--mae-muted); }
 .composer-btn.send[aria-busy] { opacity: .6; }
@@ -1251,14 +1351,16 @@ button:where(:has(> svg.lucide)) { display: inline-flex; align-items: center; ju
 .wt-card-attn > .attn-row { flex: 1; min-width: 0; }
 
 .node-prompt { width: 336px; border-color: var(--mae-line-strong); } /* 14 × grid */
-.seg { display: inline-flex; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); overflow: hidden; }
-.seg button { border: none; border-radius: 0; padding: 2px 8px; background: none; color: var(--mae-muted); }
-.seg button:active:not(:disabled) { transform: none; }
-.seg button[data-on] { background: var(--mae-selected); color: var(--mae-text); }
+/* a segmented control: a track like a field (sunk, a hairline), the chosen part a raised grey inside it (the track's
+   corner less its 1px inset); 24 tall like a button */
+.seg { display: inline-flex; gap: 1px; padding: 1px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); background: var(--mae-field); overflow: hidden; }
+.seg button { border: none; border-radius: 3px; padding: 0 8px; line-height: 20px; background: none; color: var(--mae-muted); }
+.seg button:hover:not(:disabled, [data-on]) { background: var(--mae-btn); color: var(--mae-text-2); }
+.seg button[data-on] { background: var(--mae-raised); color: var(--mae-text); }
 /* the tab bar's 채팅 | 캔버스 pair: icon buttons, the one on screen lit */
 .layout-seg { flex: none; height: var(--icon-btn); }
 .layout-seg button { display: grid; place-items: center; width: 28px; padding: 0; }
-.layout-seg button:hover:not([data-on]) { background: var(--mae-hover); color: var(--mae-text); }
+.layout-seg button:hover:not([data-on]) { background: var(--mae-btn); color: var(--mae-text); }
 .node-prompt { position: relative; } /* holds its drop zone */
 .node-prompt textarea { margin: 8px; resize: vertical; }
 .node-prompt footer { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; }
@@ -1312,8 +1414,8 @@ button:where(:has(> svg.lucide)) { display: inline-flex; align-items: center; ju
 .form-dialog .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--mae-muted); font-size: 12px; }
 .form-dialog .field-label { font-size: 12px; font-weight: 500; color: var(--mae-muted); }
 .form-dialog .field-opt { font-size: 11px; font-weight: 400; color: var(--mae-muted); opacity: .8; margin-left: 4px; }
-.form-dialog .field > :is(input, select, textarea), .form-dialog .agent-select select { font-size: 13px; color: var(--mae-text); }
-.form-dialog :is(input, select) { height: 32px; box-sizing: border-box; padding: 0 10px; min-width: 0; }
+.form-dialog .field > :is(input, select, textarea), .form-dialog .agent-select select { font-size: var(--fs-body); color: var(--mae-text); }
+.form-dialog :is(input, select) { height: var(--h-control-lg); box-sizing: border-box; padding: 0 10px; min-width: 0; }
 .form-dialog textarea { padding: 8px 10px; resize: vertical; line-height: 1.5; }
 .form-dialog .field-hint, .form-dialog .field > .field-hint { margin: 0; font-size: 12px; color: var(--mae-muted); line-height: 1.5; }
 .form-dialog .field-hint[data-warn] { color: var(--mae-warn); }
@@ -1323,13 +1425,13 @@ button:where(:has(> svg.lucide)) { display: inline-flex; align-items: center; ju
 .form-dialog .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 12px; }
 .form-dialog .new-agent-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 1fr); }
 .form-dialog .field-row + .field-hint { margin-top: -8px; }
-.form-dialog .seg { align-self: flex-start; height: 32px; }
+.form-dialog .seg { align-self: flex-start; height: var(--h-control-lg); }
 .form-dialog .seg button { padding: 0 12px; color: var(--mae-text-2); }
 .form-dialog .seg button[data-on] { color: var(--mae-text); }
 /* a folder field (프로젝트 추가's 위치): the path, typed or pasted, and 찾기 for the OS folder picker */
 .form-dialog .path-pick { display: flex; gap: 8px; min-width: 0; }
 .form-dialog .path-pick > input { flex: 1; font-size: 13px; color: var(--mae-text); }
-.form-dialog .path-pick > button { flex: none; height: 32px; padding: 0 12px; }
+.form-dialog .path-pick > button { flex: none; height: var(--h-control-lg); padding: 0 12px; }
 /* 프로젝트 추가 forms: where it goes, one folded row (the place, then the folder) that opens to change it */
 .form-dialog .place { border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); min-width: 0; }
 .form-dialog .place-head { display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 12px; background: none; border: 0; border-radius: inherit; text-align: left; min-width: 0; }
@@ -1359,10 +1461,13 @@ button:where(:has(> svg.lucide)) { display: inline-flex; align-items: center; ju
 .dialog-error { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border-radius: 6px; font-size: 12px; color: var(--mae-err); background: color-mix(in srgb, var(--mae-err) 8%, transparent); }
 .dialog-error > .wrap { flex: 1; min-width: 0; word-break: normal; overflow-wrap: anywhere; }
 .dialog-error button.link { flex: none; font-size: 12px; color: var(--mae-err); }
-.dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.dialog-foot > button { height: 32px; padding: 0 12px; }
-.dialog-foot > .spacer { flex: 1; }
-.dialog-status { flex: 1; min-width: 0; font-size: 12px; color: var(--mae-text-2); }
+/* a dialog's foot: its actions share the whole width (closing is the X in its title), a status line above them */
+.dialog-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dialog-foot > button { flex: 1; height: var(--h-control-lg); padding: 0 12px; justify-content: center; }
+.dialog-foot > .spacer { display: none; }
+.dialog-status { flex: 1 0 100%; min-width: 0; font-size: 12px; color: var(--mae-text-2); }
+/* a dialog's close, at the end of its title */
+.modal-x { flex: none; margin-left: auto; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; }
 .dialog-status.muted { color: var(--mae-muted); }
 /* the keys of a dialog's main button ("Ctrl ↵") */
 kbd.keycap { font: 500 var(--fs-micro) var(--mae-mono); padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, currentColor 14%, transparent); opacity: .85; }
@@ -1573,8 +1678,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .agent-bar-panel > .agent-bar { width: 100%; }
 .bar-button { width: var(--h-chrome); height: var(--h-chrome); padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text); box-shadow: var(--mae-shadow); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease), box-shadow var(--mae-color) var(--mae-color-ease); }
 .bar-button:hover { border-color: var(--mae-line-strong); background: var(--mae-hover); }
-.bar-button:active { transform: scale(.98); }
+.bar-button:active { background: var(--mae-selected); }
 .bar-button[data-on] { border-color: var(--mae-text-2); background: var(--mae-selected); }
+button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--mae-text) 18%, var(--mae-node)); }
 /* open: the agent's bare mark; on hover a faint chrome sheen (a soft light band across a cool metal tint) */
 .bar-button { position: relative; overflow: hidden; isolation: isolate; }
 .bar-button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; pointer-events: none;
@@ -1866,7 +1972,7 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 /* what a view block shows, over its box in the picture: the image fitted, the page at the block's size scaled down */
 .mini-view { position: absolute; overflow: hidden; pointer-events: none; border-radius: 0 0 3px 3px; }
 .mini-view > img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
-.mini-view > iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
+.mini-view > iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; color-scheme: normal; }
 .canvas-mini rect { fill: var(--mae-node); stroke: var(--mae-border); stroke-width: 1; }
 .canvas-mini rect[data-kind="area"] { fill: color-mix(in srgb, var(--mae-text) 4%, transparent); stroke-dasharray: 4 3; }
 .canvas-mini rect[data-kind="question"] { stroke: var(--mae-accent); }
@@ -1924,7 +2030,7 @@ button.zone-more { position: absolute; top: 2px; right: 36px; width: 28px; heigh
 .node-view > header button.icon { width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 6px; }
 .view-body { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--mae-text) 3%, transparent); }
 .view-body > img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; user-select: none; }
-.view-body > iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.view-body > iframe { width: 100%; height: 100%; border: 0; background: #fff; color-scheme: normal; }
 .view-body > p { margin: 0; padding: 12px; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
 .view-body > p.view-note { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: var(--mae-node); border: 1px solid var(--mae-border); color: var(--mae-muted); }
 

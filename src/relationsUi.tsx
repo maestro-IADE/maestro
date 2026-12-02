@@ -355,7 +355,6 @@ function RelationEditor({ root, relation, onClose, onSaved }: { root: string; re
         <div className="modal-actions">
           {!builtin && relation && <button className="danger" onClick={remove}>지우기</button>}
           <span className="spacer" />
-          <button onClick={onClose}>취소</button>
           <button className="primary" disabled={!draft.name.trim()} onClick={save}>저장</button>
         </div>
       </div>

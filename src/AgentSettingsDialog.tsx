@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, BranchSelect, SUGGEST_LEVELS, SUGGEST_NAMES, agentDef, agentLabel, effortLabel, permissionOf, permissionsFor, suggestOf, useModels } from "./agents";
+import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, effortLabel, infoOf, permissionOf, permissionsFor, useCliDefault, useModels } from "./agents";
+import { Switch } from "./settings/parts";
 import { copyText } from "./agentActions";
-import { Copy, Settings2 } from "./icons";
+import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
 import { agentPatch, type AgentFields } from "./agentForm";
 import type { Branch } from "./types";
@@ -43,7 +44,8 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
     permissionMode: wt.permissionMode ?? "",
     model: wt.model ?? "",
     effort: wt.effort ?? "",
-    suggest: suggestOf(wt.suggest),
+    suggest: autoOn(wt.suggest) ? "auto" : "",
+    infoLevel: infoOf(wt.infoLevel),
     baseBranch: wt.baseBranch ?? repo?.defaultBranch ?? "",
   }).current;
   const [name, setName] = useState(start.name);
@@ -52,6 +54,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   const [model, setModel] = useState(start.model);
   const [effort, setEffort] = useState(start.effort);
   const [suggest, setSuggest] = useState(start.suggest);
+  const [infoLevel, setInfoLevel] = useState(start.infoLevel);
   const efforts = agentDef(wt.adapterId)?.efforts ?? [];
   const [base, setBase] = useState(start.baseBranch);
   const [branches, setBranches] = useState<Branch[] | null>(null);
@@ -59,6 +62,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
     if (maestro) ipc.listBranches(wt.root).then(setBranches).catch(() => setBranches([]));
   }, [maestro, wt.root]);
   const models = useModels(wt.adapterId ?? "");
+  const cliDefault = useCliDefault(wt.adapterId ?? "");
   const perms = permissionsFor(wt.adapterId);
   const [busy, setBusy] = useState<"" | "save" | "restart">("");
   const [err, setErr] = useState("");
@@ -76,7 +80,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   }, []);
 
   // only what changed is sent: the backend checks only that (an agent made before a rule keeps working)
-  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, baseBranch: base }, maestro);
+  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
   const idle = wt.status === "IDLE";
   const working = wt.status === "RUNNING";
   const restartable = idle && !!wt.adapterId;
@@ -153,6 +157,9 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         <h3 className="modal-title">
           <Settings2 size={16} />
           <span className="ellipsis">{title}</span>
+          <button type="button" className="icon modal-x" title="닫기 (Esc)" aria-label="닫기" disabled={!!busy} onClick={onClose}>
+            <X size={14} />
+          </button>
         </h3>
         {!maestro && (
           <label className="field">
@@ -173,15 +180,19 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
             </select>
           </label>
           <label className="field">
-            <span className="field-label">캔버스 추천</span>
-            <select value={suggest} disabled={locked} onChange={(e) => setSuggest(e.target.value)}>
-              {SUGGEST_LEVELS.map((id) => <option key={id} value={id}>{SUGGEST_NAMES[id].label}</option>)}
+            <span className="field-label">정보량</span>
+            <select value={infoLevel} disabled={locked} onChange={(e) => setInfoLevel(e.target.value)}>
+              {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
             </select>
           </label>
+          <div className="field field-switch" title={AUTO_TITLE}>
+            <span className="field-label">auto</span>
+            <Switch on={suggest === "auto"} disabled={locked} label="auto" onChange={(on) => setSuggest(on ? "auto" : "")} />
+          </div>
           <label className="field">
             <span className="field-label">모델</span>
             <select ref={modelRef} value={model} disabled={!models || locked} onChange={(e) => setModel(e.target.value)}>
-              <option value="">기본</option>
+              <option value="">{cliDefault ? `기본 · ${cliDefault}` : "기본"}</option>
               {model && !models?.some(([v]) => v === model) && <option value={model}>{model}</option>}
               {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
@@ -242,7 +253,6 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           )}
           {phase.kind === "saved" ? (
             <>
-              <button type="button" autoFocus={!restartable} disabled={!!busy} onClick={onClose}>닫기</button>
               {restartable && (
                 <button type="button" className="primary" autoFocus disabled={!!busy} onClick={() => void restartNow()}>
                   {busy === "restart" ? "다시 시작하는 중…" : "지금 다시 시작"}
@@ -251,7 +261,6 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
             </>
           ) : (
             <>
-              <button type="button" disabled={!!busy || done} onClick={onClose}>취소</button>
               <button type="button" className={primary === "save" ? "primary" : undefined} disabled={!!busy || done || !changed} onClick={() => void save(false)}>
                 {busy === "save" ? "저장하는 중…" : "저장"}
                 {primary === "save" && <kbd className="keycap">Ctrl ↵</kbd>}

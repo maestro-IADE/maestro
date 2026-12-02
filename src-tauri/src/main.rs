@@ -16,12 +16,14 @@ mod dev;
 mod durable;
 mod events;
 mod exec;
+mod fileops;
 mod github;
-mod guard;
+mod helper;
 mod library;
 mod memory;
 mod merge;
 mod newproject;
+mod openin;
 mod pr;
 mod prep;
 mod proc;
@@ -30,6 +32,8 @@ mod pty;
 mod relations;
 mod runtime;
 mod stream;
+mod term;
+mod termio;
 mod transcript;
 mod tui_wait;
 mod usage;
@@ -54,6 +58,8 @@ pub(crate) struct AppState {
     starting: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// lowercased worktree path → lowercased project root, for agents (setup terminals have none)
     roots: Mutex<HashMap<String, String>>,
+    /// terminal tabs' shells: `term:<id>` → the folder it runs in (term.rs)
+    terms: Mutex<HashMap<String, String>>,
     away: Mutex<Away>,
     /// lowercased worktree path → the blocks the user selected on that agent's canvas (`maestro selection`)
     pub(crate) selection: Mutex<HashMap<String, serde_json::Value>>,
@@ -68,6 +74,10 @@ pub(crate) struct AppState {
     /// the app's 에이전트 보기 (Settings → 일반, `set_view_default`): what a start nobody asked a view of runs on.
     /// Memory only; chat until the main window says otherwise
     view_default: Mutex<agent::View>,
+    /// closing the main window while agents work asks first (`app://quit-ask`): when it asked, None once answered
+    quit_asked: Mutex<Option<std::time::Instant>>,
+    /// the user said quit anyway (`quit_app`): the next close goes through
+    quit_ok: std::sync::atomic::AtomicBool,
 }
 
 /// Which projects are on screen (per window: splits can show several, pop-out windows more), when each other
@@ -187,7 +197,7 @@ fn set_view_default(state: State<AppState>, view: String) -> Result<(), String> 
 /// The agents (no setup terminals) whose process runs, by key.
 fn agents_on(state: &AppState) -> Vec<(String, Arc<Agent>)> {
     state.agents.lock().unwrap().iter()
-        .filter(|(k, a)| !k.starts_with("setup:") && a.alive())
+        .filter(|(k, a)| !k.starts_with("setup:") && !k.starts_with("term:") && a.alive())
         .map(|(k, a)| (k.clone(), a.clone()))
         .collect()
 }
@@ -702,8 +712,10 @@ pub(crate) struct WorktreeInfo {
     model: Option<String>,
     /// the reasoning level it starts with; None = the CLI's own default
     effort: Option<String>,
-    /// 추천 수준 ("off" | "eager" | "auto"); None = 보통
+    /// auto: "auto" = on; None = off (an "off" or "eager" saved before auto reads as off)
     suggest: Option<String>,
+    /// 정보량 it works with (`agent::INFO_LEVELS`, never empty: `agent::info_of`)
+    info_level: String,
     pub(crate) state: AgentState,
     /// the project's Maestro (coordinator) on the project folder, not a worktree
     pub(crate) is_maestro: bool,
@@ -735,6 +747,7 @@ pub(crate) const LEAD_NAME: &str = "Lead";
 pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) -> WorktreeInfo {
     let meta = f.read_meta().unwrap_or_default();
     let is_lead = meta.role.as_deref() == Some("maestro");
+    let info_level = agent::info_of(&meta).to_string();
     let some = |s: String| Some(s).filter(|s| !s.is_empty());
     let owner = state.get(&path).filter(|a| a.alive()).map(|a| a.owner());
     WorktreeInfo {
@@ -747,7 +760,8 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         description: meta.description,
         model: meta.model.filter(|m| !m.is_empty()),
         effort: meta.effort.filter(|e| !e.is_empty()),
-        suggest: meta.suggest,
+        info_level,
+        suggest: meta.suggest.filter(|s| s == "auto"),
         is_maestro: is_lead,
         workers: meta.workers,
         refs: meta.refs,
@@ -795,9 +809,12 @@ struct CreateMaestroReq {
     /// where its workers branch off ("" = the repo's default branch)
     #[serde(default)]
     base_branch: String,
-    /// 추천 수준 ("" = 보통)
+    /// auto ("auto" = on, "" = off)
     #[serde(default)]
     suggest: String,
+    /// 정보량 ("" = never picked: `agent::info_of`)
+    #[serde(default)]
+    info_level: String,
 }
 
 /// What a new agent the user picked must be before anything is made: a known agent Maestro can run, with a mode it
@@ -853,6 +870,7 @@ async fn create_maestro(app: AppHandle, state: State<'_, AppState>, req: CreateM
         permission_mode: req.permission_mode,
         model: Some(req.model.trim().to_string()).filter(|m| !m.is_empty()),
         suggest: agent::suggest_level(&req.suggest)?,
+        info_level: agent::info_level(&req.info_level)?,
         name: Some(LEAD_NAME.into()),
         role: Some("maestro".into()),
         base_branch: Some(base).filter(|b| !b.is_empty()),
@@ -870,9 +888,12 @@ struct AttachReq {
     adapter_id: String,
     permission_mode: String,
     model: String,
-    /// 추천 수준 ("" = 보통)
+    /// auto ("auto" = on, "" = off)
     #[serde(default)]
     suggest: String,
+    /// 정보량 ("" = never picked: `agent::info_of`)
+    #[serde(default)]
+    info_level: String,
 }
 
 /// Puts an agent on a worktree that has none yet (one made outside Maestro), started right away.
@@ -886,6 +907,7 @@ async fn attach_agent(app: AppHandle, state: State<'_, AppState>, req: AttachReq
         permission_mode: req.permission_mode,
         model: Some(req.model.trim().to_string()).filter(|m| !m.is_empty()),
         suggest: agent::suggest_level(&req.suggest)?,
+        info_level: agent::info_level(&req.info_level)?,
         ..Default::default()
     };
     create_with_rollback(&f.meta, || f.write_meta(&meta), || ensure(&app, &state, &req.project_root, &req.worktree_path).map(|_| ()))
@@ -908,13 +930,14 @@ struct UpdateAgentResult {
 }
 
 /// The agent settings dialog: name, description, permission mode, model and (the Maestro's) base branch of an
-/// agent made before. Saved at once; a running agent keeps what it started with until it restarts
-/// (`applied: "restart"`, `restart_agent`). Under the start lock, so no start reads the meta half-way, and as one
+/// agent made before. Saved at once. A running chat runtime takes a new mode, model or reasoning level as it runs
+/// (`Agent::apply_live`); otherwise a running agent keeps what it started with until it restarts (`applied:
+/// "restart"`, `restart_agent`). Under the start lock, so no start reads the meta half-way, and as one
 /// `update_meta`, so a turn writing its conversation id meanwhile neither undoes the change nor is undone by it.
 #[tauri::command]
 async fn update_agent(app: AppHandle, state: State<'_, AppState>, req: UpdateAgentReq) -> Result<UpdateAgentResult, String> {
     let lock = state.start_lock(&req.worktree_path);
-    let applied = {
+    let (applied, live) = {
         let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
         let f = files(&app, &req.project_root, &req.worktree_path)?;
         let alive = state.get(&req.worktree_path).is_some_and(|a| a.alive());
@@ -930,9 +953,20 @@ async fn update_agent(app: AppHandle, state: State<'_, AppState>, req: UpdateAge
                 check_base_branch(&req.project_root, after.base_branch.as_deref().unwrap_or(""))?;
             }
             *m = after;
-            Ok(agent::applied(alive, &before, m))
+            Ok((agent::applied(alive, &before, m), agent::live_change(&before, m)))
         })?
         .ok_or("이 워크트리에는 에이전트가 없어요")?
+    };
+    // the chat runtime takes a mode, model or reasoning level as it runs (as Orca's chat): no restart then
+    let applied = match (applied, live, state.get(&req.worktree_path)) {
+        (agent::Applied::Restart, Some(ch), Some(a)) => {
+            let took = tauri::async_runtime::spawn_blocking(move || a.apply_live(&ch)).await.map_err(|e| e.to_string())?;
+            if let Err(e) = &took {
+                eprintln!("[maestro] live settings not taken, restart instead: {e}");
+            }
+            if took.is_ok() { agent::Applied::Saved } else { agent::Applied::Restart }
+        }
+        (applied, _, _) => applied,
     };
     let key = util::path_key(&req.worktree_path);
     let info = worktree_infos(&app, &state, &req.project_root)?.into_iter().find(|w| util::path_key(&w.path) == key).ok_or("저장했지만 에이전트 목록에서 찾지 못했어요")?;
@@ -1028,6 +1062,18 @@ fn relink(tree: &[(String, Vec<String>)], parent: &str, child: &str) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_asks_only_while_agents_work_and_a_stuck_ask_lets_it_go() {
+        use std::time::{Duration, Instant};
+        assert!(may_close(false, false, None));
+        assert!(!may_close(false, true, None));
+        assert!(may_close(true, true, None));
+        // the question is up: a second close right away doesn't skip it
+        assert!(!may_close(false, true, Some(Instant::now())));
+        // never answered: the next close goes
+        assert!(may_close(false, true, Instant::now().checked_sub(Duration::from_secs(6))));
+    }
 
     #[test]
     fn a_start_follows_the_app_view_not_the_agent() {
@@ -1217,7 +1263,7 @@ pub(crate) fn set_reference(app: &AppHandle, state: &AppState, project_root: &st
             };
             std::thread::spawn(move || {
                 if agent.wait_ready() == Ok(false) {
-                    let _ = agent.send(&text, &[]);
+                    let _ = agent.send(&text, &[], false);
                 }
             });
         }
@@ -1275,9 +1321,16 @@ pub(crate) struct CreateAgentReq {
     pub(crate) description: String,
     /// "" = the CLI's own default
     pub(crate) model: String,
-    /// 추천 수준 ("" = 보통; a worker gets its maker's)
+    /// auto ("auto" = on, "" = off; a worker gets its maker's)
     #[serde(default)]
     pub(crate) suggest: String,
+    /// 정보량 ("" = never picked; a worker gets the one its maker works with)
+    #[serde(default)]
+    pub(crate) info_level: String,
+    /// `maestro worktree create --prompt`: (its caller's path, the instruction), kept for the new agent before it
+    /// starts (`control::keep_prompt`), so Claude in a terminal takes it on its command line
+    #[serde(skip)]
+    pub(crate) first_prompt: Option<(String, String)>,
 }
 
 /// New worktree + its agent, started right away.
@@ -1289,11 +1342,12 @@ async fn create_agent(app: AppHandle, state: State<'_, AppState>, req: CreateAge
 /// Shared by the new-worktree dialog and `maestro worktree create`. The agent, its mode and its model are checked
 /// before the worktree is made: a mode the agent doesn't take would otherwise run as another (agy runs any mode it
 /// doesn't know as accept-edits). It starts on the runtime of the app's 에이전트 보기 (`start_want`), like `ensure`.
-/// The project's 워크트리 준비 comes first (prep.rs): local files copied in, then its setup command in the background
-/// once the agent is up; neither fails the creation.
+/// The project's 워크트리 준비 comes first (prep.rs): local files copied in, then its setup in a '준비' terminal tab
+/// once the agent is up (`start_setup`); neither fails the creation.
 pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgentReq) -> Result<WorktreeInfo, String> {
     check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
     let suggest = agent::suggest_level(&req.suggest)?;
+    let info_level = agent::info_level(&req.info_level)?;
     let app = app.clone();
     let pdir = worktree::project_dir(&home(&app)?, &req.project_root);
     let keep_branch = req.existing_branch;
@@ -1303,8 +1357,8 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     // ignores there are copied, so the worktree stays clean and the clean discard below still works
     let prep_settings = project::prep(&home(&app)?, &req.project_root);
     let copied = prep::copy_local(&req.project_root, &path, &prep_settings.copy_files);
-    let setup = Some(prep_settings.setup_command).filter(|c| !c.is_empty()).map(|c| (c, prep::log_path(&pdir, &path)));
-    let prep_id = prep::begin(&path, copied, setup.as_ref().map(|(c, l)| (c.clone(), l.to_string_lossy().replace('\\', "/"))));
+    let (setup, skipped) = prep::choose_setup(&prep_settings.setup_command, &path, project::trusted_in(&pdir));
+    let prep_id = prep::begin(&path, copied, setup.as_ref().map(|s| s.label.clone()), skipped);
     let f = Files::new(&pdir, &path);
     let some = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let meta = AgentMeta {
@@ -1314,6 +1368,7 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
         description: some(req.description),
         model: some(req.model),
         suggest,
+        info_level,
         keep_branch,
         ..Default::default()
     };
@@ -1321,12 +1376,15 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     let lock = state.start_lock(&path);
     let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     let want = start_want(None, *state.view_default.lock().unwrap());
+    if let Some((caller, prompt)) = &req.first_prompt {
+        control::keep_prompt(&f.notes(), caller, prompt);
+    }
     let started = f.write_meta(&meta).and_then(|_| Agent::spawn(app.clone(), &home(&app)?, &path, &f, meta, want));
     match started {
         Ok(a) => {
             state.agents.lock().unwrap().insert(path.to_lowercase(), a);
-            if let Some((command, log)) = setup {
-                prep::start_setup(app.clone(), req.project_root.clone(), path.clone(), command, log, prep_id);
+            if let Some(s) = setup {
+                start_setup(&app, state, &req.project_root, &path, &pdir, s, prep_id);
             }
             Ok(info(state, &f, path, branch))
         }
@@ -1340,20 +1398,41 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     }
 }
 
-/// Chat input: pasted into the agent's terminal, starting (or resuming) it first if needed.
+/// Chat input: pasted into the agent's terminal, starting (or resuming) it first if needed. `steer` (Ctrl+Enter):
+/// into the running turn when the chat runtime can (`Prompt::steer`), else an ordinary send.
 #[tauri::command]
-async fn send_message(app: AppHandle, state: State<'_, AppState>, project_root: String, worktree_path: String, text: String, files_attached: Vec<String>) -> Result<(), String> {
+async fn send_message(app: AppHandle, state: State<'_, AppState>, project_root: String, worktree_path: String, text: String, files_attached: Vec<String>, steer: Option<bool>) -> Result<(), String> {
     let (agent, _) = ensure(&app, &state, &project_root, &worktree_path)?;
     tauri::async_runtime::spawn_blocking(move || {
         // a TUI that is still starting would drop the paste; one showing the trust dialog would answer it
         match agent.wait_ready() {
-            Ok(false) => agent.send(&text, &files_attached),
+            Ok(false) => agent.send(&text, &files_attached, steer.unwrap_or(false)),
             Ok(true) => Err("프로젝트 신뢰 확인이 먼저 필요해요".to_string()),
             Err(f) => Err(f.message().to_string()),
         }
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The user's prompts waiting in the chat runtime's queue (the cards above the composer); none when nothing runs.
+#[tauri::command]
+fn queued_prompts(state: State<AppState>, worktree_path: String) -> Vec<runtime::QueuedPrompt> {
+    state.get(&worktree_path).map(|a| a.queued()).unwrap_or_default()
+}
+
+/// A queued prompt taken back out (its card's 수정 or 삭제): what it said, to put back in the composer. None: it
+/// already went.
+#[tauri::command]
+fn unqueue_prompt(state: State<AppState>, worktree_path: String, n: u64) -> Option<runtime::QueuedPrompt> {
+    state.get(&worktree_path).and_then(|a| a.unqueue(n))
+}
+
+/// A queued prompt put into the running turn now (its card's 끼워 넣기).
+#[tauri::command]
+async fn steer_prompt(state: State<'_, AppState>, worktree_path: String, n: u64) -> Result<(), String> {
+    let agent = state.get(&worktree_path).ok_or("에이전트가 꺼져 있어요")?;
+    tauri::async_runtime::spawn_blocking(move || agent.steer(n)).await.map_err(|e| e.to_string())?
 }
 
 /// The CLI view mounts a terminal: make sure there is one to show.
@@ -1628,6 +1707,108 @@ fn setup_stop(state: State<AppState>, id: String) {
     }
 }
 
+/// A terminal tab's shell (term.rs): started in `cwd`, or the one already running for that tab. Its key is what the
+/// tab's XTerm reads and writes through the pty_* commands.
+#[tauri::command]
+async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String) -> Result<String, String> {
+    term::check_id(&id)?;
+    let key = term::key(&id);
+    // one start at a time per terminal (two views of one tab, a dev build's double effect): the second sees the first
+    let lock = state.start_lock(&key);
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if state.get(&key).is_some_and(|a| a.alive()) {
+        return Ok(key);
+    }
+    if !Path::new(&cwd).is_dir() {
+        return Err(format!("폴더가 없어요: {cwd}"));
+    }
+    let a = Agent::run(app.clone(), &key, &term::shell_argv(), Path::new(&cwd), &[])?;
+    state.agents.lock().unwrap().insert(key.clone(), Arc::new(a));
+    state.terms.lock().unwrap().insert(key.clone(), cwd);
+    Ok(key)
+}
+
+/// Event "prep://setup" (main window): a new worktree's setup started in terminal `id`; the window adds its '준비' tab.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SetupTab {
+    project_root: String,
+    worktree_path: String,
+    id: String,
+}
+
+/// A new worktree's setup (prep.rs `choose_setup`) in a terminal the user sees, the '준비' tab: a PTY under
+/// `term:<id>` like a terminal tab's shell (so the tab's XTerm, `term_stop` and a discard's `stop_terms_under` work on
+/// it), running the runner file written next to its log. prep.rs watches it to its end and tells the agent.
+fn start_setup(app: &AppHandle, state: &AppState, root: &str, worktree: &str, pdir: &Path, setup: prep::Setup, prep_id: u64) {
+    let log = prep::log_path(pdir, worktree);
+    let runner = prep::runner_path(&log);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let id = format!("setup-{prep_id}-{stamp:x}");
+    let key = term::key(&id);
+    let started = log
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::write(&runner, prep::runner_bytes(&prep::runner_text(&setup.script, cfg!(windows)))))
+        .map_err(|e| format!("준비 파일을 쓰지 못했어요: {e}"))
+        .and_then(|_| Agent::run(app.clone(), &key, &prep::runner_argv(&runner), Path::new(worktree), &prep::runner_env(root, worktree)));
+    match started {
+        Ok(a) => {
+            let a = Arc::new(a);
+            state.agents.lock().unwrap().insert(key.clone(), a.clone());
+            state.terms.lock().unwrap().insert(key, worktree.to_string());
+            let _ = app.emit_to("main", "prep://setup", SetupTab { project_root: root.into(), worktree_path: worktree.into(), id });
+            prep::watch_setup(app.clone(), root.into(), worktree.into(), a, log, prep_id);
+        }
+        Err(e) => prep::start_failed(app, root, worktree, prep_id, &e),
+    }
+}
+
+/// What a '준비' tab shows (`prep_term`): its terminal's key, whether it ended, and how.
+#[derive(Serialize)]
+struct PrepTerm {
+    key: String,
+    ended: bool,
+    code: Option<u32>,
+}
+
+/// The terminal of a '준비' tab (`start_setup`). Err when it's gone: the app restarted (it isn't kept), or it was
+/// stopped.
+#[tauri::command]
+fn prep_term(state: State<AppState>, id: String) -> Result<PrepTerm, String> {
+    term::check_id(&id)?;
+    let key = term::key(&id);
+    let a = state.get(&key).ok_or("준비 터미널이 없어요")?;
+    let ended = !a.alive();
+    Ok(PrepTerm { key, ended, code: if ended { a.exit_code() } else { None } })
+}
+
+/// A terminal tab is gone (closed, its window closed, its agent discarded): its shell stops. Off the main thread,
+/// and the agents map is not held while the shell's process tree is killed.
+#[tauri::command]
+async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let key = term::key(&id);
+    state.terms.lock().unwrap().remove(&key);
+    let gone = state.agents.lock().unwrap().remove(&key);
+    if let Some(a) = gone {
+        a.kill();
+    }
+    Ok(())
+}
+
+/// Stops the terminals running in `folder` or under it (before the folder is deleted); whether there were any.
+fn stop_terms_under(state: &AppState, folder: &str) -> bool {
+    let keys = term::under(&state.terms.lock().unwrap(), folder);
+    for k in &keys {
+        state.terms.lock().unwrap().remove(k);
+        let gone = state.agents.lock().unwrap().remove(k);
+        if let Some(a) = gone {
+            a.kill();
+        }
+    }
+    !keys.is_empty()
+}
+
 #[tauri::command]
 async fn cli_status(recheck: Option<bool>) -> Result<cli::CliStatus, String> {
     let recheck = recheck.unwrap_or(false);
@@ -1801,6 +1982,54 @@ fn pty_write(state: State<AppState>, worktree_path: String, data: String) -> Res
     state.get(&worktree_path).map_or(Ok(()), |a| a.write(data.as_bytes()))
 }
 
+/// A pasted or dropped image saved to a temp file; its path is typed into the terminal (`termio::save_image`).
+#[tauri::command]
+fn save_paste_image(data_b64: String, ext: String) -> Result<String, String> {
+    termio::save_image(&data_b64, &ext)
+}
+
+/// A link clicked in a terminal, opened in the default browser (http/https only).
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    termio::open_link(&url)
+}
+
+/// The code editors found on PATH, for the "…로 열기" menu items (`openin::editors`).
+#[tauri::command]
+async fn editors() -> Vec<openin::Editor> {
+    tauri::async_runtime::spawn_blocking(openin::editors).await.unwrap_or_default()
+}
+
+/// A folder (a project, a worktree) opened in the OS file manager (`app: "files"`) or an editor from `editors`.
+#[tauri::command]
+fn open_in(path: String, app: String) -> Result<(), String> {
+    openin::open_in(&path, &app)
+}
+
+/// Agents in the middle of a turn: closing the app would cut them off (`app://quit-ask`).
+fn working_agents(state: &AppState) -> Vec<String> {
+    let all: Vec<Arc<Agent>> = state.agents.lock().unwrap().values().cloned().collect();
+    all.into_iter().filter(|a| a.notes.is_some() && a.alive() && *a.state.lock().unwrap() == AgentState::Running).map(|a| a.worktree_path.clone()).collect()
+}
+
+/// Whether the main window may close now. Asked already and not answered for a while (the page never showed the
+/// question, or a second Alt+F4 over it): it goes, so a stuck page can't keep the app open.
+fn may_close(quit_ok: bool, working: bool, asked: Option<std::time::Instant>) -> bool {
+    quit_ok || !working || asked.is_some_and(|t| t.elapsed() >= std::time::Duration::from_secs(5))
+}
+
+/// The answer to `app://quit-ask`: quit anyway closes the main window (the app ends with it), cancel keeps it.
+#[tauri::command]
+fn quit_app(app: AppHandle, state: State<AppState>, quit: bool) {
+    *state.quit_asked.lock().unwrap() = None;
+    if quit {
+        state.quit_ok.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.close();
+        }
+    }
+}
+
 #[tauri::command]
 fn pty_resize(state: State<AppState>, worktree_path: String, cols: u16, rows: u16) -> Result<(), String> {
     state.get(&worktree_path).map_or(Ok(()), |a| a.resize(cols, rows))
@@ -1884,6 +2113,11 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
     let mut saved = None;
     // the Maestro, or a worktree made outside Maestro: never touch the folder or its branch
     if owns_folder(&app, &project_root, &worktree_path)? {
+        // terminal tabs open in it (or under it) hold the folder on Windows: they stop before it goes (the tabs go with
+        // the agent's, store.ts `remove`). A folder that stays (the Lead's project folder, an outside worktree) keeps them
+        if stop_terms_under(&state, &worktree_path) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let keep_branch = files(&app, &project_root, &worktree_path)?.read_meta().is_some_and(|m| m.keep_branch);
         let heads = app.state::<pr::Prs>().merged_heads(&worktree_path, &branch);
         saved = worktree::discard(&project_root, &worktree_path, &branch, &base_branch(&app, &project_root), keep_branch, choice, &heads)?;
@@ -1958,6 +2192,150 @@ async fn git_status(worktree_path: String) -> Result<Vec<FileChange>, String> {
     Ok(worktree::status(&worktree_path)?.into_iter().map(|(code, path)| FileChange { code, path }).collect())
 }
 
+// ---------- the 변경 panel's buttons: commit, push, the whole branch's diff, finishing an agent's work ----------
+
+/// Where an agent's branch stands (what a commit or a push would do), against the project's base branch.
+#[tauri::command]
+async fn git_state(app: AppHandle, project_root: String, path: String) -> Result<worktree::GitState, String> {
+    let base = base_branch(&app, &project_root);
+    tauri::async_runtime::spawn_blocking(move || worktree::git_state(&path, &base)).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BranchChanges {
+    /// where the branch left the base; None on the base itself (then there is no branch to show)
+    merge_base: Option<String>,
+    files: Vec<FileChange>,
+}
+
+/// Every file the agent's branch changes against the base: its commits and what isn't committed yet.
+#[tauri::command]
+async fn branch_changes(app: AppHandle, project_root: String, path: String) -> Result<BranchChanges, String> {
+    let base = base_branch(&app, &project_root);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(mb) = worktree::git_state(&path, &base)?.merge_base else { return Ok(BranchChanges { merge_base: None, files: vec![] }) };
+        let files = worktree::branch_changes(&path, &mb)?.into_iter().map(|(code, path)| FileChange { code, path }).collect();
+        Ok(BranchChanges { merge_base: Some(mb), files })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The file at commit `rev` for the diff view; "" when it isn't there (new on the branch).
+#[tauri::command]
+async fn file_at_rev(base: String, rev: String, rel: String) -> Result<String, String> {
+    if Path::new(&rel).is_absolute() || rel.split(['/', '\\']).any(|s| s == "..") {
+        return Err(format!("{rel}: 워크트리 밖의 파일이에요"));
+    }
+    Ok(worktree::show_rev(&base, &rev, &rel).unwrap_or_default())
+}
+
+/// Commits everything the agent hasn't (the user's button).
+#[tauri::command]
+async fn git_commit(app: AppHandle, project_root: String, path: String, message: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sha = worktree::commit_changes(&path, &message)?;
+        let _ = app.emit("maestro://worktrees", &project_root);
+        Ok(sha)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Pushes the agent's branch to its remote (the user's button in the 변경 panel); `force` (its menu, after asking):
+/// with `--force-with-lease`.
+#[tauri::command]
+async fn git_push(path: String, force: Option<bool>) -> Result<String, String> {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || worktree::push_branch(&path, force)).await.map_err(|e| e.to_string())?
+}
+
+/// The 변경 panel's per-file staging (worktree.rs `stage_files` / `unstage_files` / `discard_files`): `what` is
+/// "stage", "unstage" or "discard" (unstaged changes back, untracked files to the trash).
+#[tauri::command]
+async fn git_files(path: String, what: String, files: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || match what.as_str() {
+        "stage" => worktree::stage_files(&path, &files),
+        "unstage" => worktree::unstage_files(&path, &files),
+        "discard" => worktree::discard_files(&path, &files),
+        _ => Err(format!("모르는 동작이에요: {what}")),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The 변경 panel's conflict card (worktree.rs `end_operation`): `finish` completes the git operation under way
+/// (merge, rebase …) once nothing is unmerged, else abandons it.
+#[tauri::command]
+async fn git_end_operation(app: AppHandle, project_root: String, path: String, finish: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let said = worktree::end_operation(&path, finish)?;
+        let _ = app.emit("maestro://worktrees", &project_root);
+        Ok(said)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Takes the upstream's commits into the agent's branch (the 변경 panel's 받기, worktree.rs `pull_branch`).
+#[tauri::command]
+async fn git_pull(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || worktree::pull_branch(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// The user finishes an agent's work from its own menu, no Lead needed: a merge request (in PR mode, a PR) for that
+/// agent, shown on its own panel and decided there like one a Lead made. The result note goes to the agent.
+#[tauri::command]
+async fn request_merge(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String) -> Result<u64, String> {
+    let w = worker_info(&app, &state, &project_root, &path)?;
+    let req = control::new_merge_request(&app, &project_root, &w.path, &w, "")?;
+    Ok(app.state::<merge::Merges>().insert(&app, req).0)
+}
+
+/// The agent at `path` of the project, one whose work can be merged or opened as a PR (not the project folder).
+fn worker_info(app: &AppHandle, state: &AppState, project_root: &str, path: &str) -> Result<WorktreeInfo, String> {
+    if is_root(project_root, path) {
+        return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
+    }
+    let key = crate::util::path_key(path);
+    worktree_infos(app, state, project_root)?.into_iter().find(|w| crate::util::path_key(&w.path) == key).ok_or_else(|| "이 프로젝트에 없는 에이전트예요".into())
+}
+
+/// The title and body the 변경 panel's PR form starts with (pr.rs `draft`, as a PR-mode card would have them).
+#[tauri::command]
+async fn pr_draft(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String) -> Result<pr::PrDraft, String> {
+    let w = worker_info(&app, &state, &project_root, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let req = control::new_merge_request_in(&app, &project_root, &w.path, &w, "", Some(project::MergeMode::Pr))?;
+        Ok(req.pr_draft.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The 변경 panel's PR 만들기, Orca's Create PR: a pull request for the agent's branch now, whatever the project's
+/// merge mode. It goes the PR card's way without the card: a PR-mode merge request made by the agent itself
+/// (`request_merge`), approved at once with the form's title, body and draft. So the push, `gh pr create`, the PR
+/// record, its CI and merge notes are the same; a failure after the request is made leaves its card on the agent's
+/// panel, to try again there. GitHub not ready (no remote, no gh, not logged in): an error, nothing made.
+#[tauri::command]
+async fn create_pr(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String, title: String, body: String, draft: bool) -> Result<merge::MergeResult, String> {
+    let w = worker_info(&app, &state, &project_root, &path)?;
+    let base = base_branch(&app, &project_root);
+    tauri::async_runtime::spawn_blocking(move || {
+        let ready = github::readiness(&github::Tools::system(), &project_root, &base, false, merge::now_ms());
+        if !ready.ok {
+            return Err(ready.message);
+        }
+        let req = control::new_merge_request_in(&app, &project_root, &w.path, &w, "", Some(project::MergeMode::Pr))?;
+        let id = app.state::<merge::Merges>().insert(&app, req).0;
+        merge::answer(&app, id, true, None, Some(pr::PrOptions { title, body, draft, ..Default::default() }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 
 // ---------- code editor ----------
 
@@ -1971,6 +2349,24 @@ fn inside(base: &str, rel: &str) -> Result<PathBuf, String> {
         return Err(format!("{rel}: 워크트리 밖의 파일이에요"));
     }
     Ok(p)
+}
+
+/// The file tree's 새 파일 / 새 폴더: `name` in folder `dir` of `base` (fileops.rs); its path relative to `base`.
+#[tauri::command]
+async fn create_entry(base: String, dir: String, name: String, is_dir: bool) -> Result<String, String> {
+    fileops::create(&base, &dir, &name, is_dir)
+}
+
+/// The file tree's 이름 바꾸기, in the same folder; the new path relative to `base`.
+#[tauri::command]
+async fn rename_entry(base: String, rel: String, name: String) -> Result<String, String> {
+    fileops::rename(&base, &rel, &name)
+}
+
+/// The file tree's 휴지통으로 이동: a file or folder to the OS trash (never deleted for good).
+#[tauri::command]
+async fn trash_entry(base: String, rel: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || fileops::trash(&base, &rel)).await.map_err(|e| e.to_string())?
 }
 
 fn mtime(p: &Path) -> u64 {
@@ -2222,7 +2618,8 @@ fn login_shell_path(shell: &str, secs: f64) -> Option<String> {
     marked_path(&exec::run(cmd).stdout).map(String::from)
 }
 
-/// A second launch brings the running window forward (the pop-out `ws-*` windows, hidden while pre-warmed, are left).
+/// A second launch, or a click on an OS notification, brings the running window forward (the pop-out `ws-*` windows,
+/// hidden while pre-warmed, are left).
 fn focus_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -2274,6 +2671,25 @@ fn main() {
             app.manage(server);
             app.manage(merge::Merges::load(&home(app.handle())?));
             app.manage(pr::Prs::load(&home(app.handle())?));
+            // a click on an OS notification (ui/useOsNotify.ts) brings the app forward, and one about an agent opens it.
+            // Registered before any toast goes out: the plugin tracks a toast's click only while a handler exists
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let h = app.handle().clone();
+                let _ = app.notification().on_action(move |a| {
+                    if a.action_id() != "tap" {
+                        return;
+                    }
+                    focus_main(&h);
+                    if let Some(path) = a.notification().and_then(|n| n.extra().get("path")).and_then(|v| v.as_str()) {
+                        let _ = h.emit_to("main", "maestro://notify-open", path);
+                    }
+                });
+            }
+            // splits, tabs and pop-out windows as they were when the app last closed (workspace.json)
+            app.state::<workspace::Workspace>().restore(&home(app.handle())?);
+            workspace::Workspace::start_saver(app.handle().clone());
+            workspace::Workspace::reopen_windows(app.handle().clone());
             // PR mode: requests and merges left mid-way are reconciled (reads only), then CI is polled
             let h = app.handle().clone();
             std::thread::spawn(move || {
@@ -2373,6 +2789,9 @@ fn main() {
             usage_report,
             setup_start,
             setup_stop,
+            term_start,
+            term_stop,
+            prep_term,
             agent_catalog,
             agent_models,
             launch_preview,
@@ -2398,11 +2817,33 @@ fn main() {
             pty_snapshot,
             pty_write,
             pty_resize,
+            queued_prompts,
+            unqueue_prompt,
+            steer_prompt,
+            save_paste_image,
+            open_link,
+            editors,
+            open_in,
+            quit_app,
             get_transcript,
             check_discard,
             discard_worktree,
             list_dir,
             git_status,
+            git_state,
+            branch_changes,
+            file_at_rev,
+            create_entry,
+            rename_entry,
+            trash_entry,
+            git_commit,
+            git_push,
+            git_pull,
+            git_files,
+            git_end_operation,
+            pr_draft,
+            create_pr,
+            request_merge,
             workspace::ws_get,
             workspace::ws_commit,
             workspace::ws_draft_set,
@@ -2421,6 +2862,8 @@ fn main() {
         .expect("failed to build Maestro")
         .run(|app, event| match event {
             // no orphan agents after the window closes
+            // the layout is written as it is before the windows close (workspace.json)
+            tauri::RunEvent::ExitRequested { .. } => app.state::<workspace::Workspace>().app_closing(),
             tauri::RunEvent::Exit => {
                 // in parallel: each kill waits for taskkill
                 let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().cloned().collect();
@@ -2429,6 +2872,19 @@ fn main() {
                         s.spawn(move || a.kill());
                     }
                 });
+            }
+            // closing the main window ends every agent: one in the middle of its work asks first (as Orca does)
+            tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
+                let state = app.state::<AppState>();
+                let working = working_agents(&state);
+                let asked = *state.quit_asked.lock().unwrap();
+                if !may_close(state.quit_ok.load(std::sync::atomic::Ordering::SeqCst), !working.is_empty(), asked) {
+                    api.prevent_close();
+                    if asked.is_none() {
+                        *state.quit_asked.lock().unwrap() = Some(std::time::Instant::now());
+                    }
+                    let _ = app.emit_to("main", "app://quit-ask", working);
+                }
             }
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
                 // a closed window shows nothing any more; closing the main window ends the app, pop-outs included

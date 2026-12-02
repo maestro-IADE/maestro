@@ -1,22 +1,24 @@
 //! 워크트리 준비 (worker folder prep). A new worktree holds only what git tracks, so a worker would start without the
 //! project's `.env` and without its dependencies installed. Right after `worktree::create` (main.rs `create_worktree`):
-//! - `copy_local`: the project folder's files matching the project's `copyFiles` patterns that git doesn't track
-//!   are copied to the same place in the new worktree when git ignores them there, never over a file already there;
-//! - `start_setup`: the project's `setupCommand` runs there in the background through the platform shell, its output
-//!   in `<project_dir>/setup-logs/<worktree folder>.log`. While it runs the agent's brief says so (`brief`), so it
-//!   doesn't install the same things meanwhile; when it ends a `[maestro]` note tells it how it went (control.rs
+//! - `copy_local`: the project folder's files matching the project's `copyFiles` patterns, and the files and folders
+//!   its `.worktreeinclude` lists (the convention Orca and Claude Code share), that git doesn't track are copied to
+//!   the same place in the new worktree when git ignores them there, never over a file already there;
+//! - the setup (`choose_setup`): the project's `setupCommand`, else the repository's `orca.yaml` `scripts.setup` (as
+//!   Orca reads it), runs there in a terminal tab the user sees ('준비', main.rs `start_setup`), through a runner file
+//!   written Orca's way (`runner_text`). While it runs the agent's brief says so (`brief`), so it doesn't install the
+//!   same things meanwhile; when it ends (`watch_setup`) what it showed goes to
+//!   `<project_dir>/setup-logs/<worktree folder>.log` and a `[maestro]` note tells the agent how it went (control.rs
 //!   `tell`).
 //!
-//! Both settings live in `project.json` (project.rs); a copy or setup failure never fails the creation.
+//! The settings live in `project.json` (project.rs); a copy or setup failure never fails the creation.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use tauri::AppHandle;
 
 /// `copyFiles` when `project.json` has none: the env files a checkout never has.
@@ -25,8 +27,15 @@ pub const DEFAULT_COPY: &str = ".env*";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Lines of the log a failure note carries.
 const TAIL_LINES: usize = 15;
-/// Files one creation copies at most (a `*` in a big folder).
+/// Files one creation copies at most (a `*` in a big folder, a folder in `.worktreeinclude`).
 const MAX_FILES: usize = 500;
+/// The list of local files and folders a new worktree gets (Orca, Claude Code): one path from the project folder per
+/// line, `#` for a comment.
+pub const INCLUDE_FILE: &str = ".worktreeinclude";
+/// The repository's Orca settings, whose `scripts.setup` a new worktree runs when the project has no setup command.
+pub const ORCA_YAML: &str = "orca.yaml";
+/// `.worktreeinclude` and `orca.yaml` bigger than this aren't read.
+const MAX_CONFIG_BYTES: u64 = 256 * 1024;
 
 // ---------- patterns ----------
 
@@ -161,8 +170,13 @@ pub fn copy_local(root: &str, worktree: &str, patterns: &[String]) -> Copied {
             Err(e) => out.failed.push(e),
         }
     }
+    for r in include_files(src, &mut out.failed) {
+        if !found.iter().any(|f| same(f, &r, fold)) {
+            found.push(r);
+        }
+    }
     if found.len() > MAX_FILES {
-        out.failed.push(format!("맞는 파일이 {}개라 앞의 {MAX_FILES}개만 복사했어요", found.len()));
+        out.failed.push(format!("복사할 파일이 {MAX_FILES}개가 넘어 앞의 {MAX_FILES}개만 복사했어요"));
         found.truncate(MAX_FILES);
     }
     if found.is_empty() {
@@ -204,6 +218,66 @@ pub fn copy_local(root: &str, worktree: &str, patterns: &[String]) -> Copied {
         }
     }
     out
+}
+
+/// The files `.worktreeinclude` in the project folder `root` names, as relative paths with `/`: a file as it is, a
+/// folder as the files under it. As Orca reads it: literal paths only (an entry with `*`, `?` or a leading `!` is
+/// skipped and reported in `failed`), one that isn't there is skipped quietly, nothing outside `root` or in `.git`.
+fn include_files(root: &Path, failed: &mut Vec<String>) -> Vec<String> {
+    let f = root.join(INCLUDE_FILE);
+    let readable = f.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_CONFIG_BYTES);
+    let (Some(text), Ok(base)) = (readable.then(|| std::fs::read_to_string(&f).ok()).flatten(), root.canonicalize()) else { return vec![] };
+    let mut out = vec![];
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if line.starts_with('!') || line.contains(['*', '?']) {
+            failed.push(format!("{INCLUDE_FILE}의 {line}: 패턴은 읽지 않아요. 파일이나 폴더 경로를 쓰세요"));
+            continue;
+        }
+        let segs = match segments(line) {
+            Ok(s) => s,
+            Err(e) => {
+                failed.push(format!("{INCLUDE_FILE}: {e}"));
+                continue;
+            }
+        };
+        let rel = segs.join("/");
+        let Ok(real) = root.join(&rel).canonicalize() else { continue };
+        if !real.starts_with(&base) {
+            continue;
+        }
+        if real.is_file() {
+            out.push(rel);
+        } else if real.is_dir() {
+            walk(&root.join(&rel), &rel, &mut out);
+        }
+        if out.len() > MAX_FILES {
+            break;
+        }
+    }
+    out
+}
+
+/// The files under folder `dir` (`rel` from the project folder), in name order, never `.git` and never through a link
+/// (it could lead out of the project). Stops once there are more than `MAX_FILES`: `copy_local` says so.
+fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        if out.len() > MAX_FILES {
+            return;
+        }
+        let (Ok(name), Ok(kind)) = (e.file_name().into_string(), e.file_type()) else { continue };
+        if name.eq_ignore_ascii_case(".git") {
+            continue;
+        }
+        let r = format!("{rel}/{name}");
+        if kind.is_dir() {
+            walk(&e.path(), &r, out);
+        } else if kind.is_file() {
+            out.push(r);
+        }
+    }
 }
 
 /// Whether `to`'s folder, as far as it exists, resolves inside `root`: a folder the worktree checked out as a link
@@ -268,25 +342,26 @@ fn copy_new(root: &Path, from: &Path, to: &Path) -> std::io::Result<bool> {
 struct Prep {
     /// what `copy_local` didn't copy
     failed: Vec<String>,
-    /// the setup command while it runs
+    /// the setup while it runs
     setup: Option<Running>,
+    /// why the repository's setup didn't run (`choose_setup`)
+    skipped: Option<String>,
 }
 
 impl Prep {
     /// Nothing left to say once the setup is over.
     fn quiet(&self) -> bool {
-        self.failed.is_empty() && self.setup.is_none()
+        self.failed.is_empty() && self.setup.is_none() && self.skipped.is_none()
     }
 }
 
 struct Running {
     /// which run (a worktree made again under the same path starts another)
     id: u64,
-    command: String,
-    log: String,
-    /// its process tree, once started (None until then, or when it couldn't be set up: then `pid`)
-    tree: Option<Arc<crate::proc::Tree>>,
-    pid: Option<u32>,
+    /// what the brief and the note call it (`Setup::label`)
+    label: String,
+    /// its terminal, once started (`watch_setup`)
+    term: Option<Arc<crate::agent::Agent>>,
 }
 
 static PREPS: Mutex<Option<HashMap<String, Prep>>> = Mutex::new(None);
@@ -297,12 +372,13 @@ fn with<T>(f: impl FnOnce(&mut HashMap<String, Prep>) -> T) -> T {
     f(g.get_or_insert_with(HashMap::new))
 }
 
-/// Records a new worktree's prep before its agent starts, so its first brief has it: what `copy_local` reported,
-/// and the setup command about to run (`setup`: command and log). Returns the run's id for `start_setup`.
-pub fn begin(worktree: &str, copied: Copied, setup: Option<(String, String)>) -> u64 {
+/// Records a new worktree's prep before its agent starts, so its first brief has it: what `copy_local` reported, the
+/// setup about to run (its `Setup::label`), and why the repository's setup didn't (`choose_setup`). Returns the run's
+/// id for `watch_setup`.
+pub fn begin(worktree: &str, copied: Copied, setup: Option<String>, skipped: Option<String>) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let setup = setup.map(|(command, log)| Running { id, command, log, tree: None, pid: None });
-    let p = Prep { failed: copied.failed, setup };
+    let setup = setup.map(|label| Running { id, label, term: None });
+    let p = Prep { failed: copied.failed, setup, skipped };
     let key = crate::util::path_key(worktree);
     with(|m| if p.quiet() { m.remove(&key); } else { m.insert(key, p); });
     id
@@ -313,25 +389,26 @@ pub fn begin(worktree: &str, copied: Copied, setup: Option<(String, String)>) ->
 pub fn forget(worktree: &str) -> bool {
     let gone = with(|m| m.remove(&crate::util::path_key(worktree))).and_then(|p| p.setup);
     let Some(run) = gone else { return false };
-    match (run.tree, run.pid) {
-        (Some(t), _) => t.kill(),
-        (None, Some(pid)) => crate::proc::kill_tree(pid),
-        _ => {}
+    if let Some(t) = run.term {
+        t.kill();
     }
     true
 }
 
-/// What the agent in `worktree` is told up front about its folder's prep (agent.rs `system_brief`): the setup
-/// command while it runs, and the files that weren't copied. None: nothing to say.
+/// What the agent in `worktree` is told up front about its folder's prep (agent.rs `system_brief`): the setup while
+/// it runs, the repository's setup that didn't run, and the files that weren't copied. None: nothing to say.
 pub fn brief(worktree: &str) -> Option<String> {
     with(|m| {
         let p = m.get(&crate::util::path_key(worktree))?;
         let mut out = String::from("## 워크트리 준비");
         if let Some(r) = &p.setup {
             out.push_str(&format!(
-                "\n\n이 워크트리를 만들 때 Maestro가 준비 명령 `{}`을(를) 백그라운드에서 돌리기 시작했어요(로그: {}). 끝나면 [maestro] 준비 명령 메모가 와요. 그 전에는 같은 설치를 직접 하지 말고, 설치가 있어야 하는 일(빌드, 테스트)은 메모를 받은 뒤에 하세요. 메모가 이미 왔으면 그 결과를 따르세요.",
-                r.command, r.log
+                "\n\n이 워크트리를 만들 때 Maestro가 준비 명령 `{}`을(를) 돌리기 시작했어요(사용자에게는 '준비' 터미널 탭으로 보여요). 끝나면 [maestro] 준비 명령 메모가 와요. 그 전에는 같은 설치를 직접 하지 말고, 설치가 있어야 하는 일(빌드, 테스트)은 메모를 받은 뒤에 하세요. 메모가 이미 왔으면 그 결과를 따르세요.",
+                r.label
             ));
+        }
+        if let Some(s) = &p.skipped {
+            out.push_str(&format!("\n\n{s}"));
         }
         if !p.failed.is_empty() {
             let list = p.failed.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n");
@@ -379,52 +456,12 @@ pub fn tail_lines(text: &str, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| cut(l)).collect::<Vec<_>>().join("\n")
 }
 
-/// The log as text, line by line: UTF-8 when it is, else (Windows) the OEM code page cmd.exe writes its own messages
-/// in when its output is a file (CP949 on Korean Windows: `'npm'은(는) 내부 또는 외부 명령…`, the line a failure
-/// note most needs).
-fn decode_log(bytes: &[u8]) -> String {
-    bytes
-        .split(|b| *b == b'\n')
-        .map(|l| match std::str::from_utf8(l) {
-            Ok(s) => s.to_string(),
-            Err(_) => oem_text(l).unwrap_or_else(|| String::from_utf8_lossy(l).into_owned()),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[cfg(windows)]
-fn oem_text(bytes: &[u8]) -> Option<String> {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetOEMCP() -> u32;
-        fn MultiByteToWideChar(code_page: u32, flags: u32, text: *const u8, len: i32, wide: *mut u16, wide_len: i32) -> i32;
-    }
-    let len = i32::try_from(bytes.len()).ok().filter(|n| *n > 0)?;
-    // SAFETY: both calls get the buffers' own lengths; the second writes at most `need` units into `wide`
-    unsafe {
-        let cp = GetOEMCP();
-        let need = MultiByteToWideChar(cp, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0);
-        if need <= 0 {
-            return None;
-        }
-        let mut wide = vec![0u16; need as usize];
-        let got = MultiByteToWideChar(cp, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), need);
-        (got > 0).then(|| String::from_utf16_lossy(&wide[..got as usize]))
-    }
-}
-
-#[cfg(not(windows))]
-fn oem_text(_: &[u8]) -> Option<String> {
-    None
-}
-
 /// The kept-note key of a worktree's setup result (control.rs `pass_notes`), apart from worker names.
 fn note_key(worktree: &str) -> String {
     format!("setup:{}", crate::util::path_key(worktree))
 }
 
-// ---------- the setup command ----------
+// ---------- the setup ----------
 
 /// `<project_dir>/setup-logs/<worktree folder>.log`
 pub fn log_path(project_dir: &Path, worktree: &str) -> PathBuf {
@@ -432,134 +469,346 @@ pub fn log_path(project_dir: &Path, worktree: &str) -> PathBuf {
     project_dir.join("setup-logs").join(format!("{folder}.log"))
 }
 
-/// `command` through the platform shell: `cmd /S /C "<command>"` (the line as typed, `/S` takes off only the outer
-/// quotes) on Windows, `sh -c <command>` elsewhere.
-fn shell(command: &str) -> Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let mut c = Command::new("cmd");
-        c.args(["/S", "/C"]).raw_arg(format!("\"{command}\""));
-        c
-    }
-    #[cfg(not(windows))]
-    {
-        let mut c = Command::new("sh");
-        c.args(["-c", command]);
-        c
-    }
+/// The runner file next to the log: `<worktree folder>.setup.cmd` on Windows, `.setup.sh` elsewhere.
+pub fn runner_path(log: &Path) -> PathBuf {
+    log.with_extension(if cfg!(windows) { "setup.cmd" } else { "setup.sh" })
 }
 
-/// Its whole tree, then the child itself.
-fn stop(tree: &Option<Arc<crate::proc::Tree>>, child: &mut std::process::Child) {
-    match tree {
-        Some(t) => t.kill(),
-        None => crate::proc::kill_tree(child.id()),
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+/// What a new worktree's setup runs.
+#[derive(Debug, PartialEq)]
+pub struct Setup {
+    /// what the brief and the note call it: the command, or where the script is
+    pub label: String,
+    pub script: String,
 }
 
-/// Runs `command` in `dir` to its end or `timeout` (then its whole tree is killed), stdout and stderr into `log`.
-/// `started` gets its process tree (the registry's, so `forget` can stop it) and answers whether the run is still
-/// wanted: when `forget` came first nobody could stop it later, so it is stopped at once.
-fn run(dir: &str, command: &str, log: &Path, timeout: Duration, started: impl FnOnce(Option<Arc<crate::proc::Tree>>, u32) -> bool) -> End {
-    let file = log.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::File::create(log));
-    let mut file = match file {
-        Ok(f) => f,
-        Err(e) => return End::NotStarted(format!("로그 파일을 만들지 못했어요: {e}")),
-    };
-    let _ = writeln!(file, "$ {command}\n");
-    let (out, err) = match (file.try_clone(), file.try_clone()) {
-        (Ok(o), Ok(e)) => (o, e),
-        (Err(e), _) | (_, Err(e)) => return End::NotStarted(e.to_string()),
-    };
-    let mut cmd = shell(command);
-    cmd.current_dir(dir).stdin(Stdio::null()).stdout(out).stderr(err);
-    // as every process Maestro starts: a host Claude session's identity doesn't leak in
-    for k in crate::agent::host_session_env(std::env::vars().map(|(k, _)| k)) {
-        cmd.env_remove(k);
+/// `Setup::label` of the repository's script.
+const ORCA_LABEL: &str = "orca.yaml scripts.setup";
+
+/// The setup a new worktree gets, as Orca chooses it: the project's own 준비 명령 (설정 → 프로젝트) when it has one,
+/// else the repository's `orca.yaml` `scripts.setup`, read from the new worktree (the branch's own file). The
+/// repository's script runs only once the project is trusted in Maestro (project.rs `trusted_in`), the way Orca asks
+/// before it runs one; otherwise the second value says it was skipped, for the agent's brief.
+pub fn choose_setup(command: &str, worktree: &str, trusted: bool) -> (Option<Setup>, Option<String>) {
+    let command = command.trim();
+    if !command.is_empty() {
+        return (Some(Setup { label: command.into(), script: command.into() }), None);
     }
-    crate::proc::contain(&mut cmd);
-    crate::cli::quiet(&mut cmd);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return End::NotStarted(e.to_string()),
-    };
-    let tree = crate::proc::Tree::adopt(&child).map(Arc::new);
-    if !started(tree.clone(), child.id()) {
-        stop(&tree, &mut child);
-        return End::NotStarted("워크트리가 사라져 멈췄어요".into());
+    let Some(script) = orca_setup(Path::new(worktree)) else { return (None, None) };
+    if !trusted {
+        let why = format!("저장소의 {ORCA_YAML}에 준비 스크립트(scripts.setup)가 있지만, 이 프로젝트를 Maestro에서 신뢰하기 전이라 돌리지 않았어요. 필요한 설치는 직접 하세요.");
+        return (None, Some(why));
     }
-    let t = Instant::now();
-    let end = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break s.code().map_or(End::NoCode, End::Code),
-            Ok(None) if t.elapsed() >= timeout => {
-                stop(&tree, &mut child);
-                break End::TimedOut;
+    (Some(Setup { label: ORCA_LABEL.into(), script }), None)
+}
+
+/// `scripts.setup` of the `orca.yaml` in `dir`; None when there's none or the file can't be read.
+fn orca_setup(dir: &Path) -> Option<String> {
+    let f = dir.join(ORCA_YAML);
+    let meta = f.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_CONFIG_BYTES {
+        return None;
+    }
+    let text = std::fs::read_to_string(f).ok()?;
+    yaml_string(&text, &["scripts", "setup"]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// The string at `keys` (mappings inside mappings) of block-style YAML: a plain, quoted or block (`|`, `>`) scalar.
+/// Enough for `orca.yaml`'s scripts; flow mappings, anchors and tags aren't read (None).
+pub fn yaml_string(text: &str, keys: &[&str]) -> Option<String> {
+    let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
+    let (mut i, mut parent): (usize, Option<usize>) = (0, None);
+    for (depth, key) in keys.iter().enumerate() {
+        // the first key line inside the parent's block sets this level's indent
+        let mut level = None;
+        let found = loop {
+            let l = *lines.get(i)?;
+            i += 1;
+            let t = l.trim_start_matches(' ');
+            if t.is_empty() || t.starts_with('#') {
+                continue;
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
-            Err(e) => break End::NotStarted(e.to_string()),
+            let ind = l.len() - t.len();
+            if parent.is_some_and(|p| ind <= p) {
+                return None;
+            }
+            if ind == *level.get_or_insert(ind) {
+                if let Some(rest) = key_rest(t, key) {
+                    break (ind, rest);
+                }
+            }
+        };
+        let (ind, rest) = found;
+        if depth + 1 == keys.len() {
+            return scalar(rest, &lines[i..], ind);
         }
-    };
-    let _ = writeln!(file, "\n[maestro] {}", match &end {
+        // a mapping goes on below its key
+        let rest = rest.trim();
+        if !(rest.is_empty() || rest.starts_with('#')) {
+            return None;
+        }
+        parent = Some(ind);
+    }
+    None
+}
+
+/// What follows `key:` on a line starting with that key (bare or quoted); None when it's another key.
+fn key_rest<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    [key.to_string(), format!("\"{key}\""), format!("'{key}'")].iter().find_map(|k| {
+        let r = line.strip_prefix(k.as_str())?.trim_start_matches(' ').strip_prefix(':')?;
+        (r.is_empty() || r.starts_with([' ', '\t'])).then_some(r)
+    })
+}
+
+/// A key's value: `rest` after its colon, and for a block scalar the lines below it (`key_indent`: the key's).
+fn scalar(rest: &str, below: &[&str], key_indent: usize) -> Option<String> {
+    let v = rest.trim();
+    if v.starts_with('|') || v.starts_with('>') {
+        let head = v.split('#').next().unwrap_or("").trim();
+        let folded = head.starts_with('>');
+        let explicit = head.chars().find_map(|c| c.to_digit(10)).map(|d| key_indent + d as usize);
+        let mut indent = explicit;
+        let mut body: Vec<&str> = vec![];
+        for l in below {
+            let t = l.trim_start_matches(' ');
+            if t.trim().is_empty() {
+                body.push("");
+                continue;
+            }
+            let ind = l.len() - t.len();
+            let at = *indent.get_or_insert(ind);
+            if ind <= key_indent || ind < at {
+                break;
+            }
+            body.push(&l[at..]);
+        }
+        while body.last() == Some(&"") {
+            body.pop();
+        }
+        if !folded {
+            return Some(body.join("\n"));
+        }
+        let mut out = String::new();
+        for (n, l) in body.iter().enumerate() {
+            if l.is_empty() {
+                out.push('\n');
+            } else {
+                if n > 0 && !body[n - 1].is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(l);
+            }
+        }
+        return Some(out);
+    }
+    if let Some(q) = v.strip_prefix('"') {
+        let mut out = String::new();
+        let mut it = q.chars();
+        while let Some(c) = it.next() {
+            match c {
+                '"' => return Some(out),
+                '\\' => match it.next()? {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    c => out.push(c),
+                },
+                c => out.push(c),
+            }
+        }
+        return None;
+    }
+    if let Some(q) = v.strip_prefix('\'') {
+        let mut out = String::new();
+        let mut it = q.chars().peekable();
+        while let Some(c) = it.next() {
+            if c == '\'' {
+                if it.next_if_eq(&'\'').is_none() {
+                    return Some(out);
+                }
+            }
+            out.push(c);
+        }
+        return None;
+    }
+    // a plain scalar ends at a comment; nothing (a mapping or a list below) or `~`/`null` is no string
+    let plain = v.find(" #").map_or(v, |i| &v[..i]).trim();
+    (!plain.is_empty() && plain != "~" && plain != "null").then(|| plain.to_string())
+}
+
+/// The runner file for `script`, written Orca's way so an `orca.yaml` setup runs as it does there. Windows: a batch
+/// file that `call`s each line (so an `npm` shim comes back) and stops at the first that fails, with its exit code;
+/// comment lines (`#`, `::`, `rem`) left out; written in the console's code page (`runner_bytes`). A script starting
+/// with `#!` needs a POSIX shell and is refused there. Elsewhere: the script under bash with `set -e`, a `#!` line's
+/// options kept.
+pub fn runner_text(script: &str, windows: bool) -> String {
+    let lines: Vec<&str> = script.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let shebang = lines.first().is_some_and(|l| l.trim_start().starts_with("#!"));
+    if !windows {
+        let (opts, body) = match shebang {
+            true => {
+                let flags: Vec<&str> = lines[0].split_whitespace().skip(1).filter(|t| t.starts_with('-')).collect();
+                (if flags.is_empty() { String::new() } else { format!("set {}\n", flags.join(" ")) }, &lines[1..])
+            }
+            false => (String::new(), &lines[..]),
+        };
+        return format!("#!/usr/bin/env bash\nset -e\n{opts}{}\n", body.join("\n"));
+    }
+    let mut out = String::from("@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n");
+    if shebang {
+        out.push_str("echo 이 준비 스크립트는 #!로 시작해 POSIX 셸이 있어야 해요. Windows에서는 cmd.exe로 돌아서 실행하지 않았어요. 1>&2\r\nexit /b 1\r\n");
+        return out;
+    }
+    for l in lines.iter().map(|l| l.trim()) {
+        let lower = l.to_lowercase();
+        if l.is_empty() || l.starts_with('#') || l.starts_with("::") || lower == "rem" || lower.starts_with("rem ") {
+            continue;
+        }
+        out.push_str(&format!("call {l}\r\nif errorlevel 1 exit /b %errorlevel%\r\n"));
+    }
+    out
+}
+
+/// The runner file's bytes. cmd.exe reads a batch file in the console's code page (the OEM one: CP949 on Korean
+/// Windows), so there the text is written in it: a line with Korean in it runs as written. `chcp 65001` instead would
+/// change how every program the setup starts writes to the terminal. Elsewhere UTF-8.
+pub fn runner_bytes(text: &str) -> Vec<u8> {
+    oem_bytes(text).unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
+#[cfg(windows)]
+fn oem_bytes(text: &str) -> Option<Vec<u8>> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WideCharToMultiByte(cp: u32, flags: u32, wide: *const u16, wide_len: i32, out: *mut u8, out_len: i32, default: *const u8, used: *mut i32) -> i32;
+    }
+    /// CP_OEMCP
+    const OEM: u32 = 1;
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let len = i32::try_from(wide.len()).ok().filter(|n| *n > 0)?;
+    // SAFETY: both calls get the buffers' own lengths; the second writes at most `need` bytes into `out`
+    unsafe {
+        let need = WideCharToMultiByte(OEM, 0, wide.as_ptr(), len, std::ptr::null_mut(), 0, std::ptr::null(), std::ptr::null_mut());
+        if need <= 0 {
+            return None;
+        }
+        let mut out = vec![0u8; need as usize];
+        let got = WideCharToMultiByte(OEM, 0, wide.as_ptr(), len, out.as_mut_ptr(), need, std::ptr::null(), std::ptr::null_mut());
+        (got > 0).then(|| {
+            out.truncate(got as usize);
+            out
+        })
+    }
+}
+
+#[cfg(not(windows))]
+fn oem_bytes(_: &str) -> Option<Vec<u8>> {
+    None
+}
+
+/// What runs `runner` in the 준비 터미널: cmd.exe on Windows, bash elsewhere.
+pub fn runner_argv(runner: &Path) -> Vec<String> {
+    let p = runner.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        let cmd = std::env::var("ComSpec").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| "cmd.exe".into());
+        vec![cmd, "/d".into(), "/c".into(), p.replace('/', "\\")]
+    } else {
+        vec!["bash".into(), p]
+    }
+}
+
+/// The environment Orca gives its setup, so an `orca.yaml` script written for it finds the same.
+pub fn runner_env(root: &str, worktree: &str) -> Vec<(String, String)> {
+    let native = |p: &str| if cfg!(windows) { p.replace('/', "\\") } else { p.to_string() };
+    let name = Path::new(worktree).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    vec![("ORCA_ROOT_PATH".into(), native(root)), ("ORCA_WORKTREE_PATH".into(), native(worktree)), ("ORCA_WORKSPACE_NAME".into(), name)]
+}
+
+/// Takes run `id` of `worktree` off the record when it's still the current one: its label. None: `forget` came
+/// first (the worktree went) or another run replaced it.
+fn finish(worktree: &str, id: u64) -> Option<String> {
+    let key = crate::util::path_key(worktree);
+    with(|m| {
+        let p = m.get_mut(&key)?;
+        let label = p.setup.take_if(|r| r.id == id)?.label;
+        if p.quiet() {
+            m.remove(&key);
+        }
+        Some(label)
+    })
+}
+
+fn tell(app: &AppHandle, root: &str, worktree: &str, note: &str) {
+    if let Err(e) = crate::control::tell(app, root, worktree, &note_key(worktree), note) {
+        eprintln!("[maestro] setup note not delivered: {e}");
+    }
+}
+
+/// The 준비 터미널 couldn't start (run `id` as `begin` recorded it): the agent is told, as of a run that ended.
+pub fn start_failed(app: &AppHandle, root: &str, worktree: &str, id: u64, error: &str) {
+    if let Some(label) = finish(worktree, id) {
+        tell(app, root, worktree, &done_note(&label, &End::NotStarted(error.into()), "", ""));
+    }
+}
+
+/// Watches a new worktree's 준비 터미널 `term` (run `id` as `begin` recorded it) to its end, or stops it after
+/// `SETUP_TIMEOUT`. Then what it showed goes to `log`, and its agent gets the `[maestro]` note, or keeps it for its
+/// next start. Nothing is said once `forget` stopped it (the worktree went).
+pub fn watch_setup(app: AppHandle, root: String, worktree: String, term: Arc<crate::agent::Agent>, log: PathBuf, id: u64) {
+    let key = crate::util::path_key(&worktree);
+    let held = with(|m| match m.get_mut(&key).and_then(|p| p.setup.as_mut()).filter(|r| r.id == id) {
+        Some(r) => {
+            r.term = Some(term.clone());
+            true
+        }
+        None => false,
+    });
+    // discarded while it started: nobody could stop it later
+    if !held {
+        term.kill();
+        return;
+    }
+    std::thread::spawn(move || {
+        let t = Instant::now();
+        let mut timed_out = false;
+        // after a kill, a little while for the process to go (then it's left as it is)
+        while term.alive() && t.elapsed() < SETUP_TIMEOUT + Duration::from_secs(10) {
+            if !timed_out && t.elapsed() >= SETUP_TIMEOUT {
+                timed_out = true;
+                term.kill();
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let end = match (timed_out, term.exit_code()) {
+            (true, _) => End::TimedOut,
+            (false, Some(c)) => End::Code(c as i32),
+            (false, None) => End::NoCode,
+        };
+        // stopped by `forget` (the worktree went): nobody to tell
+        let Some(label) = finish(&worktree, id) else { return };
+        let text = B64.decode(term.snapshot().data_b64).map(|b| crate::pty::plain_rows(&b)).unwrap_or_default();
+        let body = format!("$ {label}\n\n{}\n\n[maestro] {}\n", text.trim_end(), end_text(&end));
+        if let Err(e) = log.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&log, body)) {
+            eprintln!("[maestro] setup log not written: {e}");
+        }
+        let tail = if end == End::Code(0) { String::new() } else { tail_lines(&text, TAIL_LINES) };
+        tell(&app, &root, &worktree, &done_note(&label, &end, &log.to_string_lossy().replace('\\', "/"), &tail));
+    });
+}
+
+/// How a run ended, for the log's last line.
+fn end_text(end: &End) -> String {
+    match end {
         End::Code(c) => format!("종료 코드 {c}"),
         End::NoCode => "종료 코드 없이 멈췄어요".into(),
         End::TimedOut => "시간이 다 돼 멈췄어요".into(),
         End::NotStarted(e) => e.clone(),
-    });
-    end
-}
-
-/// Runs a new worktree's setup command in the background (`begin` recorded it as run `id`); when it ends, its
-/// agent gets the `[maestro]` note, or keeps it for its next start. Nothing is said once `forget` stopped it.
-pub fn start_setup(app: AppHandle, root: String, worktree: String, command: String, log: PathBuf, id: u64) {
-    std::thread::spawn(move || {
-        let key = crate::util::path_key(&worktree);
-        let mine = |m: &mut HashMap<String, Prep>| m.get_mut(&key).and_then(|p| p.setup.as_mut()).filter(|r| r.id == id).is_some();
-        // discarded already: no log, no process
-        if !with(|m| mine(m)) {
-            return;
-        }
-        let end = run(&worktree, &command, &log, SETUP_TIMEOUT, |tree, pid| {
-            with(|m| match m.get_mut(&key).and_then(|p| p.setup.as_mut()).filter(|r| r.id == id) {
-                Some(r) => {
-                    r.tree = tree;
-                    r.pid = Some(pid);
-                    true
-                }
-                None => false,
-            })
-        });
-        // stopped by `forget` (the worktree went): nobody to tell
-        let current = with(|m| {
-            let current = mine(m);
-            if current {
-                if let Some(p) = m.get_mut(&key) {
-                    p.setup = None;
-                    if p.quiet() {
-                        m.remove(&key);
-                    }
-                }
-            }
-            current
-        });
-        if !current {
-            return;
-        }
-        let shown = log.to_string_lossy().replace('\\', "/");
-        let tail = if end == End::Code(0) { String::new() } else { std::fs::read(&log).map(|b| tail_lines(&decode_log(&b), TAIL_LINES)).unwrap_or_default() };
-        let note = done_note(&command, &end, &shown, &tail);
-        if let Err(e) = crate::control::tell(&app, &root, &worktree, &note_key(&worktree), &note) {
-            eprintln!("[maestro] setup note not delivered: {e}");
-        }
-    });
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn patterns_stay_inside_the_project() {
@@ -742,7 +991,6 @@ mod tests {
         assert_eq!(tail_lines(&"가".repeat(301), 1), format!("{}…", "가".repeat(300)));
         // an install script can't end the paste or type keys into the agent's terminal
         assert_eq!(tail_lines("ok\nbad\x1b[201~\r\x1b[Zrest\t1\n\x07\n", 5), "ok\nbad[201~[Zrest\t1");
-        assert_eq!(decode_log("a\n가\r\n".as_bytes()), "a\n가\r\n", "UTF-8 as it is");
     }
 
     #[test]
@@ -750,9 +998,9 @@ mod tests {
         let wt = "C:/p/prep-brief/worktrees/a";
         assert_eq!(brief(wt), None);
         let copied = Copied { copied: vec![".env".into()], failed: vec![".env.y: 접근 거부".into()] };
-        let id = begin(wt, copied, Some(("npm install".into(), "C:/logs/a.log".into())));
+        let id = begin(wt, copied, Some("npm install".into()), None);
         let b = brief("c:\\P\\prep-brief\\worktrees\\a\\").unwrap();
-        assert!(b.contains("`npm install`") && b.contains("C:/logs/a.log"), "{b}");
+        assert!(b.contains("`npm install`") && b.contains("'준비' 터미널 탭"), "{b}");
         assert!(b.contains("- .env.y: 접근 거부") && !b.contains("- .env\n"), "only what wasn't copied: {b}");
         let home = crate::util::unique_temp_dir("maestro-prep-home");
         let full = crate::agent::system_brief(&home, &crate::agent::AgentMeta::default(), wt);
@@ -762,42 +1010,103 @@ mod tests {
         assert_eq!(brief(wt), None);
         assert!(!forget(wt));
         // nothing to say: nothing kept
-        begin(wt, Copied { copied: vec![".env".into()], ..Default::default() }, None);
+        begin(wt, Copied { copied: vec![".env".into()], ..Default::default() }, None, None);
         assert_eq!(brief(wt), None);
+        // the repository's setup that didn't run is said too
+        begin(wt, Copied::default(), None, Some("안 돌렸어요".into()));
+        assert!(brief(wt).unwrap().ends_with("\n\n안 돌렸어요"));
+        assert!(!forget(wt), "nothing ran");
         assert_eq!(note_key("C:\\P\\a\\"), "setup:c:/p/a", "one key per worktree, whatever the spelling");
     }
 
     #[test]
-    fn runs_through_the_shell_with_its_output_logged() {
-        let dir = crate::util::unique_temp_dir("maestro-prep-run");
+    fn worktreeinclude_copies_files_and_folders_git_ignores() {
+        let base = crate::util::unique_temp_dir("maestro-prep-include");
+        let (src, dst) = (base.join("repo"), base.join("wt"));
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q"]);
+        put(&src, ".gitignore", ".env.local\nsecrets/\nbuild/\n");
+        put(&src, "README.md", "tracked");
+        git(&src, &["add", "-A"]);
+        git(&src, &["commit", "-q", "-m", "init"]);
+        let (s, d) = (src.to_string_lossy().to_string(), dst.to_string_lossy().to_string());
+        git(&src, &["worktree", "add", "-q", "-b", "w", &d]);
+        put(&src, ".env.local", "L=1");
+        put(&src, "secrets/a.txt", "a");
+        put(&src, "secrets/deep/b.txt", "b");
+        put(&src, ".worktreeinclude", "# local files\n.env.local\r\n./secrets/\n*.log\n!x\nmissing/file\n../out\n.env.local\n");
+        let r = copy_local(&s, &d, &[]);
+        assert_eq!(r.copied, [".env.local", "secrets/a.txt", "secrets/deep/b.txt"], "{r:?}");
+        assert_eq!(r.failed.len(), 3, "the two patterns and the path out: {r:?}");
+        assert!(r.failed[0].contains("*.log") && r.failed[1].contains("!x") && r.failed[2].contains(".."), "{r:?}");
+        assert_eq!(std::fs::read_to_string(dst.join("secrets/deep/b.txt")).unwrap(), "b");
+        assert!(crate::worktree::status(&d).unwrap().is_empty(), "git sees nothing new there");
+        // no file: nothing to add
+        std::fs::remove_file(src.join(".worktreeinclude")).unwrap();
+        let mut failed = vec![];
+        assert!(include_files(&src, &mut failed).is_empty() && failed.is_empty());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn orca_yaml_strings_are_read() {
+        let block = "# repo\nscripts:\n  # setup runs once\n  setup: |\n    npm ci\n\n    npm run build   # keep\n  archive: echo bye\nissueCommand: x\n";
+        assert_eq!(yaml_string(block, &["scripts", "setup"]).unwrap(), "npm ci\n\nnpm run build   # keep");
+        assert_eq!(yaml_string(block, &["scripts", "archive"]).unwrap(), "echo bye");
+        assert_eq!(yaml_string(block, &["issueCommand"]).unwrap(), "x");
+        assert_eq!(yaml_string(block, &["scripts", "missing"]), None);
+        assert_eq!(yaml_string(block, &["setup"]), None, "only at the top level");
+        // the next top-level key ends `scripts`: its own `setup` isn't scripts'
+        assert_eq!(yaml_string("scripts:\n  archive: a\nother:\n  setup: no\n", &["scripts", "setup"]), None);
+        assert_eq!(yaml_string("scripts:\r\n    setup: \"npm ci && echo \\\"done\\\"\" # c\r\n", &["scripts", "setup"]).unwrap(), "npm ci && echo \"done\"");
+        assert_eq!(yaml_string("scripts:\n  'setup': 'it''s'\n", &["scripts", "setup"]).unwrap(), "it's");
+        assert_eq!(yaml_string("scripts:\n  setup: pnpm i # deps\n", &["scripts", "setup"]).unwrap(), "pnpm i");
+        assert_eq!(yaml_string("scripts:\n  setup: >-\n    a\n    b\n\n    c\n", &["scripts", "setup"]).unwrap(), "a b\nc");
+        assert_eq!(yaml_string("\u{feff}scripts:\n  setup: |-\n     x\n  archive: y\n", &["scripts", "setup"]).unwrap(), "x");
+        assert_eq!(yaml_string("scripts:\n  setup: ~\n", &["scripts", "setup"]), None);
+        assert_eq!(yaml_string("scripts: {setup: x}\n", &["scripts", "setup"]), None, "flow mappings aren't read");
+    }
+
+    #[test]
+    fn the_project_command_wins_and_the_repository_script_waits_for_trust() {
+        let dir = crate::util::unique_temp_dir("maestro-prep-orca");
         std::fs::create_dir_all(&dir).unwrap();
         let d = dir.to_string_lossy().to_string();
-        let log = dir.join("logs").join("a.log");
-        let mut pid = None;
-        let started = |_: Option<Arc<crate::proc::Tree>>, p: u32| {
-            pid = Some(p);
-            true
-        };
-        assert_eq!(run(&d, "echo hello && exit 3", &log, Duration::from_secs(60), started), End::Code(3));
-        assert!(pid.is_some());
-        let text = std::fs::read_to_string(&log).unwrap();
-        assert!(text.starts_with("$ echo hello && exit 3") && text.contains("hello") && text.contains("종료 코드 3"), "{text}");
-        assert_eq!(run(&d, "echo ok", &log, Duration::from_secs(60), |_, _| true), End::Code(0));
-        let slow = if cfg!(windows) { "ping -n 30 127.0.0.1 >NUL" } else { "sleep 30" };
-        let t = Instant::now();
-        assert_eq!(run(&d, slow, &log, Duration::from_millis(500), |_, _| true), End::TimedOut);
-        assert!(t.elapsed() < Duration::from_secs(20), "killed, not waited out");
-        // discarded before it was on record: stopped at once, not left to run
-        let t = Instant::now();
-        assert!(matches!(run(&d, slow, &log, Duration::from_secs(60), |_, _| false), End::NotStarted(_)));
-        assert!(t.elapsed() < Duration::from_secs(20), "stopped, not waited out");
-        // a command the shell doesn't know: its own message (Windows: in the OEM code page) reads as text
-        let missing = "maestro_no_such_command_xyz";
-        assert!(matches!(run(&d, missing, &log, Duration::from_secs(60), |_, _| true), End::Code(c) if c != 0));
-        let tail = tail_lines(&decode_log(&std::fs::read(&log).unwrap()), TAIL_LINES);
-        assert!(tail.contains(missing) && !tail.contains('\u{FFFD}'), "{tail}");
+        assert_eq!(choose_setup("", &d, true), (None, None), "neither");
+        put(&dir, "orca.yaml", "scripts:\n  setup: |\n    npm ci\n    npm run build\n");
+        let (s, why) = choose_setup("  ", &d, true);
+        assert_eq!(s, Some(Setup { label: "orca.yaml scripts.setup".into(), script: "npm ci\nnpm run build".into() }));
+        assert_eq!(why, None);
+        let (s, why) = choose_setup("", &d, false);
+        assert!(s.is_none() && why.unwrap().contains("신뢰하기 전"));
+        let (s, why) = choose_setup(" pnpm i ", &d, false);
+        assert_eq!((s.unwrap().script, why), ("pnpm i".to_string(), None), "the project's own command, as Orca's local one");
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn the_runner_stops_at_the_first_failure() {
+        let w = runner_text("#!/bin/bash -eu\necho a", false);
+        assert_eq!(w, "#!/usr/bin/env bash\nset -e\nset -eu\necho a\n");
+        let win = runner_text("npm ci\r\n# note\n\nrem x\nnpm test", true);
+        assert!(win.ends_with("call npm ci\r\nif errorlevel 1 exit /b %errorlevel%\r\ncall npm test\r\nif errorlevel 1 exit /b %errorlevel%\r\n"), "{win}");
+        assert!(runner_text("#!/bin/sh\necho a", true).contains("exit /b 1\r\n") && !runner_text("#!/bin/sh\necho a", true).contains("call"));
+        assert_eq!(runner_env("C:/r", "C:/r/wt/agent-1")[2], ("ORCA_WORKSPACE_NAME".into(), "agent-1".into()));
+        assert_eq!(runner_path(Path::new("/p/setup-logs/agent-1.log")).file_name().unwrap().to_string_lossy(), if cfg!(windows) { "agent-1.setup.cmd" } else { "agent-1.setup.sh" });
+        // run for real, as the 준비 터미널 does (without its terminal)
+        let dir = crate::util::unique_temp_dir("maestro-prep-runner");
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = if cfg!(windows) { "echo one\ncmd /c exit 3\necho never" } else { "echo one\n(exit 3)\necho never" };
+        let runner = runner_path(&dir.join("a.log"));
+        std::fs::write(&runner, runner_bytes(&runner_text(script, cfg!(windows)))).unwrap();
+        let argv = runner_argv(&runner);
+        let out = Command::new(&argv[0]).args(&argv[1..]).current_dir(&dir).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(3), "{text}");
+        assert!(text.contains("one") && !text.contains("never"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
 
     #[test]
     fn logs_sit_by_worktree_folder() {
