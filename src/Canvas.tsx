@@ -138,6 +138,9 @@ const normalize = (n: CanvasNode): CanvasNode => {
   return { ...n, position, width: undefined, height: undefined };
 };
 
+/** Each open worker card's height, by node id: it changes only with the card's agent rows (WorktreeCard.tsx). */
+const openCardHeights = (ns: CanvasNode[]) => new Map(ns.filter((n) => n.type === "worktree_card" && !n.data.compact).map((n) => [n.id, n.height]));
+
 const folderName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 /** What an area's steps or states are called on screen: Step (a timeline) or State (the user's words). */
 const phaseWord = (zone: CanvasNode) => ((zone.data as { mode?: string }).mode === "state" ? "State" : "Step");
@@ -610,10 +613,20 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         // a Lead → worker line comes from the backend, but its relation, label and body are this canvas's
         state.edges.filter((e) => e.data?.kind === "orchestrates").map((e) => [e.id, noteOf(e)]),
       ]);
+      // The key leaves a card's height out, but the area the card is in is fitted to it again (zones.ts
+      // `settleZones`), and the area's size is in the key. That is no step either: nobody did it, and Ctrl+Z could
+      // never get past it (back at the smaller area the card takes its rows' height again, the area grows with it,
+      // and the step is back). So what settled along with a change of a card's rows joins the step it happened in
+      const tall = openCardHeights(nodes);
+      const rowsChanged = [...tall].some(([id, height]) => cardTall.current.has(id) && cardTall.current.get(id) !== height);
+      cardTall.current = tall;
       const h = history.current;
       if (h.at < 0 || h.steps[h.at].key !== key) {
-        h.steps = [...h.steps.slice(0, h.at + 1), { key, nodes, edges }].slice(-100);
-        h.at = h.steps.length - 1;
+        if (rowsChanged && h.at >= 0) h.steps[h.at] = { key, nodes, edges };
+        else {
+          h.steps = [...h.steps.slice(0, h.at + 1), { key, nodes, edges }].slice(-100);
+          h.at = h.steps.length - 1;
+        }
       }
     }, 500);
     return () => clearTimeout(t);
@@ -650,6 +663,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   // Links kept by the backend (workers, references) are drawn from it, so they aren't undone here; nor are the
   // connection points lines are attached to (saved, but outside the undo steps).
   const history = useRef<{ steps: { key: string; nodes: CanvasNode[]; edges: CanvasEdge[] }[]; at: number }>({ steps: [], at: -1 });
+  // the open cards' heights when the steps were last looked at (`openCardHeights`): a card that is another height by
+  // then changed its agent rows, which is not a step
+  const cardTall = useRef(new Map<string, number | undefined>());
   const focused = useRef(false); // the last click landed on this canvas (several can be open in splits)
   // references cut by deleting a Markdown block or a reference line (by block or line id): an undo step that brings
   // the block or line back links them again
@@ -684,6 +700,8 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       // a step taken while a block was held (a pause in the middle of a drag) comes back at rest, or nothing on the
       // canvas would settle (which area holds what) until that block is dragged again
       zoneSeen.current = new Map(); // (the areas come back as they were then: nothing is fitted again)
+      // (the cards come back as tall as they were then, and take the height of the rows they have now: no new step)
+      cardTall.current = openCardHeights(step.nodes);
       setNodes(step.nodes.map((n) => (n.dragging || n.resizing ? { ...n, dragging: false, resizing: false } : n)));
       setLoadGen((g) => g + 1); // the worktree sync puts back an agent block or card the older step lacks
       // the Lead's lines come from the backend: keep the current ones. Connection points aren't undone: a line still
