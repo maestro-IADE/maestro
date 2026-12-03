@@ -2,7 +2,7 @@
 title: 같은 폴더 워커 (maestro worktree create --here)
 area: orchestration
 status: done
-files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/types.ts, src/Sidebar.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, scripts/sidebar-check.ts, scripts/mention-check.ts]
+files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/types.ts, src/Sidebar.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts]
 related: [features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md]
 updated: 2026-12-04
 ---
@@ -22,7 +22,7 @@ updated: 2026-12-04
 - 아무 에이전트나 부를 수 있고, 부른 쪽이 부모예요(사이드바와 캔버스의 연결).
 - 권한, auto, 정보량은 보통 워커처럼 부모 것을 물려받아요. 첫 지시(`--prompt`)도 보통 워커처럼 보내요.
 - `--branch`, `--base`, `--checkout`과는 함께 못 써요. Antigravity는 안 돼요(폴더마다 대화가 하나라서예요). Claude Code와 Codex는 돼요: `--here true --agent codex`로 "Claude가 짜고 Codex가 리뷰"를 해요. → [Codex](../agents/codex.md)
-- 같은 폴더에 같은 이름이 이미 있으면 거절하고 `maestro send --to <이름>`을 쓰라고 알려요.
+- 같은 폴더에 같은 이름이 이미 있으면 거절하고 `maestro send --to <이름>`을 쓰라고 알려요. 그 이름이 사용자가 더한 에이전트면 "이 폴더에 사용자가 더한 '<이름>' 에이전트가 있어요. 다른 --name 을 쓰세요"로 답해요(그 에이전트는 보고하지 않아서 맡길 수 없어요).
 
 **일하는 동안**
 
@@ -60,9 +60,17 @@ updated: 2026-12-04
 
 **버리기**
 
-- 같은 폴더 워커를 버리면 그 워커와 대화 기록만 지워요. 폴더와 고친 내용은 남아요.
-- 폴더 주인(워크트리 에이전트, Lead)을 버리면 그 폴더의 같은 폴더 워커도 함께 꺼지고 지워져요.
-- 같은 폴더 워커는 캔버스에서 연결을 끊을 수 없어요(부모 목록으로 찾기 때문이에요).
+- 같은 폴더 워커를 버리면 그 워커와 대화 기록, 그 워커의 캔버스만 지워요. 폴더와 고친 내용은 남아요. 그 워커가 `--here`로 만든 워커(와 그 아래)도 함께 지워져요.
+- 폴더 주인(워크트리 에이전트, Lead)을 버리면 그 폴더의 다른 에이전트가 모두 함께 꺼지고 지워져요(같은 폴더 워커와 사용자가 더한 에이전트).
+- 같은 폴더 워커는 캔버스에서 연결을 끊을 수 없어요(끊기면 보고하지도 닫히지도 않는 워커로 남아서예요).
+
+**사용자가 더한 에이전트**
+
+- 같은 폴더의 에이전트는 두 가지예요: 에이전트가 `--here`로 만든 워커(이 문서), 그리고 사용자가 워크트리에 더한 에이전트예요.
+- 사용자가 더한 에이전트는 누구의 워커도 아니에요. 완료 메모를 보내지 않고 닫히지 않아요. 캔버스에서 워커로 연결할 수 없어요.
+- 이름을 비우면 에이전트 종류 이름이에요("Codex"). 그 폴더에 이미 있으면 "Codex 2", "Codex 3"…이에요.
+- Antigravity는 더할 수 없어요(폴더마다 대화가 하나라서예요). 에이전트가 없는 워크트리에도 더할 수 없어요.
+- 브리프: 폴더와 브랜치를 다른 에이전트와 같이 쓰고, 자기 파일만 이름으로 커밋하고, 브랜치 바꾸기·stash·reset·rebase·clean은 하지 말라고 해요. `## 보고` 블록은 쓰지 않아요.
 
 ## 구현
 
@@ -72,23 +80,39 @@ updated: 2026-12-04
   - Claude 대화 기록 경로: `claude::session_file`이 키를 폴더로 바꿔요.
   - `maestro` 명령의 상대 경로: `show`, `draw --file`, `ask --file`, `ref add --path`는 `WorktreeInfo.folder` 기준이에요.
 - **메타 파일**: `files()`가 폴더 에이전트의 메타 이름에 `~<슬러그>`를 붙여요(예: `agents/agent-1~리뷰.json`, Lead 폴더면 `maestro~리뷰.json`). `.notes.json`, `.settings.json`, `.brief.md`도 이 이름을 따라요.
-- **AgentMeta**: `closed`(보고하고 닫힘), `keep_open`. 둘 다 거짓이면 파일에 쓰지 않아요.
-- **목록**: `worktree_infos`와 `agent_files`가 각 에이전트의 `workers`에서 `|`가 든 키를 찾아 더해요. 브랜치는 그 폴더 에이전트의 것이에요. `WorktreeInfo`에 `folder`, `here`, `closed`가 있어요.
+- **AgentMeta**: `closed`(보고하고 닫힘), `keep_open`, `peer`(사용자가 더한 에이전트). 거짓이면 파일에 쓰지 않아요. `peer`가 없는 예전 파일은 모두 같은 폴더 워커로 읽어요.
+- **목록**: `worktree_infos`와 `agent_files`가 메타 파일로 찾아요. 프로젝트의 `agents/` 폴더를 한 번 읽고(`agent_file_names`), 폴더 에이전트의 메타 이름 옆의 `<이름>~<슬러그>.json`을 골라(`here_slugs`) 키 `<폴더>|<슬러그>`로 만들어요(`here_agents`).
+  - `.notes.json`, `.settings.json`, `.stop.json`, `.brief.md`, `.json.bak`, `.json.corrupt-…`, 임시 파일은 건너뛰어요(슬러그에는 `.`과 `~`가 없어요).
+  - 순서: 폴더 에이전트들(Lead, 그다음 `git worktree list` 순서), 그 뒤에 폴더마다 다른 에이전트를 슬러그 순으로. 만든 순서는 알 수 없어요.
+  - 에이전트가 없는 폴더(메타 없음)는 옆 파일을 보지 않아요.
+  - 브랜치는 그 폴더 에이전트의 것이에요. `WorktreeInfo`에 `folder`, `here`, `closed`, `peer`가 있어요. `peer`는 `|`가 든 키에서만 참이에요.
+  - 부모의 `workers`를 따라가지 않아서, 누구의 워커도 아닌 에이전트(사용자가 더한 것)도 찾아요.
 - **누가 불렀나**: `maestro_env`가 `MAESTRO_WORKTREE`(폴더)와 `MAESTRO_AGENT`(키)를 주고, 토큰은 키로 만들어요. `maestro` CLI는 `MAESTRO_AGENT`가 있으면 그것을 `X-Maestro-Worktree`로 보내요. `control::locate`는 git에 폴더를 물어 프로젝트를 찾아요. 사용자 터미널은 `MAESTRO_AGENT`도 물려받지 않아요(`term::AGENT_ENV`).
-- **만들기**: `control.rs` `worktree/create`의 `--here` → `main.rs` `create_here`(메타 쓰기, 첫 지시 보관, `Agent::spawn`), 그 뒤 `link`와 `flush_kept`는 보통 워커와 같아요.
-- **닫기**: `control::worker_done`이 메모를 보낸 뒤 `close_here`: `keep_open`이 아니면 `closed = true`, 프로세스 `kill`, `maestro://worktrees`. `ensure_with`가 닫힌 워커를 켤 때 `closed`를 지워요.
-- **막는 곳**: `new_merge_request_in`(병합 요청, PR 초안, PR 만들기)이 거절해요. `owns_folder`는 같은 폴더 워커에게 늘 거짓이라 폴더를 지우지 않아요. `unlink_worktrees`가 거절해요.
-- **버리기**: `discard_worktree`가 폴더 에이전트를 버릴 때 `drop_here_workers`로 그 폴더의 같은 폴더 워커를 `retire`하고 `forget_agent`해요.
+- **만들기**: `main.rs` `create_here(…, kind: HereKind)`가 둘 다 만들어요(메타 쓰기, 첫 지시 보관, `Agent::spawn`).
+  - `HereKind::Helper { keep_open }`: `control.rs` `worktree/create`의 `--here`. 그 뒤 `link`와 `flush_kept`는 보통 워커와 같아요.
+  - `HereKind::Peer`: tauri 명령 `add_agent`(`ipc.addAgent`). 메타에 `peer: true`. `link`도 첫 지시도 없어요. 끝나면 `maestro://worktrees`를 보내요.
+  - `check_here_agent`가 Antigravity를 두 경우 모두 거절해요. 같은 슬러그의 메타가 이미 있으면 `here_taken`이 종류에 맞는 말로 거절해요.
+  - `add_agent`: 폴더가 이 프로젝트의 워크트리가 아니면 "이 프로젝트에 없는 워크트리예요", 그 폴더에 에이전트가 없으면 "이 워크트리에는 아직 에이전트가 없어요". 이름은 `peer_name`이 정해요(같은 폴더의 이름과 대소문자 무시로 겹치거나 같은 슬러그의 메타가 있으면 쓰인 이름).
+- **닫기**: `control::worker_done`이 `after_turn(here, peer, 부모 있음)`으로 정해요: 부모가 있고 `peer`가 아니면 메모, 그중 `here`면 `close_here`. `close_here`는 `keep_open`이나 `peer`면 닫지 않아요. 아니면 `closed = true`, 프로세스 `kill`, `maestro://worktrees`. `ensure_with`가 닫힌 워커를 켤 때 `closed`를 지워요.
+- **막는 곳**: `new_merge_request_in`(`maestro merge-request --to <같은 폴더 워커>`)이 거절해요. `owns_folder`는 `|`가 든 키에게 늘 거짓이라 폴더를 지우지 않아요. `unlink_worktrees`가 거절해요. `link`는 `peer`를 워커로 두는 연결을 거절해요("워크트리에 더한 에이전트는 워커가 될 수 없어요").
+- **병합 요청·PR**: 화면의 요청(`request_merge`, `pr_draft`, `create_pr`)은 `worker_info`가 `merge_folder`로 키를 폴더로 바꿔서, 그 폴더의 어느 에이전트 키로 불러도 워크트리(폴더 에이전트)의 요청이 돼요. 프로젝트 폴더는 `<프로젝트>|<이름>`이어도 거절해요.
+- **버리기**: `discard_worktree`가 `goes_with(대상, 에이전트들)`로 함께 갈 에이전트를 고르고 `drop_agents`로 `retire`하고 `forget_agent`해요. 폴더 에이전트면 그 폴더의 `|` 에이전트 전부, `|` 에이전트면 같은 폴더에서 그 아래(`workers`)의 `|` 에이전트예요. 다른 폴더의 에이전트는 고르지 않아요. 하나라도 함께 갔으면 `maestro://worktrees`를 보내요. `forget_agent`는 `|` 에이전트의 캔버스 파일과 `.bak`도 지워요.
 - **캔버스 파일**: `canvas_file_key`가 `|`가 든 키는 다른 글자를 `~<16진수>`로 적어요. 한글 이름 둘이 `_`로 겹치지 않게예요. 다른 키는 예전 그대로예요.
-- **화면**: `Worktree.folder/here/closed`(store.ts). `RightPanel`의 `base`는 `folder`, `worker`는 `here`가 아닐 때만. `Sidebar`는 닫힌 줄을 빼고 둘째 줄에 "같은 폴더". 사이드바 들여쓰기는 `treeRows`가 키 그대로 부모 목록을 따라가서 저절로 돼요.
+- **화면**: `Worktree.folder/here/closed/peer`(store.ts). 폴더 규칙은 `src/worktreeModel.ts`(순수): `folderOf`, `folderKey`, `isPrimaryKey`, `agentsIn`, `primaryOf`, `visibleIn`. store의 `remove(path)`는 폴더 에이전트면 그 폴더의 에이전트와 그 탭을 모두 빼요. `RightPanel`의 `base`는 `folder`, `worker`는 `here`가 아닐 때만. `Sidebar`는 닫힌 줄을 빼고 둘째 줄에 "같은 폴더". 사이드바 들여쓰기는 `treeRows`가 키 그대로 부모 목록을 따라가서 저절로 돼요.
 - **워커 목록과 @멘션**: `WorkerStrip.tsx`의 `useWorkers(path)`가 그 에이전트의 `workers` 키를 store의 워크트리로 바꿔요. `WorkerStrip`은 `Composer`의 `strip`(전체 화면 채팅만)일 때 그려요. 칩은 `useStore.select`로 열어요. 닫힌 워커는 보기가 열리며 `ensure_with`가 `closed`를 지워요. `mention.ts`의 `mentionOf`(이름 통째 맞춤, 긴 이름 먼저)와 `mentionChoices`(`@` 메뉴)를 `Composer`가 써요. 메뉴는 `/` 메뉴와 같은 목록에 출처 "워커"로 들어가요. 보내기는 `ipc.send(root, 워커 경로, 내용, 첨부)`예요. 시험: `scripts/mention-check.ts`(`npm test`).
-- **브리프**: `MAESTRO_HINT`에 `--here true`를 언제 쓰는지, `HERE_HINT`가 같은 폴더 워커의 규칙이에요. 같은 폴더 워커에게는 PR 모드 안내와 워크트리 준비 안내가 붙지 않아요.
+- **브리프**: `MAESTRO_HINT`에 `--here true`를 언제 쓰는지, `HERE_HINT`가 같은 폴더 워커의 규칙이에요. 같은 폴더 워커에게는 PR 모드 안내와 워크트리 준비 안내가 붙지 않아요. 사용자가 더한 에이전트는 `HERE_HINT` 대신 `PEER_HINT`를 받고, PR 모드면 워커의 PR 안내(`WORKER_PR_HINT`)도 받아요(그 폴더의 브랜치에 커밋하니까요).
 - **런북**: 기본 지휘의 공통 규칙에 "같은 폴더 워커" 절, multi-lens-review와 review-loop의 리뷰어가 `--here true`예요.
-- 테스트: `util::tests::a_same_folder_key_keeps_its_folder`, `tests::same_folder_workers_get_canvases_of_their_own`(main.rs), `agent.rs`의 브리프 테스트, `scripts/sidebar-check.ts`의 a1.
+- 테스트: `util::tests::a_same_folder_key_keeps_its_folder`, `a_slug_keys_back_to_itself`, `tests::same_folder_workers_get_canvases_of_their_own`(main.rs), `agent.rs`의 브리프 테스트, `scripts/sidebar-check.ts`의 a1.
+  - 목록과 종류(main.rs): `here_agents_are_found_by_their_meta_files`, `info_tells_a_peer_from_a_helper`, `an_added_agent_is_named_after_its_kind_and_numbered_when_taken`, `antigravity_is_never_a_second_agent_of_a_folder`, `a_taken_here_name_says_whose_it_is`.
+  - 버리기와 병합(main.rs): `discarding_a_folder_takes_all_its_agents_and_a_peer_only_its_helpers`, `the_project_folder_is_never_merged_whichever_agent_asks`.
+  - 메모와 명령(control.rs): `only_a_helper_reports_and_closes`, `a_card_says_helper_or_peer`, `a_name_goes_to_my_worker_then_to_my_folder`. 메타(agent.rs): `an_old_meta_reads_as_a_helper_and_peer_is_written_only_when_set`.
+  - 화면 규칙: `scripts/worktree-model-check.ts`(`npm test`).
 
 ## 제약과 알려진 문제
 
-- 사용자의 새 에이전트 창에는 "같은 폴더" 선택지가 없어요. 에이전트가 부를 때만 만들어져요. 같은 폴더에서 직접 돌리려면 그 폴더의 터미널 탭에서 `claude`를 켜요.
+- 사용자가 워크트리에 에이전트를 더하는 화면은 아직 없어요. 지금은 백엔드 명령(`add_agent`, `ipc.addAgent`)까지예요. 새 에이전트 창에는 "같은 폴더" 선택지가 없어요.
+- 목록이 메타 파일을 따라서, 부모가 사라진 예전 같은 폴더 워커의 메타가 남아 있으면 그것도 목록에 나와요(닫힌 것은 사이드바에 보이지 않아요).
+- 사용자가 더한 에이전트의 이름을 바꿔도 키(슬러그)는 처음 이름 그대로예요.
 - 고치는 범위는 브리프로만 정해요. 같은 폴더 워커가 커밋하거나 stash하면 부모의 일에 섞여요.
 - 사용자가 같은 폴더 워커의 채팅에서 직접 말해도 턴이 끝나면 닫혀요. 다시 보내면 이어서 켜져요.
 - 닫힌 워커를 칩으로 열면 보기만 해도 다시 켜져요. 다음 턴이 끝날 때 다시 닫혀요.
@@ -108,3 +132,9 @@ updated: 2026-12-04
   - 닫힌 워커는 따로 창을 두지 않고 "닫힘 N"으로 접었어요. 늘 보이면 줄이 길어지고, 안 보이면 찾을 길이 없어서예요.
   - `@이름`은 맨 앞에서만 받아요. 글 가운데의 `@`는 경로나 메일 주소일 수 있어요.
   - 워커에게 가는 메시지에는 이 에이전트의 런북 줄과 캔버스 선택을 붙이지 않아요. 그 워커의 채팅에 직접 친 것과 같게 했어요.
+- 2026-12-04 (사용자: "워크트리가 탭 그룹을 가지는 게 맞는 거 같고", "응 설계안 정리해줘"): 워크트리 그릇의 첫 단계로 사용자가 더한 에이전트(`peer`)를 백엔드에 넣었어요. 정한 것:
+  - 키는 그대로예요(`<폴더>|<슬러그>`). 옮기기가 없고, 예전 메타는 모두 같은 폴더 워커로 읽혀요.
+  - 종류는 `HereKind`(도우미 / 더한 에이전트) 하나로 나눠요. 불리언 둘이면 뜻 없는 조합이 생겨요.
+  - 목록은 메타 파일로만 찾아요. `--here` 워커는 늘 만든 쪽의 폴더에 키가 생겨서, 예전의 `workers` 따라가기가 찾던 것을 모두 찾고 누구의 워커도 아닌 에이전트도 찾아요.
+  - 더한 에이전트는 워커로 연결할 수 없어요. "누구의 워커도 아니고 메모도 없다"에 반쯤인 상태를 두지 않으려는 것이에요.
+  - 빈 이름은 백엔드가 정해요(`peer_name`). 슬러그 규칙을 화면에 한 벌 더 두지 않아요.

@@ -95,6 +95,10 @@ pub struct AgentMeta {
     /// a same-folder worker made with `--keep-open true`: it stays running after it reports
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_open: bool,
+    /// an agent a person added to a folder that already had one ("+ 에이전트"): nobody's worker, it sends no done
+    /// note and never closes. The other kind of `<folder>|<slug>` agent is a `--here` helper (`closed`, `keep_open`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub peer: bool,
 }
 
 /// A transcript path with the conversation it belongs to: a record of an earlier conversation is never used.
@@ -530,7 +534,7 @@ pub(crate) fn maestro_env(home: &Path, worktree_path: &str, approvals: &Approval
 }
 
 /// Tells Claude the `maestro` command exists (appended to its system prompt).
-const MAESTRO_HINT: &str = "You are running inside Maestro, a desktop app that runs several coding agents, each in its own git worktree of this project. \
+const MAESTRO_HINT: &str = "You are running inside Maestro, a desktop app that runs several coding agents in git worktrees of this project: usually one agent per worktree, and the user can put more than one in a worktree. \
 A `maestro` command is on your PATH: `maestro --help` lists it. With it you can see the other worktrees and their agents (`maestro worktree list`), \
 start a new worktree with its own agent for a side task (`maestro worktree create --name … --prompt …`) or, with `--here true`, a helper agent in your own folder, send another agent instructions (`maestro send --to … --text …`), \
 and read its status and latest answer (`maestro read --to …`). Use it when the user asks you to delegate, parallelize, or coordinate with other agents. If you are someone's worker (`maestro whoami` shows a parent), don't create workers of your own unless your instructions say so. \
@@ -607,6 +611,14 @@ Do the job you were given. Edit only the files it names or clearly needs; never 
 You have no branch of your own and no merge request: what you change is already in the folder. \
 When your turn ends, your answer goes to your parent as a `[maestro]` note and you close; begin it with the `## 보고` block. Don't create workers of your own.";
 
+/// Added to the brief of an agent a person added to a folder that already had one ("+ 에이전트").
+pub(crate) const PEER_HINT: &str = "You share this folder (and its branch) with the other agents the user put in it: the user added you here as one more agent of this worktree (`same_folder` in `maestro whoami` lists the others). \
+You are nobody's worker: you have no parent, your turns send no `[maestro]` note to anyone and you stay up, so answer the user as usual, without the `## 보고` block. \
+The files, the git index and the checked-out branch are the same for all of you. Look at `git status` before you edit: changes you did not make are another agent's work in progress, so leave them as they are. \
+Commit only your own files, by name (`git add <paths>`, not `git add -A` or `git commit -a`), and don't switch branches, stash, reset, rebase or clean here: that would pull the folder out from under the others. \
+When another agent of this folder should do or know something, `maestro send --to <name> --text …` reaches it. \
+The folder has one branch and one merge request or pull request, for the whole worktree, not one per agent.";
+
 /// The worker's project (the main checkout its `.git` belongs to, as registered in `~/.maestro/repos.json`)
 /// merges through PRs.
 fn worker_pr_mode(home: &Path, worktree: &str) -> bool {
@@ -654,7 +666,8 @@ Your words then only point at it: the `--say` lines, and an answer of a few line
 /// Everything Maestro tells an agent up front: the `maestro` CLI, the coordinator role, its persona and
 /// reference documents, and a new worktree's prep while it matters (prep.rs). Goes in a file: Claude's `--append-system-prompt-file` (a multi-line argument would be
 /// cut at the first newline by `cmd.exe /c`), Antigravity's rules folder (`AGENTS.md`). `worktree` is the agent's
-/// folder (for the coordinator, the project folder, whose merge mode it reads).
+/// key: its folder (for the coordinator, the project folder, whose merge mode it reads), or `<folder>|<slug>` for
+/// a `--here` helper or an agent a person added to the folder.
 pub fn system_brief(home: &Path, meta: &AgentMeta, worktree: &str) -> String {
     let mut out = String::from(MAESTRO_HINT);
     if let Some(hint) = info_hint(info_of(meta)) {
@@ -664,8 +677,16 @@ pub fn system_brief(home: &Path, meta: &AgentMeta, worktree: &str) -> String {
         out = format!("{out}\n\n{hint}");
     }
     if crate::util::here_slug(worktree).is_some() {
-        // a same-folder worker: no branch, no merge, no setup of its own
-        out = format!("{out}\n\n{HERE_HINT}");
+        if meta.peer {
+            out = format!("{out}\n\n{PEER_HINT}");
+            // a peer commits on the folder's branch: PR mode's rule holds for it
+            if worker_pr_mode(home, crate::util::folder_of(worktree)) {
+                out = format!("{out}\n\n{WORKER_PR_HINT}");
+            }
+        } else {
+            // a same-folder worker: no branch, no merge, no setup of its own
+            out = format!("{out}\n\n{HERE_HINT}");
+        }
     } else {
         if meta.role.as_deref() != Some("maestro") && worker_pr_mode(home, worktree) {
             out = format!("{out}\n\n{WORKER_PR_HINT}");
@@ -2332,10 +2353,28 @@ mod tests {
         assert!(!system_brief(&home, &AgentMeta::default(), "C:/p/brief-repo").contains(PR_MODE_HINT));
         // a same-folder worker hears it shares the folder, and nothing about a branch or merge of its own
         let here = system_brief(&home, &AgentMeta::default(), "C:/p/brief-repo|리뷰");
-        assert!(here.contains(HERE_HINT) && !here.contains(WORKER_PR_HINT));
+        assert!(here.contains(HERE_HINT) && !here.contains(WORKER_PR_HINT) && !here.contains(PEER_HINT));
         assert!(HERE_HINT.contains("never commit") && HERE_HINT.contains("## 보고"));
+        // an agent the user added to the folder hears it is nobody's worker: no report block, no closing
+        let added = AgentMeta { peer: true, ..Default::default() };
+        let peer = system_brief(&home, &added, "C:/p/brief-repo|Codex");
+        assert!(peer.contains(PEER_HINT) && !peer.contains(HERE_HINT));
+        assert!(PEER_HINT.contains("nobody's worker") && PEER_HINT.contains("git add -A") && PEER_HINT.contains("`same_folder`") && !PEER_HINT.contains("you close"));
+        // `peer` means something only on a `<folder>|<slug>` key
+        let folder = system_brief(&home, &added, "C:/p/brief-repo");
+        assert!(!folder.contains(PEER_HINT) && !folder.contains(HERE_HINT));
         assert!(MAESTRO_HINT.contains("`--here true`") && MAESTRO_HINT.contains("`--keep-open true`"));
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn an_old_meta_reads_as_a_helper_and_peer_is_written_only_when_set() {
+        let old: AgentMeta = serde_json::from_str(r#"{"adapterId":"codex","permissionMode":"default"}"#).unwrap();
+        assert!(!old.peer);
+        assert!(!serde_json::to_string(&AgentMeta::default()).unwrap().contains("\"peer\""));
+        let json = serde_json::to_string(&AgentMeta { peer: true, ..Default::default() }).unwrap();
+        assert!(json.contains("\"peer\":true"));
+        assert!(serde_json::from_str::<AgentMeta>(&json).unwrap().peer);
     }
 
     #[test]
@@ -2361,6 +2400,10 @@ mod tests {
         crate::project::write_mode(&home, &root.replace('/', "\\"), crate::project::MergeMode::Pr).unwrap();
         let b = system_brief(&home, &AgentMeta::default(), &wt_path);
         assert!(b.contains(WORKER_PR_HINT) && WORKER_PR_HINT.contains("git merge <기준>") && WORKER_PR_HINT.contains("rebase·amend·reset"));
+        // an agent the user added commits on the worktree's branch, so the rule is its too; a `--here` helper never commits
+        let peer = system_brief(&home, &AgentMeta { peer: true, ..Default::default() }, &format!("{wt_path}|Codex"));
+        assert!(peer.contains(PEER_HINT) && peer.contains(WORKER_PR_HINT));
+        assert!(!system_brief(&home, &AgentMeta::default(), &format!("{wt_path}|리뷰")).contains(WORKER_PR_HINT));
         // the coordinator gets its own PR brief, not the worker's
         let m = AgentMeta { role: Some("maestro".into()), ..Default::default() };
         assert!(!system_brief(&home, &m, &root.replace('/', "\\")).contains(WORKER_PR_HINT));

@@ -22,7 +22,7 @@ related:
   - features/ui/side-panels.md
   - reference/tauri-commands.md
   - reference/storage-layout.md
-updated: 2026-11-27
+updated: 2026-12-04
 ---
 
 # 워커 계층 (상위 블록 → 워커 연결)
@@ -38,6 +38,8 @@ updated: 2026-11-27
 - Lead 캔버스 도구 막대의 "워커"(주 버튼)도 Lead를 상위로 해서 같은 대화상자를 열어요. 다른 에이전트의 캔버스(워커 캔버스)에는 이 버튼이 없어요. 워커 아래 워커는 사이드바 행 메뉴·에이전트 헤더 ⋯의 "워커 추가"나, 그 캔버스의 에이전트 블록에서 선을 끌어 빈 곳에 놓아 만들어요.
 - 선을 클릭해 선택하면 `×` 버튼이 나오고, 누르거나 `Delete` 키로 연결을 끊어요.
 - 다른 상위로 연결하면 이전 상위에서는 빠져요.
+- 사용자가 워크트리에 더한 에이전트는 워커로 연결할 수 없어요("워크트리에 더한 에이전트는 워커가 될 수 없어요"). 상위가 될 수는 있어요. → [같은 폴더 워커](same-folder-workers.md)
+- 두 워크트리가 서로를 이끌게 되는 선은 거절해요("연결하면 고리가 생겨요"). 예: 워크트리 A에 더한 에이전트가 워크트리 B를 이끌 때 B → A 선.
 - 사이드바는 Lead를 맨 위에, 그 워커를 들여쓰기로 아래에 보여요. 들여쓰기는 3단계까지이고, 더 깊은 워커는 3단계 자리에 두고 툴팁에 "N단계 아래 워커"를 적어요. 깊이마다 1px 세로 안내선이 이끄는 에이전트의 상태 레인 가운데를 지나요. 상위가 없는 에이전트는 Lead가 있을 때 "독립 에이전트" 소제목 아래에 모여요(그 에이전트의 워커도 같이). → [사이드바](../ui/side-panels.md)
 - 사이드바 행 메뉴의 "워커 추가"는 그 에이전트를 상위로 해서 새 에이전트 창(`새 워커 · <저장소>`)을 열어요. Lead가 아닌 에이전트 아래에도 워커를 둘 수 있어요.
 - 프로젝트 캔버스(`ProjectMap`)는 읽기 전용 트리예요. 연결은 Lead 캔버스에서만 바꿔요. 카드 아래쪽에 `워커 N`이 보여요.
@@ -50,11 +52,12 @@ updated: 2026-11-27
 
 - 저장: `AgentMeta.workers: Vec<String>` (`agent.rs`). `WorktreeInfo.workers`로 프론트에 나가요.
 - 연결: `link_worktrees(project_root, parent, child)` → `link()` (`main.rs`).
-  - `is_root(root, child)`면 거부해요.
-  - `agent_files()`로 Lead와 모든 워크트리의 메타를 읽고, 순수 함수 `relink(tree, parent, child)`로 새 `workers`를 계산해요.
+  - `is_root(root, child)`면 거부해요. child의 메타가 `peer`(사용자가 더한 에이전트)여도 거부해요.
+  - `agent_files()`로 Lead와 모든 워크트리, 각 폴더의 다른 에이전트(메타 파일로 찾아요)의 메타를 읽고, 순수 함수 `relink(tree, parent, child)`로 새 `workers`를 계산해요.
+  - `relink`는 에이전트 사이의 고리를 본 뒤 폴더 사이의 고리도 봐요: parent의 폴더 위에 있는 폴더들(다른 폴더에서 그 폴더의 에이전트를 이끄는 쪽, 그 위)에 child의 폴더가 있으면 거부해요. parent와 child가 같은 폴더면(같은 폴더 워커) 보지 않아요.
   - `relink`는 자기 자신 연결, 메타 없는 상위, 고리(child가 parent의 조상)를 거부해요. child는 모든 목록에서 빠지고 parent 목록 끝에 붙어요. 경로 비교는 대소문자와 `\`/`/`를 무시해요.
   - 바뀐 메타만 다시 써요. 테스트: `relink_keeps_a_tree`.
-- 해제: `unlink_worktrees(project_root, parent, child)`는 parent 메타의 `workers`에서 child를 빼요.
+- 해제: `unlink_worktrees(project_root, parent, child)`는 parent 메타의 `workers`에서 child를 빼요. 같은 폴더 워커는 거절해요(끊기면 보고하지도 닫히지도 않아요).
 - 폐기: `discard_worktree`는 관리 워크트리든 외부 워크트리든 `forget_agent`로 모든 메타의 `workers`에서 그 경로를 빼요(경로 표기는 `\`/`/`·대소문자 무시).
 - CLI: `maestro worktree create`로 만든 워크트리는 `link(app, root, me, new)`로 호출한 에이전트의 워커가 돼요. `maestro whoami`는 `parent`와 `workers`를 보여 줘요(`control::parent_of`). `maestro stop`은 호출자 메타의 `workers`에 대상 경로가 있을 때만 멈춰요(`control::check_stop`, 경로는 `util::path_key`로 비교).
 - 캔버스(`Canvas.tsx`):

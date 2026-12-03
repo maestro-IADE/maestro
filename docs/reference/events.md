@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src-tauri/src/agent.rs, src/MemoryNotice.tsx, src-tauri/src/tui_wait.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/approval.rs, src-tauri/src/control.rs, src/App.tsx, src/Workspace.tsx, src/store.ts, src/settings/AgentsSection.tsx, src/nodes/AgentNode.tsx, src/chatFold.ts, src/nodes/Attention.tsx, src/nodes/XTerm.tsx, src/types.ts, src-tauri/src/events.rs, src-tauri/src/stream.rs, src-tauri/src/pty.rs, src-tauri/src/transcript.rs, src-tauri/src/merge.rs, src-tauri/src/pr.rs, src/quitAsk.ts]
 related: [reference/tauri-commands.md, architecture/overview.md, architecture/runtime-events.md, features/ui/attention.md, features/agents/chat-runtime.md]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 이벤트 목록
@@ -38,7 +38,7 @@ Rust 백엔드가 `app.emit(...)`으로 보내고 프런트엔드가 `listen<...
 | `maestro://memory` | `MemoryReport` (`{ low, totalMb, availableMb, agentsMb, agentsOn, idle }`) | main.rs `memory_tick`(10초마다): 낮음 여부, 켜진·쉬는 에이전트 수, 남은·에이전트 메모리(100MB 단위)가 바뀌었을 때만 | `MemoryNotice`(App.tsx 위쪽 막대): 낮고 켜진 에이전트가 있으면 경고 버튼 → [에이전트 끄기](../features/agents/away-stop.md) |
 | `maestro://pr-done` | `{ workerPath }` | main.rs: 워커를 폐기했을 때, `dismiss_pr` | `Workspace.tsx` → `useStore.dropPr(workerPath)` |
 | `maestro://pr-poll` | `{ host, pausedUntil, message }` (`PrPollPayload`, `pausedUntil` 0이면 다시 조회) | pr.rs 조회: 요청 한도에 가깝거나 걸렸을 때, gh 로그인 오류, 다시 조회할 때 | `Workspace.tsx` → `useStore.setPrPoll`. `PrCard`가 "… 상태 확인을 쉬어요 (HH:MM까지)"(그 시각이 지나면 카드가 스스로 숨겨요). 끝난 쉼은 조회 차례가 시작할 때 `pausedUntil: 0`으로 알려요(그 호스트 조회가 실패하거나 남은 PR이 없어도) |
-| `maestro://worktrees` | `string` (프로젝트 루트) | control.rs: `maestro worktree create`(`worktree/create`)와 `maestro ref add/remove`(`ref/add`, `ref/remove`) 처리 후. merge.rs: 병합이 끝난 뒤. pr.rs: 병합 방식을 바꿨을 때, PR 병합·기준 받기 뒤 | `Workspace.tsx` `useAgentEvents` → `useStore.refreshWorktrees(root)` |
+| `maestro://worktrees` | `string` (프로젝트 루트) | control.rs: `maestro worktree create`(`worktree/create`)와 `maestro ref add/remove`(`ref/add`, `ref/remove`) 처리 후. merge.rs: 병합이 끝난 뒤. pr.rs: 병합 방식을 바꿨을 때, PR 병합·기준 받기 뒤. main.rs: `add_agent`가 에이전트를 더한 뒤, `discard_worktree`가 다른 에이전트도 함께 지웠을 때(폴더의 첫 에이전트를 버림, 또는 워커를 둔 `<폴더>\|<이름>` 에이전트를 버림) | `Workspace.tsx` `useAgentEvents` → `useStore.refreshWorktrees(root)` |
 
 ### 창끼리 주고받는 이벤트(프런트엔드 → 프런트엔드)
 

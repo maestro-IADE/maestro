@@ -19,7 +19,7 @@ related:
   - architecture/runtime-events.md
   - features/orchestration/library-and-personas.md
   - features/canvas/canvas-reading.md
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 워커 완료 메모 (worker_done)
@@ -47,6 +47,8 @@ updated: 2026-12-01
 - 보관은 워커마다 마지막 메모 하나예요. 같은 워커가 다시 끝나면 앞 메모를 새 메모로 바꾸고 맨 뒤로 옮겨요. 그래서 어느 워커가 끝났는지는 버리지 않고, 파일은 워커 수만큼만 커져요. 앞 턴의 답변은 `maestro read --to`로 볼 수 있어요.
 - 상위가 입력창을 기다리는 사이에 꺼지거나, 다시 시작하다 바로 종료되면(로그인 만료, `--resume` 실패 등) 붙여 넣지 않고 보관해요.
 - 상위가 없는 워크트리(또는 Lead 자신)는 메모를 보내지 않아요.
+- 사용자가 워크트리에 더한 에이전트는 메모를 보내지 않고 닫히지도 않아요. 누구의 워커도 아니에요. → [같은 폴더 워커](same-folder-workers.md)
+- 같은 폴더 워커(`worktree create --here true`)는 이 메모를 보낸 뒤 스스로 닫혀요(`control::close_here`). → [같은 폴더 워커](same-folder-workers.md)
 - 답변에 `## 보고` 블록(상태·커밋·검증·미검증·변경·남은 일, 확정 형식은 답의 맨 앞이라 1500자 자르기에도 실려요)이 있으면, 메모는 그대로 가고 앱은 그 블록을 따로 읽어 Lead 캔버스 워커 카드의 `보고` 줄과 `maestro canvas`의 `workers[].report`로 보여 줘요. → [캔버스 읽기와 그림 검사](../canvas/canvas-reading.md)
 
 ### 워커 보고 블록 (`## 보고`)
@@ -54,8 +56,6 @@ updated: 2026-12-01
 상위가 있는 워커는 턴을 끝내는 답의 **맨 앞**에 아래 블록을 써요(브리프 `MAESTRO_HINT`가 시켜요). 메모는 답의 앞 1500자만 싣기 때문에 맨 앞에 둬요. 앱은 이 블록을 만들지 않아요. 워커가 쓴 글이 메모에 그대로 실려 가고, 앱은 표시용으로 읽기만 해요(워커 카드의 `보고` 줄, `maestro canvas`의 `workers[].report`). → [캔버스 읽기와 그림 검사](../canvas/canvas-reading.md)
 
 ```
-- 같은 폴더 워커(`worktree create --here true`)는 이 메모를 보낸 뒤 스스로 닫혀요(`control::close_here`). → [같은 폴더 워커](same-folder-workers.md)
-
 ## 보고
 상태: 완료
 커밋: 3f2a9c1

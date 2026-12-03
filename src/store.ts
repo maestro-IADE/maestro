@@ -9,6 +9,7 @@ import { withToast, type Toast } from "./ui/toastList";
 import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } from "./attention";
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
+import { folderKey, isPrimaryKey } from "./worktreeModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -51,6 +52,8 @@ export type Worktree = {
   here: boolean;
   /** a same-folder worker that reported and closed */
   closed: boolean;
+  /** an agent the user added to a worktree that already had one (here is true too): nobody's worker, never closes */
+  peer: boolean;
 };
 
 /**
@@ -329,6 +332,7 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   folder: w.folder || w.path,
   here: !!w.here,
   closed: !!w.closed,
+  peer: !!w.peer,
 });
 
 const same = (a: string, b: string | null) => !!b && a.toLowerCase() === b.toLowerCase();
@@ -872,20 +876,27 @@ export const useStore = create<Store>((set, get) => ({
   setSwitchPending: (path, view) =>
     set((s) => ({ worktrees: s.worktrees.map((w) => (same(w.path, path) ? { ...w, switchPending: view } : w)) })),
   remove: (path) => {
-    set((s) => ({ worktrees: s.worktrees.filter((w) => w.path !== path) }));
+    // a folder's first agent takes the folder's other agents with it (the backend drops them too: main.rs
+    // `goes_with`); any other agent goes alone
+    const whole = isPrimaryKey(path);
+    const goneAgent = (p: string) => same(p, path) || (whole && folderKey(p) === folderKey(path));
+    set((s) => ({ worktrees: s.worktrees.filter((w) => !goneAgent(w.path)) }));
     // the discarded worktree's tab and its files' tabs go with it, in every group of every window and every parked project
     apply((ws) => {
       // terminals in the folder or under it (the backend stops those, main.rs `stop_terms_under`), unless the folder
       // stays: the Lead's is the project folder, whose terminals are the project's
       const keepsFolder = get().repos.some((r) => same(r.root, path));
       const under = (p: string) => same(p, path) || p.replace(/\\/g, "/").toLowerCase().startsWith(`${path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}/`);
-      const gone = (t: StageTab) => (t.kind === "term" ? !keepsFolder && under(t.cwd) : same(t.kind === "wt" ? t.path : t.base, path));
+      const gone = (t: StageTab) => (t.kind === "term" ? !keepsFolder && under(t.cwd) : t.kind === "wt" ? goneAgent(t.path) : same(t.base, path));
       const clean = <T extends Parked>(g: T): T => {
         const tabs = g.tabs.filter((t) => !gone(t));
+        const off = !!g.path && goneAgent(g.path);
         return {
           ...g,
           tabs,
-          path: g.path && same(g.path, path) ? null : g.path,
+          path: off ? null : g.path,
+          // the area it showed was that agent's canvas's (a group has one, a parked project's tabs don't)
+          ...(off && "zone" in g ? { zone: null } : {}),
           editor: g.editor && same(g.editor.base, path) ? null : g.editor,
           term: g.term && tabs.some((t) => t.kind === "term" && t.id === g.term) ? g.term : null,
         };

@@ -66,6 +66,8 @@ export type WorktreeInfo = {
   here: boolean;
   /** a same-folder worker that reported and closed: off the sidebar until it is sent something */
   closed: boolean;
+  /** an agent the user added to a worktree that already had one: here is true too; nobody's worker, never closes */
+  peer: boolean;
 };
 
 /** "acp": the chat runtime (Claude Agent over ACP) · "pty": the agent's own terminal (TUI) */

@@ -6,7 +6,7 @@
 //! merges after the user approves the card (merge.rs).
 
 use crate::agent::AgentState;
-use crate::{base_branch, events, runtime, create_here, create_worktree, ensure, files, home, library, library_folders, link, read_repos, set_reference, worktree, worktree_infos, AppState, CreateAgentReq, WorktreeInfo};
+use crate::{base_branch, events, runtime, create_here, create_worktree, ensure, files, home, library, library_folders, link, read_repos, set_reference, worktree, worktree_infos, AppState, CreateAgentReq, HereKind, WorktreeInfo};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
@@ -14,8 +14,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// What `maestro --help` lists; `maestro <route words> --flag value` maps onto these.
 pub const ROUTES: &[(&str, &str)] = &[
-    ("whoami", "내 워크트리, 상위 블록, 내 워커들, 나에게 연결된 참조 문서"),
-    ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태"),
+    ("whoami", "내 워크트리, 상위 블록, 내 워커들, 같은 폴더의 다른 에이전트(same_folder), 나에게 연결된 참조 문서"),
+    ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
     ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 워커를 띄워요. 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. Antigravity는 안 돼요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 Lead 기준 브랜치"),
     ("library list", "Maestro 문서 (페르소나, 지침, 문서 등 분류별 마크다운): 참조로 걸 수 있는 문서"),
@@ -40,7 +40,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
-    ("merge-request", "워커 | --to 워커 [--verified \"확인한 내용과 결과\"]  (Lead 전용: 워커 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요)"),
+    ("merge-request", "워커 | --to 워커 [--verified \"확인한 내용과 결과\"]  (Lead 전용: 워커 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요)"),
 ];
 
 /// Where a question goes (`maestro ask --in …`): on the canvas (nothing, or `canvas`), or in the chat as a choice
@@ -139,6 +139,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 "worktree": card(&me),
                 "parent": parent_of(&all, &me.path).map(|p| card(p)),
                 "workers": all.iter().filter(|w| me.workers.iter().any(|p| p.eq_ignore_ascii_case(&w.path))).map(card).collect::<Vec<_>>(),
+                // the other agents working in your folder (same files, same branch), whoever put them there
+                "same_folder": same_folder(&all, &me).into_iter().map(card).collect::<Vec<_>>(),
                 // documents linked to you on the canvas: read them before working
                 "references": me.refs.iter().map(|r| json!({ "path": r, "title": library::title_of(std::path::Path::new(r)) })).collect::<Vec<_>>(),
             }))
@@ -192,7 +194,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 info_level,
                 first_prompt,
             };
-            let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), flag_on(&arg("keep-open")))? } else { create_worktree(app, &state, req)? };
+            let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), HereKind::Helper { keep_open: flag_on(&arg("keep-open")) })? } else { create_worktree(app, &state, req)? };
             // made by you → it's your worker (a line from your card on the project canvas)
             link(app, &root, &me.path, &info.path)?;
             let _ = app.emit("maestro://worktrees", &root); // the UI reloads this project's worktrees
@@ -222,17 +224,17 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         "ref/list" => {
             let to = match arg("to").as_str() {
                 "" => me,
-                key => target(app, &state, &root, key)?,
+                key => target(app, &state, &root, key, &me)?,
             };
             Ok(json!({ "worktree": card(&to), "references": refs_of(app, &to) }))
         }
         "ref/add" | "ref/remove" => {
-            let to = target(app, &state, &root, &Some(arg("to")).filter(|t| !t.is_empty()).unwrap_or(me.path.clone()))?;
+            let to = target(app, &state, &root, &Some(arg("to")).filter(|t| !t.is_empty()).unwrap_or(me.path.clone()), &me)?;
             let on = route == "ref/add";
             let path = md_path(&me.folder, &arg("path"), on)?;
             set_reference(app, &state, &root, &to.path, &path, on)?;
             let _ = app.emit("maestro://worktrees", &root); // canvases add or drop the Markdown block
-            let to = target(app, &state, &root, &to.path)?;
+            let to = target(app, &state, &root, &to.path, &me)?;
             Ok(json!({ "worktree": card(&to), "references": refs_of(app, &to) }))
         }
         "send" => {
@@ -240,7 +242,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             if text.is_empty() {
                 return Err("--text 가 필요해요".into());
             }
-            let to = target(app, &state, &root, &arg("to"))?;
+            let to = target(app, &state, &root, &arg("to"), &me)?;
             // my stop of it, if one waits (`maestro stop`), goes in the same message as this instruction: one turn,
             // not a turn for the note alone whose end would reach me as a 완료 note before the correction's
             let stops = files(app, &root, &to.path).ok().map(|f| f.stops());
@@ -256,14 +258,14 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         "read" => {
             let to = match arg("to").as_str() {
                 "" => me,
-                key => target(app, &state, &root, key)?,
+                key => target(app, &state, &root, key, &me)?,
             };
             Ok(json!({ "worktree": card(&to), "lastAnswer": last_answer(app, &root, &to.path) }))
         }
         // a worker of mine going the wrong way: its turn stops as the 중단 button stops it, never more (no discarding),
         // and the correction follows with `send`
         "stop" => {
-            let to = target(app, &state, &root, &arg("to"))?;
+            let to = target(app, &state, &root, &arg("to"), &me)?;
             let name = to.name.clone().unwrap_or(to.branch.clone());
             check_stop(&me.path, &me.workers, &to.path, &name)?;
             // never started for this: an agent that is off has no turn to stop
@@ -454,7 +456,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         }
         r if r == "merge-request" || r.starts_with("merge-request/") => {
             let key = merge_target(r, &arg("to"))?;
-            let w = target(app, &state, &root, &key)?;
+            let w = target(app, &state, &root, &key, &me)?;
+            // an agent the user added to a worktree stands for that worktree (a path names its folder's own agent):
+            // the folder has one branch. Beside the Lead that is the project folder, refused below
+            let w = if w.peer { target(app, &state, &root, &w.folder, &me)? } else { w };
             check_merge_caller(me.is_maestro && crate::is_root(&root, &me.path), crate::is_root(&root, &w.path))?;
             let req = new_merge_request(app, &root, &me.path, &w, &arg("verified"))?;
             let mode = req.plan.mode;
@@ -832,6 +837,13 @@ fn with_stop_note(note: Option<&str>, text: &str) -> String {
     }
 }
 
+/// What a finished turn does for its agent: (a done note to its parent, then `close_here`). Only a worker reports,
+/// only a `--here` helper is closed; an agent a person added (a peer) does neither, whoever it is linked under.
+fn after_turn(here: bool, peer: bool, has_parent: bool) -> (bool, bool) {
+    let note = has_parent && !peer;
+    (note, note && here)
+}
+
 /// A worker's turn ended (done or failed): paste a note with that turn's answer into its parent's prompt, so the
 /// parent can carry on without polling. A parent that is off (not restarted for this) or at the trust dialog gets it
 /// kept on disk and pasted when it starts or the dialog is accepted (`Agent::deliver_kept_notes`). Errors are dropped.
@@ -839,21 +851,25 @@ pub fn worker_done(app: &AppHandle, path: &str, turn_id: &str, outcome: &events:
     let state = app.state::<AppState>();
     let Ok((root, me)) = locate(app, &state, path) else { return };
     let Ok(all) = worktree_infos(app, &state, &root) else { return };
-    let Some(parent) = parent_of(&all, &me.path) else { return };
+    let parent = parent_of(&all, &me.path);
+    let (note, close) = after_turn(me.here, me.peer, parent.is_some());
+    // nobody to tell (and so nothing to close): before the history is read
+    let Some(parent) = parent.filter(|_| note) else { return };
     let name = me.name.as_deref().unwrap_or(&me.branch);
     let evs = history_of(app, &root, &me.path).unwrap_or_default();
     let note = worker_note(name, turn_id, outcome, &evs);
     let _ = tell(app, &root, &parent.path, name, &note);
-    if me.here {
+    if close {
         close_here(app, &state, &root, &me.path);
     }
 }
 
 /// A same-folder worker reported: it closes (process stopped, row hidden) unless made with `--keep-open true`. Its
-/// meta and conversation stay; a `maestro send` to it starts it again on the same conversation (`ensure`).
+/// meta and conversation stay; a `maestro send` to it starts it again on the same conversation (`ensure`). Never an
+/// agent a person added to the folder.
 fn close_here(app: &AppHandle, state: &AppState, root: &str, key: &str) {
     let Ok(f) = files(app, root, key) else { return };
-    if f.read_meta().is_none_or(|m| m.keep_open) {
+    if f.read_meta().is_none_or(|m| m.keep_open || m.peer) {
         return;
     }
     let _ = f.update_meta(|m| {
@@ -1365,8 +1381,19 @@ fn card(w: &WorktreeInfo) -> Value {
         if w.closed {
             c["closed"] = json!(true);
         }
+        // one the user added to the folder: nobody's worker, it sends no done note
+        if w.peer {
+            c["peer"] = json!(true);
+        }
     }
     c
+}
+
+/// The other agents working in `me`'s folder (`whoami`'s `same_folder`): helpers and the ones the user added, the
+/// folder's own agent too when `me` isn't it. Not the helpers that reported and closed.
+fn same_folder<'a>(all: &'a [WorktreeInfo], me: &WorktreeInfo) -> Vec<&'a WorktreeInfo> {
+    let folder = crate::util::path_key(&me.folder);
+    all.iter().filter(|w| !w.closed && !w.path.eq_ignore_ascii_case(&me.path) && crate::util::path_key(&w.folder) == folder).collect()
 }
 
 /// The caller's project and its own worktree. git names the caller's repo in one call; scanning every
@@ -1391,23 +1418,36 @@ pub(crate) fn locate(app: &AppHandle, state: &AppState, caller: &str) -> Result<
     Err(format!("Maestro가 모르는 워크트리예요: {caller}"))
 }
 
-/// A worktree of this project by name, branch, folder or path.
-fn target(app: &AppHandle, state: &AppState, root: &str, key: &str) -> Result<WorktreeInfo, String> {
+/// A worktree of this project by name, branch, folder or path, as its caller `me` means it (`pick_target`).
+fn target(app: &AppHandle, state: &AppState, root: &str, key: &str, me: &WorktreeInfo) -> Result<WorktreeInfo, String> {
     if key.is_empty() {
         return Err("--to 로 워크트리를 지정해 주세요 (`maestro worktree list`)".into());
     }
+    let mut all = worktree_infos(app, state, root)?;
+    let at = pick_target(&all, key, me).and_then(|w| all.iter().position(|x| std::ptr::eq(x, w)));
+    at.map(|i| all.swap_remove(i)).ok_or(format!("이 프로젝트에 '{key}' 워크트리가 없어요"))
+}
+
+/// The agent `key` names for caller `me`: today's first match (name, Lead alias, branch, path, folder name), unless
+/// an agent NAMED `key` is one of `me`'s workers (then the first such), else works in `me`'s folder (then that one).
+/// Names repeat across worktrees (an added agent is named after its kind, "Codex"), so a name means the nearest
+/// one; a branch or a path keeps its first match (a folder's agents share its branch, its own agent listed first).
+fn pick_target<'a>(all: &'a [WorktreeInfo], key: &str, me: &WorktreeInfo) -> Option<&'a WorktreeInfo> {
     let k = key.to_lowercase();
-    worktree_infos(app, state, root)?
-        .into_iter()
-        .find(|w| {
-            w.name.as_deref().is_some_and(|n| n.to_lowercase() == k)
+    let named = |w: &WorktreeInfo| w.name.as_deref().is_some_and(|n| n.to_lowercase() == k);
+    let folder = crate::util::path_key(&me.folder);
+    let mine = all.iter().find(|w| named(w) && me.workers.iter().any(|p| p.eq_ignore_ascii_case(&w.path)));
+    let beside = || all.iter().find(|w| named(w) && crate::util::path_key(&w.folder) == folder);
+    mine.or_else(beside).or_else(|| {
+        all.iter().find(|w| {
+            named(w)
                 // the Lead also answers to its old name, so notes and habits from before the rename still reach it
                 || (w.is_maestro && (k == "lead" || k == "maestro"))
                 || w.branch.to_lowercase() == k
                 || w.path.to_lowercase() == worktree::norm(std::path::Path::new(&k))
                 || w.path.rsplit('/').next().is_some_and(|f| f.to_lowercase() == k)
         })
-        .ok_or(format!("이 프로젝트에 '{key}' 워크트리가 없어요"))
+    })
 }
 
 /// Start/resume the agent, wait for its prompt, paste the text. Notes it kept (a first prompt from `worktree
@@ -1808,6 +1848,87 @@ mod tests {
         assert_eq!(take_stop_note(&stops, "c:/q"), Some(stop_note("Other")));
         assert!(!stops.exists());
         assert_eq!(take_stop_note(&stops, "c:/q"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_helper_reports_and_closes() {
+        // (here, peer, has a parent) -> (a done note, closes)
+        assert_eq!(after_turn(false, false, true), (true, false)); // a worker in its own worktree
+        assert_eq!(after_turn(true, false, true), (true, true)); // a `--here` helper
+        assert_eq!(after_turn(true, true, true), (false, false)); // an added agent, even with a stray link above it
+        assert_eq!(after_turn(true, true, false), (false, false));
+        assert_eq!(after_turn(true, false, false), (false, false)); // a helper nobody leads any more
+        assert_eq!(after_turn(false, false, false), (false, false));
+    }
+
+    /// A `WorktreeInfo` as a listing gives it: the meta written under `dir`, read back by `crate::info`.
+    fn wi(dir: &Path, key: &str, branch: &str, meta: crate::agent::AgentMeta) -> WorktreeInfo {
+        let stem: String = key.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+        let f = crate::agent::Files { meta: dir.join("agents").join(format!("{stem}.json")) };
+        f.write_meta(&meta).unwrap();
+        crate::info(&AppState::default(), &f, key.into(), branch.into())
+    }
+
+    fn named(name: &str) -> crate::agent::AgentMeta {
+        crate::agent::AgentMeta { adapter_id: "codex".into(), permission_mode: "default".into(), name: Some(name.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn a_card_says_helper_or_peer() {
+        let dir = crate::util::unique_temp_dir("maestro-card");
+        let own = wi(&dir, "C:/p/wt", "feat", named("wt"));
+        let peer = wi(&dir, "C:/p/wt|Codex", "feat", crate::agent::AgentMeta { peer: true, ..named("Codex") });
+        let helper = wi(&dir, "C:/p/wt|리뷰", "feat", named("리뷰"));
+        let closed = wi(&dir, "C:/p/wt|검토", "feat", crate::agent::AgentMeta { closed: true, ..named("검토") });
+        let other = wi(&dir, "C:/p/wt2", "feat-2", named("wt2"));
+        let c = card(&peer);
+        assert_eq!((c["here"].clone(), c["folder"].clone(), c["peer"].clone()), (json!(true), json!("C:/p/wt"), json!(true)));
+        let c = card(&helper);
+        assert!(c["here"] == json!(true) && c["folder"] == json!("C:/p/wt") && c.get("peer").is_none());
+        let c = card(&own);
+        assert!(c.get("here").is_none() && c.get("peer").is_none() && c.get("folder").is_none());
+        // `whoami`'s same_folder: whoever else works in my folder, not me, not a helper that closed, not another folder
+        let all = [own, peer, helper, closed, other];
+        let paths = |me: &WorktreeInfo| same_folder(&all, me).into_iter().map(|w| w.path.clone()).collect::<Vec<_>>();
+        assert_eq!(paths(&all[0]), ["C:/p/wt|Codex", "C:/p/wt|리뷰"]);
+        assert_eq!(paths(&all[1]), ["C:/p/wt", "C:/p/wt|리뷰"]);
+        assert!(paths(&all[4]).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_goes_to_my_worker_then_to_my_folder() {
+        let dir = crate::util::unique_temp_dir("maestro-pick");
+        let meta = |name: &str, workers: &[&str], peer: bool| crate::agent::AgentMeta { workers: workers.iter().map(|w| w.to_string()).collect(), peer, ..named(name) };
+        let path = |w: Option<&WorktreeInfo>| w.map(|w| w.path.clone());
+        // two agents named "Codex" in different folders: the one in the caller's folder, whichever is listed first
+        let all = [
+            wi(&dir, "C:/p/a", "feat-a", meta("a", &[], false)),
+            wi(&dir, "C:/p/b", "feat-b", meta("b", &[], false)),
+            wi(&dir, "C:/p/a|Codex", "feat-a", meta("Codex", &[], true)),
+            wi(&dir, "C:/p/b|Codex", "feat-b", meta("Codex", &[], true)),
+        ];
+        assert_eq!(path(pick_target(&all, "codex", &all[0])), Some("C:/p/a|Codex".into()));
+        assert_eq!(path(pick_target(&all, "Codex", &all[1])), Some("C:/p/b|Codex".into()));
+        // the Lead's own worker named "Codex" wins over the agent of that name in the Lead's folder
+        let lead = crate::agent::AgentMeta { role: Some("maestro".into()), workers: vec!["C:/p/wt".into()], ..named("Lead") };
+        let all = [
+            wi(&dir, "C:/p", "main", lead),
+            wi(&dir, "C:/p/wt", "feat", meta("Codex", &["C:/p/wt|리뷰"], false)),
+            wi(&dir, "C:/p|Codex", "main", meta("Codex", &[], true)),
+            wi(&dir, "C:/p/wt|리뷰", "feat", meta("리뷰", &[], false)),
+            wi(&dir, "C:/p/wt|Codex", "feat", meta("Codex", &[], true)),
+            wi(&dir, "C:/p/other", "feat-o", meta("other", &[], false)),
+        ];
+        assert_eq!(path(pick_target(&all, "Codex", &all[0])), Some("C:/p/wt".into()));
+        // a branch keeps today's first match: my branch is me, not my helper or the agent added beside me
+        assert_eq!(path(pick_target(&all, "feat", &all[1])), Some("C:/p/wt".into()));
+        // nobody of that name in reach: the first match, as before
+        assert_eq!(path(pick_target(&all, "Codex", &all[5])), Some("C:/p/wt".into()));
+        assert_eq!(path(pick_target(&all, "lead", &all[5])), Some("C:/p".into()));
+        assert_eq!(path(pick_target(&all, "other", &all[1])), Some("C:/p/other".into()));
+        assert_eq!(path(pick_target(&all, "nope", &all[1])), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -51,6 +51,8 @@ export const ipc = {
   mdTitle: (path: string) => invoke<string>("md_title", { path }),
   createMaestro: (req: { projectRoot: string; adapterId: string; permissionMode: string; model: string; baseBranch: string; suggest?: string; infoLevel?: string }) => invoke<WorktreeInfo>("create_maestro", { req }),
   attachAgent: (req: { projectRoot: string; worktreePath: string; adapterId: string; permissionMode: string; model: string; suggest?: string }) => invoke<void>("attach_agent", { req }),
+  /** one more agent in a worktree that has one ("+ 에이전트"): name "" = its kind's name */
+  addAgent: (req: { projectRoot: string; folder: string; adapterId: string; permissionMode: string; model: string; name?: string; description?: string; suggest?: string; infoLevel?: string }) => invoke<WorktreeInfo>("add_agent", { req }),
   /** an agent's name, description, permission mode, model or (Maestro) base branch, saved; applied says whether a restart applies it */
   updateAgent: (req: UpdateAgentReq) => invoke<UpdateAgentResult>("update_agent", { req }),
   /** an idle agent stopped and started again on the same conversation and view; rejects with why not (off, working, waiting) */

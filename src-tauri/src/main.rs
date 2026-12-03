@@ -760,6 +760,8 @@ pub(crate) struct WorktreeInfo {
     pub(crate) here: bool,
     /// a same-folder worker that reported and was closed: not shown in the sidebar
     pub(crate) closed: bool,
+    /// an agent a person added to a folder that already had one: `here` is true too, but it is nobody's worker and never closes
+    pub(crate) peer: bool,
 }
 
 /// The name the project's coordinating agent (role "maestro") is shown and addressed by. It is fixed (the agent
@@ -796,12 +798,51 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         folder: util::folder_of(&path).to_string(),
         here: util::here_slug(&path).is_some(),
         closed: meta.closed,
+        // only a `<folder>|<slug>` agent is one: the folder's own agent is never "added to" its folder
+        peer: meta.peer && util::here_slug(&path).is_some(),
         path,
         branch,
     }
 }
 
-/// The project's worktrees, plus its Maestro (first) when one was created.
+/// The slugs of the `<stem>~<slug>.json` metas among `names` (the file names of a project's agents dir): the other
+/// agents of the folder whose own meta is `<stem>.json` (helpers and peers). Sorted case-insensitively.
+fn here_slugs(stem: &str, names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = names
+        .iter()
+        .filter_map(|n| n.strip_suffix(".json")?.split_once('~'))
+        // what else sits beside a meta has a `.` left in it (`~x.notes.json`, `~x.json.bak`, a temp file), and a
+        // slug never has `.` or `~` (`util::here_key`)
+        .filter(|(head, slug)| head.eq_ignore_ascii_case(stem) && !slug.is_empty() && !slug.contains(['.', '~']))
+        .map(|(_, slug)| slug.to_string())
+        .collect();
+    out.sort_by_key(|s| s.to_lowercase());
+    out.dedup();
+    out
+}
+
+/// The file names in a project's agents dir, read once per listing (empty when it isn't there).
+fn agent_file_names(pdir: &Path) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(pdir.join("agents")) else { return vec![] };
+    dir.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect()
+}
+
+/// The `<folder>|<slug>` agents of `folder` with their files, from `names`.
+fn here_agents(app: &AppHandle, project_root: &str, folder: &str, names: &[String]) -> Result<Vec<(String, Files)>, String> {
+    let of = files(app, project_root, folder)?.meta;
+    let stem = of.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let mut out = vec![];
+    for slug in here_slugs(&stem, names) {
+        let key = util::here_key(folder, &slug);
+        let f = files(app, project_root, &key)?;
+        out.push((key, f));
+    }
+    Ok(out)
+}
+
+/// The project's worktrees, plus its Maestro (first) when one was created: the folder agents (the Lead, then the
+/// order of `git worktree list`), then each folder's other agents by slug. The order those were made in can't be
+/// told: a meta is written whole over the previous one, so its file times say nothing about its making.
 pub(crate) fn worktree_infos(app: &AppHandle, state: &AppState, project_root: &str) -> Result<Vec<WorktreeInfo>, String> {
     let pdir = worktree::project_dir(&home(app)?, project_root);
     let mut out = vec![];
@@ -816,22 +857,21 @@ pub(crate) fn worktree_infos(app: &AppHandle, state: &AppState, project_root: &s
         w.external = !worktree::is_managed(&w.path, &pdir);
         out.push(w);
     }
-    // same-folder workers: found in their parents' worker lists (on their folder's branch)
-    let mut i = 0;
-    while i < out.len() {
-        let (folder, branch, kids) = (out[i].folder.clone(), out[i].branch.clone(), out[i].workers.clone());
-        for k in kids.iter().filter(|k| util::here_slug(k).is_some()) {
-            if out.iter().any(|w| w.path.eq_ignore_ascii_case(k)) {
-                continue;
-            }
-            let f = files(app, project_root, k)?;
-            // its folder's branch, when its folder is another agent's than the parent's
-            let branch = if util::folder_of(k).eq_ignore_ascii_case(&folder) { branch.clone() } else { out.iter().find(|w| w.path.eq_ignore_ascii_case(util::folder_of(k))).map(|w| w.branch.clone()).unwrap_or_default() };
-            if f.meta.exists() {
-                out.push(info(state, &f, k.clone(), branch));
+    // the other agents of each folder (`<folder>|<slug>`: `--here` helpers and the agents a person added), by their
+    // meta files next to the folder agent's; on the folder's branch
+    let names = agent_file_names(&pdir);
+    let folders = out.len(); // only folder agents so far
+    for i in 0..folders {
+        // a folder with no agent of its own has none beside it
+        if out[i].adapter_id.is_none() {
+            continue;
+        }
+        let (folder, branch) = (out[i].folder.clone(), out[i].branch.clone());
+        for (key, f) in here_agents(app, project_root, &folder, &names)? {
+            if f.read_meta().is_some() {
+                out.push(info(state, &f, key, branch.clone()));
             }
         }
-        i += 1;
     }
     let home = home(app)?;
     for w in &mut out {
@@ -958,6 +998,79 @@ async fn attach_agent(app: AppHandle, state: State<'_, AppState>, req: AttachReq
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct AddAgentReq {
+    project_root: String,
+    /// the worktree it joins: a folder of this project that already has an agent
+    folder: String,
+    adapter_id: String,
+    permission_mode: String,
+    #[serde(default)]
+    model: String,
+    /// "" = its kind's name ("Codex"), numbered when taken
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    suggest: String,
+    #[serde(default)]
+    info_level: String,
+}
+
+/// The name an added agent gets: the one typed, else its kind's name, then "<kind> 2", "<kind> 3"… while the folder
+/// has it.
+fn peer_name(typed: &str, kind: &str, taken: &dyn Fn(&str) -> bool) -> Result<String, String> {
+    let typed = typed.trim();
+    if !typed.is_empty() {
+        if typed.chars().count() > agent::NAME_MAX {
+            return Err(format!("이름은 {}자까지 쓸 수 있어요", agent::NAME_MAX));
+        }
+        if taken(typed) {
+            return Err(format!("이 워크트리에 '{typed}' 에이전트가 이미 있어요"));
+        }
+        return Ok(typed.to_string());
+    }
+    std::iter::once(kind.to_string()).chain((2..=99).map(|n| format!("{kind} {n}"))).find(|n| !taken(n)).ok_or_else(|| "쓸 수 있는 이름이 없어요".to_string())
+}
+
+/// One more agent in a worktree that has one ("+ 에이전트"): a peer of the agents there, nobody's worker.
+#[tauri::command]
+async fn add_agent(app: AppHandle, state: State<'_, AppState>, req: AddAgentReq) -> Result<WorktreeInfo, String> {
+    check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
+    check_here_agent(&req.adapter_id, &HereKind::Peer)?;
+    let all = worktree_infos(&app, &state, &req.project_root)?;
+    let folder = util::path_key(&req.folder);
+    let host = all.iter().find(|w| !w.here && util::path_key(&w.path) == folder).ok_or("이 프로젝트에 없는 워크트리예요")?;
+    // every `<folder>|<slug>` agent has a folder agent: listing and discard find it through that one's meta
+    if host.adapter_id.is_none() {
+        return Err("이 워크트리에는 아직 에이전트가 없어요".into());
+    }
+    // a name is taken by an agent of the folder showing it, and by a meta file its slug already names (a helper
+    // that closed; another name with the same slug, "a b" and "a_b")
+    let taken = |n: &str| {
+        let named = all.iter().any(|w| util::path_key(&w.folder) == folder && w.name.as_deref().is_some_and(|x| x.to_lowercase() == n.to_lowercase()));
+        named || files(&app, &req.project_root, &util::here_key(&host.folder, n)).is_ok_and(|f| f.meta.exists())
+    };
+    let name = peer_name(&req.name, catalog::require(&req.adapter_id)?.name, &taken)?;
+    let made = CreateAgentReq {
+        project_root: req.project_root.clone(),
+        adapter_id: req.adapter_id,
+        permission_mode: req.permission_mode,
+        name,
+        description: req.description,
+        model: req.model,
+        suggest: req.suggest,
+        info_level: req.info_level,
+        ..Default::default()
+    };
+    let info = create_here(&app, &state, made, &host.folder, host.branch.clone(), HereKind::Peer)?;
+    // every window reloads this project's worktrees (a popped-out one too)
+    let _ = app.emit("maestro://worktrees", &req.project_root);
+    Ok(info)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct UpdateAgentReq {
     project_root: String,
     worktree_path: String,
@@ -1041,7 +1154,8 @@ async fn restart_agent(app: AppHandle, project_root: String, worktree_path: Stri
 
 // ---------- hierarchy (parent → child worktrees) and references (Markdown → worktree) ----------
 
-/// Every agent of the project (Maestro first, then worktrees) with its files.
+/// Every agent of the project with its files: the folder agents (Maestro first, then worktrees), then each folder's
+/// other agents (`--here` helpers and the agents a person added), found by their meta files.
 fn agent_files(app: &AppHandle, project_root: &str) -> Result<Vec<(String, Files)>, String> {
     let mut out = vec![(project_root.replace('\\', "/"), files(app, project_root, project_root)?)];
     for (p, _) in worktree::list(project_root)? {
@@ -1049,28 +1163,24 @@ fn agent_files(app: &AppHandle, project_root: &str) -> Result<Vec<(String, Files
         out.push((p, f));
     }
     let mut out: Vec<(String, Files)> = out.into_iter().filter(|(_, f)| f.meta.exists()).collect();
-    // same-folder workers, from their parents' worker lists
-    let mut i = 0;
-    while i < out.len() {
-        let kids = out[i].1.read_meta().map(|m| m.workers).unwrap_or_default();
-        for k in kids.into_iter().filter(|k| util::here_slug(k).is_some()) {
-            if !out.iter().any(|(p, _)| p.eq_ignore_ascii_case(&k)) {
-                let f = files(app, project_root, &k)?;
-                if f.meta.exists() {
-                    out.push((k, f));
-                }
-            }
-        }
-        i += 1;
+    // the `<folder>|<slug>` agents, by the meta files beside each folder agent's
+    let names = agent_file_names(&worktree::project_dir(&home(app)?, project_root));
+    for i in 0..out.len() {
+        let folder = out[i].0.clone();
+        out.extend(here_agents(app, project_root, &folder, &names)?);
     }
     Ok(out)
 }
 
 /// Makes `child` a worker of `parent`: a tree, so the child leaves any previous parent, and a link
-/// that would loop back (child is an ancestor of parent) is refused. The Maestro is never a child.
+/// that would loop back (child is an ancestor of parent) is refused. The Maestro is never a child, and neither is an
+/// agent a person added to a worktree (a peer: nobody's worker, so it has no half state that reports to someone).
 pub(crate) fn link(app: &AppHandle, project_root: &str, parent: &str, child: &str) -> Result<(), String> {
     if is_root(project_root, child) {
         return Err("Lead는 다른 블록의 워커가 될 수 없어요".into());
+    }
+    if util::here_slug(child).is_some() && files(app, project_root, child)?.read_meta().is_some_and(|m| m.peer) {
+        return Err("워크트리에 더한 에이전트는 워커가 될 수 없어요".into());
     }
     let agents = agent_files(app, project_root)?;
     let metas: Vec<(String, &Files, AgentMeta)> = agents.iter().filter_map(|(p, f)| f.read_meta().map(|m| (p.clone(), f, m))).collect();
@@ -1088,7 +1198,8 @@ pub(crate) fn link(app: &AppHandle, project_root: &str, parent: &str, child: &st
 }
 
 /// The hierarchy after making `child` a worker of `parent`: (agent path, its workers) in, new workers per
-/// agent out. A tree, so the child leaves its previous parent; a link that would loop back is refused.
+/// agent out. A tree, so the child leaves its previous parent; a link that would loop back is refused, between
+/// agents and between folders (two worktrees never lead each other, whichever of their agents the lines start from).
 fn relink(tree: &[(String, Vec<String>)], parent: &str, child: &str) -> Result<Vec<Vec<String>>, String> {
     let same = |a: &str, b: &str| a.replace('\\', "/").eq_ignore_ascii_case(&b.replace('\\', "/"));
     if same(parent, child) {
@@ -1104,6 +1215,25 @@ fn relink(tree: &[(String, Vec<String>)], parent: &str, child: &str) -> Result<V
             return Err("연결하면 고리가 생겨요 (하위 블록을 상위로 둘 수 없어요)".into());
         }
         up = parent_of(&p);
+    }
+    // the same question between folders: an agent added to worktree A may lead worktree B, and the walk above
+    // never reaches A from there (it goes up from the added agent, which has no parent)
+    let fk = |p: &str| util::path_key(util::folder_of(p));
+    if fk(parent) != fk(child) {
+        // the folders above the parent's: whoever leads an agent of a folder from another folder, and theirs
+        let mut above = vec![fk(parent)];
+        let mut i = 0;
+        while i < above.len() {
+            for (p, ws) in tree {
+                if fk(p) != above[i] && !above.contains(&fk(p)) && ws.iter().any(|w| fk(w) == above[i]) {
+                    above.push(fk(p));
+                }
+            }
+            i += 1;
+        }
+        if above[1..].contains(&fk(child)) {
+            return Err("연결하면 고리가 생겨요 (하위 블록을 상위로 둘 수 없어요)".into());
+        }
     }
     Ok(tree
         .iter()
@@ -1240,6 +1370,132 @@ mod tests {
         assert!(relink(&tree, "B", "A").is_err());
         assert!(relink(&tree, "A", "a").is_err()); // self, case-insensitive
         assert!(relink(&tree, "X", "C").is_err()); // unknown parent
+        // between folders too: worktree a's added agent leads b, so b never leads a
+        let tree = t(&[("C:/p", &["C:/p/a"]), ("C:/p/a", &[]), ("C:/p/a|Codex", &["C:/p/b"]), ("C:/p/b", &[])]);
+        assert!(relink(&tree, "C:/p/b", "C:/p/a").is_err());
+        // a helper in its maker's folder is never asked that
+        assert!(relink(&tree, "C:/p/a", "C:/p/a|리뷰").is_ok());
+        // and a folder nobody leads from can go under an added agent
+        let tree = t(&[("C:/p", &["C:/p/a"]), ("C:/p/a", &[]), ("C:/p/a|Codex", &["C:/p/b"]), ("C:/p/b", &[]), ("C:/p/c", &[])]);
+        assert_eq!(relink(&tree, "C:/p/a|Codex", "C:/p/c").unwrap()[2], ["C:/p/b", "C:/p/c"]);
+    }
+
+    #[test]
+    fn here_agents_are_found_by_their_meta_files() {
+        let names = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<Vec<String>>();
+        let dir = names(&[
+            "agent-1.json",
+            "agent-1~리뷰.json",
+            "agent-1~리뷰.notes.json",
+            "agent-1~리뷰.settings.json",
+            "agent-1~리뷰.stop.json",
+            "agent-1~리뷰.json.bak",
+            "agent-1~리뷰.json.corrupt-1",
+            "agent-1~리뷰.brief.md",
+            "agent-1~Codex.json",
+            "AGENT-1~big.json",
+            "agent-10~x.json",
+            "agent-1~.json",
+            "agent-1~a~b.json",
+            ".agent-1~t.json.1.2.tmp",
+        ]);
+        assert_eq!(here_slugs("agent-1", &dir), ["big", "Codex", "리뷰"]);
+        // the Lead's folder and a worktree made outside Maestro have them the same way
+        assert_eq!(here_slugs("maestro", &names(&["maestro.json", "maestro~Codex.json"])), ["Codex"]);
+        assert_eq!(here_slugs("ext-0a1b2c3d", &names(&["ext-0a1b2c3d~검토.json"])), ["검토"]);
+        assert!(agent_file_names(Path::new("Z:/no/such/project")).is_empty());
+    }
+
+    #[test]
+    fn info_tells_a_peer_from_a_helper() {
+        let dir = util::unique_temp_dir("maestro-peer-info");
+        let f = Files { meta: dir.join("agents").join("wt~Codex.json") };
+        let meta = AgentMeta { adapter_id: "codex".into(), permission_mode: "default".into(), name: Some("Codex".into()), peer: true, ..Default::default() };
+        f.write_meta(&meta).unwrap();
+        let w = info(&AppState::default(), &f, "C:/p/wt|Codex".into(), "feat".into());
+        assert!(w.here && w.peer && w.folder == "C:/p/wt" && w.branch == "feat");
+        // every meta written before `peer` is a helper's
+        f.write_meta(&AgentMeta { peer: false, ..meta.clone() }).unwrap();
+        let w = info(&AppState::default(), &f, "C:/p/wt|Codex".into(), "feat".into());
+        assert!(w.here && !w.peer);
+        // a folder's own agent is never one, whatever its file says
+        f.write_meta(&meta).unwrap();
+        let w = info(&AppState::default(), &f, "C:/p/wt".into(), "feat".into());
+        assert!(!w.here && !w.peer);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_added_agent_is_named_after_its_kind_and_numbered_when_taken() {
+        let none = |_: &str| false;
+        assert_eq!(peer_name("", "Codex", &none), Ok("Codex".into()));
+        let one = |n: &str| n.eq_ignore_ascii_case("codex");
+        assert_eq!(peer_name("", "Codex", &one), Ok("Codex 2".into()));
+        let two = |n: &str| n.eq_ignore_ascii_case("codex") || n == "Codex 2";
+        assert_eq!(peer_name("  ", "Codex", &two), Ok("Codex 3".into()));
+        assert_eq!(peer_name(" 리뷰어 ", "Codex", &none), Ok("리뷰어".into()));
+        // a name the user typed is never changed for them
+        assert!(peer_name("Codex", "Codex", &one).unwrap_err().contains("이미 있어요"));
+        assert!(peer_name(&"가".repeat(agent::NAME_MAX), "Codex", &none).is_ok());
+        assert!(peer_name(&"가".repeat(agent::NAME_MAX + 1), "Codex", &none).is_err());
+        assert!(peer_name("", "Codex", &|_: &str| true).is_err());
+    }
+
+    #[test]
+    fn antigravity_is_never_a_second_agent_of_a_folder() {
+        for kind in [HereKind::Helper { keep_open: false }, HereKind::Helper { keep_open: true }, HereKind::Peer] {
+            assert!(check_here_agent("antigravity", &kind).is_err());
+            assert!(check_here_agent("claude-code", &kind).is_ok());
+            assert!(check_here_agent("codex", &kind).is_ok());
+        }
+        // each kind hears what to do instead in its own words
+        assert!(check_here_agent("antigravity", &HereKind::Helper { keep_open: false }).unwrap_err().contains("--here 없이"));
+        assert!(!check_here_agent("antigravity", &HereKind::Peer).unwrap_err().contains("--here"));
+    }
+
+    #[test]
+    fn a_taken_here_name_says_whose_it_is() {
+        let helper = HereKind::Helper { keep_open: false };
+        assert!(here_taken(&helper, false, "리뷰").contains("maestro send --to 리뷰"));
+        // the user's agent of that name never reports: the maker is not sent to it
+        let t = here_taken(&helper, true, "Codex");
+        assert!(t.contains("사용자가 더한") && !t.contains("maestro send"));
+        assert!(here_taken(&HereKind::Peer, false, "Codex").contains("이미 있어요") && here_taken(&HereKind::Peer, true, "Codex").contains("이미 있어요"));
+    }
+
+    #[test]
+    fn discarding_a_folder_takes_all_its_agents_and_a_peer_only_its_helpers() {
+        let t = |v: &[(&str, &[&str])]| v.iter().map(|(p, ws)| (p.to_string(), ws.iter().map(|w| w.to_string()).collect())).collect::<Vec<(String, Vec<String>)>>();
+        let agents = t(&[
+            ("C:/p/wt", &["C:/p/wt|리뷰", "C:/p/wt2"]),
+            ("C:/p/wt|리뷰", &[]),
+            ("C:/p/wt|Codex", &["C:/p/wt|검토", "C:/p/wt3"]),
+            ("C:/p/wt|검토", &[]),
+            ("C:/p/wt2", &[]),
+            ("C:/p/wt3", &[]),
+        ]);
+        // the folder's agent: every other agent of the folder, whoever made it
+        assert_eq!(goes_with("C:/p/wt", &agents), ["C:/p/wt|리뷰", "C:/p/wt|Codex", "C:/p/wt|검토"]);
+        assert_eq!(goes_with(r"C:\P\wt", &agents).len(), 3);
+        // an added agent: the helpers it made, not the worktree it leads
+        assert_eq!(goes_with("C:/p/wt|Codex", &agents), ["C:/p/wt|검토"]);
+        assert!(goes_with("C:/p/wt|리뷰", &agents).is_empty());
+        // a worktree with nobody beside it, and never a worktree key
+        assert!(goes_with("C:/p/wt2", &agents).is_empty());
+        for target in ["C:/p/wt", "C:/p/wt|Codex", "C:/p/wt|리뷰", "C:/p/wt2"] {
+            assert!(goes_with(target, &agents).iter().all(|k| util::here_slug(k).is_some()), "{target}");
+        }
+        // a helper's helper goes with the one above it
+        let deep = t(&[("C:/p/wt", &[]), ("C:/p/wt|Codex", &["C:/p/wt|a"]), ("C:/p/wt|a", &["C:/p/wt|b"]), ("C:/p/wt|b", &["C:/p/wt|Codex"])]);
+        assert_eq!(goes_with("C:/p/wt|Codex", &deep), ["C:/p/wt|a", "C:/p/wt|b"]);
+    }
+
+    #[test]
+    fn the_project_folder_is_never_merged_whichever_agent_asks() {
+        assert!(merge_folder("C:/p", "C:/p").is_err());
+        assert!(merge_folder("C:/p", "C:\\p|Codex").is_err());
+        assert_eq!(merge_folder("C:/p", "C:/p/wt|Codex"), Ok("C:/p/wt"));
+        assert_eq!(merge_folder("C:/p", "C:/p/wt"), Ok("C:/p/wt"));
     }
 
     #[test]
@@ -1301,7 +1557,8 @@ fn link_worktrees(app: AppHandle, project_root: String, parent: String, child: S
 
 #[tauri::command]
 fn unlink_worktrees(app: AppHandle, project_root: String, parent: String, child: String) -> Result<(), String> {
-    // a same-folder worker is found through its parent's list: unlinked, it would be lost
+    // a same-folder worker reports to its parent and closes after: unlinked it would stay listed (it is found by
+    // its meta file) but never report or close
     if util::here_slug(&child).is_some() {
         return Err("같은 폴더 워커는 연결을 끊을 수 없어요 (지우려면 그 워커를 버려요)".into());
     }
@@ -1471,22 +1728,52 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     }
 }
 
-/// A same-folder worker (`maestro worktree create --here`): an agent in `folder` (its maker's) with no worktree,
-/// branch or setup of its own, keyed `<folder>|<slug>` (docs/features/orchestration/same-folder-workers.md). `branch` is
-/// the folder's, shown on its row. Its first prompt goes as with `create_worktree`.
-pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq, folder: &str, branch: String, keep_open: bool) -> Result<WorktreeInfo, String> {
-    check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
-    // agy keeps one conversation per folder: a second agent there would take over its folder agent's
-    if req.adapter_id == antigravity::ID {
-        return Err("같은 폴더 워커는 Claude Code만 돼요 (Antigravity는 폴더마다 대화가 하나예요). --here 없이 새 워크트리로 만드세요".into());
+/// How a `<folder>|<slug>` agent comes to be.
+pub(crate) enum HereKind {
+    /// made by an agent in its own folder (`maestro worktree create --here`): it reports to its maker and then
+    /// closes, unless `keep_open`
+    Helper { keep_open: bool },
+    /// added by a person to a worktree that has an agent ("+ 에이전트"): nobody's worker, it never closes
+    Peer,
+}
+
+/// Antigravity keeps one conversation per folder: never a second agent of one (it would take over the folder
+/// agent's).
+fn check_here_agent(adapter_id: &str, kind: &HereKind) -> Result<(), String> {
+    if adapter_id != antigravity::ID {
+        return Ok(());
     }
+    Err(match kind {
+        HereKind::Helper { .. } => "같은 폴더 워커는 Antigravity로 만들 수 없어요 (폴더마다 대화가 하나예요). --here 없이 새 워크트리로 만드세요",
+        HereKind::Peer => "Antigravity는 폴더마다 대화가 하나라 이 워크트리에 더할 수 없어요",
+    }
+    .into())
+}
+
+/// What `create_here` answers when `<folder>|<slug of name>` exists already (`peer`: the one there is a person's).
+/// A helper's maker is not sent to a person's agent of that name: that one never reports back.
+fn here_taken(kind: &HereKind, peer: bool, name: &str) -> String {
+    match (kind, peer) {
+        (HereKind::Peer, _) => format!("이 워크트리에 '{name}' 에이전트가 이미 있어요"),
+        (HereKind::Helper { .. }, false) => format!("이 폴더에 '{name}' 워커가 이미 있어요. 다시 맡기려면 maestro send --to {name} 를 쓰세요"),
+        (HereKind::Helper { .. }, true) => format!("이 폴더에 사용자가 더한 '{name}' 에이전트가 있어요. 다른 --name 을 쓰세요"),
+    }
+}
+
+/// One more agent in a folder that has one, keyed `<folder>|<slug>` (docs/features/orchestration/same-folder-workers.md):
+/// a same-folder worker (`maestro worktree create --here`, `folder` its maker's) or an agent a person added
+/// (`add_agent`), as `kind` says. No worktree, branch or setup of its own. `branch` is the folder's, shown on its
+/// row. Its first prompt goes as with `create_worktree`.
+pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq, folder: &str, branch: String, kind: HereKind) -> Result<WorktreeInfo, String> {
+    check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
+    check_here_agent(&req.adapter_id, &kind)?;
     let suggest = agent::suggest_level(&req.suggest)?;
     let info_level = agent::info_level(&req.info_level)?;
     let name = req.name.trim().to_string();
     let key = util::here_key(folder, &name);
     let f = files(app, &req.project_root, &key)?;
     if f.meta.exists() {
-        return Err(format!("이 폴더에 '{name}' 워커가 이미 있어요. 다시 맡기려면 maestro send --to {name} 를 쓰세요"));
+        return Err(here_taken(&kind, f.read_meta().is_some_and(|m| m.peer), &name));
     }
     let some = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let meta = AgentMeta {
@@ -1497,7 +1784,8 @@ pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq
         model: some(req.model),
         suggest,
         info_level,
-        keep_open,
+        keep_open: matches!(kind, HereKind::Helper { keep_open: true }),
+        peer: matches!(kind, HereKind::Peer),
         ..Default::default()
     };
     let lock = state.start_lock(&key);
@@ -2230,8 +2518,10 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         // for good: no switch or fallback starts it again
         a.retire();
     }
-    // the same-folder workers in its folder go with it (the folder's agent is gone, or the folder itself)
-    let helpers = if util::here_slug(&worktree_path).is_none() { drop_here_workers(&app, &state, &project_root, &worktree_path)? } else { 0 };
+    // who goes with it: every other agent of its folder (the folder's agent is gone, or the folder itself), or the
+    // helpers an added agent or a helper made in the folder. Found by the scan of meta files (`agent_files`)
+    let agents: Vec<(String, Vec<String>)> = agent_files(&app, &project_root)?.into_iter().map(|(k, f)| (k, f.read_meta().map(|m| m.workers).unwrap_or_default())).collect();
+    let helpers = drop_agents(&app, &state, &project_root, &goes_with(&worktree_path, &agents))?;
     if gone.is_some() || setup_stopped || helpers > 0 {
         std::thread::sleep(Duration::from_millis(300)); // let the processes release file handles (Windows)
     }
@@ -2262,13 +2552,41 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         // its PR record goes (the PR and its remote branch stay on GitHub)
         let _ = app.emit("maestro://pr-done", serde_json::json!({ "workerPath": worktree_path }));
     }
+    if helpers > 0 {
+        // other agents went with it: every window drops their rows and tabs
+        let _ = app.emit("maestro://worktrees", &project_root);
+    }
     Ok(saved)
 }
 
-/// Stops and forgets the same-folder workers whose folder is `folder` (its agent is being discarded); how many.
-fn drop_here_workers(app: &AppHandle, state: &AppState, project_root: &str, folder: &str) -> Result<usize, String> {
-    let keys: Vec<String> = agent_files(app, project_root)?.into_iter().map(|(k, _)| k).filter(|k| util::here_slug(k).is_some() && util::path_key(util::folder_of(k)) == util::path_key(folder)).collect();
-    for k in &keys {
+/// The other agents that go when `target` is discarded: for a folder agent every `|` agent of its folder (helpers
+/// and peers); for a `|` agent the `|` agents of the same folder below it in `workers` (its helpers, and theirs).
+/// Never an agent of another folder.
+fn goes_with(target: &str, agents: &[(String, Vec<String>)]) -> Vec<String> {
+    let folder = util::path_key(util::folder_of(target));
+    let same = |a: &str, b: &str| util::path_key(a) == util::path_key(b);
+    let beside = |k: &str| util::here_slug(k).is_some() && util::path_key(util::folder_of(k)) == folder;
+    if util::here_slug(target).is_none() {
+        return agents.iter().map(|(k, _)| k.clone()).filter(|k| beside(k)).collect();
+    }
+    // left without their maker they would be helpers with no parent: never reporting, never closing
+    let mut out: Vec<String> = vec![];
+    let mut from = vec![target.to_string()];
+    while let Some(p) = from.pop() {
+        let Some((_, ws)) = agents.iter().find(|(k, _)| same(k, &p)) else { continue };
+        for (k, _) in agents.iter().filter(|(k, _)| beside(k) && ws.iter().any(|w| same(w, k))) {
+            if !same(k, target) && !out.iter().any(|o| same(o, k)) {
+                out.push(k.clone());
+                from.push(k.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Stops and forgets `keys` (agents that go with a discarded one); how many.
+fn drop_agents(app: &AppHandle, state: &AppState, project_root: &str, keys: &[String]) -> Result<usize, String> {
+    for k in keys {
         if let Some(a) = state.agents.lock().unwrap().remove(&k.to_lowercase()) {
             a.retire();
         }
@@ -2294,6 +2612,15 @@ fn forget_agent(app: &AppHandle, project_root: &str, worktree_path: &str) -> Res
     // its previous copy too (a `.corrupt-…` one moved aside stays for the user to look at)
     let _ = std::fs::remove_file(durable::backup_path(&meta));
     let _ = std::fs::remove_file(meta);
+    // a `<folder>|<slug>` agent's canvas goes too: one added again under the same name would open this one's
+    // (its canvas key is the last part of its agent key: control.rs `canvas_key`)
+    if util::here_slug(worktree_path).is_some() {
+        if let Some(key) = Path::new(worktree_path).file_name().map(|n| n.to_string_lossy().to_string()) {
+            let canvas = canvas_path(app, project_root, &key)?;
+            let _ = std::fs::remove_file(durable::backup_path(&canvas));
+            let _ = std::fs::remove_file(canvas);
+        }
+    }
     Ok(())
 }
 
@@ -2430,12 +2757,20 @@ async fn request_merge(app: AppHandle, state: State<'_, AppState>, project_root:
     Ok(app.state::<merge::Merges>().insert(&app, req).0)
 }
 
-/// The agent at `path` of the project, one whose work can be merged or opened as a PR (not the project folder).
-fn worker_info(app: &AppHandle, state: &AppState, project_root: &str, path: &str) -> Result<WorktreeInfo, String> {
-    if is_root(project_root, path) {
+/// The worktree an agent key stands for when its work is merged or opened as a PR: its folder, never the project's.
+fn merge_folder<'a>(project_root: &str, key: &'a str) -> Result<&'a str, String> {
+    let folder = util::folder_of(key);
+    // an agent added to the Lead's folder (`<root>|Codex`) too
+    if is_root(project_root, folder) {
         return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
     }
-    let key = crate::util::path_key(path);
+    Ok(folder)
+}
+
+/// The worktree of the agent at `path` of the project, as its folder's own agent: the one whose work can be merged
+/// or opened as a PR (not the project folder). Any agent of a folder stands for that folder: it has one branch.
+fn worker_info(app: &AppHandle, state: &AppState, project_root: &str, path: &str) -> Result<WorktreeInfo, String> {
+    let key = crate::util::path_key(merge_folder(project_root, path)?);
     worktree_infos(app, state, project_root)?.into_iter().find(|w| crate::util::path_key(&w.path) == key).ok_or_else(|| "이 프로젝트에 없는 에이전트예요".into())
 }
 
@@ -2929,6 +3264,7 @@ fn main() {
             persona_create,
             md_title,
             attach_agent,
+            add_agent,
             link_worktrees,
             unlink_worktrees,
             set_ref,

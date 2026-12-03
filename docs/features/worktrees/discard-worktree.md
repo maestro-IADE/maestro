@@ -6,6 +6,8 @@ files:
   - src-tauri/src/worktree.rs
   - src-tauri/src/main.rs
   - src/discard.tsx
+  - src/store.ts
+  - src/worktreeModel.ts
   - src/nodes/AgentNode.tsx
   - src/Sidebar.tsx
   - src/ui/Confirm.tsx
@@ -24,7 +26,7 @@ related:
   - features/ui/side-panels.md
   - reference/tauri-commands.md
   - reference/storage-layout.md
-updated: 2026-11-24
+updated: 2026-12-04
 ---
 
 # 워크트리 폐기 (안전 삭제)
@@ -45,19 +47,22 @@ updated: 2026-11-24
     - `보관`(기본 버튼): 폴더와 에이전트만 지우고 브랜치는 남겨요. 커밋하지 않은 파일은 그 브랜치에 `maestro: 커밋하지 않은 작업 보관 (<브랜치>)` 커밋으로 넣어요. 나중에 `기존 브랜치`로 워크트리를 다시 만들면 이어서 볼 수 있어요.
     - `버리기`: 브랜치까지 지워요(`keepBranch`면 브랜치는 남아요). 지우기 전에 백업 ref를 남겨요.
     - `취소`(또는 Esc, 바깥 클릭): 아무것도 하지 않아요. 에이전트도 끄지 않아요.
+- 한 폴더에 에이전트가 여럿이면: 폴더의 첫 에이전트(워크트리 에이전트, Lead, 외부 워크트리의 에이전트)를 버릴 때 그 폴더의 다른 에이전트(같은 폴더 워커, 사용자가 더한 에이전트)도 모두 꺼지고 지워져요. 다른 에이전트 하나만 버리면 그 에이전트와 그것이 `--here`로 만든 워커만 지워지고 폴더는 남아요. → [같은 폴더 워커](../orchestration/same-folder-workers.md)
 - 되돌리기: `git branch <새 이름> refs/maestro/trash/<브랜치>`. 커밋하지 않은 파일이 있었으면 그 ref는 브랜치 끝 위에 그 파일들을 담은 커밋 하나가 더 얹힌 모양이에요. 백업 목록은 `git for-each-ref refs/maestro/trash`로 봐요.
 
 ## 구현
 
 - 프론트(`src/discard.tsx`의 `useDiscard(wt)` 훅 → `{ discard, busy, dialog }`). `AgentPanel`(헤더 ⋯ 메뉴, `AgentNode.tsx`)과 사이드바 `SessionRow`(행 메뉴)가 같이 써요. `dialog`는 쓰는 쪽이 그려요.
   - `discard()`: Lead·외부면 `ask()` 후 `finish("clean")`(묻기 전에 `busy`를 풀어요). 아니면 `ipc.checkDiscard(root, path, branch)`로 점검하고, `changes`나 `commits`가 있으면 `losing` 상태에 넣어 `DiscardDialog`를 `createPortal`로 `document.body`에 띄워요. 없으면 `ask()` 후 `finish("clean")`.
-  - `finish(choice)`: `ipc.discardWorktree(root, path, branch, choice)` 후 스토어 `remove(path)`.
+  - `finish(choice)`: `ipc.discardWorktree(root, path, branch, choice)` 후 스토어 `remove(path)`. `remove`는 폴더의 첫 에이전트면 그 폴더의 에이전트 전부와 그 탭을 빼요(`worktreeModel.ts`의 `isPrimaryKey`, `folderKey`).
   - `DiscardDialog`: `.modal.discard` 창, 목록은 `.discard-list`(styles.css). 버튼 순서는 `취소`, `버리기`(`danger`), `보관`(`primary`, autoFocus). 실행 중에는 버튼이 비활성이에요.
 - 타입(`types.ts`): `DiscardCheck { base, changes, commits, keepBranch }`, `DiscardChoice = "clean" | "keep" | "discard"`.
 - 명령(`main.rs`):
   - `owns_folder(app, root, path)`: Lead(`is_root`)가 아니고 `worktree::is_managed`(경로가 `<project_dir>/worktrees` 아래)일 때만 참이에요. 이때만 폴더와 브랜치를 건드려요.
   - `check_discard(projectRoot, worktreePath, branch)`: `owns_folder`가 아니면 빈 `DiscardCheck`. 아니면 meta의 `keep_branch`와 `base_branch(app, root)`(Lead의 기준 브랜치, 없으면 저장소 기본 브랜치)로 `worktree::check_discard`. 에이전트는 끄지 않아요.
   - `discard_worktree(projectRoot, worktreePath, branch, choice)`: 에이전트를 끄고, 아직 도는 준비 명령(준비 터미널)도 프로세스 트리째 멈춰요(`prep::forget`과 `stop_terms_under`, 끝 메모는 보내지 않음, 준비 탭도 닫힘 → [워크트리 준비](worktree-setup.md)). 둘 중 하나라도 멈췄으면 300ms 기다려 파일 잠금이 풀리게 해요. `owns_folder`면 `worktree::discard(..., choice)`와 준비 명령 로그(`setup-logs/<워크트리 폴더>.log`) 삭제, 그다음 `forget_agent`. 돌려주는 값은 작업이 간 곳(남긴 브랜치 이름이나 백업 ref), 없으면 `null`이에요. `worktree::discard`가 실패하면 meta는 지우지 않아요.
+  - 함께 가는 에이전트: `goes_with(대상, 에이전트들)`이 고르고 `drop_agents`가 끄고(`retire`) `forget_agent`해요. 폴더의 첫 에이전트면 그 폴더의 `<폴더>|<이름>` 에이전트 전부, `<폴더>|<이름>` 에이전트면 같은 폴더에서 그 아래(`workers`)의 것만이에요. 다른 폴더의 에이전트는 고르지 않아요. 하나라도 갔으면 끝에 `maestro://worktrees`를 보내서 모든 창이 목록을 다시 읽어요. 테스트: `discarding_a_folder_takes_all_its_agents_and_a_peer_only_its_helpers`.
+  - `forget_agent`는 `<폴더>|<이름>` 에이전트의 캔버스 파일과 `.bak`도 지워요(같은 이름으로 다시 더하면 예전 캔버스가 열리지 않게).
 - 점검(`worktree::check_discard(root, path, branch, base, keep_branch)`):
   - `changes`: `status(path)` = `git status --porcelain=v1 -z -uall`(미추적 포함). 경로는 따옴표·이스케이프 없는 실제 이름이에요(한글 이름 그대로).
   - 기준: `base^{commit}`이 풀리지 않으면(지워진 브랜치 등) 프로젝트 폴더의 현재 브랜치와 HEAD로 비교해요. 비교는 커밋 해시(`base_commit`, 직렬화 안 함)로 해서 워크트리 안의 `HEAD`와 헷갈리지 않아요.

@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src-tauri/src/main.rs, src-tauri/src/durable.rs, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/control.rs, src-tauri/src/approval.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/commands.rs, src/Canvas.tsx, src-tauri/src/claude.rs, src-tauri/src/transcript.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/acp_runtime.rs]
 related: [reference/tauri-commands.md, reference/settings-keys.md, architecture/overview.md, features/ui/add-project.md, features/agents/chat-runtime.md]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 디스크 저장 위치
@@ -55,6 +55,7 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
 | `…/agents/<워크트리 폴더>.json` | 에이전트 meta(`AgentMeta`, `version` 키 포함) | agent.rs `Files::new`, `write_meta()` (`durable::write_json`) |
 | `…/agents/maestro.json` | Lead(프로젝트 폴더 자체에서 도는 에이전트)의 meta | main.rs `files()` |
 | `…/agents/ext-<경로 id>.json` | Maestro 밖에서 만든 워크트리에 붙인 에이전트의 meta. `<경로 id>`는 소문자·`/`로 맞춘 경로의 FNV-1a 8자리 | main.rs `files()`, worktree.rs `path_id()` |
+| `…/agents/<폴더 에이전트의 이름>~<슬러그>.json` | 그 폴더의 다른 에이전트(키 `<폴더>\|<슬러그>`)의 meta: `--here` 워커와 사용자가 더한 에이전트. 예: `agent-1~리뷰.json`, `maestro~Codex.json`. 옆 파일(`.settings.json`, `.brief.md`, `.notes.json`, `.stop.json`)도 이 이름을 따라요. 목록은 이 파일 이름으로 찾아요 → [같은 폴더 워커](../features/orchestration/same-folder-workers.md) | main.rs `files()`, `here_agents()` |
 | `…/agents/<이름>.settings.json` | Claude의 `--settings` 파일: `Bash(maestro:*)` 허용 + `PermissionRequest` 훅(로컬 서버 `/permission/…`로 curl) + 신호용 `Stop`·`SessionStart` 훅(`/hook/…`, `\|\| exit 0`, timeout 10초). `PreToolUse` 훅과 `permissions.deny`는 없어요(2026-11-27에 명령 가드와 함께 없앴어요). 포트가 실행마다 바뀌어서 시작할 때마다 다시 써요 | approval.rs `write_settings()` (`ClaudeAgent::launch`, 카탈로그 `features.approval_hook`이 켜진 에이전트만) |
 | `…/agents/<이름>.brief.md` | Claude의 `--append-system-prompt-file` 내용: `maestro` CLI 안내, Lead 역할·기준 브랜치, 워크트리 준비(준비 명령이 도는 동안, 복사하지 못한 파일), 페르소나, 참조 문서 목록. 시작할 때마다 다시 써요 | agent.rs `system_brief()` (`Agent::spawn`, Claude) |
 | `…/agents/<이름>.notes.json` | 이 에이전트가 꺼져 있거나 신뢰 확인 중이라 못 받은 워커 완료 메모와 병합 결과 메모(`[키, 메모]` 쌍의 JSON 배열, 오래된 순, 키마다 마지막 하나. 키는 워커 이름, `merge:<워커 경로>`, PR 모드의 `pr:<워커 경로>`, 병합 방식 변경의 `mode`, 워크트리 준비 명령 결과의 `setup:<워크트리 경로>`(그 워크트리 자신의 파일), 그리고 `maestro worktree create --prompt`가 보내지 못한 첫 지시의 `prompt:<만든 에이전트 경로>`. 첫 지시는 메모가 아니라 지시 글 그대로 새 워커 자신의 파일에 있어요. 상위의 `maestro stop` 멈춤 메모는 여기 두지 않아요: `.stop.json`). 다음에 시작되거나 준비되면(신뢰 확인 뒤, 늦게 뜬 시작·로그인 뒤, `agent_ready`, `maestro send` 앞) 붙여 넣고 지워요. 프로젝트에 Lead가 없을 때(폐기한 뒤) 지휘자에게 가는 PR 메모는 여기 쓰지 않고 버려요. meta와 따로 둔 이유는 meta를 통째로 다시 쓰는 곳이 많아서예요 | control.rs `pass_notes()` (`worker_done`, `Agent::deliver_kept_notes`) |
@@ -107,6 +108,8 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
 | `refs` | string[] | 참조하는 Markdown 파일 경로(페르소나 포함) |
 | `keepBranch` | boolean | 이미 있던 브랜치를 체크아웃한 워크트리. 버릴 때 브랜치를 남겨요 |
 | `baseBranch` | string \| null | Lead만: 워커가 갈라져 나가고 병합되는 브랜치 |
+| `closed`, `keepOpen` | boolean (거짓이면 생략) | `--here` 워커만: 보고하고 닫힘 / `--keep-open true`로 만들어 닫히지 않음 |
+| `peer` | boolean (거짓이면 생략) | 사용자가 워크트리에 더한 에이전트(`<폴더>\|<슬러그>` 키에서만 뜻이 있어요). 누구의 워커도 아니고 완료 메모를 보내지 않고 닫히지 않아요. 없는 예전 파일은 `--here` 워커예요 |
 | `summary`, `summaryKey` | string \| null | 최근 답변 요약 캐시와 그 요약을 만든 입력의 해시 |
 | `lastView` | string \| null | 읽지 않음, 옛 파일 호환. 예전 빌드가 마지막에 본 보기(`"cli"`)를 적어 다음 시작을 터미널로 했어요. 이제 시작은 앱의 에이전트 보기(`set_view_default`)를 따르고 이 빌드는 값을 쓰지 않아요(있던 값은 meta를 다시 쓸 때 그대로 남아요) |
 | `acpTrusted` | boolean | ACP 채팅에서 이 에이전트가 신뢰 질문에 "예"를 받았어요(TUI의 신뢰 창은 ACP에서 안 떠서 Maestro가 따로 물어요). 이 에이전트만 다시 묻지 않아요. 2026-11-24부터 신뢰는 프로젝트의 `project.json` `trusted`에 남고, 이 값은 프로젝트로 넓히지 않아요(남아 있던 meta가 같은 경로의 다른 저장소 것일 수 있어서) |
