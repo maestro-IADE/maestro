@@ -1,7 +1,8 @@
-// The sidebar's pure parts (src/sidebarModel.ts): row order and indent, the second line's priority, and the order
-// Ctrl+Shift+↑/↓ walks. Run: `npm test`.
+// The sidebar's pure parts (src/sidebarModel.ts): worktree cards in order and indent with their agents, which agents
+// the list shows, a several-agent card's lane, the second line's priority, and the order Ctrl+Shift+↑/↓ walks.
+// Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { agentKey, blockRepos, childCount, flatAgentOrder, sidebarBlocks, MAX_DEPTH, reasonText, rowMeta, stepPath, subtree, treeRows, visibleRows } from "../src/sidebarModel.ts";
+import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, sidebarBlocks, MAX_DEPTH, reasonText, rowMeta, stepPath, subtree, visibleRows } from "../src/sidebarModel.ts";
 import { attentionItems } from "../src/attention.ts";
 import type { Approval, MergeRequest, TuiWait } from "../src/types.ts";
 
@@ -27,31 +28,49 @@ const wts = [
   wt("C:\\p\\w2", { workers: ["C:\\p\\w3"] }),
 ];
 wts[0].workers = ["C:\\p\\solo-kid"];
-const rows = treeRows(wts);
-deepStrictEqual(rows.map((r) => r.w.path), ["C:\\p", "C:\\p\\w1", "C:\\p\\w2", "C:\\p\\w3", "C:\\p\\w4", "C:\\p\\solo", "C:\\p\\solo-kid"], "the Maestro first, its workers depth first, then the rest");
+const rows = cardRows(wts);
+deepStrictEqual(rows.map((r) => r.primary!.path), ["C:\\p", "C:\\p\\w1", "C:\\p\\w2", "C:\\p\\w3", "C:\\p\\w4", "C:\\p\\solo", "C:\\p\\solo-kid"], "the Maestro first, its workers depth first, then the rest");
 deepStrictEqual(rows.map((r) => r.depth), [0, 1, 2, 3, 4, 0, 1]);
 equal(MAX_DEPTH, 3);
 deepStrictEqual(rows.map((r) => r.shown), [0, 1, 2, 3, 3, 0, 1], "drawn no deeper than three levels");
 deepStrictEqual(rows.map((r) => r.loose), [false, false, false, false, false, true, true], "independent agents (and their workers) after the Maestro's tree");
+deepStrictEqual(rows.map((r) => r.agents.length), [1, 1, 1, 1, 1, 1, 1], "one agent a folder: one card an agent, as the list was before cards");
+equal(rows[1].key, "c:/p/w1");
 
-// a1: a same-folder worker (key `<folder>|<name>`) sits under the agent that made it, not under its folder's
-const here = treeRows([wt("C:/p", { isMaestro: true, workers: ["C:/p/w1", "C:/p|리뷰"] }), wt("C:/p/w1", { workers: ["C:/p/w1|테스트"] }), wt("C:/p/w1|테스트"), wt("C:/p|리뷰")]);
-deepStrictEqual(here.map((r) => [r.w.path, r.depth]), [["C:/p", 0], ["C:/p/w1", 1], ["C:/p/w1|테스트", 2], ["C:/p|리뷰", 1]], "same-folder workers nest under their makers");
+// a1: a folder's agents share its card (the first agent first); the worktree an agent made hangs under that agent's card
+const hereWts = [wt("C:/p", { isMaestro: true, workers: ["C:/p/w1", "C:/p|리뷰"] }), wt("C:/p/w1", { workers: ["C:/p/w1|테스트"] }), wt("C:/p/w1|테스트"), wt("C:/p|리뷰")];
+const here = cardRows(hereWts);
+deepStrictEqual(here.map((c) => [c.folder, c.depth, c.agents.map((a) => a.path)]), [["C:/p", 0, ["C:/p", "C:/p|리뷰"]], ["C:/p/w1", 1, ["C:/p/w1", "C:/p/w1|테스트"]]]);
+equal(here[1].key, agentKey("C:\\p\\w1\\"), "a fold saved for a worktree's first agent is its worktree's fold");
+// an agent a person added (in nobody's workers) joins its folder's card, after the first agent, however the list is ordered or spelled
+const peer = cardRows([wt("c:/P/w1|Codex"), wt("C:\\p\\w1")]);
+deepStrictEqual(peer.map((c) => [c.key, c.folder, c.primary?.path, c.agents.map((a) => a.path)]), [["c:/p/w1", "C:\\p\\w1", "C:\\p\\w1", ["C:\\p\\w1", "c:/P/w1|Codex"]]]);
+// only added agents listed (their first agent isn't): still one card, with no first agent
+const orphan = cardRows([wt("C:/p|리뷰")]);
+deepStrictEqual([orphan.length, orphan[0].folder, orphan[0].primary, orphan[0].agents.length], [1, "C:/p", undefined, 1]);
+// a worktree made by an added agent hangs under that agent's folder, also while that agent is off the list
+const made = [wt("C:/p", { isMaestro: true, workers: ["C:/p|리뷰"] }), wt("C:/p|리뷰", { workers: ["C:/p/w9"] }), wt("C:/p/w9")];
+deepStrictEqual(cardRows(made).map((c) => [c.key, c.depth, c.agents.length]), [["c:/p", 0, 2], ["c:/p/w9", 1, 1]]);
+deepStrictEqual(cardRows(made, (w) => w.path !== "C:/p|리뷰").map((c) => [c.key, c.depth, c.agents.length]), [["c:/p", 0, 1], ["c:/p/w9", 1, 1]], "a hidden agent leaves the card as one agent and keeps its worktrees under it");
+// a folder with nothing listed is left out; what hangs under it moves up to its place
+deepStrictEqual(cardRows([wt("a", { workers: ["b"] }), wt("b", { workers: ["c"] }), wt("c")], (w) => w.path !== "b").map((c) => [c.key, c.depth]), [["a", 0], ["c", 1]]);
 
-// a2: an agent's subtree, its own workers (the count chip), and folding one away
-deepStrictEqual(subtree(rows, 1).map((r) => r.w.path), ["C:\\p\\w2", "C:\\p\\w3", "C:\\p\\w4"], "w1's workers and theirs, not the agents after them");
+// a2: a worktree's subtree, the worktrees right under it (the count chip), and folding one away
+deepStrictEqual(subtree(rows, 1).map((r) => r.primary!.path), ["C:\\p\\w2", "C:\\p\\w3", "C:\\p\\w4"], "w1's workers and theirs, not the agents after them");
 deepStrictEqual(subtree(rows, 4), [], "the last of a branch has none");
-deepStrictEqual(subtree(rows, 5).map((r) => r.w.path), ["C:\\p\\solo-kid"]);
+deepStrictEqual(subtree(rows, 5).map((r) => r.primary!.path), ["C:\\p\\solo-kid"]);
 deepStrictEqual(rows.map((_, i) => childCount(rows, i)), [1, 1, 1, 1, 0, 1, 0], "one level down only");
 deepStrictEqual(visibleRows(rows, []).length, rows.length, "nothing folded");
-deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w1\\")]).map((r) => r.w.path), ["C:\\p", "C:\\p\\w1", "C:\\p\\solo", "C:\\p\\solo-kid"], "w1 folded: its whole subtree goes, the next tree stays");
-deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w3"), agentKey("C:\\p")]).map((r) => r.w.path), ["C:\\p", "C:\\p\\solo", "C:\\p\\solo-kid"], "a fold inside a folded one changes nothing");
+deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w1\\")]).map((r) => r.primary!.path), ["C:\\p", "C:\\p\\w1", "C:\\p\\solo", "C:\\p\\solo-kid"], "w1 folded: its whole subtree goes, the next tree stays");
+deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w3"), agentKey("C:\\p")]).map((r) => r.primary!.path), ["C:\\p", "C:\\p\\solo", "C:\\p\\solo-kid"], "a fold inside a folded one changes nothing");
 deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w4")]).length, rows.length, "an agent with no workers folds nothing");
+deepStrictEqual(visibleRows(here, [agentKey("C:\\p\\")]).map((c) => c.key), ["c:/p"], "a folded worktree keeps its own agents; the worktrees under it go");
+deepStrictEqual(here.map((_, i) => childCount(here, i)), [1, 0], "the chip counts worktrees, not the agents inside");
 
 // b: no Maestro → no 독립 에이전트 subhead; a broken (cyclic) link still lists every agent once
-const plain = treeRows([wt("a", { workers: ["b"] }), wt("b", { workers: ["a"] }), wt("c")]);
+const plain = cardRows([wt("a", { workers: ["b"] }), wt("b", { workers: ["a"] }), wt("c")]);
 deepStrictEqual(plain.map((r) => r.loose), [false, false, false]);
-deepStrictEqual(plain.map((r) => r.w.path).sort(), ["a", "b", "c"]);
+deepStrictEqual(plain.map((r) => r.folder).sort(), ["a", "b", "c"]);
 
 // c: what the second line says, in priority order
 const m = wt("C:\\p", { isMaestro: true, workers: ["C:\\p\\w1", "C:\\p\\w2"] });
@@ -81,6 +100,10 @@ const all = [wt("a2", { root: "A" }), wt("a1", { root: "A", isMaestro: true, wor
 deepStrictEqual(flatAgentOrder(repos, all, []), ["a1", "a2", "b1", "c1"]);
 deepStrictEqual(flatAgentOrder(repos, all, ["B"]), ["a1", "a2", "c1"], "a folded project is skipped");
 deepStrictEqual(flatAgentOrder(repos, all, [], [agentKey("A1")]), ["a1", "b1", "c1"], "workers folded under an agent are skipped");
+const hereAll = hereWts.map((w) => ({ ...w, root: "A" }));
+deepStrictEqual(flatAgentOrder([{ root: "A" }], hereAll, []), ["C:/p", "C:/p|리뷰", "C:/p/w1", "C:/p/w1|테스트"], "each worktree's agents together, then the worktrees under it");
+deepStrictEqual(flatAgentOrder([{ root: "A" }], hereAll, [], [agentKey("C:/p")]), ["C:/p", "C:/p|리뷰"]);
+deepStrictEqual(flatAgentOrder([{ root: "A" }], hereAll, [], [], (w) => w.path !== "C:/p|리뷰"), ["C:/p", "C:/p/w1", "C:/p/w1|테스트"], "an agent off the list is not a stop");
 const order = flatAgentOrder(repos, all, []);
 equal(stepPath(order, "a2", 1), "b1");
 equal(stepPath(order, "A2", -1), "a1", "paths compare without case");
@@ -107,5 +130,18 @@ deepStrictEqual(
 );
 deepStrictEqual(blockRepos(blocks).map((r) => r.root), ["x", "C:/work/a", "C:/work/b", "y", "z"], "the projects in screen order");
 deepStrictEqual(sidebarBlocks([], []), []);
+
+// f: which agents the list shows, and a several-agent card's lane
+equal(isListed({ path: "x", adapterId: "claude-code" }, false, null), true);
+equal(isListed({ path: "x" }, false, null), false, "a worktree with no agent, unless the setting shows them");
+equal(isListed({ path: "x" }, true, null), true);
+equal(isListed({ path: "C:/p|리뷰", adapterId: "codex", closed: true }, false, "C:/p"), false, "a helper that reported and closed");
+equal(isListed({ path: "C:/p|리뷰", adapterId: "codex", closed: true }, false, "c:\\p|리뷰"), true, "unless it is the one on screen");
+// (null = no agent attached: an `undefined` argument would take the default)
+const ag = (status: "RUNNING" | "IDLE" | "TERMINATED", unread = false, adapterId: string | null = "claude-code") => ({ status, unread, adapterId: adapterId ?? undefined });
+deepStrictEqual(cardStatus([ag("IDLE"), ag("RUNNING")]), { status: "RUNNING", unread: false, noAgent: false });
+deepStrictEqual(cardStatus([ag("TERMINATED"), ag("IDLE", true)]), { status: "IDLE", unread: true, noAgent: false });
+deepStrictEqual(cardStatus([ag("TERMINATED")]), { status: "TERMINATED", unread: false, noAgent: false });
+deepStrictEqual(cardStatus([ag("IDLE", true, null)]), { status: "TERMINATED", unread: false, noAgent: true }, "a worktree with no agent attached counts for nothing");
 
 console.log("ok sidebar");

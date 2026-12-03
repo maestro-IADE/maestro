@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { ipc } from "./ipc";
 import { BookOpen, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
-import { AgentLogo } from "./agents";
+import { AgentLogo, agentLabel } from "./agents";
 import { StatusGlyph } from "./status";
 import { ask } from "./ui/Confirm";
 import { pickImport, type AttachAgent, type ImportAs } from "./ui/ImportDialog";
@@ -18,10 +18,11 @@ import { useSettings } from "./settings";
 import { UsageButton } from "./UsageButton";
 import { useAgentMenu } from "./agentMenu";
 import { openInItems } from "./openIn";
-import { copyText, openInSplit, openInWindow, showAgentAs } from "./agentActions";
+import { copyText, folderTarget, openInSplit, openInWindow, showAgentAs } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
-import { agentKey, blockRepos, childCount, flatAgentOrder, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, treeRows, visibleRows, type TreeRow } from "./sidebarModel";
-import { ciOf, countByRoot, isBlocking, samePath } from "./attention";
+import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, visibleRows, type CardRow } from "./sidebarModel";
+import { folderKey } from "./worktreeModel";
+import { ciOf, countByRoot, isBlocking, samePath, waitsAt } from "./attention";
 import type { PullRequest, Repo, RepoGroup } from "./types";
 import { ciLabel } from "./nodes/PrCard";
 
@@ -65,10 +66,11 @@ function useFoldedGroups(groups: RepoGroup[]) {
   return [folded, save] as const;
 }
 
-// which agents have their workers folded away (`agentKey`s of their folders, kept across restarts)
+// which worktrees have the worktrees under them folded away (their folders as keys, kept across restarts; the name
+// is from when a row was an agent: a folder's key is its first agent's `agentKey`, so what was saved then still reads)
 const AGENT_FOLD_KEY = "maestro.foldedAgents";
 
-/** The agents whose workers are folded, as last saved (also read by Ctrl+Shift+↑/↓, which skips those workers). */
+/** The worktrees folded, as last saved (also read by Ctrl+Shift+↑/↓, which skips what is under them). */
 export function readFoldedAgents(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(AGENT_FOLD_KEY) ?? "[]");
@@ -80,10 +82,10 @@ export function readFoldedAgents(): string[] {
 
 const useAgentFold = create<{ folded: string[] }>(() => ({ folded: readFoldedAgents() }));
 
-/** Folds or unfolds the workers under agent `path`, and saves the list (agents no longer listed drop out). */
-function toggleAgentFold(path: string) {
-  const k = agentKey(path);
-  const listed = new Set(useStore.getState().worktrees.map((w) => agentKey(w.path)));
+/** Folds or unfolds the worktrees under worktree `folder`, and saves the list (folders no longer listed drop out). */
+function toggleAgentFold(folder: string) {
+  const k = folderKey(folder);
+  const listed = new Set(useStore.getState().worktrees.map((w) => folderKey(w.path)));
   const cur = useAgentFold.getState().folded.filter((x) => listed.has(x));
   const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
   useAgentFold.setState({ folded: next });
@@ -264,8 +266,8 @@ function newAgent(root: string, mode: NewAgentTarget["mode"] = "agent") {
 }
 
 /**
- * Ctrl+Shift+↑/↓ (shortcuts.ts): opens the agent before or after the one on screen, in sidebar order, skipping
- * folded projects; it stops at either end.
+ * Ctrl+Shift+↑/↓ (shortcuts.ts): opens the agent before or after the one on screen, in sidebar order (a worktree's
+ * agents one after another), skipping folded projects and the agents the list doesn't show; it stops at either end.
  */
 export function stepAgent(dir: -1 | 1) {
   const s = useStore.getState();
@@ -273,13 +275,14 @@ export function stepAgent(dir: -1 | 1) {
   // a folded group hides its projects like a folded project does
   const shutGroups = readFoldedGroups();
   const hidden = blocks.flatMap((b) => (b.kind === "group" && shutGroups.includes(b.group.root) ? b.repos.map((r) => r.root) : []));
-  const listed = useSettings.getState().showBareWorktrees ? s.worktrees : s.worktrees.filter((w) => !!w.adapterId);
-  const next = stepPath(flatAgentOrder(blockRepos(blocks), listed, [...readFolded(), ...hidden], useAgentFold.getState().folded), s.selectedPath, dir);
+  // the list's own rule (`isListed`), so a step never lands on a row that isn't there (a helper that closed)
+  const showBare = useSettings.getState().showBareWorktrees;
+  const next = stepPath(flatAgentOrder(blockRepos(blocks), s.worktrees, [...readFolded(), ...hidden], useAgentFold.getState().folded, (w) => isListed(w, showBare, s.selectedPath)), s.selectedPath, dir);
   if (next) s.select(next);
 }
 
-/** The session rows and project heads of the list, in screen order: ↑/↓ move the focus between them. */
-const LIST_ITEMS = ".rgroup-head, .repo-head, .sess-row";
+/** The worktree heads, agent rows and project heads of the list, in screen order: ↑/↓ move the focus between them. */
+const LIST_ITEMS = ".rgroup-head, .repo-head, .sess-row, .sess-agent";
 function onListKey(e: React.KeyboardEvent<HTMLElement>) {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -526,16 +529,18 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
   const active = useStore((s) => s.activeRoot === r.root);
   const selectedPath = useStore((s) => s.selectedPath);
   const allWts = useStore((s) => s.worktrees);
-  // worktrees made outside the app with no agent attached stay off the list unless the setting shows them
+  // worktrees made outside the app with no agent attached stay off the list unless the setting shows them, and so
+  // does a helper that reported and closed, unless it is the one on screen (`isListed`). Who leads whom is still
+  // read from every agent of the project, so the filter goes in as a rule, not as a shorter list
   const showBare = useSettings((s) => s.showBareWorktrees);
-  // a same-folder worker that reported and closed stays off the list (unless it is the one on screen)
-  const wts = allWts.filter((w) => w.root === r.root && (showBare || !!w.adapterId) && (!w.closed || w.path === selectedPath));
+  const mine = allWts.filter((w) => w.root === r.root);
   const { waiting, running } = useProjectSummary(r.root);
   const compact = useSettings((s) => s.sidebarDensity === "one");
   const foldedAgents = useAgentFold((s) => s.folded);
-  // the agents waiting for the user: a folded agent's count chip turns amber when one of them is under it
+  // the agents waiting for the user: a folded worktree's count chip turns amber when one of them is under it
   const waitingKeys = useStore(useShallow((s) => selectAttention(s).filter(isBlocking).map((i) => agentKey(i.path))));
-  const rows = treeRows(wts);
+  // one card per folder; a card with several listed agents also draws a row for each of them
+  const rows = cardRows(mine, (w) => isListed(w, showBare, selectedPath));
   const shown = visibleRows(rows, foldedAgents);
   const { setActive } = useStore.getState();
   const summary = !folded ? null : waiting > 0 ? (
@@ -629,23 +634,28 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
       </div>
       {!folded && (
         <div className="sess-list" role="group" aria-label={`${r.name} 에이전트`}>
-          {shown.map((row) => {
-            const at = rows.indexOf(row);
-            const folded = foldedAgents.includes(agentKey(row.w.path));
+          {/* every head and agent row is a direct child of the list (one gap between them all, no wrapper) */}
+          {shown.map((card) => {
+            const at = rows.indexOf(card);
+            const folded = foldedAgents.includes(card.key);
             const below = folded ? subtree(rows, at) : [];
+            const kids = childCount(rows, at);
+            const multi = card.agents.length > 1;
             return (
-              <SessionRow
-                key={row.w.path}
-                row={row}
-                compact={compact}
-                selected={!!selectedPath && samePath(row.w.path, selectedPath)}
-                kids={childCount(rows, at)}
-                folded={folded}
-                hiddenWaiting={below.filter((b) => waitingKeys.includes(agentKey(b.w.path))).length}
-              />
+              <Fragment key={card.key}>
+                <SessionRow
+                  row={card}
+                  compact={compact}
+                  selectedPath={selectedPath}
+                  kids={kids}
+                  folded={folded}
+                  hiddenWaiting={below.reduce((n, b) => n + b.agents.filter((a) => waitingKeys.includes(agentKey(a.path))).length, 0)}
+                />
+                {multi && card.agents.map((a) => <AgentRow key={a.path} w={a} shown={card.shown} selected={!!selectedPath && samePath(a.path, selectedPath)} hang={kids > 0 && !folded} />)}
+              </Fragment>
             );
           })}
-          {!wts.length && (
+          {!rows.length && (
             <button type="button" className="wt-empty" onClick={() => newAgent(r.root)}>
               <Plus size={14} />
               새 에이전트
@@ -657,8 +667,8 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
   );
 }
 
-/** What a row knows of the rows under it: its own workers on the list, whether they are folded away, and how many of
- * the folded ones wait for the user. */
+/** What a card knows of the cards under it: the worktrees right under it on the list, whether they are folded away,
+ * and how many agents of the folded ones wait for the user. */
 type RowKids = { kids: number; folded: boolean; hiddenWaiting: number };
 
 type PrBadge = { text: string; num: string; tone?: "err" | "muted"; title: string };
@@ -673,31 +683,57 @@ function prBadge(p: PullRequest | undefined): PrBadge | null {
 }
 
 /**
- * One agent in the sidebar (docs/features/ui/side-panels.md "세션 행"): 44px, two lines (or 28px, one line, in the
- * compact density). The status lane (a click marks it read / unread), the name (the Lead's in the full text colour: no
- * badge, it leads by place, first in its project with its workers hanging under it) and, with workers, their count
- * chip, which folds them (←/→ on the row too); then the agent logo · branch · PR, or what waits for the user in their place. A click previews it, a double click keeps its
- * tab; ⋯ (on hover) and a right click open its menu. Deeper than three levels it stays at the third indent.
+ * One worktree in the sidebar, its card's head (docs/features/ui/side-panels.md "워크트리 카드"): 44px, two lines (or
+ * 28px, one line, in the compact density).
+ *
+ * With one listed agent (`multi` false) it is that agent's row, as before cards: the status lane (a click marks it
+ * read / unread), the name (the Lead's in the full text colour: no badge, it leads by place, first in its project
+ * with its workers hanging under it) and, with worktrees under it, their count chip, which folds them (←/→ on the row
+ * too); then the agent logo · branch · PR, or what waits for the user in their place. A click previews it, a double
+ * click keeps its tab; ⋯ (on hover) and a right click open its menu. Deeper than three levels it stays at the third
+ * indent.
+ *
+ * With several (`multi`) it stands for the folder and an `AgentRow` per agent follows it: the lane shows the most
+ * urgent of them (`cardStatus`) and marks nothing read, the second line is the branch and PR (each agent row says
+ * what it waits for), it is never the selected row (lit while one of its agents is on screen), and a click opens the
+ * agent on screen when that one is in this folder, else the first.
+ *
+ * A card keeps its React key while it flips between one and several agents (every time a helper starts or closes), so
+ * every hook below runs on every render, whatever `multi` is: nothing may sit behind `if (multi)`.
  */
 /** One depth step of a session row's box (px), and where a row's status lane centre sits from its box's left edge
  * (8 padding + half the 16px lane): a child's box starts 4px right of its parent's lane, where the guide runs. */
 const INDENT = 20;
 const LANE_CENTER = 16;
 
-function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { row: TreeRow; compact: boolean; selected: boolean } & RowKids) {
-  const w = row.w;
+function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }: { row: CardRow; compact: boolean; selectedPath: string | null } & RowKids) {
+  // the folder's first agent (its name is the worktree's); while that one is off the list, the first that is on it
+  const w = row.primary ?? row.agents[0];
+  const multi = row.agents.length > 1;
+  const selected = !multi && !!selectedPath && samePath(w.path, selectedPath);
+  const active = multi && row.agents.some((a) => !!selectedPath && samePath(a.path, selectedPath));
   // the second line's reason comes from 확인할 일 (attention.ts), like the top bar and the window title
   const meta = useStore(useShallow((s) => rowMeta(w, selectAttention(s))));
+  // read only when `multi` (a boolean: a one-agent card redraws no more often for it)
+  const anyWaiting = useStore((s) => {
+    const items = selectAttention(s);
+    return row.agents.some((a) => waitsAt(items, a.path));
+  });
+  // (PR records are keyed by the folder)
   const pr = prBadge(usePr(w.path));
   const { open: openAgentMenu, busy, dialog } = useAgentMenu(w);
   const ref = useRef<HTMLDivElement>(null);
+  const agg = cardStatus(row.agents);
   const noAgent = meta.line2 === "noAgent";
   const waiting = meta.line2 === "approval" || meta.line2 === "tui" || meta.line2 === "trust" || meta.line2 === "merge";
-  const reason = busy ? (busy === "check" ? "확인 중…" : "지우는 중…") : reasonText(meta);
+  const busyText = busy ? (busy === "check" ? "확인 중…" : "지우는 중…") : null;
+  // a several-agent head says no waiting reason: each agent row shows its own
+  const reason = busyText ?? (multi ? null : reasonText(meta));
   // a same-folder worker shows that instead of its folder's branch
-  const where = w.here ? "같은 폴더" : w.branch;
+  const where = !multi && w.here ? "같은 폴더" : w.branch;
   const line2Text = reason ?? [where, pr?.text].filter(Boolean).join(" · ");
-  const fold = () => toggleAgentFold(w.path);
+  const fold = () => toggleAgentFold(row.folder);
+  const unread = multi ? agg.unread : w.unread && !noAgent;
   const chipTitle = [`워커 ${kids}`, hiddenWaiting > 0 ? `승인 대기 ${hiddenWaiting}` : null, folded ? "펴기" : "접기"].filter(Boolean).join(" · ");
   const deep = row.depth > row.shown ? `${row.depth}단계 아래 워커` : null;
   const head = compact ? `${w.name}\n${line2Text}` : w.here ? `${w.name}\n같은 폴더 · 브랜치 ${w.branch}` : w.name !== w.branch ? `${w.name}\n브랜치 ${w.branch}` : w.name;
@@ -711,8 +747,12 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
   const { select, markUnread } = useStore.getState();
   // the lane: read ↔ unread; while it waits or works there is nothing to mark, so it opens the agent like the row
   const onLane = noAgent ? undefined : () => (waiting || w.status === "RUNNING" ? select(w.path) : markUnread(w.path, !w.unread));
+  // what a click opens: the agent itself, or for a several-agent head the folder's agent on screen, else its first
+  // (read at the click, not at render: the agent on screen may have changed since)
+  const target = () => (multi ? folderTarget(w).path : w.path);
 
   const menu = (at: MenuAt, owner: Element) => openAgentMenu(at, owner);
+  const menuLabel = multi ? "워크트리 메뉴" : "에이전트 메뉴";
 
   // the discard dialog sits beside the row, not in it: a portal's events still bubble through the React tree
   return (
@@ -721,13 +761,15 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
         ref={ref}
         className="sess-row"
         role="button"
-        // F2 (shortcuts.ts "rename") opens this agent's settings at its name
+        // F2 (shortcuts.ts "rename") opens this agent's settings at its name (a several-agent head: its first agent's)
         data-agent-path={noAgent ? undefined : w.path}
         tabIndex={selected ? 0 : -1}
         data-compact={compact || undefined}
         data-selected={selected || undefined}
+        // a several-agent head is never the selected row (one of its agent rows is); it is lit instead
+        data-active={active || undefined}
         data-lead={w.isMaestro || undefined}
-        data-unread={(w.unread && !noAgent) || undefined}
+        data-unread={unread || undefined}
         aria-current={selected || undefined}
         aria-busy={!!busy || undefined}
         // the row's own box steps in with its depth, so its hover and selection start just right of the guide it
@@ -736,9 +778,11 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
         title={title}
         // a click previews the agent in the reusable tab, a double click keeps its tab (VS Code); it opens in the
         // split showing its project (select finds or switches one)
-        onClick={() => select(w.path)}
-        onDoubleClick={() => select(w.path, true)}
-        {...sidebarDrag({ open: "agent", path: w.path, root: w.root })}
+        onClick={() => select(target())}
+        onDoubleClick={() => select(target(), true)}
+        // dragged onto the stage: the same agent a click opens, read when the drag starts
+        draggable
+        onDragStart={(e) => sidebarDrag({ open: "agent", path: target(), root: w.root }).onDragStart(e)}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (isMenuKey(e)) {
@@ -752,7 +796,7 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
           }
           if (e.key !== "Enter") return;
           e.preventDefault();
-          select(w.path);
+          select(target());
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -764,7 +808,11 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
           <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - row.shown) * INDENT }} aria-hidden />
         ))}
         <span className="sess-lane">
-          <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} noAgent={noAgent} onToggleRead={onLane} />
+          {multi ? (
+            <StatusGlyph status={agg.status} waiting={anyWaiting} unread={agg.unread} noAgent={agg.noAgent} />
+          ) : (
+            <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} noAgent={noAgent} onToggleRead={onLane} />
+          )}
         </span>
         <span className="sess-text">
           <span className="sess-line1">
@@ -796,7 +844,8 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
                 <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{reason}</span>
               ) : (
                 <>
-                  <AgentLogo id={w.adapterId} size={12} />
+                  {/* several agents: the folder's branch (each agent's logo is on its own row) */}
+                  {multi ? <GitBranch size={12} /> : <AgentLogo id={w.adapterId} size={12} />}
                   <span className="sess-branch ellipsis">{where}</span>
                   {pr && <span className="sess-meta sess-pr" data-tone={pr.tone} title={pr.title}>· {pr.text}</span>}
                 </>
@@ -808,12 +857,100 @@ function SessionRow({ row, compact, selected, kids, folded, hiddenWaiting }: { r
           <button
             type="button"
             className="icon"
+            title={menuLabel}
+            aria-label={menuLabel}
+            aria-haspopup="menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              menu(e.currentTarget, e.currentTarget.closest(".sess-row")!);
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <Ellipsis size={14} />
+          </button>
+        </span>
+      </div>
+      {dialog}
+    </>
+  );
+}
+
+/**
+ * One agent of a worktree that holds several (docs/features/ui/side-panels.md "에이전트 줄"): a 24px row under the
+ * card's head, at the head's indent. The status lane (a click marks it read / unread), the agent's logo, its name
+ * (the name `@` and `--to` take; the kind is the logo and the tooltip), and what it waits for at the right end. A
+ * click previews it, a double click keeps its tab; ⋯ (on hover) and a right click open its menu. `hang`: worktrees
+ * show under this card, so the guide down to them runs on through this row.
+ */
+function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; selected: boolean; hang: boolean }) {
+  const meta = useStore(useShallow((s) => rowMeta(w, selectAttention(s))));
+  const { open: openMenuFor, busy, dialog } = useAgentMenu(w);
+  const ref = useRef<HTMLDivElement>(null);
+  const waiting = meta.line2 === "approval" || meta.line2 === "tui" || meta.line2 === "trust" || meta.line2 === "merge";
+  const note = busy ? "지우는 중…" : reasonText(meta);
+
+  // brought into view when it becomes the agent on screen, like a one-agent card
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
+  const { select, markUnread } = useStore.getState();
+
+  // the discard dialog sits beside the row, not in it (as beside a card's head)
+  return (
+    <>
+      <div
+        ref={ref}
+        className="sess-agent"
+        role="button"
+        // F2 (shortcuts.ts "rename") opens this agent's settings at its name
+        data-agent-path={w.path}
+        tabIndex={selected ? 0 : -1}
+        data-selected={selected || undefined}
+        data-unread={w.unread || undefined}
+        aria-current={selected || undefined}
+        aria-busy={!!busy || undefined}
+        style={{ marginLeft: shown * INDENT }}
+        title={[w.name, agentLabel(w.adapterId)].join("\n")}
+        onClick={() => select(w.path)}
+        onDoubleClick={() => select(w.path, true)}
+        {...sidebarDrag({ open: "agent", path: w.path, root: w.root })}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (isMenuKey(e)) {
+            e.preventDefault();
+            return openMenuFor(e.currentTarget, e.currentTarget);
+          }
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          select(w.path);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenuFor(e.clientX || e.clientY ? pointOf(e) : e.currentTarget, e.currentTarget);
+        }}
+      >
+        {/* the head's guides go on beside this row, and under the head's lane the one down to the worktrees below */}
+        {Array.from({ length: shown }, (_, k) => (
+          <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - shown) * INDENT }} aria-hidden />
+        ))}
+        {hang && <span className="sess-guide" style={{ left: LANE_CENTER }} aria-hidden />}
+        <span className="sess-lane">
+          <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} onToggleRead={() => (waiting || w.status === "RUNNING" ? select(w.path) : markUnread(w.path, !w.unread))} />
+        </span>
+        <AgentLogo id={w.adapterId} size={12} />
+        <span className="sess-name ellipsis">{w.name}</span>
+        {note && <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>}
+        <span className="sess-more">
+          <button
+            type="button"
+            className="icon"
             title="에이전트 메뉴"
             aria-label="에이전트 메뉴"
             aria-haspopup="menu"
             onClick={(e) => {
               e.stopPropagation();
-              menu(e.currentTarget, e.currentTarget.closest(".sess-row")!);
+              openMenuFor(e.currentTarget, e.currentTarget.closest(".sess-agent")!);
             }}
             onDoubleClick={(e) => e.stopPropagation()}
           >

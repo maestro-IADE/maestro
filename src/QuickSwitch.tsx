@@ -4,6 +4,7 @@ import { AgentLogo, agentLabel } from "./agents";
 import { AgentGlyph } from "./status";
 import { addProject, cloneProject, newProject } from "./Sidebar";
 import { flatAgentOrder } from "./sidebarModel";
+import { folderKey } from "./worktreeModel";
 import { moveHot, rankQuick, type QuickItem } from "./quickModel";
 import { keysOf, matchShortcut } from "./shortcuts";
 import { isImeComposing } from "./ime";
@@ -53,17 +54,22 @@ function useEntries(panels?: PanelToggles): Entry[] {
     const s = () => useStore.getState();
     const repoName = (root: string) => repos.find((r) => r.root === root)?.name ?? "";
     const byPath = new Map(worktrees.map((w) => [w.path, w]));
-    // every agent, folded projects included (the palette is how to reach them without unfolding)
+    // each folder's first agent: an agent beside it (a `--here` helper, one the user added) is found by, and says,
+    // that worktree's name too
+    const firstOf = new Map(worktrees.filter((w) => !w.here).map((w) => [folderKey(w.path), w]));
+    // every agent, folded projects included (the palette is how to reach them without unfolding): a worktree's agents
+    // together, its first agent first
     const agents: Entry[] = flatAgentOrder(repos, worktrees, []).flatMap((path) => {
       const w = byPath.get(path);
       if (!w) return [];
       const project = repoName(w.root);
+      const home = w.here ? firstOf.get(folderKey(w.path)) : undefined;
       return [{
         id: `agent:${w.path}`,
         kind: "agent" as const,
         label: w.name,
-        keywords: [project, w.branch, agentLabel(w.adapterId), ...(w.isMaestro ? ["Lead"] : [])],
-        meta: project,
+        keywords: [project, w.branch, agentLabel(w.adapterId), ...(home ? [home.name] : []), ...(w.isMaestro ? ["Lead"] : [])],
+        meta: home ? `${home.name} · ${project}` : project,
         w,
         // as a sidebar row's click: a preview tab, its own first screen
         run: () => s().select(w.path),

@@ -628,7 +628,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 
 /* ---------- left sidebar ---------- */
 /* rows are clicked and double-clicked, not read as text: no selection flashing on a double click */
-.sidebar .repo-head, .sidebar .sess-row { user-select: none; }
+.sidebar .repo-head, .sidebar .sess-row, .sidebar .sess-agent { user-select: none; }
 /* four parts: 문서·런북 on top, the 프로젝트 head, the list (scrolls), the foot (사용량, settings) */
 .sidebar { width: var(--mae-sidebar-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; }
 /* 8 over and under the two rows, so they sit in the middle above the 프로젝트 head's line */
@@ -753,6 +753,21 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sess-row[data-compact] .sess-more { top: 4px; }
 .sess-more > button.icon { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); }
 .sess-more > button.icon:hover:not(:disabled) { background: var(--mae-selected); }
+/* a worktree with several agents: its head stands for the folder (lit while one of its agents is on screen, never
+   the selected row), and one 24px row per agent follows it at the head's indent: its lane under the head's name
+   (28), the agent's logo, its name, what it waits for at the right end */
+.sess-row[data-active] .sess-name { font-weight: 500; color: var(--mae-text); }
+.sess-agent { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-row); padding: 0 8px 0 28px; border-radius: var(--mae-r-control); cursor: pointer; outline: none; transition: background-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease); }
+.sess-agent:is(:hover, :focus-within, [data-menu-open]) { background: var(--mae-hover); }
+.sess-agent[data-selected] { background: var(--mae-selected); box-shadow: inset 0 0 0 1px var(--mae-line); }
+.sess-agent:focus-visible { box-shadow: inset 0 0 0 1px var(--mae-line-strong); }
+.sess-agent > :is(svg, img) { flex: none; }
+.sess-agent .sess-name { font-size: var(--fs-body); }
+.sess-agent:is([data-selected], [data-unread]) .sess-name { font-weight: 500; color: var(--mae-text); }
+.sess-agent .sess-reason { flex: 0 1 auto; margin-left: auto; font-size: var(--fs-meta); }
+.sess-agent .sess-reason:not([data-warn]) { color: var(--mae-muted); }
+.sess-agent .sess-more { top: 2px; }
+.sess-agent:is(:hover, :focus-within, [data-menu-open]) .sess-more { opacity: 1; pointer-events: auto; }
 /* one 1px guide per level, under the lane of the agent it hangs from, through the gap above */
 .sess-guide { position: absolute; top: calc(-1 * var(--gap-session)); bottom: 0; width: 1px; background: var(--mae-line); pointer-events: none; }
 /* a project with no agent yet: one 28px row that opens the new agent dialog */

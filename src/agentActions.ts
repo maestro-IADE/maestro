@@ -57,6 +57,12 @@ export async function restartIfDue(w: Worktree) {
 /** Puts `text` on the clipboard; a refusal shows as an error toast. */
 export const copyText = (text: string) => void navigator.clipboard.writeText(text).catch(useStore.getState().setError);
 
+/** The agent a worktree opens at: the one on screen when it is in `w`'s folder, else `w` (its first agent). */
+export function folderTarget(w: Worktree): Worktree {
+  const s = useStore.getState();
+  return s.worktrees.find((x) => !!s.selectedPath && samePath(x.path, s.selectedPath) && samePath(x.folder, w.folder)) ?? w;
+}
+
 /** The agent in a new split beside the focused group (its tab there kept, not a preview). */
 export function openInSplit(w: Worktree) {
   const s = useStore.getState();

@@ -1,7 +1,8 @@
 // The worktree as the container of its agents (src/worktreeModel.ts): the folder of an agent key, and the agents of
-// one folder. Run: `npm test`.
+// one folder; the sidebar's own copy of the folder rule (src/sidebarModel.ts) agrees with it. Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
 import { agentsIn, folderKey, folderOf, isPrimaryKey, primaryOf, visibleIn } from "../src/worktreeModel.ts";
+import { cardRows } from "../src/sidebarModel.ts";
 
 // the folder of a key: the key itself, or what is before the first `|`
 equal(folderOf("C:/p/wt|코드_리뷰"), "C:/p/wt");
@@ -37,5 +38,9 @@ equal(primaryOf(all, "C:/p/none"), undefined);
 // a helper that reported and closed is left out of what menus, cards and the strip count
 deepStrictEqual(paths(visibleIn(all, "C:/p/wt")), ["C:/p/wt", "C:/p/wt|리뷰", "c:\\P\\wt|Codex"]);
 deepStrictEqual(paths(visibleIn(all, "C:/p/other")), ["C:/p/other", "C:/p/other|Codex"]);
+
+// the sidebar keeps a private copy of the folder rule (pure modules can't import each other): a card's key is this
+// module's `folderKey`, for a first agent, an added one and a folder spelled another way
+for (const k of ["C:\\P\\w1\\", "c:/p/w1|Codex", "C:/p"]) equal(cardRows([{ path: k, isMaestro: false, workers: [] }])[0].key, folderKey(k), k);
 
 console.log("worktree-model-check: ok");
