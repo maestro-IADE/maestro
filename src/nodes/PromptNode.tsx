@@ -4,12 +4,12 @@ import { Handle, Position, useEdges, useNodes, useReactFlow, type NodeProps } fr
 import { ipc } from "../ipc";
 import { X } from "../icons";
 import { DRAG_MIME } from "../RightPanel";
-import { useStore } from "../store";
-import type { CanvasNode, PromptFlowNode } from "../types";
+import { samePath, useStore, type Worktree } from "../store";
+import type { CanvasEdge, CanvasNode, PromptFlowNode } from "../types";
 
 export function PromptNode({ id, data }: NodeProps<PromptFlowNode>) {
   const { updateNodeData } = useReactFlow<CanvasNode>();
-  const edges = useEdges();
+  const edges = useEdges<CanvasEdge>();
   const nodes = useNodes<CanvasNode>();
   const worktrees = useStore((s) => s.worktrees);
   const [text, setText] = useState("");
@@ -18,11 +18,18 @@ export function PromptNode({ id, data }: NodeProps<PromptFlowNode>) {
   const attached = data.attachedContextPaths ?? [];
 
   // command_pipe edges are the source of truth for bindings (PRD 4.2)
-  const targets = edges
-    .filter((e) => e.source === id)
-    .map((e) => nodes.find((n) => n.id === e.target))
+  const targets: Worktree[] = [];
+  for (const e of edges) {
+    if (e.source !== id) continue;
+    const n = nodes.find((n) => n.id === e.target);
     // an agent block or a worker card (on the Lead canvas the workers are cards)
-    .flatMap((n) => (n?.type === "pty_terminal_node" || n?.type === "worktree_card" ? worktrees.filter((w) => w.path === n.data.worktreePath) : []));
+    if (n?.type !== "pty_terminal_node" && n?.type !== "worktree_card") continue;
+    // a card stands for its worktree: a line that names an agent (`data.agent`: one drawn to an agent that is a row
+    // in that card now) still sends to that agent; any other line, and one whose agent is gone, to the card's own
+    const named = e.data?.agent ? worktrees.find((w) => samePath(w.path, e.data!.agent!)) : undefined;
+    const to = named ?? worktrees.find((w) => w.path === n.data.worktreePath);
+    if (to && !targets.includes(to)) targets.push(to);
+  }
 
   const [busy, setBusy] = useState(false);
   const send = async () => {

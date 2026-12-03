@@ -10,6 +10,7 @@ files:
   - src/ProjectMap.tsx
   - src/Sidebar.tsx
   - src/sidebarModel.ts
+  - src/worktreeModel.ts
   - src/NewAgentDialog.tsx
   - src/Workspace.tsx
   - src/store.ts
@@ -40,6 +41,13 @@ updated: 2026-12-04
 - 다른 상위로 연결하면 이전 상위에서는 빠져요.
 - 사용자가 워크트리에 더한 에이전트는 워커로 연결할 수 없어요("워크트리에 더한 에이전트는 워커가 될 수 없어요"). 상위가 될 수는 있어요. → [같은 폴더 워커](same-folder-workers.md)
 - 두 워크트리가 서로를 이끌게 되는 선은 거절해요("연결하면 고리가 생겨요"). 예: 워크트리 A에 더한 에이전트가 워크트리 B를 이끌 때 B → A 선.
+- Lead 캔버스와 프로젝트 지도에서 선은 워크트리 카드 사이에 그려요. 카드는 워크트리(폴더)마다 하나라서:
+  - 카드의 에이전트 누구든(첫 에이전트, 같은 폴더 워커, 사용자가 더한 에이전트) 다른 워크트리의 에이전트를 이끌면 그 카드에서 그 워크트리의 카드로 선이 가요. 한 카드의 두 에이전트가 같은 워크트리의 에이전트들을 이끌면 선이 둘이에요(선마다 라벨이 따로예요).
+  - 같은 폴더 워커와 만든 에이전트 사이에는 선이 없어요. 둘은 같은 카드의 에이전트 줄이에요(닫힌 워커는 줄에도 없어요).
+  - 선을 끊으면 선이 말하는 진짜 에이전트의 연결이 끊겨요. 확인 창의 이름도 그 워커의 이름이에요.
+  - 카드에서 카드로 새로 끄는 선은 두 카드의 첫 에이전트를 이어요. 줄에 있는 에이전트를 상위로 하려면 그 에이전트의 메뉴 "워커 추가"나 `maestro worktree create`를 써요.
+  - 캔버스도 고리를 폴더 사이로 봐서, 백엔드가 거절할 선은 처음부터 이어지지 않아요.
+  - → [캔버스 구성](../canvas/two-level-canvas.md) "워크트리 카드와 에이전트 줄"
 - 사이드바는 워크트리(폴더)마다 카드 하나를 그리고, Lead의 폴더를 맨 위에, 그 워커의 워크트리를 들여쓰기로 아래에 보여요. 들여쓰기는 워크트리 사이의 것이에요.
   - 어떤 카드의 에이전트(첫 에이전트, `--here` 도우미, 사용자가 더한 에이전트 누구든)의 `workers`에 다른 폴더의 에이전트가 있으면 그 폴더의 카드가 아래에 달려요. 사용자가 더한 에이전트가 만든 워크트리도 그 에이전트의 폴더 아래예요.
   - 같은 폴더의 워커(`--here` 도우미)는 들여쓰지 않아요. 만든 에이전트와 같은 카드의 에이전트 줄이에요. → [같은 폴더 워커](same-folder-workers.md)
@@ -65,14 +73,15 @@ updated: 2026-12-04
 - 폐기: `discard_worktree`는 관리 워크트리든 외부 워크트리든 `forget_agent`로 모든 메타의 `workers`에서 그 경로를 빼요(경로 표기는 `\`/`/`·대소문자 무시).
 - CLI: `maestro worktree create`로 만든 워크트리는 `link(app, root, me, new)`로 호출한 에이전트의 워커가 돼요. `maestro whoami`는 `parent`와 `workers`를 보여 줘요(`control::parent_of`). `maestro stop`은 호출자 메타의 `workers`에 대상 경로가 있을 때만 멈춰요(`control::check_stop`, 경로는 `util::path_key`로 비교).
 - 캔버스(`Canvas.tsx`):
-  - `linkFor(a, b)`: 두 카드면 `{kind: "child"}`. 대상이 `isMaestro`이거나 이미 워커면 `null`. `isValidConnection`도 이 함수를 써요.
+  - `linkFor(a, b)`: 두 카드면 `{kind: "child"}`. 대상이 `isMaestro`이거나 이미 워커면 `null`. 고리는 폴더 사이로 봐요: `foldersAbove(worktrees, 상위)`(worktreeModel.ts)에 대상의 폴더가 있으면 `null`(백엔드 `relink`와 같은 판정). `isValidConnection`도 이 함수를 써요.
   - `onConnect` → `ipc.linkWorktrees` 후 `refreshWorktrees`.
   - `onConnectEnd`: 시작 노드가 카드이고 `toNode`가 없으면 `onNewAgent({ parentPath })`. `GroupView`(Workspace.tsx)가 스토어 `openNewAgent({ root, mode: "worker", parentPath })`로 새 에이전트 창을 열고, `NewAgentDialog`가 생성 후 `ipc.linkWorktrees(root, parentPath, info.path)`를 불러요.
   - 선은 `worktrees[].workers`에서 매번 다시 그려요. id는 `orch_<parent>><child>`, `data.kind = "orchestrates"`, `className: "orch"`, 애니메이션 있음. Lead 캔버스(`hub`)에서만 그려요. `orchestrates` 선은 캔버스 파일에 저장하지 않아요.
-  - `onEdgesDelete`: `orchestrates` 선이면 `ipc.unlinkWorktrees`.
-  - `treeLayout()`: Lead를 맨 위에 두고 워커를 아래에 배치해요. 독립 에이전트는 Lead 아래에 선 없이 붙어요. 계층이 바뀌면 `arrange()`로 다시 배치해요.
+  - 선의 끝은 카드예요: `idOf(path)` = `card_<cardKeyOf(worktrees, path)>`. id는 진짜 에이전트의 키 그대로이고, `data.parent`·`data.child`에도 그 키를 적어요. 두 끝이 같은 카드면(같은 폴더 워커) 그리지 않아요.
+  - `onEdgesDelete`: `orchestrates` 선이면 `ipc.unlinkWorktrees`. 누구를 끊을지는 선의 `data.parent`·`data.child`로 정하고, 없으면(예전 선) 카드의 에이전트예요.
+  - `treeLayout()`: `cardTree(worktrees)`(카드의 아래 = 그 폴더 모든 에이전트의 워커가 속한 카드)를 받아 Lead를 맨 위에 두고 워커를 아래에 배치해요. 독립 에이전트는 Lead 아래에 선 없이 붙어요. 계층이 바뀌면 `arrange()`로 다시 배치해요.
 - 사이드바(`src/sidebarModel.ts`의 `cardRows(wts, visible?)`, 순수 함수): 에이전트를 폴더 키(`folderKey`: 키의 `|` 앞, 슬래시 통일, 소문자)로 묶어 카드를 만들어요. 카드의 아래(`kids`)는 그 폴더의 모든 에이전트(목록에 안 보이는 것도)의 `workers`가 가리키는 다른 폴더예요. Lead가 있는 카드부터 DFS로 `depth`를 매기고, 그다음 아무도 이끌지 않는 카드를 `loose: true`로 이어 붙여요(Lead가 있을 때만). 마지막 루프는 깨진(순환) 링크 파일로 닿지 않는 항목을 위한 것이에요. 보이는 에이전트가 없는 카드는 행을 내지 않고 아래 카드에 제 깊이를 물려줘요. 화면 깊이 `shown = min(depth, 3)`, 카드 상자는 `margin-left: shown × 20`px, 안내선은 `left = 16 + (k − shown) × 20`(k = 0 … shown−1). 폴더마다 에이전트가 하나면 예전 `treeRows`(에이전트마다 한 행)와 순서·깊이가 같아요. 테스트: `scripts/sidebar-check.ts`(깊이 4에서 화면 깊이 3, Lead가 맨 앞, 독립 에이전트 분리, 같은 폴더 에이전트는 한 카드, 더한 에이전트가 만든 워크트리는 그 폴더 아래, 숨은 에이전트의 워크트리).
-- 프로젝트 캔버스(`ProjectMap.tsx`): `workers`에서 `bottom` → `top` 선을 그려요. `nodesConnectable={false}`라 여기서는 연결을 바꿀 수 없어요.
+- 프로젝트 캔버스(`ProjectMap.tsx`): `orchLines(worktrees)`(worktreeModel.ts: 카드가 다른 부모·워커 쌍마다 하나, id `<부모>><워커>`)로 `bottom` → `top` 선을 카드 사이에 그려요. `nodesConnectable={false}`라 여기서는 연결을 바꿀 수 없어요.
 
 ## 제약과 알려진 문제
 
@@ -82,6 +91,7 @@ updated: 2026-12-04
 
 ## 결정 기록
 
+- 2026-12-04 (워크트리 그릇 여섯째 단계): Lead 캔버스와 지도의 선을 워크트리 카드 사이로 옮겼어요. 예전에는 같은 폴더 워커마다 카드와 선이 있어서, 보고하고 닫힌 워커의 카드와 선이 캔버스에 쌓였어요. 선 id는 에이전트 키 그대로 두고 끝만 카드로 옮겨서 라벨과 관계가 남아요. 끊을 대상은 선이 적어 둔 에이전트로 정해요(카드로 정하면 더한 에이전트의 선을 끊을 때 첫 에이전트가 끊겨요). → [캔버스 구성](../canvas/two-level-canvas.md)
 - 2026-12-04 (워크트리 그릇): 사이드바의 들여쓰기를 에이전트 사이에서 워크트리 사이로 옮겼어요. 예전에는 같은 폴더 워커가 만든 에이전트 아래 한 단계 들여쓴 행이었는데, 사용자가 더한 에이전트는 누구의 워커도 아니라서 그 규칙으로는 둘 자리가 없었어요(폴더는 같은데 맨 아래 독립 행으로 떨어져요). 폴더로 묶으면 둘 다 같은 카드의 줄이 되고, "들여쓰기 = 다른 폴더"로 뜻이 하나가 돼요. 저장하는 `workers`는 그대로 에이전트 사이의 것이에요.
 - 2026-11-27 (사용자: "다 오르카 처럼 해줘. 우리는 기본은 orca 같은 ade여야 하는 거야"): 명령 가드를 없앴어요. 워커가 기준 브랜치에 합치지 않는 것도 이제 브리프 지시예요(사용자가 부탁하면 할 수 있고, 승인 카드로 확인). Lead가 아닌 에이전트의 `merge-request` 거절은 그대로예요("워커는 작업이 끝났다고 답하세요"). → [병합 요청](merge-request.md)
 - 2026-11-26 (사용자: "orca와 동일한 흐름으로 가야해"): 워커는 여전히 기준 브랜치에 합치지 않지만, 푸시·PR은 사용자가 직접 부탁하면 할 수 있게 했어요(승인 카드로 확인). → [병합 요청](merge-request.md)

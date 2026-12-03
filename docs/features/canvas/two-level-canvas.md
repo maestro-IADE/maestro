@@ -2,9 +2,9 @@
 title: 캔버스 구성 (프로젝트 캔버스, Lead 캔버스, 워크트리 캔버스)
 area: canvas
 status: done
-files: [src/report.ts, src/status.tsx, src/App.tsx, src/Workspace.tsx, src/StageTabs.tsx, src/store.ts, src/settings.ts, src/settingsMigrate.ts, src/settings/CanvasSection.tsx, src/types.ts, src/ProjectMap.tsx, src/Canvas.tsx, src/AgentFull.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentNode.tsx, src/nodes/Attention.tsx, src/attention.ts, src/styles.css, src-tauri/src/main.rs]
-related: [features/canvas/canvas-reading.md, features/canvas/canvas-controls.md, features/ui/attention.md, features/canvas/minimap.md, features/canvas/prompt-blocks.md, features/canvas/markdown-blocks.md, features/orchestration/maestro-agent.md, features/orchestration/worker-hierarchy.md, features/agents/answer-summaries.md]
-updated: 2026-12-03
+files: [src/report.ts, src/status.tsx, src/App.tsx, src/Workspace.tsx, src/StageTabs.tsx, src/store.ts, src/settings.ts, src/settingsMigrate.ts, src/settings/CanvasSection.tsx, src/types.ts, src/ProjectMap.tsx, src/Canvas.tsx, src/AgentFull.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentRows.tsx, src/nodes/AgentNode.tsx, src/nodes/Attention.tsx, src/attention.ts, src/worktreeModel.ts, scripts/worktree-model-check.ts, src/styles.css, src-tauri/src/main.rs]
+related: [features/canvas/canvas-reading.md, features/canvas/canvas-controls.md, features/ui/attention.md, features/canvas/minimap.md, features/canvas/prompt-blocks.md, features/canvas/markdown-blocks.md, features/orchestration/maestro-agent.md, features/orchestration/worker-hierarchy.md, features/orchestration/same-folder-workers.md, features/agents/answer-summaries.md]
+updated: 2026-12-04
 ---
 
 # 캔버스 구성
@@ -13,7 +13,7 @@ updated: 2026-12-03
 
 캔버스는 세 가지예요.
 - **프로젝트 캔버스(`ProjectMap`):** 사이드바에서 프로젝트를 누르면 나와요. 구조만 보여 주고, 항상 트리 모양이에요.
-- **Lead 캔버스:** Lead 에이전트 블록 아래에 워크트리 카드들을 놓고 연결선과 참조를 편집해요.
+- **Lead 캔버스:** Lead 에이전트 블록 아래에 워크트리 카드들을 놓고 연결선과 참조를 편집해요. 카드는 워크트리(폴더)마다 하나이고, 한 폴더에 에이전트가 여럿이면 카드 안에 에이전트 줄이 생겨요.
 - **워크트리 캔버스:** 워크트리 하나의 에이전트 블록과 프롬프트 블록을 놓아요.
 
 처음 여는 화면은 역할마다 달라요. Lead는 캔버스(워커들이 보이는 곳)로, 다른 에이전트는 전체 화면으로 열려요(설정 → 일반 → 열 때 화면, `maestroLayout`·`agentLayout`). 탭 줄 오른쪽 버튼으로 그 탭만 바꿔요.
@@ -21,7 +21,7 @@ updated: 2026-12-03
 ## 동작
 
 **프로젝트 캔버스**
-- 카드(`structure_card`, 336×168 = 격자 14×7, 머리 28)마다 상태 글리프, 이름, 외부 배지, 에이전트 로고, 설명, 참조 문서·페르소나 칩, 브랜치와 워커 수가 보여요.
+- 카드는 워크트리(폴더)마다 하나예요(아래 "워크트리 카드와 에이전트 줄"). 카드(`structure_card`, 336×168 = 격자 14×7, 머리 28)마다 상태 글리프, 이름, 외부 배지, 에이전트 로고, 설명, 참조 문서·페르소나 칩, 브랜치와 워커 수가 보여요.
 - Lead 카드의 아래 줄 끝에는 워커마다 6px 점(`WorkerDots`)이 상태 색으로 보여요(승인 대기 경고색, 작업 중, 새 응답, 쉬는 중, 꺼짐·에이전트 없음은 빈 원). 최대 8개, 넘치면 "+N". 점에 마우스를 올리면 "<워커 이름> · <상태>"예요. 지도에서는 워커 행이 안 보여서 Lead 카드에만 둬요.
 - 카드를 더블클릭하면 그 에이전트로 들어가요.
 - "+" 칩을 누르면 참조 문서 선택 창(`RefPicker`)이 열려요.
@@ -30,7 +30,7 @@ updated: 2026-12-03
 - 여기서는 연결을 바꾸지 않아요.
 
 **Lead 캔버스**(`Canvas`, `scope` = Lead)
-- 맨 위에 Lead 에이전트 블록이 있고, 아래에 워크트리 카드(`worktree_card`)가 놓여요.
+- 맨 위에 Lead 에이전트 블록이 있고, 아래에 워크트리 카드(`worktree_card`)가 워크트리(폴더)마다 하나씩 놓여요.
 - Lead 블록과 워커 카드는 "에이전트" 영역 하나에 들어 있어요(앱이 한 번 만들어요). 영역을 접으면 팀 전체가 칩 하나로 줄고, 접힌 동안 대화와 승인은 아래 입력창에서 해요. → [영역](zones.md)의 "에이전트 영역"
 - 워커 카드(336×264 = 격자 14×11, 머리 28)에 보이는 것:
   - 상태와 변경된 파일 수
@@ -45,6 +45,23 @@ updated: 2026-12-03
 - 도구 막대: `[워커](주) [프롬프트] │ [블록] [관계] │ [문서] [런북] │ [?]`. 워커 캔버스(다른 에이전트의 캔버스)는 `[프롬프트] │ [블록] [관계] │ [문서] │ [?]`이고 "워커"가 없어요. → [캔버스 조작](canvas-controls.md)
 - 카드를 더블클릭하면 그 워크트리로 들어가요.
 
+**워크트리 카드와 에이전트 줄**(Lead 캔버스와 프로젝트 캔버스)
+- 카드는 워크트리(폴더)마다 하나예요. 카드의 머리(상태 글리프, 이름, 로고), 상태 줄, 보고 줄, 최근 답변, 바로 지시 입력창은 그 폴더의 첫 에이전트 것이에요(첫 에이전트의 이름이 워크트리 이름이에요).
+- 그 폴더에 열린 에이전트가 둘 이상이면(같은 폴더 워커, 사용자가 더한 에이전트) 카드 안에 24px 에이전트 줄이 에이전트마다 하나씩 생겨요. 첫 에이전트가 맨 위이고 나머지는 목록 순서예요. 줄에는 상태 글리프, 종류 로고, 이름이 보여요. 워커 카드에서는 머리 바로 아래, 지도 카드에서는 참조 칩 아래예요.
+- 에이전트가 하나인 워크트리는 줄이 없고 카드가 예전 그대로예요(크기, 선, 메뉴).
+- 줄을 누르면 그 에이전트가 열려요. 줄을 우클릭하면 그 에이전트의 메뉴(에이전트 설정…, 워커 추가, 보기 전환, 슬립, 읽음 표시, 에이전트 버리기…)가 나와요. 카드의 ⋯와 줄 밖 우클릭은 워크트리 메뉴라서, 첫 에이전트의 에이전트 메뉴는 첫 줄에서 열어요. → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md)
+- 카드 높이는 줄마다 한 칸(24px)씩 늘어요. 줄 다섯까지는 그대로 보이고, 여섯부터는 넷과 "+N" 줄(누르면 나머지 이름 목록)이라 최대 다섯 칸이에요. 카드의 다른 부분(상태, 답변, 입력창)은 높이가 그대로예요.
+- 보고하고 닫힌 같은 폴더 워커는 줄에 없어요. 그래서 워커가 일하는 동안에만 카드가 길어지고, 닫히면 다시 줄어요. 닫힌 워커는 만든 에이전트의 채팅 위 칩 줄 "닫힘 N"에서 열어요. → [같은 폴더 워커](../orchestration/same-folder-workers.md)
+- 확인 줄은 줄에 있는 에이전트 가운데 위에서부터 처음으로 확인할 일이 있는 에이전트의 것이에요. [열기]는 그 에이전트를 열어요. 줄의 누구든 기다리면 카드 테두리가 경고색이에요(지도 카드도 같아요).
+- 접은 워커 카드는 머리에 첫 에이전트 말고 나머지 에이전트의 6px 점이 보여요(최대 4개, 넘치면 "+N").
+- Lead 블록도 같아요: 프로젝트 폴더에 열린 에이전트가 둘 이상이면(Lead의 같은 폴더 워커, 프로젝트 폴더에 더한 에이전트) Lead 블록 머리 아래에 줄이 가로로 한 줄 놓여요(Lead가 맨 앞). 블록 크기는 바뀌지 않아요.
+- 선은 카드 사이에 그려요. 줄에 있는 에이전트가 다른 워크트리를 이끌면 계층선이 그 카드에서 나가고, 그 에이전트의 참조선과 프롬프트 선도 그 카드에 닿아요. 같은 카드 안의 관계(에이전트 → 자기 같은 폴더 워커)는 선이 아니라 줄이에요. 선의 라벨·관계·연결점은 선 id(진짜 에이전트의 키)로 기억해서 그대로 남아요. → [워커 계층](../orchestration/worker-hierarchy.md), [관계](relations.md)
+- 선을 끊으면 선이 말하는 진짜 에이전트의 연결이 끊겨요(카드의 첫 에이전트가 아니에요).
+- 카드에서 새로 끄는 선(새 워커, 참조)은 그 카드의 첫 에이전트의 것이에요.
+- 예전 캔버스: 같은 폴더 워커마다 따로 있던 카드는 없어져요(저장된 자리도 다음 저장 때 빠져요). 그 카드에 이어 둔 프롬프트 선과 화살표는 그 폴더의 카드로 옮겨 가고, 프롬프트 선은 여전히 그 에이전트에게 보내요. 닫힌 워커의 카드에 이어 둔 것도 같아요. → [프롬프트 블록](prompt-blocks.md)
+- 캔버스 자체는 에이전트마다 따로예요. 같은 폴더 워커와 더한 에이전트도 자기 캔버스가 있고, 열면 자기 에이전트 블록 하나가 보여요(줄 없음).
+- 폴더의 첫 에이전트가 목록에 없는 같은 폴더 에이전트(드물어요)는 자기 카드를 가져요.
+- 트리 배치에서 카드의 아래는 그 폴더의 모든 에이전트가 이끄는 다른 워크트리예요.
 **에이전트 화면(역할별 첫 화면)**
 - 새 탭이 처음 여는 화면: Lead면 설정 `maestroLayout`(기본 캔버스), 다른 에이전트면 `agentLayout`(기본 전체 화면). 사이드바 행, 프로젝트 지도의 "Lead 열기", 확인할 일, Ctrl+Shift+↑/↓ 등 어디서 열어도 같아요. 이미 열린 탭은 자기 보기를 그대로 써요.
 - 전체 화면(`AgentFull`)은 Claude Code 앱처럼 에이전트 하나가 탭을 채워요.
@@ -88,8 +105,8 @@ updated: 2026-12-03
 | 문서(Markdown) 블록, 구조 블록 | 10 × 3 | 240 × 72 |
 | 프롬프트 블록 | 너비 14(높이는 내용) | 336 |
 | 접은 에이전트 블록, 접은 워커 카드 | 14 × 4 | 336 × 96 |
-| 워커 카드 | 14 × 11 | 336 × 264 |
-| 지도 카드 | 14 × 7 | 336 × 168 |
+| 워커 카드 | 14 × 11 (에이전트 줄마다 +1, 최대 +5) | 336 × 264 (줄이 있으면 최대 384) |
+| 지도 카드 | 14 × 7 (에이전트 줄마다 +1, 최대 +5) | 336 × 168 (줄이 있으면 최대 288) |
 | 영역 | 18 × 12(처음 크기) | 432 × 288 |
 | 에이전트 블록 S / M / L | 20 × 15 / 28 × 21 / 36 × 27 (모두 4:3) | 480 × 360 / 672 × 504 / 864 × 648 |
 
@@ -122,16 +139,43 @@ updated: 2026-12-03
 - 지도 Lead 카드의 점: `WorkerDots({ paths: wt.workers })`(status.tsx). 스토어 선택자가 `[상태, 이름]` 목록을 JSON 문자열로 돌려줘서, 다른 에이전트의 상태가 바뀌어도 점이 같으면 다시 그리지 않아요. 상태는 `glyphState` + `waitsAt`(글리프와 같은 판정).
 - 카드 머리 28: `.node.wt-card > header, .node.struct-card > header`에 `min-height: var(--h-head)`, 위아래 안쪽 0(태그가 줄바꿈되는 접힌 워커 카드는 위 4 아래 8).
 
+- 워크트리 카드와 에이전트 줄:
+  - 규칙은 `src/worktreeModel.ts`(순수 함수)에 있고 모두 키의 폴더(`folderOf`)로 정해요. 그려진 것으로 정하지 않아서, 열린 워커(줄)·닫힌 워커(줄 없음)·목록에서 빠진 워커 모두 같은 카드로 풀려요.
+    - `cardsOf(wts)`: 카드 목록 `{ primary, agents }`. `agents`는 줄(닫히지 않은 에이전트, 첫 에이전트 먼저)이고 하나뿐이면 `[]`. `cardAgents(wts, key)`가 카드 하나의 줄이에요.
+    - `cardKeyOf(wts, key)`: 그 키가 속한 카드(폴더의 첫 에이전트 경로, 목록에 없으면 키 그대로).
+    - `cardTree(wts)`: 첫 에이전트들에 `workers`를 "그 폴더 모든 에이전트의 워커가 속한 카드"로 바꿔 넣은 것. `treeLayout`이 이걸 읽어요.
+    - `orchLines(wts)`: 카드가 다른 부모·워커 쌍마다 선 하나(`id` = `<부모 키>><워커 키>`, `from`·`to` = 카드 키). 지도가 써요.
+    - `repoint(edges, cardKey)`: `card_<폴더|이름>`에 닿은 저장된 선을 그 폴더의 카드로 옮겨요. 프롬프트 선은 `data.agent`에 원래 에이전트를 적고, 자기 카드로 돌아오는 선은 빼요. 바뀐 게 없으면 같은 배열을 돌려줘요.
+    - `foldersAbove(wts, key)`: 그 폴더 위에 있는 폴더들. `linkFor`의 고리 검사가 써요.
+  - Canvas.tsx(Lead 캔버스만): `cardWts`(노드가 되는 에이전트 = 카드의 첫 에이전트), `cardKey`, `idOf(path)` = `card_<cardKey(path)>`. 워크트리 동기화 효과가 `cardWts`로 노드를 맞추고(줄이 된 에이전트의 예전 카드는 `dropped`에 기억하지 않아요) 끝에 `repoint`를 불러요. 선은 `data.parent`·`data.child`(계층), `data.agent`(참조, 옮겨진 프롬프트 선)에 진짜 에이전트 키를 적고, 끊기·이름 읽기는 `byKey(data…)`를 먼저 봐요. 선 id(`orch_<부모>><워커>`, `ref_<문서 블록>><에이전트>`)와 노드 id(`card_<첫 에이전트>`)는 예전 그대로예요. 워크트리 캔버스는 `worktrees = [자기]`, `term_<키>` 그대로예요.
+  - 줄: `nodes/AgentRows.tsx`의 `useCardAgents(primaryPath)`(스토어에서 `cardAgents`, 없으면 같은 빈 배열)와 `AgentRows({ agents, max = 4, inline })`. 줄은 `button.agent-row.nodrag`(`AgentGlyph` 12, `AgentLogo` 14, 이름), 클릭 `select`, 우클릭 `openAgentMenu`(카드로 올라가지 않게 막아요). CSS는 `.agent-rows > .agent-row`로만 걸어요(설정 → 에이전트가 같은 클래스 이름을 써요).
+  - 카드 높이: `cardHeight(rows)`(WorktreeCard.tsx) = `CARD_SIZE.height + min(rows, 5) × GRID`. 카드가 레이아웃 효과로 자기 노드 높이를 맞추고, `useFold`도 그 높이로 펼쳐요. `normalize`는 펼친 카드의 저장된 높이가 기본보다 크면 그대로 둬요. 되돌리기 단계의 키에서는 워커 카드의 높이를 빼요(줄이 생긴다고 단계가 늘지 않게).
+  - Lead 블록: `AgentPanel`의 `rows`(머리 바로 아래). `AgentNode`가 그 에이전트가 Lead일 때만 `<AgentRows inline … />`를 넘겨요.
+  - 지도(ProjectMap.tsx): 노드 = `cardsOf`의 카드(`s_<첫 에이전트>`, 높이 `STRUCT_SIZE.height + min(줄, 5) × 24`), 배치 = `treeLayout(cardTree(worktrees), 카드 크기)`, 선 = `orchLines`. `shape`에 `closed`가 들어가서 워커가 닫히면 다시 그려요.
+  - 테스트: `scripts/worktree-model-check.ts`(`cardsOf`, `cardAgents`, `cardKeyOf`, `cardTree`, `orchLines`, `repoint`, `foldersAbove`: 에이전트가 하나면 카드와 선이 예전과 같은지, 닫힌 워커, 목록에 없는 키, 폴더 사이 고리).
 ## 제약과 알려진 문제
 
 - 아래 입력창의 자리는 모든 캔버스가 같이 써요. 창을 줄여서 옮겨 둔 입력창이 캔버스 밖으로 나가면, 아래 둥근 버튼을 오른쪽 클릭해 "처음 자리로"로 되돌려요. 입력창 모양 설정과 미리보기는 앱 화면에서 확인하지 않았어요.
 - 워커 카드 확인 줄은 한 건만 보여요. 같은 워커에 승인이 여러 건이면 하나씩 답해야 다음 것이 보여요(전부는 확인할 일 팝오버에서 봐요).
+- 에이전트 줄은 화면에서 확인하지 않았어요(타입 검사와 `npm test`만).
+- 줄이 생겨 카드가 길어지면 바로 아래 카드와 겹칠 수 있어요(트리 배치의 세로 간격은 4칸이에요). 빈 곳 우클릭 → "트리로 다시 배치"가 지금 높이로 다시 놓아요.
+- 한 카드의 두 에이전트가 같은 문서를 참조하면 참조선 둘이 같은 자리에 겹쳐 그려져요. 하나를 끊으면 그 에이전트의 참조만 끊겨요.
+- 한 카드에 줄이 여섯 이상이면 다섯째부터는 "+N" 목록에서 열 수만 있어요(그 에이전트의 메뉴는 사이드바나 탭에서 열어요).
 
 - 예전에 레이아웃 토글로 저장된 `agentLayout`은 그대로 남아요. 설정 → 일반 → "열 때 화면 — 에이전트"에서 다시 고를 수 있어요.
 - 화면에서 확인하지 않았어요.
 
 ## 결정 기록
 
+- 2026-12-04 (워크트리 그릇 여섯째 단계, 설계 `docs/prd/worktree-container.md`의 사용자 말 "워크트리가 탭 그룹을 가지는 게 맞는 거 같고"에서 이어진 것): Lead 캔버스와 프로젝트 지도가 에이전트마다가 아니라 워크트리마다 카드 하나를 그려요. 정한 것:
+  - 캔버스는 그대로 에이전트마다 둬요. 같은 폴더 에이전트들이 한 캔버스에 그리면 이름이 겹치고 `maestro draw`의 주인이 흐려져요. 바뀐 것은 Lead 캔버스와 지도의 카드뿐이에요.
+  - 줄에는 첫 에이전트도 넣어요(사이드바 카드와 같은 규칙). 카드 메뉴가 워크트리 메뉴라서, 첫 에이전트의 에이전트 설정·보기 전환·슬립·읽음과 그 에이전트만의 상태를 볼 자리가 줄이에요.
+  - 에이전트가 하나면 줄이 없고 카드가 예전과 같아요. 노드 id, 선 id, 크기가 그대로라 저장된 자리와 라벨이 남아요.
+  - 선 id에는 진짜 에이전트의 키를 그대로 둬요. 선의 끝만 카드로 옮겨서, 라벨·관계·연결점(선 id로 기억)과 지도의 라벨 읽기가 바뀌지 않아요.
+  - 같은 카드 안의 선(에이전트 → 자기 같은 폴더 워커)은 그리지 않아요. 줄이 그 관계를 보여 줘요. 예전에는 닫힌 워커도 카드와 선이 남아 Lead 캔버스에 쌓였어요.
+  - 카드 높이는 줄 수만큼 늘려요. 입력창 자리를 빌리는 확인 줄과 달리 줄은 오래 남는 정보라, 다른 부분을 줄이지 않았어요.
+  - 고리 검사를 폴더 사이로 봐요. 더한 에이전트가 다른 워크트리를 이끌 수 있어서, 에이전트 사이로만 보면 두 카드가 서로를 이끄는 선이 그려져요(백엔드 `relink`와 같은 판정).
+  - 다섯 번째 에이전트는 "+1" 대신 줄로 보여요. "+1" 줄도 한 칸을 써서 자리가 같아요.
 - 2026-12-03 (사용자: "너무 강한데? 이전과 지금의 중간으로 가자"): 100%일 때를 그 사이로 내렸어요. 선은 글자색 32%, 그림자는 10px 아래·30px 번짐·2.75배예요.
 - 2026-12-03 (사용자: "배경 분리 맥스 강도를 좀 더 높혀줘"): 100%일 때 선을 글자색 24% → 40%로, 그림자를 8px 아래·24px 번짐·2배에서 12px 아래·36px 번짐·3.5배(최대 90%)로 올렸어요.
 - 2026-12-03 (사용자: "원은 또 왜 호버 시 투명도를 갑자기 넣었는데?"): 열린 입력창의 둥근 버튼에 마우스를 올리면 앱 전체 버튼의 호버 색(`button:hover`, 글자색 11%를 투명에 섞은 색)이 버튼 자신의 규칙을 이겨서 뒤가 비쳤어요. 둥근 버튼의 호버·누름 규칙을 그보다 우선하게 해서 늘 불투명해요.

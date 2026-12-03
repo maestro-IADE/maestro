@@ -1898,6 +1898,24 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_beside_the_lead_keeps_a_canvas_of_its_own() {
+        let dir = crate::util::unique_temp_dir("maestro-canvas-key");
+        let lead = wi(&dir, "C:/p", "main", crate::agent::AgentMeta { role: Some("maestro".into()), ..named("Lead") });
+        let peer = wi(&dir, "C:/p|Codex", "main", crate::agent::AgentMeta { peer: true, ..named("Codex") });
+        let helper = wi(&dir, "C:/p|리뷰", "main", named("리뷰"));
+        let own = wi(&dir, "C:/p/wt", "feat", named("wt"));
+        let beside = wi(&dir, "C:/p/wt|Codex", "feat", crate::agent::AgentMeta { peer: true, ..named("Codex") });
+        // the Lead's canvas (the hub) draws the agents of the project folder as rows of the Lead's block, but each of
+        // them draws on, and reads, its own canvas: never the Lead's
+        assert_eq!(canvas_key(&lead), "overview");
+        assert_eq!(canvas_key(&peer), "p|Codex");
+        assert_eq!(canvas_key(&helper), "p|리뷰");
+        assert_eq!(canvas_key(&own), "wt");
+        assert_eq!(canvas_key(&beside), "wt|Codex");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_name_goes_to_my_worker_then_to_my_folder() {
         let dir = crate::util::unique_temp_dir("maestro-pick");
         let meta = |name: &str, workers: &[&str], peer: bool| crate::agent::AgentMeta { workers: workers.iter().map(|w| w.to_string()).collect(), peer, ..named(name) };

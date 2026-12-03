@@ -252,7 +252,12 @@ export type CanvasNode = PromptFlowNode | TerminalFlowNode | WorktreeCardNode | 
  */
 /** `when`, `whenZone`: the line shows only in these steps or states of that area (the one both its ends are in); none = always */
 /** `flow`: the way of the layout an arrow was drawn in (a tree: down, a flow: across): its sides keep to it (lineSides.ts) */
-export type CanvasEdge = Edge<{ kind: "command_pipe" | "orchestrates" | "reference" | "arrow"; relation?: string; label?: string; body?: string; editing?: boolean; child?: string; when?: string[]; whenZone?: string; flow?: "down" | "across" }>;
+/**
+ * `parent`, `child`, `agent`: the real agent keys of a line whose end is drawn on a card several agents share (the hub
+ * canvas draws one card per worktree): a hierarchy line's two agents, the agent a reference line or a prompt line is
+ * for. Without them the line's ends are the cards' own agents.
+ */
+export type CanvasEdge = Edge<{ kind: "command_pipe" | "orchestrates" | "reference" | "arrow"; relation?: string; label?: string; body?: string; editing?: boolean; parent?: string; child?: string; agent?: string; when?: string[]; whenZone?: string; flow?: "down" | "across" }>;
 /** A line's own part kept apart from the line (Canvas.tsx `notes`): lines rebuilt from the agents come back with it. */
 export type LineNote = { relation?: string; label?: string; body?: string };
 

@@ -31,6 +31,7 @@ import { ToolPreviewView } from "./ToolDiff";
 import { toolPreview } from "../toolPreview";
 import { PrChip } from "./PrCard";
 import { useMates, useWorkers, WorkerStrip } from "./WorkerStrip";
+import { AgentRows, useCardAgents } from "./AgentRows";
 import { mentionChoices, mentionOf, mentionTargets } from "./mention";
 import { matchCommands, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
@@ -92,6 +93,11 @@ export const clampAgentSize = (width: number, height: number) => ({
  */
 export function AgentNode({ id, data }: NodeProps<TerminalFlowNode>) {
   const lod = useFlowStore((s) => s.transform[2] < LOD_ZOOM);
+  // the Lead's block on its own canvas stands for the project folder, as a worker card stands for its worktree: the
+  // open agents of that folder (the Lead first) are a line of rows under its head once there is more than one
+  // (two-level-canvas.md "워크트리 카드와 에이전트 줄"). Any other agent block is one agent's: no rows
+  const lead = useStore((s) => s.worktrees.some((w) => w.isMaestro && samePath(w.path, data.worktreePath)));
+  const rows = useCardAgents(data.worktreePath);
   // the window comes back at the size it had
   const fold = useFold(id, (compact, n) =>
     compact
@@ -114,6 +120,7 @@ export function AgentNode({ id, data }: NodeProps<TerminalFlowNode>) {
             className="node node-agent"
             path={data.worktreePath}
             lod={lod}
+            rows={lead && rows.length ? <AgentRows inline agents={rows} /> : undefined}
             extra={
               <button className="icon nodrag" title="작게 접기 · 접힌 블록을 누르면 캔버스 아래 입력창이 열려요" aria-label="작게 접기" onClick={() => fold(true)}>
                 <Minimize2 size={14} />
@@ -499,12 +506,14 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
  * `viewOverride`), the same in every place it shows. The view switch moves the conversation (`useRuntimeSwitch`) and
  * then sets this agent's exception only.
  */
-export function AgentPanel({ path, lod = false, inTab = false, extra, className }: {
+export function AgentPanel({ path, lod = false, inTab = false, extra, rows, className }: {
   path: string;
   lod?: boolean;
   /** filling a tab (full screen): the tab already shows its name and state */
   inTab?: boolean;
   extra?: React.ReactNode; // header, before the ⋯ menu
+  /** right under the header: the agents of the Lead's folder, on its own canvas (AgentRows.tsx) */
+  rows?: React.ReactNode;
   className: string;
 }) {
   const wt = useWorktree(path);
@@ -567,6 +576,7 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
           <Ellipsis size={14} />
         </button>
       </header>
+      {rows}
       {!wt.adapterId ? (
         <AttachAgent wt={wt} />
       ) : lod ? (

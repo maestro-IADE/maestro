@@ -1279,6 +1279,23 @@ button.link { background: none; border: none; padding: 0; text-align: left; text
 /* cards (worker cards, the map's): a 28px head */
 .node.wt-card > header, .node.struct-card > header { box-sizing: border-box; min-height: var(--h-head); padding-top: 0; padding-bottom: 0; }
 .wt-card-body { flex: 1; min-height: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+/* the agents of a card's worktree (AgentRows.tsx), on a worker card, on a map card and under the head of the Lead's
+   block: a 24px row each (one grid cell: a card grows by whole cells), as wide as the card. Scoped to the list:
+   settings → 에이전트 has rows of its own under the same class name */
+.agent-rows { flex: none; display: flex; flex-direction: column; min-width: 0; }
+.agent-rows > .agent-row { flex: none; display: flex; align-items: center; gap: 6px; height: 24px; box-sizing: border-box; min-width: 0; padding: 0 10px; border: 0; border-radius: 0; background: none; color: var(--mae-text-2); font-size: var(--fs-body); text-align: left; }
+.agent-rows > .agent-row:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
+.agent-rows > .agent-row > .ellipsis { flex: 1; min-width: 0; }
+.agent-rows > .agent-row[data-more] { color: var(--mae-muted); font-variant-numeric: tabular-nums; }
+/* in a worker card: against the head and the card's sides, a hairline under the last row. The margins (8px up into
+   the body's padding, 1px below, then the body's own 6px gap) put what follows exactly one row per agent lower, and
+   the card is that much taller: the rest of the body keeps the room it has on a card without rows */
+.wt-card-body > .agent-rows { margin: -8px -10px 1px; border-bottom: 1px solid var(--mae-line); }
+.struct-card > .agent-rows { border-top: 1px solid var(--mae-line); }
+/* the Lead's block: side by side in one line under its head */
+.agent-rows[data-inline] { flex-direction: row; overflow: hidden; border-bottom: 1px solid var(--mae-line); }
+.agent-rows[data-inline] > .agent-row { flex: 0 1 auto; max-width: 180px; }
+.agent-rows[data-inline] > .agent-row > .ellipsis { flex: 0 1 auto; }
 .wt-card-meta { display: flex; gap: 6px; }
 .wt-card-waiting { color: var(--mae-warn); font-weight: 600; }
 /* the done report, read by the app from the worker's last answer: a tag-like line apart from anything drawn */

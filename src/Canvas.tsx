@@ -32,6 +32,7 @@ import { applyAsk, applyAskSet, applyDrawing, applyErase, applyPhaseMove, applyS
 import { VIEW_MIME, VIEW_SIZE, ViewBlock, viewKind } from "./nodes/ViewBlock";
 import { QUESTION_WIDTH, QuestionBlock, QuestionEditor } from "./nodes/QuestionBlock";
 import { useStore, type Worktree } from "./store";
+import { cardKeyOf, cardsOf, cardTree, folderKey, foldersAbove, repoint } from "./worktreeModel";
 import { ViewMap } from "./ViewMap";
 import { isLightTheme, motionMs, useSettings, GUIDE_SECONDS } from "./settings";
 import { ArrowRight, Bot, BookOpen, Check, ChevronRight, ChevronUp, Focus, RotateCcw, Workflow, CircleHelp, FileText, Frame, ListCollapse, Play, Maximize2, MessageCircleQuestion, MessageSquarePlus, Minimize2, Minus, Network, Palette, PencilRuler, Plus, Scan, Shrink, Spline, Square, SquarePlus, Trash2, Waypoints, Pencil, X, Pause, FolderOpen, ArrowUp, ChevronLeft, ExternalLink, ChevronDown } from "./icons";
@@ -124,7 +125,8 @@ const normalize = (n: CanvasNode): CanvasNode => {
     const preset = TERM_SIZES[n.data.size ?? "M"];
     return { ...n, position, ...clampAgentSize(n.width ?? preset.width, n.height ?? preset.height), deletable: false };
   }
-  if (n.type === "worktree_card") return { ...n, position, ...(n.data.compact ? CARD_COMPACT : CARD_SIZE), deletable: false };
+  // (an open card is taller by its agent rows: a saved height above the plain card's is kept)
+  if (n.type === "worktree_card") return { ...n, position, ...(n.data.compact ? CARD_COMPACT : { ...CARD_SIZE, height: Math.max(CARD_SIZE.height, snap(n.height ?? CARD_SIZE.height)) }), deletable: false };
   if (n.type === "markdown_block") return { ...n, position, ...MD_SIZE };
   // a resized structure block or area keeps its size, rounded onto whole grid cells
   if (n.type === "struct_block") return { ...n, position, width: cells(n.width ?? BLOCK_SIZE.width, 4), height: cells(n.height ?? BLOCK_SIZE.height, 2) };
@@ -210,7 +212,7 @@ type Size = { width: number; height: number };
  * Block positions as a tree: the Maestro on top, every worker below its parent, siblings side by side.
  * Worktrees nobody leads hang under the Maestro too (without a line), so the canvas reads top-down.
  */
-export function treeLayout(worktrees: Worktree[], size: (w: Worktree) => Size = () => CARD_SIZE): Map<string, { x: number; y: number }> {
+export function treeLayout<W extends Pick<Worktree, "path" | "workers" | "isMaestro">>(worktrees: W[], size: (w: W) => Size = () => CARD_SIZE): Map<string, { x: number; y: number }> {
   const GAP_X = 2 * GRID, GAP_Y = 4 * GRID;
   const key = (p: string) => p.toLowerCase();
   const byPath = new Map(worktrees.map((w) => [key(w.path), w]));
@@ -218,11 +220,11 @@ export function treeLayout(worktrees: Worktree[], size: (w: Worktree) => Size = 
   const maestro = worktrees.find((w) => w.isMaestro);
   const loose = worktrees.filter((w) => !w.isMaestro && !led.has(key(w.path)));
 
-  type T = { w: Worktree; kids: T[]; kidsWidth: number; width: number };
+  type T = { w: W; kids: T[]; kidsWidth: number; width: number };
   const seen = new Set<string>();
-  const build = (w: Worktree): T => {
+  const build = (w: W): T => {
     seen.add(key(w.path));
-    const own = w.workers.map((p) => byPath.get(key(p))).filter((c): c is Worktree => !!c);
+    const own = w.workers.map((p) => byPath.get(key(p))).filter((c): c is W => !!c);
     const kids: T[] = [];
     for (const c of w === maestro ? [...own, ...loose] : own) if (!seen.has(key(c.path))) kids.push(build(c));
     const kidsWidth = kids.reduce((s, k) => s + k.width, 0) + GAP_X * Math.max(0, kids.length - 1);
@@ -355,6 +357,13 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   const teamMade = useRef(false);
   const hub = useStore((s) => s.worktrees.some((w) => w.root === root && w.isMaestro && w.path === scope));
   const worktrees = useStore(useShallow((s) => s.worktrees.filter((w) => w.root === root && (hub || w.path === scope))));
+  // The hub draws one card per worktree (two-level-canvas.md "워크트리 카드와 에이전트 줄"): the folder's first agent's,
+  // with the other agents of the folder as rows inside it. `worktrees` stays every agent (references, links, names);
+  // `cardWts` are the ones a node stands for, `cardKey` the card an agent's lines are drawn on
+  const cardWts = useMemo(() => (hub ? cardsOf(worktrees).map((c) => c.primary) : worktrees), [worktrees, hub]);
+  const cardKey = (p: string) => (hub ? cardKeyOf(worktrees, p) : p);
+  // the agent a line's end names (`data.parent` / `child` / `agent`): on a shared card that isn't the card's own agent
+  const byKey = (k?: string) => (k ? worktrees.find((w) => w.path.toLowerCase() === k.toLowerCase()) : undefined);
   const select = useStore((s) => s.select);
   const setError = useStore((s) => s.setError);
   // the project's relations (relations.ts): every line here is drawn as one of them
@@ -435,13 +444,16 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   // Keep exactly one mirrored node per worktree (a card here, or the agent block inside a worktree).
   useEffect(() => {
     if (!loaded) return;
-    const paths = new Set(worktrees.map((w) => w.path));
+    const paths = new Set(cardWts.map((w) => w.path));
     setNodes((ns) => {
       // free blocks (prompt, markdown) stay; a mirrored block stays while its worktree exists and it's the
       // right kind (a canvas saved before the Maestro became an agent block has a card for it)
-      const kept = ns.filter((n) => !mirrors(n) || worktrees.some((w) => w.path === pathOf(n) && kind(w) === n.type));
-      // a block whose worktree drops out of the list for a moment (a refresh) comes back where it was
-      for (const n of ns) if (mirrors(n) && !kept.includes(n)) dropped.current.set(`${n.type}|${pathOf(n)}`, n);
+      // (on the hub a node stands for a worktree: a card saved for an agent beside its folder's first one, from when
+      // every agent had a card, leaves here and the file at the next save; that agent is a row in its folder's card)
+      const kept = ns.filter((n) => !mirrors(n) || cardWts.some((w) => w.path === pathOf(n) && kind(w) === n.type));
+      // a block whose worktree drops out of the list for a moment (a refresh) comes back where it was (not the old
+      // card of an agent that is a row now: it has no place to come back to)
+      for (const n of ns) if (mirrors(n) && !kept.includes(n) && !worktrees.some((w) => w.here && w.path === pathOf(n))) dropped.current.set(`${n.type}|${pathOf(n)}`, n);
       const have = new Set(kept.filter(mirrors).map(pathOf));
       // where each block is on the canvas (one inside an area has its place relative to that area): a free slot is
       // looked for there
@@ -468,8 +480,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       };
       // a new worker's card goes under its Lead (or the block that leads it), on the first free spot to the right
       const slotNear = (w: Worktree) => {
+        // (whoever leads it may be a row of a card: the new card goes under that card)
         const lead = worktrees.find((p) => p.workers.some((x) => x.toLowerCase() === w.path.toLowerCase()));
-        const at = lead && taken.find((n) => mirrors(n) && pathOf(n) === lead.path);
+        const at = lead && taken.find((n) => mirrors(n) && pathOf(n) === cardKey(lead.path));
         if (!at) return freeSlot();
         const y = at.position.y + (at.height ?? CARD_SIZE.height) + 2 * GRID;
         for (let i = 0; i < 40; i++) {
@@ -482,7 +495,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         }
         return freeSlot();
       };
-      const added = worktrees
+      const added = cardWts
         .filter((w) => !have.has(w.path))
         .map((w): CanvasNode => {
           const back = dropped.current.get(`${kind(w)}|${w.path}`);
@@ -517,6 +530,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       return kept.length === ns.length && !added.length ? ns : [...kept, ...added];
     });
     setEdges((es) => es.filter((e) => !e.target.startsWith("term_") || paths.has(e.target.slice(5))));
+    // a prompt line or an arrow saved against the old card of an agent that is a row now (or of a helper that closed)
+    // moves to its folder's card, so no line is left pointing at a block that is gone (worktreeModel.ts `repoint`)
+    if (hub) setEdges((es) => repoint(es, (k) => (worktrees.length ? cardKeyOf(worktrees, k) : null)));
     if (needsFit.current && worktrees.length) {
       needsFit.current = false;
       justAdded.current = null;
@@ -588,7 +604,8 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       // each settled state is an undo step (selection, viewport and connection points alone don't count; the Lead's
       // lines aren't undone either, they come from the backend)
       const key = JSON.stringify([
-        state.nodes,
+        // (a card's height follows its agent rows: a card growing by a row is not a step)
+        state.nodes.map((n) => (n.type === "worktree_card" ? { ...n, height: undefined } : n)),
         state.edges.filter((e) => e.data?.kind !== "orchestrates").map(({ sourceHandle: _s, targetHandle: _t, ...e }) => e),
         // a Lead → worker line comes from the backend, but its relation, label and body are this canvas's
         state.edges.filter((e) => e.data?.kind === "orchestrates").map((e) => [e.id, noteOf(e)]),
@@ -853,7 +870,10 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   for (const e of edges) {
     if (!e.selected) continue;
     const rel = relationOfLine(rels, e);
-    picked.push({ kind: "line", from: nameOf(e.source), to: nameOf(e.target), relation: rel.name, label: e.data?.label || undefined, body: e.data?.body || undefined });
+    // (a line drawn on a shared card names the agents it is really between)
+    const from = byKey(e.data?.parent)?.name ?? nameOf(e.source);
+    const to = byKey(e.data?.child ?? e.data?.agent)?.name ?? nameOf(e.target);
+    picked.push({ kind: "line", from, to, relation: rel.name, label: e.data?.label || undefined, body: e.data?.body || undefined });
   }
   const pickedKey = JSON.stringify(picked);
   useEffect(() => void ipc.setCanvasSelection(scope, picked).catch(() => {}), [pickedKey, scope]);
@@ -1130,7 +1150,8 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     // a Lead → worker line is a link the backend keeps, and undo can't bring it back: asked first
     const links = delEdges.filter((e) => e.data?.kind === "orchestrates");
     if (links.length) {
-      const names = links.map((e) => cardOf(e.target)?.name).filter(Boolean) as string[];
+      // (the worker the line names: on a shared card that isn't the card's own agent)
+      const names = links.map((e) => (byKey(e.data?.child) ?? cardOf(e.target))?.name).filter(Boolean) as string[];
       const ok = await ask({ title: links.length > 1 ? `워커 연결 ${links.length}개 끊기` : `워커 연결 끊기 · ${names[0] ?? ""}`, body: "워커는 그대로 남고 Lead와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요.", list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
       if (!ok) return false;
     }
@@ -1599,7 +1620,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   const self = worktrees.find((w) => w.path === scope); // this canvas's own agent
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   // the agent a block stands for: a worker card, or an agent block (card_ ids on the Maestro canvas, term_ inside a worktree)
-  const idOf = (path: string) => (hub ? `card_${path}` : `term_${path}`);
+  // (on the hub: the card of its worktree, so the lines of an agent that is a row are drawn on that card. A line's id
+  // still carries the real agents' keys: its points, label and relation are kept by that id)
+  const idOf = (path: string) => (hub ? `card_${cardKey(path)}` : `term_${path}`);
   const cardOf = (id: string | null) => {
     const n = id ? nodes.find((x) => x.id === id) : undefined;
     return n && mirrors(n) ? worktrees.find((w) => w.path === pathOf(n)) : undefined;
@@ -1627,13 +1650,11 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     }
     if (ca && cb) {
       // drag direction is hierarchy direction: from the parent to its worker; never the Lead as a worker, a link
-      // that's already there, or one that would make a loop (the worker leading, however far up, the parent)
+      // that's already there, or one that would make a loop (the worker leading, however far up, the parent). The
+      // loop is asked between folders, as the backend does (util.rs `relink`): an agent beside a card's own may lead
+      // another worktree, and two cards must never lead each other
       if (cb.isMaestro || same(ca.path, cb.path) || ca.workers.some((p) => same(p, cb.path))) return null;
-      for (let up = ca, i = 0; up && i < 64; i++) {
-        const lead = worktrees.find((w) => w.workers.some((x) => same(x, up!.path)));
-        if (lead && same(lead.path, cb.path)) return null;
-        up = lead as typeof ca;
-      }
+      if (foldersAbove(worktrees, ca.path).has(folderKey(cb.path))) return null;
       return { kind: "child", parent: ca.path, child: cb.path };
     }
     const card = ca ?? cb, md = ma ?? mb;
@@ -1682,22 +1703,25 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     if (!loaded) return;
     setEdges((es) => {
       const others = es.filter((e) => e.data?.kind !== "orchestrates" && e.data?.kind !== "reference");
-      const line = (id: string, source: string, target: string, kind: "orchestrates" | "reference", child?: string): CanvasEdge => {
+      // `ends`: the real agents of the line (its ends are cards, and a card may stand for several agents)
+      const line = (id: string, source: string, target: string, kind: "orchestrates" | "reference", ends?: { parent?: string; child?: string; agent?: string }): CanvasEdge => {
         // a line keeps the connection points it already has (fixed: moving a block doesn't move them); only a new
         // line picks the facing sides. 연결점 자동 정리 (`tidy`) and the tree layout pick again for every line.
         const had = es.find((e) => e.id === id);
         const kept = pinned.current.get(id) ?? (had?.sourceHandle && had?.targetHandle ? ([had.sourceHandle, had.targetHandle] as [string, string]) : null);
         const [sourceHandle, targetHandle] = kept ?? facingSides(placedAt(source), placedAt(target), kind === "orchestrates" ? "down" : undefined);
-        return { id, type: "link", source, target, sourceHandle, targetHandle, className: kind === "reference" ? "ref" : "orch", markerEnd: ARROW, data: { kind, child, ...notes.current.get(id) } };
+        return { id, type: "link", source, target, sourceHandle, targetHandle, className: kind === "reference" ? "ref" : "orch", markerEnd: ARROW, data: { kind, ...ends, ...notes.current.get(id) } };
       };
       const lines: CanvasEdge[] = [];
       for (const w of worktrees) {
         // hierarchy lines only where the workers are on the canvas (the Maestro's)
         for (const child of hub ? worktrees.filter((c) => w.workers.some((p) => same(p, c.path))) : []) {
-          lines.push(line(`orch_${w.path}>${child.path}`, idOf(w.path), idOf(child.path), "orchestrates", child.path));
+          // (a helper in its maker's worktree, open or closed, is in its maker's card: a row or nothing, never a line)
+          if (idOf(w.path) === idOf(child.path)) continue;
+          lines.push(line(`orch_${w.path}>${child.path}`, idOf(w.path), idOf(child.path), "orchestrates", { parent: w.path, child: child.path }));
         }
         for (const md of nodes.filter((n) => n.type === "markdown_block" && w.refs.some((r) => same(r, (n.data as { path: string }).path)))) {
-          lines.push(line(`ref_${md.id}>${w.path}`, md.id, idOf(w.path), "reference"));
+          lines.push(line(`ref_${md.id}>${w.path}`, md.id, idOf(w.path), "reference", { agent: w.path }));
         }
       }
       return [...others, ...lines];
@@ -1749,11 +1773,12 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   const arrange = (animate = true) => {
     setNodes((ns) => {
       // each block's own size: the Maestro's agent block is bigger than a card
-      const sizeOf = (w: Worktree) => {
+      const sizeOf = (w: { path: string }) => {
         const n = ns.find((n) => n.id === `card_${w.path}`);
         return { width: n?.width ?? CARD_SIZE.width, height: n?.height ?? CARD_SIZE.height };
       };
-      const pos = treeLayout(worktrees, sizeOf);
+      // (the tree of cards: a card's children are the workers of every agent in its folder)
+      const pos = treeLayout(hub ? cardTree(worktrees) : worktrees, sizeOf);
       // with the agents' area (zones.md) the tree is laid out inside it, under its name, and the area is drawn
       // around the tree; without one the cards are placed on the canvas itself (out of any area they were in)
       const team = ns.find((n) => n.type === "zone" && n.data.team);
@@ -2373,9 +2398,12 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
           // a line cut on purpose forgets its label and relation: linked again later, it starts plain (an undo that
           // brings a reference line back brings them back with it)
           notes.current.delete(e.id);
-          const card = cardOf(e.target);
-          const parent = cardOf(e.source);
-          if (e.data?.kind === "orchestrates" && card && parent) act(ipc.unlinkWorktrees(root, parent.path, card.path));
+          // the agents the line says (`data`), not the cards it is drawn on: a card stands for its folder's first
+          // agent, and cutting the line of an agent beside it must not unlink that one
+          const worker = byKey(e.data?.child) ?? cardOf(e.target);
+          const parent = byKey(e.data?.parent) ?? cardOf(e.source);
+          if (e.data?.kind === "orchestrates" && worker && parent) act(ipc.unlinkWorktrees(root, parent.path, worker.path));
+          const card = byKey(e.data?.agent) ?? cardOf(e.target);
           // (a stack's line is drawn from the stack: the document it stands for is the real line's end)
           const src = edges.find((x) => x.id === e.id)?.source ?? e.source;
           const md = mdOf(src);
@@ -2815,6 +2843,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
               "선은 관계의 하나예요: 누르면 관계를 바꾸고, 더블클릭하면 라벨과 본문을 적어요 · 관계 도구에서 선의 종류를 선언하고 펜을 골라요",
               "이 에이전트의 머리를 더블클릭하면 전체 화면 · 접힌 블록을 누르면 아래 입력창이 열려요",
               ...(hub ? ["워커 카드를 더블클릭하면 그 에이전트로 들어가요 · 빈 곳 우클릭 → 트리로 다시 배치"] : []),
+              ...(hub ? ["카드 안의 에이전트 줄을 누르면 그 에이전트가 열려요"] : []),
               ...(hub ? ["Lead와 워커는 '에이전트' 영역에 들어 있어요: 영역을 접으면 팀이 칩 하나로 줄고, 대화와 승인은 아래 입력창에서 해요"] : []),
               "빈 곳을 우클릭하면 그 자리에 블록을 더하고, 블록이나 선을 우클릭하면 편집·지우기 메뉴가 나와요",
               "에이전트가 묻는 질문은 노란 테두리의 질문 블록으로 와요: 보기를 고르거나 답을 적어 보내요 · 답하기 전에는 더블클릭으로 고쳐요",

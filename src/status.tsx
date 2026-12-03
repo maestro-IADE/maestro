@@ -83,9 +83,10 @@ export function AgentGlyph({ w, size, onToggleRead }: { w: Worktree; size?: numb
 /**
  * A Maestro's workers as a row of 6px dots, one per worker in the state's colour (no shapes, no motion: a summary,
  * not a status lane), at most `max` and then "+N". Each dot's tooltip names the worker and its state. The project
- * map's Maestro card only: its worker rows aren't on screen there.
+ * map's Maestro card (its worker rows aren't on screen there), and a folded worktree card on the Lead's canvas, for
+ * the agents beside its first one (`label`: what the dots count, for a screen reader).
  */
-export function WorkerDots({ paths, max = 8 }: { paths: string[]; max?: number }) {
+export function WorkerDots({ paths, max = 8, label = "워커" }: { paths: string[]; max?: number; label?: string }) {
   // one string per change of what the dots show, so a status update elsewhere doesn't redraw them
   const key = useStore((s) => {
     const items = selectAttention(s);
@@ -100,7 +101,7 @@ export function WorkerDots({ paths, max = 8 }: { paths: string[]; max?: number }
   if (!dots.length) return null;
   const more = dots.length - max;
   return (
-    <span className="worker-dots" aria-label={`워커 ${dots.length}`}>
+    <span className="worker-dots" aria-label={`${label} ${dots.length}`}>
       {dots.slice(0, max).map(([st, name], i) => (
         <i key={i} data-s={st} title={`${name} · ${statusText(st)}`} />
       ))}

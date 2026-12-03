@@ -2,8 +2,8 @@
 title: 같은 폴더 워커 (maestro worktree create --here)
 area: orchestration
 status: done
-files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/styles.css, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts, src/menuModel.ts, src/discardText.ts, src/AddAgentPopup.tsx]
-related: [features/ui/side-panels.md, features/ui/quick-switch.md, features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md]
+files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/AgentRows.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/styles.css, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts, src/menuModel.ts, src/discardText.ts, src/AddAgentPopup.tsx]
+related: [features/canvas/two-level-canvas.md, features/ui/side-panels.md, features/ui/quick-switch.md, features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md]
 updated: 2026-12-04
 ---
 
@@ -47,7 +47,8 @@ updated: 2026-12-04
 - 탭: 같은 폴더 워커의 탭은 그 워크트리 탭의 안쪽 탭이에요(폴더의 첫 에이전트, 사용자가 더한 에이전트, 그 폴더의 파일·터미널과 한 줄). 그 폴더에 열린 탭이 그 워커의 탭 하나뿐이면 안쪽 줄 없이 위 줄에 그 워커의 탭으로 보여요. 보고하고 닫힌 워커의 탭은 화면에 있을 때만 보여요: 다른 탭으로 가면 탭 줄에서 빠지고(목록에는 남아 있어요), 닫기나 워크트리 탭을 눌러서 그 탭으로 가지는 않아요. 워크트리 탭을 닫으면 숨은 탭도 같이 닫혀요. → [가운데 화면 탭](../ui/stage-tabs.md) "두 줄"
 - 변경 탭과 파일 탭: 그 폴더의 것이라 부모와 같은 목록이에요. 커밋·받기·푸시 버튼도 그 폴더에 해요. 병합과 PR 만들기도 그 폴더(워크트리)의 것으로 보여요(프로젝트 폴더가 아니면). → [커밋·푸시](../worktrees/commit-push.md)
 - 메뉴: 같은 폴더 워커의 메뉴는 에이전트 메뉴예요(에이전트 설정… · 워커 추가 · 보기 전환 · 슬립 · 읽음 표시 · ─ · 에이전트 버리기…). 폴더의 것(터미널 열기, …로 열기, 폴더 경로 복사, 병합·PR 요청, 브랜치 이름 복사, 폐기)은 그 폴더의 워크트리 메뉴에 있어요. → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md)
-- 캔버스는 자기 것이 따로 있어요.
+- Lead 캔버스와 프로젝트 지도: 따로 된 카드가 없어요. 그 폴더의 워크트리 카드 안에 에이전트 줄로 보여요(첫 에이전트가 맨 위, 줄을 누르면 그 에이전트가 열리고 우클릭하면 그 에이전트의 메뉴). Lead의 같은 폴더 워커는 Lead 블록 머리 아래의 줄이에요. 만든 에이전트와의 선은 그리지 않아요. 보고하고 닫히면 줄에서 빠지고 카드가 다시 줄어요. 사용자가 더한 에이전트가 다른 워크트리를 이끌면 선이 그 카드에서 나가요. → [캔버스 구성](../canvas/two-level-canvas.md) "워크트리 카드와 에이전트 줄"
+- 캔버스는 자기 것이 따로 있어요(에이전트마다 하나, 자기 에이전트 블록만 있어요).
 
 **워커 목록과 @멘션**
 
@@ -123,6 +124,7 @@ updated: 2026-12-04
   - 버리기와 병합(main.rs): `discarding_a_folder_takes_all_its_agents_and_a_peer_only_its_helpers`, `the_project_folder_is_never_merged_whichever_agent_asks`.
   - 메모와 명령(control.rs): `only_a_helper_reports_and_closes`, `a_card_says_helper_or_peer`, `a_name_goes_to_my_worker_then_to_my_folder`. 메타(agent.rs): `an_old_meta_reads_as_a_helper_and_peer_is_written_only_when_set`.
   - 화면 규칙: `scripts/worktree-model-check.ts`(`npm test`). 사이드바가 따로 가진 폴더 규칙(`cardRows`의 `key`)이 `worktreeModel.folderKey`와 같은지도 여기서 봐요.
+  - 캔버스 카드: `scripts/worktree-model-check.ts`의 `cardsOf`(열린 워커는 줄, 닫힌 워커는 어느 줄에도 없음, 혼자면 줄 없음), `cardKeyOf`(열림·닫힘·목록에 없음 모두 폴더의 카드), `cardTree`, `orchLines`(만든 에이전트와의 선 없음), `repoint`(예전 카드에 이어 둔 선이 폴더의 카드로), `foldersAbove`. 캔버스 파일은 에이전트마다: `same_folder_workers_get_canvases_of_their_own`(main.rs), `an_agent_beside_the_lead_keeps_a_canvas_of_its_own`(control.rs). `maestro canvas`의 선 이름: `a_line_on_a_shared_card_names_its_real_agents`(canvas.rs).
   - 칩 줄과 `@`: `scripts/worktree-model-check.ts`의 `mates`(더한 에이전트는 첫 에이전트와 그 열린 워커를 봄, 자기·닫힌 것·자기 워커는 빠짐, 첫 에이전트는 더한 에이전트를 보고 자기 워커는 안 봄, 혼자면 `[]`, 슬래시와 대소문자가 섞인 경로), `scripts/mention-check.ts`의 `mentionTargets`(워커 먼저, 워커와 이름이 같은 에이전트는 빠짐, `mentionOf`가 같은 워크트리의 에이전트를 맞춤, `mentionChoices`가 둘 다 나열).
 
 ## 제약과 알려진 문제
@@ -130,6 +132,7 @@ updated: 2026-12-04
 - 가운데 탭 줄은 아직 에이전트마다 탭 하나예요(워크트리 탭과 안쪽 탭 줄은 다음 단계).
 - 목록이 메타 파일을 따라서, 부모가 사라진 예전 같은 폴더 워커의 메타가 남아 있으면 그것도 목록에 나와요(닫힌 것은 사이드바에 보이지 않아요).
 - 사용자가 더한 에이전트의 이름을 바꿔도 키(슬러그)는 처음 이름 그대로예요.
+- Lead 캔버스와 지도에서 닫힌 워커는 보이지 않아요. 다시 열려면 만든 에이전트의 채팅 위 칩 줄 "닫힘 N"이나 빠른 이동을 써요.
 - 고치는 범위는 브리프로만 정해요. 같은 폴더 워커가 커밋하거나 stash하면 부모의 일에 섞여요.
 - 사용자가 같은 폴더 워커의 채팅에서 직접 말해도 턴이 끝나면 닫혀요. 다시 보내면 이어서 켜져요.
 - 닫힌 워커를 칩으로 열면 보기만 해도 다시 켜져요. 다음 턴이 끝날 때 다시 닫혀요.
@@ -161,3 +164,7 @@ updated: 2026-12-04
   - 에이전트가 하나인 워크트리는 예전 행 그대로예요. 줄은 둘 이상일 때만 생겨요. 워커가 닫히면 다시 행 하나라서, `--here`를 쓰지 않는 사람에게는 달라지는 것이 없어요.
   - 줄의 글자는 이름이에요(종류가 아니라). `@이름`, `--to 이름`으로 부르는 것이 보여야 해요.
   - 저장하는 것은 바꾸지 않았어요. 접기 목록(`maestro.foldedAgents`)의 값도 첫 에이전트의 키 = 폴더라 그대로 읽혀요.
+- 2026-12-04 (워크트리 그릇 여섯째 단계): Lead 캔버스와 프로젝트 지도에서 같은 폴더 워커와 더한 에이전트를 따로 된 카드 대신 그 폴더 카드의 에이전트 줄로 그려요. 정한 것:
+  - 캔버스는 에이전트마다 그대로예요. 바뀐 것은 Lead 캔버스와 지도가 그리는 카드예요.
+  - 닫힌 워커는 줄에도 없어요(사이드바와 같은 규칙). 예전에는 닫힌 워커의 카드와 선이 Lead 캔버스에 계속 남았어요.
+  - 예전 카드에 이어 둔 프롬프트 선은 그 폴더의 카드로 옮기되 여전히 그 워커에게 보내요. 선이 가리키던 에이전트가 바뀌면 안 돼서예요.

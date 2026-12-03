@@ -2,9 +2,9 @@
 title: 영역 (소속, 내용에 맞는 크기, 작게 접기, 단계와 상태, 묶음)
 area: canvas
 status: in-progress
-files: [src/zones.ts, scripts/zones-check.ts, src/nodes/StructNodes.tsx, src/Canvas.tsx, src/drawing.ts, src/ViewMap.tsx, src/types.ts, src/icons.tsx, src/styles.css, src-tauri/src/canvas.rs]
+files: [src/zones.ts, scripts/zones-check.ts, src/nodes/StructNodes.tsx, src/Canvas.tsx, src/drawing.ts, src/ViewMap.tsx, src/types.ts, src/icons.tsx, src/styles.css, src/worktreeModel.ts, src-tauri/src/canvas.rs]
 related: [features/canvas/structure-drawing.md, features/canvas/canvas-controls.md, features/canvas/canvas-reading.md, features/canvas/question-block.md, features/canvas/markdown-blocks.md, features/canvas/minimap.md]
-updated: 2026-11-18
+updated: 2026-12-04
 ---
 
 # 영역
@@ -112,7 +112,7 @@ updated: 2026-11-18
 - Lead 캔버스에서 Lead 블록과 워커 카드는 "에이전트"라는 영역 하나에 들어 있어요. 앱이 캔버스마다 한 번 만들어요: 카드가 놓인 자리는 그대로 두고 그 둘레에 영역을 씌워요(예전 캔버스도 열면 그렇게 돼요).
 - 새 워커의 카드는 이 영역 안에 생기고(전처럼 자기 Lead 아래 빈 자리), 영역이 그만큼 커져요.
 - "트리로 다시 배치"는 이 영역 안에서 트리를 놓고, 영역을 트리에 맞춰요. 영역 밖으로 꺼내 둔 카드도 다시 안으로 들어와요.
-- 접으면 팀 전체가 칩 하나가 돼요("에이전트 · 5개"). 안의 에이전트가 승인이나 답을 기다리면 칩 테두리가 경고색이 되고 "확인 N"이 보여요. 접힌 동안 Lead와의 대화, 승인 카드는 캔버스 아래 입력창에서 해요(Lead 블록을 작게 접었을 때와 같아요). 에이전트는 접어도 계속 일해요.
+- 접으면 팀 전체가 칩 하나가 돼요("에이전트 · 5개"). 안의 에이전트가 승인이나 답을 기다리면 칩 테두리가 경고색이 되고 "확인 N"이 보여요. N은 기다리는 에이전트 수예요. 카드는 워크트리 하나라서, 카드 안 에이전트 줄에 있는 에이전트(같은 폴더 워커, 사용자가 더한 에이전트)가 기다려도 세요(Lead 블록도 같아요: 프로젝트 폴더의 에이전트들). 접힌 동안 Lead와의 대화, 승인 카드는 캔버스 아래 입력창에서 해요(Lead 블록을 작게 접었을 때와 같아요). 에이전트는 접어도 계속 일해요.
 - 보통 영역과 같아요: 옮기면 팀이 함께 움직이고, 카드를 밖으로 끌어내면 빠지고, 테두리 색을 줄 수 있어요. 지우면 카드들은 그 자리에 남고, 영역은 다시 생기지 않아요.
 - 에이전트 블록과 워커 카드는 다른 영역에도 넣을 수 있어요(끌어 넣고 빼는 규칙은 같아요).
 - 워커 자기 캔버스(에이전트 블록 하나)에는 이 영역을 만들지 않아요.
@@ -160,7 +160,7 @@ updated: 2026-11-18
   - `dropInto`가 블록의 부모를 바꿀 때 `when`도 정해요: 단계·상태 영역으로 들어가면 `[지금 것]`, 나가면 지워요. 숨은 영역(접힘·단계)은 블록을 받지 않아요. `growZones`는 숨은 것까지 모두 세요.
   - 화면: `ZoneFrame`의 `.zone-head`(이름 + `.zone-phase` ◀ ▶ 또는 `.zone-phase-select`), `StructEditor`의 "보이는 때"(`PhaseOp`을 Canvas.tsx가 받아 위 함수로 적용), 블록·선 메뉴의 "보이는 단계…"(고르면 같은 자리에 목록 메뉴가 다시 열려요).
   - 에이전트: canvas.rs `drawn_phases`·`check_phases`(그리기 전 검사), `phase_move`(`step`/`state` 명령의 검사와 답), `read`(`mode`, `steps`/`states`, `current`, `in_steps`/`in_states`). drawing.ts `applyDrawing`(영역의 단계·상태, 블록과 화살표의 `when`), `applyPhaseMove`. 명령은 그림과 같은 대기열로 가요(`{ phase }`).
-- 에이전트 영역: 영역 data `team: true`. Canvas.tsx의 효과가 Lead 캔버스에서 카드가 있고 아직 만든 적이 없으면(`teamMade`, 캔버스 파일의 `team: 1`) `wrapZone`(zones.ts: 맨 바깥에 있는 카드들의 상자에 여백을 더한 영역을 맨 앞에 넣고 카드를 그 자식으로)을 불러요. 워크트리 동기화는 빈 자리를 캔버스 좌표(`boxOf`)에서 찾고 새 카드를 영역의 자식으로 넣어요. `arrange()`는 영역이 있으면 카드를 그 안(`pad`, `top` 뒤)에 놓고 `fitZone`. `nestable`에 `pty_terminal_node`·`worktree_card`가 들어가요. 칩의 "확인 N"은 `heldBy`가 준 에이전트 폴더들을 `waitsAt(selectAttention)`으로 세요. 아래 입력창의 승인 카드는 `selfShown()`(자기 블록이 숨었으면 false)으로 켜져요. 지우기 보호: control.rs `erasing`과 drawing.ts `applyErase`가 `team` 영역을 뺘요.
+- 에이전트 영역: 영역 data `team: true`. Canvas.tsx의 효과가 Lead 캔버스에서 카드가 있고 아직 만든 적이 없으면(`teamMade`, 캔버스 파일의 `team: 1`) `wrapZone`(zones.ts: 맨 바깥에 있는 카드들의 상자에 여백을 더한 영역을 맨 앞에 넣고 카드를 그 자식으로)을 불러요. 워크트리 동기화는 빈 자리를 캔버스 좌표(`boxOf`)에서 찾고 새 카드를 영역의 자식으로 넣어요. `arrange()`는 영역이 있으면 카드를 그 안(`pad`, `top` 뒤)에 놓고 `fitZone`. `nestable`에 `pty_terminal_node`·`worktree_card`가 들어가요. 칩의 "확인 N"은 `heldBy`가 준 에이전트들(`[키, 워크트리 카드인지]`: Lead 캔버스의 `card_` 노드는 그 폴더의 모든 에이전트를 대신하고, 워크트리 캔버스의 `term_` 블록은 그 에이전트 하나예요)을 스토어의 목록에서 폴더(`folderKey`, worktreeModel.ts)로 넓힌 뒤, 그 가운데 `waitsAt(selectAttention)`인 에이전트를 세요. 아래 입력창의 승인 카드는 `selfShown()`(자기 블록이 숨었으면 false)으로 켜져요. 지우기 보호: control.rs `erasing`과 drawing.ts `applyErase`가 `team` 영역을 뺘요.
 - 든 것 목록: `StructEditor`(StructNodes.tsx)가 영역일 때 `held`(바로 안의 노드 id·종류·이름)를 그려요. Canvas.tsx가 `held`, `onPick`(그 블록만 선택, 접힌 영역이면 먼저 펼침), `onFit`(`fitZone`)을 넘겨요.
 - 손으로 줄이기 막기: `ZoneFrame`의 `NodeResizer` `shouldResize`(`holds`)가 새 상자가 직계 자식을 자르면 거절해요. 이미 삐져나온 쪽(예전 캔버스)은 바깥으로는 움직일 수 있어요.
 - 접기: `useZoneFold()`(StructNodes.tsx)가 `foldZone` 뒤 영역 노드에 `folding` 클래스를 모션 시간 동안 붙여요. 숨거나 칩으로 옮겨진 선의 선택은 Canvas.tsx의 효과(`into`가 바뀔 때)가 꺼요. `ZoneFrame`은 접혔으면 칩(`.zone-chip`)을 그려요.
@@ -243,3 +243,4 @@ updated: 2026-11-18
 - 숨김(`hidden`)은 저장하지 않고 접힌 영역에서 매번 계산해요. 접힌 영역 안에 나중에 그려진 블록도 따로 손대지 않고 숨어요.
 - 접힌 영역은 왼쪽 위 모서리를 지켜요(에이전트 블록은 가운데로 접혀요). 영역 이름이 왼쪽 위에 있어서 칩이 그 자리에 오는 편이 찾기 쉬워요.
 - 에이전트가 읽는 `box`는 펼친 크기예요. 칩 크기로 주면 안의 블록이 영역 상자 밖에 있는 것으로 읽혀요.
+- 2026-12-04 (워크트리 그릇 여섯째 단계): 접힌 영역의 "확인 N"이 카드 안의 에이전트도 세요. Lead 캔버스의 카드가 워크트리마다 하나가 되면서 같은 폴더 워커의 카드가 없어졌는데, 카드의 첫 에이전트만 세면 접힌 팀 뒤에서 워커가 승인을 기다리는 것이 칩에 안 보여요.

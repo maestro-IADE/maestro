@@ -1257,6 +1257,10 @@ mod tests {
         // the old keys stay as they were saved
         assert_eq!(super::canvas_file_key("agent-1"), "agent-1");
         assert_eq!(super::canvas_file_key("a.b"), "a_b");
+        // an agent the user added keeps a canvas of its own too, apart from its folder's first agent's: the Lead's
+        // canvas draws both in one card, the canvases themselves stay per agent
+        assert_ne!(super::canvas_file_key("agent-1|Codex"), super::canvas_file_key("agent-1"));
+        assert_ne!(super::canvas_file_key("agent-1|Codex"), super::canvas_file_key("agent-1|Codex 2"));
     }
 
     use super::*;
