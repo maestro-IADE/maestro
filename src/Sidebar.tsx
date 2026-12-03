@@ -20,7 +20,7 @@ import { useAgentMenu } from "./agentMenu";
 import { openInItems } from "./openIn";
 import { copyText, folderTarget, openInSplit, openInWindow, showAgentAs } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
-import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, visibleRows, type CardRow } from "./sidebarModel";
+import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, MAX_DEPTH, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, visibleRows, type CardRow } from "./sidebarModel";
 import { folderKey } from "./worktreeModel";
 import { ciOf, countByRoot, isBlocking, samePath, waitsAt } from "./attention";
 import type { PullRequest, Repo, RepoGroup } from "./types";
@@ -641,6 +641,9 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
             const below = folded ? subtree(rows, at) : [];
             const kids = childCount(rows, at);
             const multi = card.agents.length > 1;
+            // the guide down to the worktrees under this card runs on through its agent rows, when those worktrees
+            // are drawn one step in: at the deepest indent they sit at this card's own, with no guide under its lane
+            const hang = kids > 0 && !folded && card.depth < MAX_DEPTH;
             return (
               <Fragment key={card.key}>
                 <SessionRow
@@ -651,7 +654,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
                   folded={folded}
                   hiddenWaiting={below.reduce((n, b) => n + b.agents.filter((a) => waitingKeys.includes(agentKey(a.path))).length, 0)}
                 />
-                {multi && card.agents.map((a) => <AgentRow key={a.path} w={a} shown={card.shown} selected={!!selectedPath && samePath(a.path, selectedPath)} hang={kids > 0 && !folded} />)}
+                {multi && card.agents.map((a) => <AgentRow key={a.path} w={a} shown={card.shown} selected={!!selectedPath && samePath(a.path, selectedPath)} hang={hang} />)}
               </Fragment>
             );
           })}
@@ -880,7 +883,7 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
  * card's head, at the head's indent. The status lane (a click marks it read / unread), the agent's logo, its name
  * (the name `@` and `--to` take; the kind is the logo and the tooltip), and what it waits for at the right end. A
  * click previews it, a double click keeps its tab; ⋯ (on hover) and a right click open its menu. `hang`: worktrees
- * show under this card, so the guide down to them runs on through this row.
+ * show one step in under this card, so the guide down to them runs on through this row.
  */
 function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; selected: boolean; hang: boolean }) {
   const meta = useStore(useShallow((s) => rowMeta(w, selectAttention(s))));
