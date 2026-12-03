@@ -90,19 +90,11 @@ export const CANVAS_GAPS = [
   { px: 96, label: "아주 넓게" },
 ] as const;
 
-// the chat box under a canvas (설정 → 캔버스 "아래 입력창"; two-level-canvas.md): what it shows, how wide, how solid,
-// where. Width and place are also dragged on the box itself.
-export const BAR_PARTS = { name: "이름", model: "모델", perm: "권한", usage: "사용량" } as const;
+// the chat box under a canvas (설정 → 캔버스 "아래 입력창"; two-level-canvas.md): what it shows, how solid, where.
+// Its place is also dragged on the box itself.
+/** 표시: the name row's left side, the tool row's model · permission chips and usage ring, the head's buttons (^ ⤢ ×) */
+export const BAR_PARTS = { name: "이름", tools: "모델·권한·사용량", buttons: "버튼" } as const;
 export type BarPart = keyof typeof BAR_PARTS;
-/** px; 0 = the canvas's width less its margins. Dragging its sides gives any width from BAR_MIN up. */
-export const BAR_WIDTHS = [
-  { px: 480, label: "좁게" },
-  { px: 680, label: "보통" },
-  { px: 880, label: "넓게" },
-  { px: 0, label: "꽉 차게" },
-] as const;
-export const BAR_MIN = 360;
-export const BAR_WIDTH = 680;
 
 // 채팅 (설정 → 채팅): how a conversation reads, everywhere it shows. Each a few steps, no free values.
 export const CHAT_FONTS = {
@@ -172,10 +164,9 @@ type Prefs = {
   /** pattern spacing (one of CANVAS_GAPS) and how strongly it shows, 10–100 % */
   canvasGap: number;
   canvasAlpha: number;
-  /** the canvas chat box: parts it hides, width (px, 0 = full; BAR_WIDTH the default), background 40–100 %, and its
-   * offset from its place at the bottom middle (px, null = there) */
+  /** the canvas chat box: parts it hides, background 40–100 %, and its offset from its place at the bottom middle
+   * (px, null = there) */
   barHide: BarPart[];
-  barWidth: number;
   barAlpha: number;
   barAt: { x: number; y: number } | null;
   defaultAgent: string;
@@ -228,7 +219,7 @@ export const AWAY_CHOICES = [
 ] as const;
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
-  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barHide: [], barWidth: BAR_WIDTH, barAlpha: 100, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
+  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barHide: [], barAlpha: 100, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
     name: "maestro.settings",
     // each saved version is stepped up to SETTINGS_VERSION in turn: the steps (v1 … v8) are listed in settingsMigrate.ts
     version: SETTINGS_VERSION,

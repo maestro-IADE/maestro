@@ -10,7 +10,7 @@ import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playboo
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
-import { BAR_MIN, BAR_WIDTH, motionMs, useSettings } from "../settings";
+import { motionMs, useSettings } from "../settings";
 import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -297,8 +297,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up, { once: true });
   };
-  // moved by its head, widened by its sides (both kept in 설정 → 캔버스 "아래 입력창"); drawn on the element while
-  // dragging, saved on release. A box let go near its own place snaps back there.
+  // moved by its head (kept in 설정 → 캔버스 "아래 입력창"); drawn on the element while dragging, saved on release. A box let go near its own place snaps back there.
   const inControl = (t: EventTarget) => !!(t as Element).closest?.("button, a, input, select, textarea");
   const move = (e: React.PointerEvent) => {
     if (e.button !== 0 || inControl(e.target)) return;
@@ -334,48 +333,12 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       { once: true },
     );
   };
-  const widen = (e: React.PointerEvent, side: 1 | -1) => {
-    if (e.button !== 0) return;
-    const edge = e.currentTarget as HTMLElement;
-    const panel = edge.closest(".agent-bar-panel") as HTMLElement | null;
-    const host = edge.closest(".react-flow") as HTMLElement | null;
-    if (!panel || !host) return;
-    e.stopPropagation();
-    edge.setPointerCapture(e.pointerId);
-    // the box stays centred on its place, so each side moves half of the change
-    const w0 = panel.getBoundingClientRect().width, x0 = e.clientX, max = host.clientWidth - 32;
-    const width = (m: PointerEvent) => Math.round(Math.max(BAR_MIN, Math.min(max, w0 + 2 * side * (m.clientX - x0))));
-    const go = (m: PointerEvent) => {
-      panel.dataset.free = "";
-      panel.style.setProperty("--bar-w", `${width(m)}px`);
-    };
-    edge.addEventListener("pointermove", go);
-    edge.addEventListener(
-      "pointerup",
-      (u) => {
-        edge.removeEventListener("pointermove", go);
-        if (Math.abs(u.clientX - x0) < 3) return;
-        const w = width(u);
-        const next = w >= max ? 0 : Math.abs(w - BAR_WIDTH) < 12 ? BAR_WIDTH : w;
-        if (next === BAR_WIDTH) {
-          delete panel.dataset.free;
-          panel.style.removeProperty("--bar-w");
-        }
-        useSettings.getState().set({ barWidth: next });
-      },
-      { once: true },
-    );
-  };
   const barMenu = (e: React.MouseEvent) => {
     if (inControl(e.target)) return;
     e.preventDefault();
     const s = useSettings.getState();
     openMenu({ x: e.clientX, y: e.clientY }, [
-      {
-        label: "자리와 폭 되돌리기",
-        disabled: !s.barAt && (s.barWidth ?? BAR_WIDTH) === BAR_WIDTH,
-        onSelect: () => useSettings.getState().set({ barAt: null, barWidth: BAR_WIDTH }),
-      },
+      { label: "처음 자리로", disabled: !s.barAt, onSelect: () => useSettings.getState().set({ barAt: null }) },
       { label: "입력창 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openSettings({ section: "canvas" }) },
     ]);
   };
@@ -391,8 +354,6 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       data-glass={alpha < 100 || undefined}
       style={{ translate: at ? `${at.x}px ${at.y}px` : undefined, "--bar-bg": `${alpha}%` } as React.CSSProperties}
     >
-      <div className="agent-bar-edge" data-side="left" onPointerDown={(e) => widen(e, -1)} onDoubleClick={() => useSettings.getState().set({ barWidth: BAR_WIDTH })} />
-      <div className="agent-bar-edge" data-side="right" onPointerDown={(e) => widen(e, 1)} onDoubleClick={() => useSettings.getState().set({ barWidth: BAR_WIDTH })} />
       <div
         className="agent-bar-grip"
         title="끌어 올리면 대화가 보여요 · 더블클릭으로 열고 닫기"
