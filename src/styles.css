@@ -1709,6 +1709,17 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar[data-hide~="perm"] .composer-chip[data-kind="perm"],
 .agent-bar[data-hide~="usage"] .usage-ring { display: none; }
 /* its sides widen it (both at once, it stays centred); its head moves it */
+/* 설정 → 캔버스: the box as the settings draw it, on a small canvas scaled to the card (CanvasSection.tsx BarPreview) */
+.bar-preview { position: relative; margin: 4px 12px 12px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); pointer-events: none; user-select: none; }
+.bar-preview-view { position: absolute; left: 0; top: 0; transform-origin: 0 0; background-image: radial-gradient(circle, color-mix(in srgb, var(--mae-text) 22%, transparent) 1.5px, transparent 1.6px); background-size: 24px 24px; }
+.bar-preview-block { position: absolute; width: 440px; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 15px; }
+.bar-preview-block > span { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--mae-text) 16%, transparent); }
+.bar-preview-block > span:nth-child(3) { width: 72%; }
+.bar-preview-block > span:nth-child(4) { width: 86%; }
+.bar-preview-panel { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.bar-preview-panel > .agent-bar { width: 100%; animation: none; }
+.bar-preview-dot { flex: none; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: var(--mae-text-2); }
+.bar-preview-ph { min-height: 22px; padding: 2px 4px; font-size: 13px; }
 .agent-bar-edge { position: absolute; z-index: 3; top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; touch-action: none; }
 .agent-bar-edge[data-side="left"] { left: -4px; }
 .agent-bar-edge[data-side="right"] { right: -4px; }

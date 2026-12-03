@@ -1,5 +1,8 @@
 import { BAR_PARTS, BAR_WIDTH, BAR_WIDTHS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
+import { useLayoutEffect, useRef, useState } from "react";
 import { shapeOf } from "../edgePath";
+import { AgentLogo } from "../agents";
+import { ArrowUp, ChevronDown, ChevronUp, Maximize2, Plus, X } from "../icons";
 import { Group, Row, Seg, Switch } from "./parts";
 
 /** A Seg's options from one of the settings' step tables (id → { label }). */
@@ -83,6 +86,7 @@ export function CanvasSection() {
         <Row label="위치" desc="머리줄을 끌어 옮겨요">
           <button disabled={!s.barAt} onClick={() => s.set({ barAt: null })}>처음 자리로</button>
         </Row>
+        <BarPreview />
       </Group>
 
       <Group title="바탕">
@@ -117,5 +121,86 @@ export function CanvasSection() {
         </Row>
       </Group>
     </>
+  );
+}
+
+/** the canvas the preview stands for, scaled down to the card's width */
+const VIEW = { w: 1200, h: 520 };
+
+/**
+ * The chat box as these settings draw it, on a small canvas with a block behind (so 배경 진하기 shows), live: the
+ * settings window covers the real one. Same classes as the real box (`.agent-bar`, `.composer-box`…), so what hides
+ * and how see-through it is come from the same rules; only width and place are worked out here, scaled.
+ */
+function BarPreview() {
+  const s = useSettings();
+  const frame = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(0.4);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => setK(el.clientWidth / VIEW.w);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const bw = s.barWidth ?? BAR_WIDTH;
+  // as on a canvas this wide: the default clears the zoom bar and the minimap, any other is taken as asked
+  const width = bw === BAR_WIDTH ? Math.max(300, Math.min(VIEW.w - 420, BAR_WIDTH)) : Math.min(bw || VIEW.w, VIEW.w - 32);
+  const hide = s.barHide ?? [];
+  const alpha = s.barAlpha ?? 100;
+  // a place dragged on a larger canvas may not fit this one: kept inside it, as dragging keeps it
+  const at = s.barAt;
+  const x = at ? Math.max(-(VIEW.w - width) / 2 + 8, Math.min((VIEW.w - width) / 2 - 8, at.x)) : 0;
+  const y = at ? Math.max(-(VIEW.h - 230), Math.min(0, at.y)) : 0;
+  return (
+    <div className="bar-preview" ref={frame} aria-label="입력창 미리보기" style={{ height: VIEW.h * k }}>
+      <div className="bar-preview-view" style={{ width: VIEW.w, height: VIEW.h, transform: `scale(${k})` }}>
+        <div className="bar-preview-block" style={{ left: 380, top: 230 }}>
+          <b>로그인 흐름</b>
+          <span /><span /><span />
+        </div>
+        <div className="bar-preview-block" style={{ left: 120, top: 60 }}>
+          <b>API</b>
+          <span /><span />
+        </div>
+        <div className="bar-preview-panel" style={{ width }}>
+          <div
+            className="agent-bar"
+            data-hide={hide.join(" ") || undefined}
+            data-glass={alpha < 100 || undefined}
+            style={{ translate: at ? `${x}px ${y}px` : undefined, "--bar-bg": `${alpha}%` } as React.CSSProperties}
+          >
+            <div className="agent-bar-grip" />
+            <div className="agent-bar-head">
+              <span className="bar-preview-dot" />
+              <b>Lead</b>
+              <span className="agent-tag muted small"><AgentLogo id="claude-code" size={14} />Claude Code</span>
+              <span className="spacer" />
+              <span className="icon agent-bar-x"><ChevronUp size={14} /></span>
+              <span className="icon agent-bar-x"><Maximize2 size={14} /></span>
+              <span className="icon agent-bar-x"><X size={14} /></span>
+            </div>
+            <div className="composer">
+              <div className="composer-box">
+                <div className="bar-preview-ph muted">메시지 입력 · /로 명령어</div>
+                <div className="composer-row">
+                  <span className="composer-btn plain"><Plus size={18} /></span>
+                  <span className="spacer" />
+                  <span className="composer-chips">
+                    <span className="composer-chip" data-kind="model"><span className="composer-chip-label">Opus 5.5</span><span className="composer-chip-sub">중간</span><ChevronDown size={12} /></span>
+                    <span className="composer-chip" data-kind="perm"><span className="composer-chip-label">자동 판단</span><span className="composer-chip-sub">시각</span><ChevronDown size={12} /></span>
+                  </span>
+                  <svg className="usage-ring" width="18" height="18" viewBox="0 0 18 18" aria-hidden><circle cx="9" cy="9" r="7" className="usage-ring-track" /></svg>
+                  <span className="composer-btn send"><ArrowUp size={16} /></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <span className="bar-button" data-on><AgentLogo id="claude-code" size={20} bare /></span>
+        </div>
+      </div>
+    </div>
   );
 }
