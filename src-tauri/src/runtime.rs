@@ -258,6 +258,8 @@ pub trait PtyAgent: Sync {
 pub fn pty_agent(id: &str) -> &'static dyn PtyAgent {
     if id == antigravity::ID {
         &antigravity::AGY
+    } else if id == crate::codex::ID {
+        &crate::codex::CODEX
     } else {
         &claude::CLAUDE
     }

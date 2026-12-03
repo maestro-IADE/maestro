@@ -880,6 +880,43 @@ pub struct Owner {
 enum Target {
     Pty,
     Acp(AcpPlan),
+    /// Codex's chat runtime (`codex app-server`, codex_runtime.rs)
+    Codex,
+}
+
+/// A chat runtime started by `start`, to `begin` once it is registered.
+enum Boot {
+    Acp(Arc<AcpRuntime>),
+    Codex(Arc<crate::codex_runtime::CodexRuntime>),
+}
+
+impl Boot {
+    fn begin(&self) {
+        match self {
+            Boot::Acp(a) => a.begin(),
+            Boot::Codex(c) => c.begin(),
+        }
+    }
+}
+
+/// The chat runtime for `def` in `folder`: Codex's own, else ACP when it can (`acp_setup::plan_for`), else the
+/// terminal with why.
+fn chat_target(def: &'static catalog::AgentDef, home: &Path, folder: &str) -> (Target, catalog::Runtime, Option<FallbackReason>) {
+    if def.id == crate::codex::ID {
+        return (Target::Codex, catalog::Runtime::Acp, None);
+    }
+    match acp_setup::plan_for(def, home, folder, Want::Auto) {
+        Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
+        Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
+    }
+}
+
+/// Codex has no terminal view yet (codex.rs): asked for, it says so.
+fn has_terminal(def: &catalog::AgentDef) -> Result<(), String> {
+    if def.id == crate::codex::ID {
+        return Err("Codex는 아직 채팅 보기로만 열려요".into());
+    }
+    Ok(())
 }
 
 /// The view asking for the switch: the chat (ACP when it can) or the CLI (the terminal).
@@ -1034,9 +1071,13 @@ impl Agent {
         if !def.launchable() {
             return Err(format!("{}은(는) 아직 워크트리 에이전트로 실행할 수 없어요", def.name));
         }
-        let (target, kind, note) = match acp_setup::plan_for(def, home, crate::util::folder_of(worktree_path), want) {
-            Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
-            Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
+        let (target, kind, note) = if def.id == crate::codex::ID {
+            (Target::Codex, catalog::Runtime::Acp, None)
+        } else {
+            match acp_setup::plan_for(def, home, crate::util::folder_of(worktree_path), want) {
+                Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
+                Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
+            }
         };
         let state = Arc::new(Mutex::new(AgentState::Idle));
         let agent = Arc::new(Agent {
@@ -1160,7 +1201,7 @@ impl Agent {
 
     /// Starts `target` on the worktree's conversation (callers hold `switching`). The ACP runtime comes back too,
     /// to `begin` once it's registered.
-    fn start(self: &Arc<Self>, target: &Target, reason: ResetReason) -> Result<(Arc<dyn Runtime>, Option<Arc<AcpRuntime>>), String> {
+    fn start(self: &Arc<Self>, target: &Target, reason: ResetReason) -> Result<(Arc<dyn Runtime>, Option<Boot>), String> {
         let ctx = self.ctx.as_ref().ok_or("설정 터미널은 다시 시작할 수 없어요")?;
         let mut meta = ctx.files.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
         let def = catalog::require(&meta.adapter_id)?;
@@ -1240,7 +1281,28 @@ impl Agent {
                     Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt, why))),
                     Box::new(on_exit),
                 );
-                Ok((acp.clone(), Some(acp)))
+                Ok((acp.clone(), Some(Boot::Acp(acp))))
+            }
+            Target::Codex => {
+                let exe = crate::cli::command(def)?;
+                let emitter = Emitter::with_record(path, self.sink(), self.observer());
+                let mut env = maestro_env(&ctx.home, path, &approvals);
+                // (PATH goes through `shell_environment_policy.set` too: the sandbox's commands find `maestro`)
+                env.retain(|(k, _)| k != "PATH");
+                let path_var = maestro_env(&ctx.home, path, &approvals).into_iter().find(|(k, _)| k == "PATH");
+                env.extend(path_var);
+                let (app, key) = (self.app.clone(), path.to_string());
+                let ask: Ask = Arc::new(move |req, still| app.state::<Approvals>().request(&app, &key, req, still).1);
+                let (app, key) = (self.app.clone(), path.to_string());
+                let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
+                    let _ = app.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
+                });
+                let rt = crate::codex_runtime::CodexRuntime::new(
+                    crate::codex_runtime::CodexCtx { home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), exe, reason, env, brief: system_brief(&ctx.home, &meta, path), ask, on_queue },
+                    emitter,
+                    Box::new(on_exit),
+                );
+                Ok((rt.clone(), Some(Boot::Codex(rt))))
             }
         }
     }
@@ -1596,11 +1658,8 @@ impl Agent {
         // the plan may probe the CLI and the adapter (seconds): before the locks, as a switch does
         let owner = self.owner();
         let (target, kind, note) = match restart_want(&owner) {
-            Want::Cli => (Target::Pty, catalog::Runtime::Pty, owner.note.clone()),
-            Want::Auto => match acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto) {
-                Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
-                Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
-            },
+            Want::Cli if def.id != crate::codex::ID => (Target::Pty, catalog::Runtime::Pty, owner.note.clone()),
+            _ => chat_target(def, &ctx.home, crate::util::folder_of(&self.worktree_path)),
         };
         // a turn that just ended still draws for a moment
         let start = Instant::now();
@@ -1765,11 +1824,11 @@ impl Agent {
         let meta = ctx.files.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
         let def = catalog::require(&meta.adapter_id)?;
         let (target, kind, note) = match view {
-            View::Cli => (Target::Pty, catalog::Runtime::Pty, None),
-            View::Chat => match acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto) {
-                Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
-                Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
-            },
+            View::Cli => {
+                has_terminal(def)?;
+                (Target::Pty, catalog::Runtime::Pty, None)
+            }
+            View::Chat => chat_target(def, &ctx.home, crate::util::folder_of(&self.worktree_path)),
         };
         let started = Instant::now();
         let mut interrupted = false;
@@ -1911,6 +1970,9 @@ impl Agent {
         let ctx = self.ctx.as_ref().ok_or("설정 터미널은 전환할 수 없어요")?;
         let meta = ctx.files.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
         let def = catalog::require(&meta.adapter_id)?;
+        if def.id == crate::codex::ID {
+            return Err("Codex는 아직 갈래를 만들 수 없어요".into());
+        }
         let plan = acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto).map_err(|_| "갈래를 만들 수 없어요 (채팅 런타임을 쓸 수 없어요)".to_string())?;
         let id = meta.cli_session_id.clone().ok_or("갈래를 만들 대화가 없어요")?;
         let approvals = self.app.state::<Approvals>();
@@ -2303,7 +2365,7 @@ mod tests {
         assert_eq!(launch_preview("claude-code", "plan", "opus"), "claude --permission-mode plan --model opus");
         assert_eq!(launch_preview("antigravity", "bypassPermissions", ""), "agy --dangerously-skip-permissions");
         assert_eq!(launch_preview("antigravity", "acceptEdits", "m"), "agy --mode accept-edits --model m");
-        assert_eq!(launch_preview("codex", "plan", ""), "codex");
+        assert_eq!(launch_preview("codex", "default", "gpt-6-luna"), "codex app-server -a untrusted -s workspace-write -m gpt-6-luna");
     }
 
     fn patch() -> AgentPatch {

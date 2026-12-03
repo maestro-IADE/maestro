@@ -392,7 +392,7 @@ impl AcpRuntime {
         // the transcript: the whole file is the new epoch's record, then each new line live
         let file = runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, &sid);
         let mut tail = LiveTail::start_seeded(pa, &ctx.home, &ctx.cwd, ctx.files.meta.clone(), Some(sid), file, self.emitter.clone(), ctx.reason);
-        tail.set_hook(Box::new(AcpHook { live: self.live.clone() }));
+        tail.set_hook(Box::new(AcpHook::new(self.live.clone())));
         *self.tail.lock().unwrap() = Some(tail);
         let (tx, rx) = mpsc::channel::<()>();
         *self.wake.lock().unwrap() = Some(tx);
@@ -1354,9 +1354,15 @@ impl LiveText {
     }
 }
 
-/// The tail's hook under ACP: keeps the live text in step with the transcript.
-struct AcpHook {
+/// The tail's hook under ACP (and Codex's chat runtime): keeps the live text in step with the transcript.
+pub(crate) struct AcpHook {
     live: Arc<Mutex<LiveText>>,
+}
+
+impl AcpHook {
+    pub(crate) fn new(live: Arc<Mutex<LiveText>>) -> AcpHook {
+        AcpHook { live }
+    }
 }
 
 impl TailHook for AcpHook {

@@ -16,8 +16,17 @@ export async function loadAgents() {
 
 export const agentDef = (id?: string) => AGENTS.find((a) => a.id === id);
 
-/** Can run as a worktree agent now (has a runtime); Codex doesn't yet. */
+/** Can run as a worktree agent now (has a runtime). */
 export const agentLaunchable = (id?: string) => !!agentDef(id)?.runtimes.length;
+
+/** Runs in the chat view only, with no terminal view (Codex for now): it always shows the chat. */
+export const chatOnly = (id?: string) => {
+  const d = agentDef(id);
+  return !!d && d.runtimes.length > 0 && !d.runtimes.includes("pty");
+};
+
+/** What runs an agent's chat, for tooltips ("채팅: …"). */
+export const chatEngine = (id?: string) => (id === "codex" ? "Codex app-server" : "Claude Agent(ACP)");
 
 export const agentLabel = (id?: string) => agentDef(id)?.name ?? id ?? "";
 
@@ -29,7 +38,8 @@ export const AgentLogo = ({ id, size = 16, bare }: { id?: string; size?: number;
   const a = agentDef(id);
   const src = a && LOGOS[`./assets/agents/${a.logo}`];
   if (!src) return null;
-  if (bare) return <img className="agent-logo" src={src} width={size} height={size} alt="" />;
+  // a white mark (Codex) turns dark on a light theme when it has no dark tile behind it
+  if (bare) return <img className="agent-logo" data-mono={a.id === "codex" || undefined} src={src} width={size} height={size} alt="" />;
   const mark = Math.round(size * 0.72);
   return (
     <span className="agent-logo agent-logo-tile" style={{ width: size, height: size }}>

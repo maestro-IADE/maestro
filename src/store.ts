@@ -8,6 +8,7 @@ import { insertAt, leaves, withSizes, without, type Layout, type Side } from "./
 import { withToast, type Toast } from "./ui/toastList";
 import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } from "./attention";
 import { effectiveView, withOverride } from "./settingsMigrate";
+import { chatOnly } from "./agents";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -1223,7 +1224,7 @@ export const useWorktree = (path: string) => useStore((s) => s.worktrees.find((w
 /** The view agent `path` shows here: its "이 에이전트만" exception, else 에이전트 보기 (settingsMigrate.ts). */
 export function useAgentView(path: string): AgentView {
   const global = useSettings((p) => p.agentView);
-  return useStore((s) => effectiveView(path, s.viewOverride, global));
+  return useStore((s) => (chatOnly(s.worktrees.find((w) => w.path === path)?.adapterId) ? "chat" : effectiveView(path, s.viewOverride, global)));
 }
 
 // "이 에이전트만" views across this app's windows: a change in one shows in the others, and a window coming up

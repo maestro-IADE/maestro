@@ -21,7 +21,7 @@ import { XTerm } from "./XTerm";
 import { fileB64, IMAGE_EXT } from "./termKeys";
 import { atEdge, loadDraft, promptHistory, recall, rememberSent, saveDraft, sentOf } from "./composerHistory";
 import { AttachAgent } from "./AttachAgent";
-import { AgentLogo, agentDef, agentLabel, INFO_NAMES, permissionOf } from "../agents";
+import { AgentLogo, agentDef, agentLabel, chatEngine, chatOnly, INFO_NAMES, permissionOf } from "../agents";
 import { ask } from "../ui/Confirm";
 import { useDiscard } from "../discard";
 import { ApprovalCards } from "./ApprovalCards";
@@ -410,7 +410,7 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
             { label: "워커 추가", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: wt.root, mode: "worker", parentPath: wt.path }) },
           ]
         : []),
-      ...(wt.adapterId
+      ...(wt.adapterId && !chatOnly(wt.adapterId)
         ? [{ label: flip.menu, icon: flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />, onSelect: () => void toggle(flip.to) }]
         : []),
       ...(wt.status !== "TERMINATED" ? [{ label: "슬립", icon: <Moon size={14} />, onSelect: () => void turnOffAgent(wt) }] : []),
@@ -482,9 +482,9 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
               {sw.acp ? (
                 // starts on the terminal when nothing runs; while the chat runtime holds the conversation (here or in
                 // another place showing the chat) a bar offers to take it over: never on mount
-                <XTerm root={wt.root} path={wt.path} start={() => sw.start("cli")} takeOver={() => toggle("cli")} agent cwd={wt.path} />
+                <XTerm root={wt.root} path={wt.path} start={() => sw.start("cli")} takeOver={() => toggle("cli")} agent cwd={wt.folder} />
               ) : (
-                <XTerm root={wt.root} path={wt.path} agent cwd={wt.path} />
+                <XTerm root={wt.root} path={wt.path} agent cwd={wt.folder} />
               )}
             </>
           ) : (
@@ -507,7 +507,7 @@ function AgentTag({ wt }: { wt: Worktree }) {
   const fellBack = wt.runtime === "pty" && !!note?.message && note.kind !== "forced";
   return (
     <>
-      <span className="agent-tag muted small" title={wt.runtime === "acp" ? "채팅: Claude Agent(ACP)" : undefined}>
+      <span className="agent-tag muted small" title={wt.runtime === "acp" ? `채팅: ${chatEngine(wt.adapterId)}` : undefined}>
         <AgentLogo id={wt.adapterId} size={14} />
         {agentLabel(wt.adapterId)}
       </span>
@@ -532,7 +532,7 @@ function AgentTag({ wt }: { wt: Worktree }) {
 function AgentKind({ wt, named }: { wt: Worktree; named: boolean }) {
   if (!wt.adapterId) return null;
   const label = agentLabel(wt.adapterId);
-  const title = wt.runtime === "acp" ? `${label}\n채팅: Claude Agent(ACP)` : label;
+  const title = wt.runtime === "acp" ? `${label}\n채팅: ${chatEngine(wt.adapterId)}` : label;
   return (
     <span className="agent-kind" title={title}>
       <AgentLogo id={wt.adapterId} size={14} />

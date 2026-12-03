@@ -1690,6 +1690,7 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
   transition: opacity var(--mae-color) var(--mae-color-ease), background-position 700ms var(--mae-ease); }
 .bar-button:hover::before { opacity: 1; background-position: 0 0, 0 0; }
 .bar-button > .agent-logo { filter: drop-shadow(0 1px 1px rgb(0 0 0 / .12)); }
+:is([data-theme="light"], [data-theme="ivory"], [data-theme="stone"], [data-theme="custom-light"]) .agent-logo[data-mono] { filter: invert(1); }
 @media (prefers-reduced-motion: reduce) { .bar-button::before { transition: opacity var(--mae-color) var(--mae-color-ease); } }
 /* closed: a pill saying to whom (the agent's logo + "<이름>에게 지시") */
 .bar-pill { display: inline-flex; align-items: center; gap: 8px; height: var(--h-chrome); max-width: 240px; box-sizing: border-box; padding: 0 14px 0 10px; border-radius: 18px; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text-2); font-size: var(--fs-body); box-shadow: var(--mae-shadow); }
