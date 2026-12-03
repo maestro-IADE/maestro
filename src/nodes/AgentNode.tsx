@@ -378,28 +378,33 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
         </div>
       )}
       <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
-        <AgentGlyph w={wt} />
-        <b className="ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
-        <AgentTag wt={wt} />
-        <PrChip path={wt.path} />
+        {/* two groups, so 아일랜드 can draw them as a pill on each side: who it is, and its buttons */}
+        <span className="agent-bar-who">
+          <AgentGlyph w={wt} />
+          <b className="ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
+          <AgentTag wt={wt} />
+          <PrChip path={wt.path} />
+        </span>
         <span className="spacer" />
-        <button
-          className="icon agent-bar-x"
-          title={peek ? "대화 접기" : "대화 펼치기"}
-          aria-label={peek ? "대화 접기" : "대화 펼치기"}
-          aria-expanded={peek > 0}
-          onClick={() => setPeek(peek ? 0 : PEEK_MIN)}
-        >
-          {peek ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </button>
-        {onFull && (
-          <button className="icon agent-bar-x" title="전체 화면으로 보기" aria-label="전체 화면으로 보기" onClick={onFull}>
-            <Maximize2 size={14} />
+        <span className="agent-bar-tools">
+          <button
+            className="icon agent-bar-x"
+            title={peek ? "대화 접기" : "대화 펼치기"}
+            aria-label={peek ? "대화 접기" : "대화 펼치기"}
+            aria-expanded={peek > 0}
+            onClick={() => setPeek(peek ? 0 : PEEK_MIN)}
+          >
+            {peek ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
-        )}
-        <button className="icon agent-bar-x" title="닫기" aria-label="입력창 닫기" onClick={onClose}>
-          <X size={14} />
-        </button>
+          {onFull && (
+            <button className="icon agent-bar-x" title="전체 화면으로 보기" aria-label="전체 화면으로 보기" onClick={onFull}>
+              <Maximize2 size={14} />
+            </button>
+          )}
+          <button className="icon agent-bar-x" title="닫기" aria-label="입력창 닫기" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </span>
       </div>
       {along && (
         <div className="agent-bar-picked">

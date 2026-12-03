@@ -198,13 +198,17 @@ function BarPreview() {
         >
           <div className="agent-bar-grip" />
           <div className="agent-bar-head">
-            <span className="bar-preview-dot" />
-            <b>Lead</b>
-            <span className="agent-tag muted small"><AgentLogo id="claude-code" size={14} />Claude Code</span>
+            <span className="agent-bar-who">
+              <span className="bar-preview-dot" />
+              <b>Lead</b>
+              <span className="agent-tag muted small"><AgentLogo id="claude-code" size={14} />Claude Code</span>
+            </span>
             <span className="spacer" />
-            <span className="icon agent-bar-x"><ChevronUp size={14} /></span>
-            <span className="icon agent-bar-x"><Maximize2 size={14} /></span>
-            <span className="icon agent-bar-x"><X size={14} /></span>
+            <span className="agent-bar-tools">
+              <span className="icon agent-bar-x"><ChevronUp size={14} /></span>
+              <span className="icon agent-bar-x"><Maximize2 size={14} /></span>
+              <span className="icon agent-bar-x"><X size={14} /></span>
+            </span>
           </div>
           <div className="composer">
             <div className="composer-box">
