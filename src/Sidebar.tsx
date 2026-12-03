@@ -698,8 +698,8 @@ function prBadge(p: PullRequest | undefined): PrBadge | null {
  *
  * With several (`multi`) it stands for the folder and an `AgentRow` per agent follows it: the lane shows the most
  * urgent of them (`cardStatus`) and marks nothing read, the second line is the branch and PR (each agent row says
- * what it waits for), it is never the selected row (lit while one of its agents is on screen), and a click opens the
- * agent on screen when that one is in this folder, else the first.
+ * what it waits for), it is never the selected row (lit while one of its agents is on screen), and a click goes to
+ * its worktree's tab (store `openFolder`: the inner tab it showed last, else its first agent's).
  *
  * A card keeps its React key while it flips between one and several agents (every time a helper starts or closes), so
  * every hook below runs on every render, whatever `multi` is: nothing may sit behind `if (multi)`.
@@ -747,11 +747,14 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
     if (selected) ref.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
 
-  const { select, markUnread } = useStore.getState();
+  const { select, markUnread, openFolder } = useStore.getState();
   // the lane: read ↔ unread; while it waits or works there is nothing to mark, so it opens the agent like the row
   const onLane = noAgent ? undefined : () => (waiting || w.status === "RUNNING" ? select(w.path) : markUnread(w.path, !w.unread));
-  // what a click opens: the agent itself, or for a several-agent head the folder's agent on screen, else its first
-  // (read at the click, not at render: the agent on screen may have changed since)
+  // what a click opens: the agent itself; a several-agent head goes to its worktree's tab (the inner tab it showed
+  // last, else its first agent's)
+  const open = (pin?: boolean) => (multi ? openFolder(folderKey(row.folder), pin) : select(w.path, pin));
+  // what a drag carries: the agent itself, or for a several-agent head the folder's agent on screen, else its first
+  // (read when the drag starts, not at render: the agent on screen may have changed since)
   const target = () => (multi ? folderTarget(w).path : w.path);
 
   const menu = (at: MenuAt, owner: Element) => openAgentMenu(at, owner);
@@ -781,9 +784,9 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
         title={title}
         // a click previews the agent in the reusable tab, a double click keeps its tab (VS Code); it opens in the
         // split showing its project (select finds or switches one)
-        onClick={() => select(target())}
-        onDoubleClick={() => select(target(), true)}
-        // dragged onto the stage: the same agent a click opens, read when the drag starts
+        onClick={() => open()}
+        onDoubleClick={() => open(true)}
+        // dragged onto the stage: an agent's tab opens where it lands
         draggable
         onDragStart={(e) => sidebarDrag({ open: "agent", path: target(), root: w.root }).onDragStart(e)}
         onKeyDown={(e) => {
@@ -799,7 +802,7 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
           }
           if (e.key !== "Enter") return;
           e.preventDefault();
-          select(target());
+          open();
         }}
         onContextMenu={(e) => {
           e.preventDefault();

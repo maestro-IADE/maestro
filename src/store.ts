@@ -10,6 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey } from "./worktreeModel";
+import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -247,14 +248,25 @@ type Store = {
   closeTab: (tab: StageTab, groupId?: string) => void;
   /**
    * Closes every tab of group `groupId` but `keep` (null: all of them, the project shows) and shows `keep`. The
-   * group itself stays, even with no tab left. Unsaved edits of the closed files are dropped (ask first).
+   * group itself stays, even with no tab left. Unsaved edits of the closed files are dropped (ask first). With `within`
+   * (a worktree's folder key) only that worktree's other tabs close.
    */
-  closeOthers: (groupId: string, keep: StageTab | null) => void;
+  closeOthers: (groupId: string, keep: StageTab | null, within?: string) => void;
   /**
    * A tab dropped on group `target` (in any window): in the centre it joins that group (if it's the same
    * project), on an edge a new group splits off that way. `from` (in any window) loses it unless `copy`.
    */
   dropTab: (tab: StageTab, root: string, from: string, target: string, zone: Side | "center", copy?: boolean, index?: number) => void;
+  /** goes to a worktree (a folder key): its remembered inner tab in its project's group; none open there: its first agent's tab */
+  openFolder: (folder: string, pin?: boolean) => void;
+  /** closes every tab of worktree `folder` in the group (hidden ones too; unsaved edits of its files are dropped: ask first) */
+  closeFolder: (groupId: string, folder: string) => void;
+  /** closes the group's tabs outside worktree `folder` (the loose ones too; unsaved edits are dropped: ask first) */
+  closeOtherFolders: (groupId: string, folder: string) => void;
+  /** a worktree's tabs dropped on group `target`: like dropTab, for all of them together */
+  dropFolder: (folder: string, root: string, from: string, target: string, zone: Side | "center", copy?: boolean, index?: number) => void;
+  /** a worktree's tabs into a window of their own */
+  popOutFolder: (folder: string, from: string, at?: { x: number; y: number }) => Promise<void>;
   /** a whole group dropped on `target` (its project tab dragged): merged in the centre, else moved beside it */
   moveGroup: (id: string, target: string, zone: Side | "center") => void;
   /** a new group beside `target` showing the project's own tab */
@@ -337,74 +349,38 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
 
 const same = (a: string, b: string | null) => !!b && a.toLowerCase() === b.toLowerCase();
 
-const sameTab = (a: StageTab, b: StageTab) =>
-  a.kind === "wt"
-    ? b.kind === "wt" && same(a.path, b.path) && (a.zone ?? null) === (b.zone ?? null)
-    : a.kind === "term"
-      ? b.kind === "term" && a.id === b.id
-      : b.kind === "file" && same(a.base, b.base) && a.rel === b.rel;
-
 // ---------- tabs within a group ----------
 
-/**
- * A group's tabs after opening `tab`. Already open: it stays where it is (a file's edit/diff mode is updated),
- * and stays a preview only if this open is one too. New: pinned at the end, or as the preview, which takes the
- * old preview's place.
- */
-const withTab = (list: StageTab[], tab: StageTab, pin: boolean): StageTab[] => {
-  const i = list.findIndex((t) => sameTab(t, tab));
-  // (a worktree tab keeps its own full screen / canvas choice)
-  if (i >= 0) return list.map((t, j) => (j === i ? { ...tab, ...(t.kind === "wt" && t.layout ? { layout: t.layout } : {}), preview: !!t.preview && !pin } : t));
-  const next = { ...tab, preview: !pin };
-  const p = pin ? -1 : list.findIndex((t) => t.preview);
-  return p < 0 ? [...list, next] : list.map((t, j) => (j === p ? next : t));
-};
-
-/** What a group shows once `tab` opens in it. */
-const showing = (g: Group, tab: StageTab): Group =>
-  tab.kind === "term"
-    ? { ...g, term: tab.id, editor: null }
-    : tab.kind === "file"
-      ? { ...g, term: null, editor: { base: tab.base, rel: tab.rel, diff: tab.diff, ...(tab.against ? { against: tab.against } : {}) } }
-      : { ...g, path: tab.path, editor: null, term: null, zone: tab.zone ?? null };
-
-/** `g` without `tab`; if it was on screen, its neighbour (or the project) is shown instead. */
-const withoutTab = (g: Group, tab: StageTab): Group => {
-  const i = g.tabs.findIndex((t) => sameTab(t, tab));
-  if (i < 0) return g;
-  const tabs = g.tabs.filter((_, j) => j !== i);
-  if (!isActiveTab(tab, groupView(g))) return { ...g, tabs };
-  const next = tabs[i - 1] ?? tabs[i];
-  return next ? showing({ ...g, tabs }, next) : { ...g, tabs, path: null, editor: null, zone: null, term: null };
-};
-
-type View = { editor: Editor | null; selectedPath: string | null; zone?: string | null; term?: string | null };
-/**
- * The tab on screen: the terminal's, else the open file's, else the selected worktree's; null = the project's own. (A
- * terminal comes back with only its id: enough to tell which tab it is.)
- */
-export const activeTab = (s: View): StageTab | null =>
-  s.term
-    ? { kind: "term", id: s.term, cwd: "", name: "" }
-    : s.editor
-      ? { kind: "file", ...s.editor }
-      : s.selectedPath
-        ? { kind: "wt", path: s.selectedPath, ...(s.zone ? { zone: s.zone } : {}) }
-        : null;
-export const isActiveTab = (t: StageTab, s: View) => {
-  const a = activeTab(s);
-  return !!a && sameTab(t, a);
-};
-export const groupView = (g: Group) => ({ editor: g.editor, selectedPath: g.path, zone: g.zone ?? null, term: g.term ?? null });
+// The tab rules and what a group shows as tabs open, close and move are pure and live in tabModel.ts (tested by
+// scripts/tabs-check.ts); here are the store's own parts and the workspace (`WS`) wrappers around them.
+export { activeTab, groupView, isActiveTab, sameTab };
+export type { TopEntry };
 
 /**
- * The tabs a group's tab bar shows, in order: its project's own (null), when it has a project, then each tab whose
- * worktree is still there (Ctrl+1…9 counts these).
+ * Whether a group's bar draws a tab: a wt tab's agent is listed, and it is not a helper that reported and closed,
+ * unless that tab is the one on screen (`isOn`): otherwise one opened `--here` helper would keep its worktree's inner
+ * row for good. File and terminal tabs always.
  */
-export const barTabs = (g: Group, s: Pick<Store, "repos" | "worktrees">): Array<StageTab | null> => [
+export const tabShows = (s: Pick<Store, "worktrees">, isOn?: (t: StageTab) => boolean) => (t: StageTab): boolean => {
+  if (t.kind !== "wt") return true;
+  const w = s.worktrees.find((x) => same(x.path, t.path));
+  return !!w && (!w.closed || !!isOn?.(t));
+};
+
+/**
+ * The top row a group's bar shows: its project's own tab (null), when it has a project, then one entry per worktree
+ * folder and each loose tab (Ctrl+1…9 counts these). `isOn`: the tab on screen, which shows even when its helper closed.
+ */
+export const barEntries = (g: Group, s: Pick<Store, "repos" | "worktrees">, isOn?: (t: StageTab) => boolean): Array<TopEntry | null> => [
   ...(g.root && (g.root === SYSTEM_ROOT || s.repos.some((r) => r.root === g.root)) ? [null] : []),
-  ...g.tabs.filter((t) => t.kind !== "wt" || s.worktrees.some((w) => same(w.path, t.path))),
+  ...topEntries(g.tabs, knownFolders(s.worktrees, g.root), tabShows(s, isOn)),
 ];
+
+// A worktree's last inner tab, per group of this window: what its top tab goes back to. Memory only (a restart, a
+// pop-out window and a tab moved to another group start from the folder's first agent tab): the tab on screen
+// already persists through `path` / `editor` / `term`.
+const lastInner = new Map<string, string>();
+export const rememberedInner = (groupId: string, folder: string) => lastInner.get(`${groupId}\n${folder}`);
 
 /** Goes to a tab of the focused group (null: its project's own), keeping it as lasting or preview as it is. */
 export function openTab(t: StageTab | null) {
@@ -423,6 +399,7 @@ export const roleLayout = (isMaestro: boolean) => {
 
 // ---------- the workspace (pure: re-run as is when the backend refuses a commit) ----------
 
+const NO_FOLDERS: Folders = new Set();
 const emptyGroup = (id: string, root: string | null = null): Group => ({ id, root, tabs: [], path: null, editor: null });
 const putGroup = (ws: WS, g: Group): WS => ({ ...ws, groups: { ...ws.groups, [g.id]: g } });
 const putWin = (ws: WS, label: string, w: Win): WS => ({ ...ws, windows: { ...ws.windows, [label]: w } });
@@ -555,13 +532,16 @@ const closesWhenEmpty = (ws: WS, id: string) => {
   return !!l && (l !== "main" || leaves(ws.windows[l].layout).length > 1);
 };
 
-/** Group `from` without `tab` (moved or copied elsewhere); emptied, it closes. */
-function leaveTab(ws: WS, from: string, tab: StageTab, spare: string): WS {
+/** Group `from` after `change` took tabs out of it (closed, moved elsewhere); emptied, it closes. */
+function leaveWith(ws: WS, from: string, change: (g: Group) => Group, spare: string): WS {
   const g = ws.groups[from];
   if (!g) return ws;
-  const left = withoutTab(g, tab);
+  const left = change(g);
   return !left.tabs.length && closesWhenEmpty(ws, from) ? removeGroup(ws, from, spare) : putGroup(ws, left);
 }
+/** Group `from` without `tab` (moved or copied elsewhere); emptied, it closes. */
+const leaveTab = (ws: WS, from: string, tab: StageTab, spare: string, known: Folders = NO_FOLDERS, visible?: (t: StageTab) => boolean): WS =>
+  leaveWith(ws, from, (g) => withoutTabs(g, [tab], known, visible), spare);
 
 /** `tab` dropped on `target`: joins it in the centre (same project), else a new group `id` beside it. */
 /** `list` with `tab` (already in it or not) placed before position `index` of the list as it was. */
@@ -572,7 +552,7 @@ const placeAt = (list: StageTab[], tab: StageTab, index: number): StageTab[] => 
   return [...rest.slice(0, at), { ...(i >= 0 ? list[i] : tab), preview: false }, ...rest.slice(at)];
 };
 
-function dropTabWS(ws: WS, tab: StageTab, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, index?: number): WS {
+function dropTabWS(ws: WS, tab: StageTab, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, known: Folders, visible: (t: StageTab) => boolean, index?: number): WS {
   const t = ws.groups[target];
   if (!t) return ws;
   // dragged along its own tab bar: just a new place in the row
@@ -580,14 +560,42 @@ function dropTabWS(ws: WS, tab: StageTab, root: string, from: string, target: st
   let next: WS;
   if (zone === "center" && t.root === root) {
     const tabs = index == null ? withTab(t.tabs, tab, true) : placeAt(t.tabs, tab, index);
-    next = focusIn(putGroup(ws, showing({ ...t, tabs }, tab)), target);
+    next = focusIn(putGroup(ws, showing({ ...t, tabs }, tab, known, visible)), target);
   } else {
     // another project's group can't hold this tab: it splits off beside it instead
     const l = winOf(ws, target)!;
-    next = putGroup(ws, showing({ ...emptyGroup(id, root), tabs: [{ ...tab, preview: false }] }, tab));
+    next = putGroup(ws, showing({ ...emptyGroup(id, root), tabs: [{ ...tab, preview: false }] }, tab, known, visible));
     next = putWin(next, l, { layout: insertAt(next.windows[l].layout, target, id, zone === "center" ? "right" : zone), focus: id });
   }
-  return copy ? next : leaveTab(next, from, tab, spare);
+  return copy ? next : leaveTab(next, from, tab, spare, known, visible);
+}
+
+/**
+ * A worktree's tabs (every tab of `folder` in group `from`, the ones its bar hides too) dropped on `target`, like
+ * `dropTabWS` for all of them together: along their own bar they move as a block, in the centre of a group of the same
+ * project they join it, else a new group `id` splits off beside it. What `from` showed of them shows there.
+ */
+function dropFolderWS(ws: WS, folder: string, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, known: Folders, visible: (t: StageTab) => boolean, remembered: string | undefined, index?: number): WS {
+  const src = ws.groups[from];
+  const t = ws.groups[target];
+  if (!src || !t) return ws;
+  const block = folderTabs(src.tabs, folder, known);
+  if (!block.length) return ws;
+  if (from === target && zone === "center") return index == null ? ws : putGroup(ws, { ...t, tabs: placeBlockAt(t.tabs, block, index) });
+  const shown = blockShown(src, block, visible, remembered);
+  let next: WS;
+  if (zone === "center" && t.root === root) next = focusIn(putGroup(ws, withBlock(t, block, shown, known, index, visible)), target);
+  else {
+    const l = winOf(ws, target)!;
+    next = putGroup(ws, withBlock(emptyGroup(id, root), block, shown, known, undefined, visible));
+    next = putWin(next, l, { layout: insertAt(next.windows[l].layout, target, id, zone === "center" ? "right" : zone), focus: id });
+  }
+  return copy ? next : leaveWith(next, from, (g) => withoutTabs(g, block, known, visible), spare);
+}
+/** The tab a moved worktree shows where it lands: the one on screen if it is the worktree's, else its `innerToShow`. */
+function blockShown(src: Group, block: StageTab[], visible: (t: StageTab) => boolean, remembered?: string): StageTab | null {
+  const on = activeTab(groupView(src));
+  return (on && block.find((b) => sameTab(b, on))) ?? innerToShow(block.filter(visible), remembered);
 }
 
 /** Group `id` dropped on `target`: merged into it in the centre (same project), else moved beside it. */
@@ -1025,7 +1033,9 @@ export const useStore = create<Store>((set, get) => ({
   },
   openTerminalTab: (tab, pin = true) => {
     const root = rootOf(get(), tab.cwd);
-    apply((ws) => onFocused(routeTo(ws, root), (g) => showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab)));
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    apply((ws) => onFocused(routeTo(ws, root), (g) => showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab, known, visible)));
   },
   addSetupTab: (root, tab) => {
     if (IS_WINDOW) return;
@@ -1038,9 +1048,11 @@ export const useStore = create<Store>((set, get) => ({
   },
   openEditor: (editor, pin = false) => {
     const root = editor ? rootOf(get(), editor.base) : null;
-    apply((ws) =>
-      onFocused(editor ? routeTo(ws, root) : ws, (g) => ({ ...g, editor, ...(editor ? { term: null } : {}), tabs: editor ? withTab(g.tabs, { kind: "file", ...editor }, pin) : g.tabs })),
-    );
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    const tab: StageTab | null = editor ? { kind: "file", ...editor } : null;
+    // (a file of another worktree than the agent on screen: that worktree's agent goes under it, `showing`)
+    apply((ws) => onFocused(tab ? routeTo(ws, root) : ws, (g) => (tab ? showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab, known, visible) : { ...g, editor: null })));
   },
   setSplitSizes: (key, sizes) => apply((ws) => (mine(ws) ? putWin(ws, ME, { ...mine(ws)!, layout: withSizes(mine(ws)!.layout, key, sizes) }) : ws)),
   setTabLayout: (groupId, path, layout) =>
@@ -1069,27 +1081,108 @@ export const useStore = create<Store>((set, get) => ({
       set((s) => ({ dirtyFiles: s.dirtyFiles.filter((x) => x !== k) }));
     }
     const spare = newGroupId();
-    apply((ws) => (ws.groups[id]?.tabs.some((t) => sameTab(t, tab)) ? leaveTab(ws, id, tab, spare) : ws));
+    // a close never lands on a tab the bar hides, and a file or terminal it lands on gets its own worktree's agent under it
+    const known = knownFolders(get().worktrees, get().groups[id]?.root ?? null);
+    const visible = tabShows(get());
+    apply((ws) => (ws.groups[id]?.tabs.some((t) => sameTab(t, tab)) ? leaveTab(ws, id, tab, spare, known, visible) : ws));
   },
-  closeOthers: (groupId, keep) => {
+  closeOthers: (groupId, keep, within) => {
     const g = get().groups[groupId];
     if (!g) return;
-    const keys = g.tabs.flatMap((t) => (t.kind === "file" && !(keep && sameTab(t, keep)) ? [fileKey(t.base, t.rel)] : []));
+    const known = knownFolders(get().worktrees, g.root);
+    const visible = tabShows(get());
+    // what closes: every other tab, or with `within` only that worktree's other tabs
+    const goes = (t: StageTab) => !(keep && sameTab(t, keep)) && (within == null || folderOfTab(t, known) === within);
+    const keys = g.tabs.flatMap((t) => (t.kind === "file" && goes(t) ? [fileKey(t.base, t.rel)] : []));
     keys.forEach((k) => void ipc.wsDraftSet(k, null));
     set((s) => ({ dirtyFiles: s.dirtyFiles.filter((k) => !keys.includes(k)) }));
     apply((ws) => {
       const now = ws.groups[groupId];
       if (!now) return ws;
-      const kept = keep ? now.tabs.filter((t) => sameTab(t, keep)) : [];
-      if (!kept.length) return putGroup(ws, { ...now, tabs: [], path: null, editor: null, term: null });
-      // a file kept alone: the agent it covered lost its tab, so the project shows under it
-      return putGroup(ws, showing({ ...now, tabs: kept, ...(kept[0].kind !== "wt" ? { path: null, zone: null } : {}) }, kept[0]));
+      const left = now.tabs.filter((t) => !goes(t));
+      const kept = keep ? left.find((t) => sameTab(t, keep)) : undefined;
+      if (!kept) return within == null ? putGroup(ws, { ...now, tabs: [], path: null, editor: null, term: null }) : ws;
+      // a file kept: the agent it covered may have lost its tab, so the project shows under it
+      const lost = kept.kind !== "wt" && !(now.path && left.some((t) => t.kind === "wt" && same(t.path, now.path)));
+      return putGroup(ws, showing({ ...now, tabs: left, ...(lost ? { path: null, zone: null } : {}) }, kept, known, visible));
     });
   },
   dropTab: (tab, root, from, target, zone, copy = false, index) => {
     const id = newGroupId();
     const spare = newGroupId();
-    apply((ws) => dropTabWS(ws, tab, root, from, target, zone, copy, id, spare, index));
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    apply((ws) => dropTabWS(ws, tab, root, from, target, zone, copy, id, spare, known, visible, index));
+  },
+  openFolder: (folder, pin = false) => {
+    const s = get();
+    // (in its real spelling: the key is lower case)
+    const first = s.worktrees.find((w) => isPrimaryKey(w.path) && folderKey(w.path) === folder) ?? s.worktrees.find((w) => folderKey(w.path) === folder);
+    if (!first) return;
+    // the tabs the project's group will have, as `routeTo` picks it: the focused group, another of this window
+    // showing the project, else the project's remembered tabs coming back into the focused group
+    const w = mine(s.ws);
+    const f = focused(s.ws);
+    const g = f?.root === first.root ? f : w ? leaves(w.layout).map((id) => s.ws.groups[id]).find((x) => x?.root === first.root) : undefined;
+    const tabs = g ? g.tabs : (s.ws.parked[first.root]?.tabs ?? []);
+    const known = knownFolders(s.worktrees, first.root);
+    // (a remembered or first tab the bar hides is never the answer: showing it would start a closed helper again)
+    const t = innerToShow(folderTabs(tabs, folder, known, tabShows(s)), g ? rememberedInner(g.id, folder) : undefined);
+    if (t) openTab(pin ? { ...t, preview: false } : t);
+    else s.select(first.path, pin);
+  },
+  closeFolder: (groupId, folder) => {
+    const g = get().groups[groupId];
+    if (!g) return;
+    const known = knownFolders(get().worktrees, g.root);
+    const visible = tabShows(get());
+    const keys = folderTabs(g.tabs, folder, known).flatMap((t) => (t.kind === "file" ? [fileKey(t.base, t.rel)] : []));
+    keys.forEach((k) => void ipc.wsDraftSet(k, null));
+    set((s) => ({ dirtyFiles: s.dirtyFiles.filter((k) => !keys.includes(k)) }));
+    const spare = newGroupId();
+    // (its terminals' shells stop once their tabs are gone: `stopGoneTerms`)
+    apply((ws) => leaveWith(ws, groupId, (now) => withoutFolder(now, folder, known, visible), spare));
+  },
+  closeOtherFolders: (groupId, folder) => {
+    const g = get().groups[groupId];
+    if (!g) return;
+    const known = knownFolders(get().worktrees, g.root);
+    const visible = tabShows(get());
+    const remembered = rememberedInner(groupId, folder);
+    const keys = g.tabs.flatMap((t) => (t.kind === "file" && folderOfTab(t, known) !== folder ? [fileKey(t.base, t.rel)] : []));
+    keys.forEach((k) => void ipc.wsDraftSet(k, null));
+    set((s) => ({ dirtyFiles: s.dirtyFiles.filter((k) => !keys.includes(k)) }));
+    // the group stays, even with no tab left (like `closeOthers`)
+    apply((ws) => (ws.groups[groupId] ? putGroup(ws, keepFolder(ws.groups[groupId], folder, known, remembered, visible)) : ws));
+  },
+  dropFolder: (folder, root, from, target, zone, copy = false, index) => {
+    const id = newGroupId();
+    const spare = newGroupId();
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    const remembered = rememberedInner(from, folder);
+    apply((ws) => dropFolderWS(ws, folder, root, from, target, zone, copy, id, spare, known, visible, remembered, index));
+  },
+  popOutFolder: async (folder, from, at) => {
+    const g = get().groups[from];
+    const root = g?.root;
+    if (!g || !root) return;
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    const remembered = rememberedInner(from, folder);
+    if (!folderTabs(g.tabs, folder, known).length) return;
+    const label = await ipc.wsTakeWindow();
+    const id = newGroupId();
+    const spare = newGroupId();
+    apply((ws) => {
+      const src = ws.groups[from];
+      const block = src ? folderTabs(src.tabs, folder, known) : [];
+      if (!src || !block.length) return ws;
+      const moved = withBlock(emptyGroup(id, root), block, blockShown(src, block, visible, remembered), known, undefined, visible);
+      const next = putWin(putGroup(ws, moved), label, { layout: { group: id }, focus: id });
+      return leaveWith(next, from, (now) => withoutTabs(now, block, known, visible), spare);
+    });
+    await ipc.wsShowWindow(label, at?.x, at?.y);
   },
   moveGroup: (id, target, zone) => {
     const spare = newGroupId();
@@ -1133,9 +1226,11 @@ export const useStore = create<Store>((set, get) => ({
     const label = await ipc.wsTakeWindow();
     const id = newGroupId();
     const spare = newGroupId();
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
     apply((ws) => {
-      const next = putWin(putGroup(ws, showing({ ...emptyGroup(id, root), tabs: [{ ...tab, preview: false }] }, tab)), label, { layout: { group: id }, focus: id });
-      return leaveTab(next, from, tab, spare);
+      const next = putWin(putGroup(ws, showing({ ...emptyGroup(id, root), tabs: [{ ...tab, preview: false }] }, tab, known, visible)), label, { layout: { group: id }, focus: id });
+      return leaveTab(next, from, tab, spare, known, visible);
     });
     await ipc.wsShowWindow(label, at?.x, at?.y);
   },
@@ -1217,6 +1312,18 @@ useStore.subscribe((s) => {
   if (at && navKey(at) === navKey(cur)) return;
   const list = [...s.nav.list.slice(0, s.nav.i + 1), cur].slice(-50);
   useStore.setState({ nav: { list, i: list.length - 1 } });
+});
+
+// each worktree's inner tab on screen is what its top tab goes back to (`rememberedInner`)
+useStore.subscribe((s, prev) => {
+  if (s.groups === prev.groups) return;
+  for (const g of Object.values(s.groups)) {
+    const a = activeTab(groupView(g));
+    // (a terminal comes back from activeTab with its id only: the group's own tab has its folder)
+    const real = a && (g.tabs.find((t) => sameTab(t, a)) ?? a);
+    const f = real && folderOfTab(real, knownFolders(s.worktrees, g.root));
+    if (real && f) lastInner.set(`${g.id}\n${f}`, tabId(real));
+  }
 });
 
 useStore.subscribe((s, prev) => {

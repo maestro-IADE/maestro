@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { ipc } from "./ipc";
 import { samePath, useStore, type Worktree } from "./store";
+import { useSettings } from "./settings";
+import { autoOn, infoOf, permissionFor } from "./agents";
+import { folderKey, isPrimaryKey, primaryOf } from "./worktreeModel";
 import type { AgentView } from "./types";
 import { ask } from "./ui/Confirm";
 
@@ -85,12 +88,45 @@ export function showAgentAs(path: string, view: AgentView) {
   if (view === "cli" && group) s.setTabLayout(group, path, "full");
 }
 
-/** The agent's tab, then that tab into a window of its own. */
+/**
+ * The agent's tab, then into a window of its own: a folder's first agent takes its worktree's tabs along (with one tab
+ * in the folder that is the tab alone, as before), any other agent goes alone.
+ */
 export function openInWindow(w: Worktree) {
   const s = useStore.getState();
   s.select(w.path, true);
   const from = useStore.getState().focus;
-  if (from) s.popOutTab({ kind: "wt", path: w.path }, from).catch(s.setError);
+  if (!from) return;
+  if (isPrimaryKey(w.path)) s.popOutFolder(folderKey(w.folder), from).catch(s.setError);
+  else s.popOutTab({ kind: "wt", path: w.path }, from).catch(s.setError);
+}
+
+/**
+ * One more agent in `folder` (the inner tab row's "+"), with the defaults: the kind's name, the default permission and
+ * model, the folder's first agent's auto and info level. Opens it pinned. `opts`: what a form picked instead; a
+ * caller that passes them shows the error itself (it is thrown again).
+ */
+export async function addAgentNow(root: string, folder: string, adapterId: string, opts?: { name?: string; model?: string; permissionMode?: string }): Promise<void> {
+  const s = useStore.getState();
+  const { defaultPermission, agentModels } = useSettings.getState();
+  const primary = primaryOf(s.worktrees, folder);
+  try {
+    const info = await ipc.addAgent({
+      projectRoot: root,
+      folder,
+      adapterId,
+      permissionMode: opts?.permissionMode ?? permissionFor(adapterId, defaultPermission),
+      model: opts?.model || (agentModels[adapterId] ?? ""),
+      name: opts?.name ?? "",
+      suggest: autoOn(primary?.suggest) ? "auto" : "",
+      infoLevel: infoOf(primary?.infoLevel),
+    });
+    s.upsert(root, info);
+    s.select(info.path, true);
+  } catch (e) {
+    if (opts) throw e;
+    s.setError(e);
+  }
 }
 
 /**

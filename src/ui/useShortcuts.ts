@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { isImeComposing } from "../ime";
 import { guardAllows, matchShortcut, tabNumber, type ShortcutId } from "../shortcuts";
-import { barTabs, openTab, selectAttention, useStore } from "../store";
+import { barEntries, groupView, isActiveTab, openTab, rememberedInner, selectAttention, useStore } from "../store";
+import { innerToShow } from "../tabModel";
 import { nextItem } from "../attention";
 import { stepAgent } from "../Sidebar";
 
@@ -13,12 +14,16 @@ const ACTIONS: Record<ShortcutId, (e: KeyboardEvent) => void> = {
     s.setAttentionOpen(false);
     s.setQuickOpen(true);
   },
-  // the focused group's Nth tab as its bar shows them, the project's own first; past the last one: nothing
+  // the focused group's Nth tab of the top row as its bar shows it, the project's own first; a worktree's tab goes to
+  // the inner tab it showed last; past the last one: nothing
   tabN: (e) => {
     const s = useStore.getState();
     const g = s.focus ? s.groups[s.focus] : undefined;
-    const t = g && barTabs(g, s)[tabNumber(e) - 1];
-    if (t !== undefined) openTab(t);
+    if (!g) return;
+    // (the tab on screen counts as the bar counts it: a closed helper's tab shows only while it is on screen)
+    const entry = barEntries(g, s, (t) => isActiveTab(t, groupView(g)))[tabNumber(e) - 1];
+    if (entry === undefined) return;
+    openTab(entry === null ? null : entry.folder === null ? entry.tab : innerToShow(entry.tabs, rememberedInner(g.id, entry.folder)));
   },
   settings: () => {
     const s = useStore.getState();

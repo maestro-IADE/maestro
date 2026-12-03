@@ -2,9 +2,9 @@
 title: 워크스페이스 (분할 화면, 새 창, 탭 끌기)
 area: ui
 status: done
-files: [src-tauri/src/workspace.rs, src/store.ts, src/layout.ts, src/Workspace.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/App.tsx, src/main.tsx, src/CodeView.tsx, src-tauri/src/main.rs, src-tauri/capabilities/default.json, src/styles.css]
+files: [src-tauri/src/workspace.rs, src/store.ts, src/tabModel.ts, src/layout.ts, src/Workspace.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/App.tsx, src/main.tsx, src/CodeView.tsx, src-tauri/src/main.rs, src-tauri/capabilities/default.json, src/styles.css]
 related: [features/ui/stage-tabs.md, features/ui/window-frame.md, features/editor/code-editor.md, features/agents/away-stop.md, architecture/overview.md]
-updated: 2026-11-25
+updated: 2026-12-04
 ---
 
 # 워크스페이스
@@ -21,6 +21,7 @@ updated: 2026-11-25
   - 가장자리 1/4(왼쪽·오른쪽·위·아래)에 놓으면 그쪽으로 새 묶음이 갈라져요.
   - 가운데나 탭 줄에 놓으면 그 묶음으로 들어가요. 다른 프로젝트의 묶음이면 오른쪽에 새로 갈라져요.
   - 탭이 빠져서 빈 묶음은 닫혀요.
+- **워크트리 탭 끌기:** 위 줄의 워크트리 탭을 끌면 그 폴더의 탭(에이전트, 영역, 파일, 터미널)이 모두 함께 같은 규칙으로 옮겨져요. 복사가 아니라 옮기기라 터미널의 셸은 하나 그대로예요. 옮겨 간 곳에서는 보던 탭이 그대로 화면에 있어요. 폴더에 탭이 하나뿐이면 그 탭 하나를 끄는 것이에요. → [가운데 화면 탭](stage-tabs.md) "두 줄"
 - **프로젝트 탭 끌기:** 그 묶음 전체(하위 탭 모두)가 같은 규칙으로 옮겨져요. 같은 프로젝트 묶음의 가운데에 놓으면 탭이 합쳐져요.
 - **사이드바에서 끌기:** 사이드바의 에이전트 줄, 프로젝트 머리, `문서`·`런북` 줄을 묶음 위로 끌면 탭을 끌 때처럼 놓일 자리가 미리 보여요. 사이드바에서는 아무것도 빠지지 않아요.
   - 가장자리에 놓으면 그쪽으로 새 묶음이 갈라져 거기서 열려요. 프로젝트는 닫을 때 기억해 둔 탭이 있으면 그 탭들과 함께 열려요.
@@ -42,7 +43,7 @@ updated: 2026-11-25
 
 **새 창**
 - 탭이나 프로젝트 탭을 창 밖(어떤 창도 받지 않은 곳)에 놓으면, 놓은 자리에 새 창이 바로 떠요.
-- 탭 줄 묶음 메뉴(⋯, 또는 프로젝트 탭 우클릭) → "이 묶음을 새 창으로"는 묶음 전체를, 탭 우클릭 → "새 창으로 열기"는 탭 하나를 새 창으로 보내요. 묶음을 새 창으로 보내는 항목은 메인 창에만 있어요.
+- 탭 줄 묶음 메뉴(⋯, 또는 프로젝트 탭 우클릭) → "이 묶음을 새 창으로"는 묶음 전체를, 탭 우클릭 → "새 창으로 열기"는 탭 하나를 새 창으로 보내요. 워크트리 탭의 "새 창으로 열기"(와 창 밖에 놓기)는 그 폴더의 탭을 모두 보내요. 사이드바·에이전트 메뉴의 "새 창으로 열기"도 그 폴더의 첫 에이전트면 폴더의 탭을 모두, 다른 에이전트면 그 탭 하나를 보내요. 묶음을 새 창으로 보내는 항목은 메인 창에만 있어요.
 - 새 창에는 사이드바 없이 탭 줄과 화면만 있고, 그 안에서도 분할할 수 있어요.
 - 새 창의 위쪽 막대(36px): `[로고 + 포커스된 묶음의 프로젝트 이름] [←] [→] ··· 빈 곳 ··· [확인할 일 자리] [설정] [메인 창으로] [창 버튼]`. 패널 토글과 업데이트 버튼은 메인 창에만 있어요. → [창 프레임](window-frame.md)
 - 새 창에서도 설정 창(톱니, Ctrl+,), 확인 창, 오류 토스트, 단축키가 메인 창과 똑같이 동작해요. 그 창 위에 떠요.
@@ -83,8 +84,10 @@ updated: 2026-11-25
 - 핵심 규칙(순수 함수)
   - `routeTo`: 프로젝트의 묶음을 찾거나, 포커스된 묶음을 그 프로젝트로 바꿔요. 원래 탭은 `parked`에 보관해요.
   - `detach` / `removeGroup`: 묶음을 빼요. 빈 새 창은 상태에서 지워져서 닫히고, 메인은 빈 묶음을 하나 새로 받아요.
-  - `dropTabWS` / `moveGroupWS`: 탭·묶음 놓기예요. 출발 묶음이 어느 창에 있든 같은 함수예요.
-  - `leaveTab`, `closesWhenEmpty`
+  - `dropTabWS` / `dropFolderWS` / `moveGroupWS`: 탭·워크트리의 탭들·묶음 놓기예요. 출발 묶음이 어느 창에 있든 같은 함수예요.
+    - `dropFolderWS`: 옮길 덩어리는 `folderTabs(src.tabs, folder, known)`(탭 줄이 숨긴 탭도 워크트리를 따라가요). 같은 묶음의 탭 줄이면 `placeBlockAt`으로 자리만, 같은 프로젝트 묶음의 가운데면 `withBlock`으로 합치고, 그 밖엔 새 묶음(`withBlock(emptyGroup…)` + `insertAt`). 보일 탭은 화면에 있던 탭이 그 덩어리 것이면 그것, 아니면 `innerToShow`예요. 출발 묶음은 `leaveWith(… withoutTabs(g, block …))`.
+  - `leaveWith(ws, from, change, spare)`(묶음에서 탭을 빼고, 비면 닫기), `leaveTab`(탭 하나), `closesWhenEmpty`
+  - 탭 규칙 자체(무엇이 화면에 남는지, 덩어리를 어디에 놓는지)는 `tabModel.ts`의 순수 함수예요. 저장하는 모양(`Group.tabs` 한 줄 목록)은 워크트리 탭이 생긴 뒤에도 그대로예요.
 - 메인 창은 처음 연결할 때 자기 항목(`windows.main`)이 없으면 만들어요(`connect`).
 
 **배치**(layout.ts): `insertAt`, `without`, `leaves`, `withSizes`(분할의 `sizes` = 자식별 비율, `setSplitSizes`로 저장. 끄는 동안은 `LayoutView`가 화면에서만 바꾸고 놓을 때 커밋해요). 개발 빌드에서 자체 점검이 돌아요.
@@ -93,13 +96,14 @@ updated: 2026-11-25
 - `Workspace` → `LayoutView`(재귀) → `GroupView`. 묶음마다 `ReactFlowProvider`가 따로 있어요.
 - 끌기 데이터(`application/x-maestro-tab`)에는 id만 실어요.
   - 탭: `{ tab, root, from }`
+  - 워크트리 탭: `{ folder, root, from }`(`folder`는 폴더 키). `dropOn`이 `dropFolder`로 넘겨요.
   - 프로젝트 탭: `{ group }`
   - 사이드바 줄(`sidebarDrag`, Sidebar.tsx가 씀): `{ open: "agent", path, root }`, `{ open: "project", root }`, `{ open: "system", view }`. `dropOn`이 에이전트는 `dropTab(…, from "", copy)`(빠질 곳 없음)로, 프로젝트·시스템은 스토어 `openProjectAt(root, target, zone)`으로 넘겨요. `openProjectAt`은 같은 프로젝트 묶음 가운데면 포커스만, 빈 묶음 가운데면 그 묶음에 프로젝트(`parked` 탭과 함께), 그 밖엔 `insertAt`으로 새 묶음을 만들어요. 빈 묶음 가운데에 에이전트를 놓으면 `openProjectAt` 뒤 `dropTab`이에요. 시스템은 `systemView`를 정하고 `SYSTEM_ROOT`로 열어요.
   - 받은 쪽은 `dropOn`으로 스토어에 넘겨요. 다른 창에서 온 것도 똑같이 처리돼요. 상태가 공유되니까요.
 - 놓을 자리
   - 묶음에 끌기가 들어오면 `.drop-layer`가 깔려요. 캔버스·터미널·편집기가 드래그를 삼키지 않게 하려는 거예요.
   - `zoneAt`(가장자리 1/4)으로 영역을 정하고 `.drop-preview`로 보여 줘요.
-- 창 밖에 놓기: `dragend`에서 `dropEffect === "none"`이고 창 밖이면 `popOutTab` / `popOutGroup(at)`을 불러요.
+- 창 밖에 놓기: `dragend`에서 `dropEffect === "none"`이고 창 밖이면 `popOutTab` / `popOutFolder` / `popOutGroup(at)`을 불러요.
 - `WorkspaceWindow`(`?ws=1`)
   - 숨은 채로 연결과 저장소 읽기를 마친 뒤 `ws_window_ready`를 보내요.
   - 자기 항목이 생기면 그려요. 항목이 있다가 없어지면 스스로 닫아요.
@@ -124,6 +128,7 @@ updated: 2026-11-25
 
 ## 결정 기록
 
+- 2026-12-04: 워크트리 탭(위 줄)을 끌거나 새 창으로 보내면 그 폴더의 탭이 한 덩어리로 옮겨져요. 탭이 두 줄로 보여도 저장은 묶음마다 한 줄 목록 그대로라(`workspace.json` 변화 없음), 덩어리 옮기기는 그 목록에서 같은 폴더의 탭을 골라 함께 옮기는 것이에요. 가장자리에 놓아도 복사하지 않아요(터미널을 복사하면 셸 하나가 두 곳에 보여요). → [가운데 화면 탭](stage-tabs.md)
 - 2026-11-25 (사용자: "123다 구현해봐", MVP 남은 것 3 = 껐다 켜도 분할·탭 복원): 백엔드가 가진 상태 한 벌을 `~/.maestro/workspace.json`에 써요(바뀐 뒤 0.8초, `durable::write_json`). 규칙은 그대로 TS에 있고 백엔드는 읽고 쓰기만 해요. 메인 창이 닫히면(`Destroyed`, `ExitRequested`) 새 창들이 아직 들어 있는 상태를 마지막으로 한 번 쓰고 그 뒤로는 쓰지 않아요. 앱이 꺼지며 창이 하나씩 사라질 때마다 빈 상태가 저장되는 것을 막으려는 것이에요. 쓸 수 없는 파일은 그냥 두고 새 워크스페이스로 시작해요(창 배치는 경고할 만큼 중요하지 않아요).
 - 2026-11-20 (사용자: "왼쪽 사이드 바를 끌어서도 분할보기를 할 수 있게 해줘."): 에이전트 줄, 프로젝트 머리, 문서·런북 줄을 끌 수 있게 했어요. 탭 끌기와 같은 끌기 데이터(`application/x-maestro-tab`)를 써서 놓을 자리 미리보기와 탭 줄 놓기가 그대로 동작해요. 사이드바 줄은 옮기는 게 아니라 여는 것이라 아무것도 빠지지 않아요. 창 밖에 놓아 새 창을 띄우는 것은 넣지 않았어요(요청 밖).
 

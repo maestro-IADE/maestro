@@ -35,17 +35,26 @@ const CodeView = lazy(() => import("./CodeView"));
 
 const win = getCurrentWindow();
 /**
- * dataTransfer type of a dragged tab (`{ tab, root, from }`) or of a dragged project tab, which carries its whole
- * group (`{ group }`). Ids are all a drop needs: the workspace (and so every window) knows the rest.
+ * dataTransfer type of a dragged tab (`{ tab, root, from }`), of a dragged worktree tab, which carries every tab of
+ * its folder (`{ folder, root, from }`), or of a dragged project tab, which carries its whole group (`{ group }`). Ids
+ * are all a drop needs: the workspace (and so every window) knows the rest.
  */
 export const TAB_MIME = "application/x-maestro-tab";
 export type TabDrag =
   | { tab: StageTab; root: string; from: string }
+  | { folder: string; root: string; from: string }
   | { group: string }
   // from the sidebar: an agent row, a project head, the 문서·런북 rows (opened where they land, nothing moves)
   | { open: "agent"; path: string; root: string }
   | { open: "project"; root: string }
   | { open: "system"; view: SystemView };
+
+/**
+ * The tab being dragged from a bar of this window: its group and, for one tab, the worktree it belongs to (null: a
+ * loose tab, a whole worktree, a group). A worktree's inner row reads it to tell a re-order of its own tabs from a tab
+ * coming in: `dataTransfer.getData` is not readable during `dragover`. Set when the drag starts, cleared when it ends.
+ */
+export const dragging: { now: { from: string; folder: string | null } | null } = { now: null };
 
 /** A sidebar row dragged onto a group: opens there (an edge splits that way), like a tab dragged in. */
 export const sidebarDrag = (data: Extract<TabDrag, { open: string }>) => ({
@@ -293,11 +302,12 @@ function zoneAt(e: React.DragEvent, el: HTMLElement): Side | "center" {
   return d < 0.25 ? side : "center";
 }
 
-/** A tab or a whole group dropped on `target`, from this window or another (the workspace is shared). */
+/** A tab, a worktree's tabs or a whole group dropped on `target`, from this window or another (the workspace is shared). */
 export function dropOn(raw: string, target: string, zone: Side | "center", index?: number) {
   const d = JSON.parse(raw) as TabDrag;
   const s = useStore.getState();
   if ("group" in d) s.moveGroup(d.group, target, zone);
+  else if ("folder" in d) s.dropFolder(d.folder, d.root, d.from, target, zone, false, index);
   else if ("tab" in d) s.dropTab(d.tab, d.root, d.from, target, zone, false, index);
   else if (d.open === "agent") {
     // an empty group takes the project first, then the agent joins it

@@ -2,7 +2,7 @@
 title: 같은 폴더 워커 (maestro worktree create --here)
 area: orchestration
 status: done
-files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts]
+files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts]
 related: [features/ui/side-panels.md, features/ui/quick-switch.md, features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md]
 updated: 2026-12-04
 ---
@@ -41,9 +41,10 @@ updated: 2026-12-04
 
 - 사이드바: 그 폴더의 워크트리 카드 안에 있어요. 한 폴더에 보이는 에이전트가 둘 이상이면 카드 머리 아래에 24px 에이전트 줄이 에이전트마다 하나씩 생겨요(그 폴더의 첫 에이전트가 맨 위, 같은 폴더 워커와 사용자가 더한 에이전트가 그 아래). 줄에는 상태, 종류 로고, 이름, 기다리는 일이 보이고, 누르면 그 에이전트가 열려요. 만든 에이전트 아래로 들여 쓰지 않아요: 들여쓰기는 워크트리 사이의 것이에요. → [사이드바](../ui/side-panels.md) "워크트리 카드와 에이전트 줄"
   - 닫힌 워커는 보이지 않아요(지금 화면에 연 것은 빼고). 그래서 워커가 일하는 동안에만 카드가 머리 + 줄로 늘고, 보고하고 닫히면 다시 행 하나예요.
-  - 카드 머리의 상태는 안의 에이전트 중 가장 급한 것이에요. 머리를 누르면 그 폴더에서 지금 화면에 열린 에이전트를, 없으면 첫 에이전트를 열어요.
+  - 카드 머리의 상태는 안의 에이전트 중 가장 급한 것이에요. 머리를 누르면 그 워크트리의 탭으로 가요: 마지막에 보여 준 안쪽 탭, 없으면 첫 에이전트예요.
   - Ctrl+Shift+↑/↓는 한 카드의 에이전트를 차례로 지나가요. 빠른 이동(Ctrl+K)에서는 이 에이전트의 줄에 "<워크트리 이름> · <프로젝트>"가 적혀요. → [빠른 이동](../ui/quick-switch.md)
   - 폴더의 첫 에이전트가 목록에 없고 같은 폴더 에이전트 하나만 보일 때(드물어요)는 그 에이전트가 행 하나로 보이고 둘째 줄이 브랜치 대신 "같은 폴더"예요.
+- 탭: 같은 폴더 워커의 탭은 그 워크트리 탭의 안쪽 탭이에요(폴더의 첫 에이전트, 사용자가 더한 에이전트, 그 폴더의 파일·터미널과 한 줄). 그 폴더에 열린 탭이 그 워커의 탭 하나뿐이면 안쪽 줄 없이 위 줄에 그 워커의 탭으로 보여요. 보고하고 닫힌 워커의 탭은 화면에 있을 때만 보여요: 다른 탭으로 가면 탭 줄에서 빠지고(목록에는 남아 있어요), 닫기나 워크트리 탭을 눌러서 그 탭으로 가지는 않아요. 워크트리 탭을 닫으면 숨은 탭도 같이 닫혀요. → [가운데 화면 탭](../ui/stage-tabs.md) "두 줄"
 - 변경 탭과 파일 탭: 그 폴더의 것이라 부모와 같은 목록이에요. 커밋·받기·푸시 버튼도 그 폴더에 해요. 병합 요청·PR 만들기는 없어요.
 - 메뉴: "터미널 열기", "…로 열기", "폴더 경로 복사"는 그 폴더예요. "병합·PR 요청", "브랜치 이름 복사"는 없어요.
 - 캔버스는 자기 것이 따로 있어요.
@@ -72,6 +73,7 @@ updated: 2026-12-04
 
 - 같은 폴더의 에이전트는 두 가지예요: 에이전트가 `--here`로 만든 워커(이 문서), 그리고 사용자가 워크트리에 더한 에이전트예요.
 - 사용자가 더한 에이전트는 누구의 워커도 아니에요. 완료 메모를 보내지 않고 닫히지 않아요. 캔버스에서 워커로 연결할 수 없어요.
+- 더하는 곳: 워크트리 탭 안쪽 줄 끝의 "+"예요. 종류를 고르면 기본값으로 바로 만들어 고정 탭으로 열어요(`addAgentNow`). → [가운데 화면 탭](../ui/stage-tabs.md)
 - 이름을 비우면 에이전트 종류 이름이에요("Codex"). 그 폴더에 이미 있으면 "Codex 2", "Codex 3"…이에요.
 - Antigravity는 더할 수 없어요(폴더마다 대화가 하나라서예요). 에이전트가 없는 워크트리에도 더할 수 없어요.
 - 브리프: 폴더와 브랜치를 다른 에이전트와 같이 쓰고, 자기 파일만 이름으로 커밋하고, 브랜치 바꾸기·stash·reset·rebase·clean은 하지 말라고 해요. `## 보고` 블록은 쓰지 않아요.

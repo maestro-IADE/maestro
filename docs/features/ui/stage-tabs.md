@@ -1,17 +1,17 @@
 ---
-title: 가운데 화면 탭 (미리보기 탭, 뒤로/앞으로)
+title: 가운데 화면 탭 (워크트리 탭과 안쪽 탭 줄, 미리보기 탭, 뒤로/앞으로)
 area: ui
 status: done
-files: [src/StageTabs.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src/shortcuts.ts, src/ui/Menu.tsx, src/status.tsx, src/ui/Confirm.tsx, src/store.ts, src/App.tsx, src/CodeView.tsx, src/RightPanel.tsx, src/Sidebar.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/styles.css]
-related: [features/ui/window-frame.md, features/ui/shortcuts.md, features/canvas/two-level-canvas.md, features/editor/code-editor.md, features/ui/side-panels.md, features/ui/split-and-windows.md]
-updated: 2026-11-25
+files: [src/StageTabs.tsx, src/tabModel.ts, scripts/tabs-check.ts, src/Workspace.tsx, src/agentActions.ts, src/agents.tsx, src/worktreeModel.ts, src/ui/useShortcuts.ts, src/shortcuts.ts, src/ui/Menu.tsx, src/status.tsx, src/ui/Confirm.tsx, src/store.ts, src/App.tsx, src/CodeView.tsx, src/RightPanel.tsx, src/Sidebar.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/styles.css]
+related: [features/ui/window-frame.md, features/ui/shortcuts.md, features/canvas/two-level-canvas.md, features/editor/code-editor.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/ui/terminal-tab.md, features/orchestration/same-folder-workers.md]
+updated: 2026-12-04
 ---
 
 # 가운데 화면 탭
 
 ## 요약
 
-가운데 화면(스테이지) 위에 32px 탭 줄이 있어요. 첫 탭은 항상 프로젝트(또는 문서·런북)이고, 그 뒤로 에이전트와 파일이 붙어요. 탭 하나는 앞 아이콘 하나, 이름, 닫기 버튼이에요. VS Code처럼 한 번 클릭하면 "미리보기 탭"으로 열리고, 다음 클릭이 그 자리를 다시 써서 탭이 마구 쌓이지 않아요. 편집하거나, 메시지를 보내거나, 더블클릭하면 탭이 고정돼요. 줄 오른쪽에는 전체 화면 ↔ 캔버스, 오른쪽으로 분할, 묶음 메뉴(⋯)가 늘 같은 자리에 있어요. Ctrl+1…9로 N번째 탭에 가고, 다녀온 곳은 위쪽 막대의 ← → 버튼이나 Alt+←/→로 뒤로/앞으로 오가요.
+가운데 화면(스테이지) 위에 32px 탭 줄이 있어요. 첫 탭은 항상 프로젝트(또는 문서·런북)이고, 그 뒤로 워크트리(폴더)마다 탭이 하나씩 붙어요. 화면에 있는 워크트리에 에이전트 탭 하나보다 많이 열려 있으면 바로 아래에 28px 안쪽 탭 줄이 생겨요: 그 폴더의 에이전트, 영역, 파일, 터미널 탭과 끝의 "+"예요. 폴더에 에이전트 탭 하나만 열려 있으면 안쪽 줄이 없고, 위 탭이 예전의 에이전트 탭 그대로예요. 탭 하나는 앞 아이콘 하나, 이름, 닫기 버튼이에요. VS Code처럼 한 번 클릭하면 "미리보기 탭"으로 열리고, 다음 클릭이 그 자리를 다시 써서 탭이 마구 쌓이지 않아요. 편집하거나, 메시지를 보내거나, 더블클릭하면 탭이 고정돼요. 줄 오른쪽에는 전체 화면 ↔ 캔버스, 오른쪽으로 분할, 묶음 메뉴(⋯)가 늘 같은 자리에 있어요. Ctrl+1…9로 N번째 탭에 가고, 다녀온 곳은 위쪽 막대의 ← → 버튼이나 Alt+←/→로 뒤로/앞으로 오가요.
 
 ## 동작
 
@@ -23,15 +23,35 @@ updated: 2026-11-25
 | 프로젝트 | `Folder` 14 | 굵게(500), 최대 160px |
 | 문서·런북 | 보고 있는 보드에 따라 `FileText` "문서" / `BookOpen` "런북" | 굵게(500) |
 
+**두 줄**
+- **위 줄:** 프로젝트 탭, 그 뒤로 워크트리 탭과 주인 없는 탭이에요. 처음 열린 순서대로 서요.
+  - 워크트리 탭: 그 폴더에서 연 탭(에이전트, 영역, 파일, 터미널)이 하나라도 있으면 폴더마다 하나예요.
+  - 주인 없는 탭: 목록에 있는 워크트리의 것이 아닌 파일·터미널 탭이에요(문서·런북의 파일, Lead가 없는 프로젝트 폴더의 파일과 터미널). 예전처럼 위 줄에 하나씩 있어요.
+- **안쪽 줄**(28px, 화면과 같은 바탕, 열린 탭은 아래쪽 2px 선): 화면에 있는 탭이 속한 워크트리의 탭들이에요. 에이전트 탭(이름, 툴팁은 이름과 에이전트 종류), 영역 탭, 파일 탭, 터미널 탭이 열린 순서대로 있고 끝에 "+"가 있어요. 탭 폭은 96~200이에요.
+- **안쪽 줄이 없을 때:** 그 워크트리에 보이는 탭이 에이전트 탭 하나뿐이면 안쪽 줄을 그리지 않고, 위 탭은 그 에이전트의 탭이에요(이름, 아이콘, 툴팁 "이름 / 브랜치", 닫기, 끌기, 우클릭 메뉴 모두 예전 그대로). 그 폴더의 어느 에이전트든 같아요. 영역·파일·터미널 탭 하나만 있을 때는 줄이 보여요(그 탭의 이름이 보일 곳이 거기뿐이에요).
+- **워크트리 탭**(안쪽 줄이 있는 워크트리의 위 탭)
+  - 이름은 그 폴더 첫 에이전트의 이름이고, 툴팁은 이름과 브랜치예요.
+  - 앞 아이콘: 폴더에 에이전트가 하나면 그 에이전트의 아이콘(위 표). 여럿이면 승인 대기 > 작업 중 > 새 응답 순으로 가장 급한 에이전트의 상태 글리프, 아무도 볼 일이 없으면 `GitBranch` 14예요.
+  - 누르면 그 워크트리가 마지막에 보여 준 안쪽 탭으로 가요. 기억이 없으면(앱을 다시 켠 뒤, 새 창) 첫 에이전트의 탭, 그것도 없으면 첫 탭이에요.
+  - 안의 에이전트 중 새 응답이 있으면 굵게 보여요(그 워크트리가 화면에 있을 때는 빼고). 안의 탭이 모두 미리보기면 미리보기 모양이고, 더블클릭하면 안의 미리보기 탭이 고정돼요.
+  - 안에 저장하지 않은 파일이 있으면 닫기 자리에 점이 보여요.
+- **"+"**(안쪽 줄 끝, 툴팁 "추가"): 메뉴에 그 폴더에 더할 수 있는 에이전트 종류(Claude Code, Codex 중 설치돼 있고 설정에서 끄지 않은 것. Antigravity는 폴더마다 대화가 하나라 없어요) · ─ · 터미널이 나와요. 종류를 고르면 기본값(종류 이름, 기본 권한과 모델, 첫 에이전트의 auto와 정보량)으로 바로 만들어 고정 탭으로 열어요. 터미널은 그 폴더에서 셸을 열어요. 첫 에이전트가 아직 없는 워크트리는 종류 대신 "에이전트 연결…" 하나예요. → [같은 폴더 워커](../orchestration/same-folder-workers.md) "사용자가 더한 에이전트"
+- **탭 줄이 숨기는 탭**
+  - 워크트리가 폐기됐거나 아직 읽지 못한 에이전트의 탭은 그리지 않아요.
+  - 보고하고 닫힌 같은 폴더 워커의 탭은 화면에 있을 때만 보여요(사이드바와 같은 규칙). 그러지 않으면 한 번 열어 본 도우미 때문에 안쪽 줄이 계속 남아요. 탭을 닫거나 워크트리 탭을 누를 때 숨긴 탭으로는 가지 않아요(가면 닫힌 워커가 다시 켜져요).
+- 문서·런북에는 워크트리가 없어서 탭 줄이 예전 그대로 한 줄이에요.
+
 **탭 종류**
 - **문서·런북:** 사이드바 `문서`·`런북`을 누르면 다른 프로젝트를 여는 것처럼 열려요. 첫 탭이 "문서" 또는 "런북" 탭이 되고, 연 문서는 그 뒤 탭으로 붙어요. → [시스템](system-tab.md)
 - **프로젝트 탭(첫 탭):** 폴더 아이콘과 프로젝트 이름이 굵게 보여요. 묶음에 프로젝트 탭 하나뿐이면 열린 탭 표시(위쪽 막대)를 그리지 않아요(구분할 탭이 없어서).
   - ×(또는 휠 클릭)로 닫으면 그 묶음이 탭들과 함께 사라져요(메인 창의 마지막 묶음이면 프로젝트 없이 남아요). 탭들은 기억해 뒀다가 그 프로젝트를 다시 열면 닫기 전 그대로 되살려요. 마지막에 닫은 프로젝트 하나는 앱을 다시 켜도 기억해요(localStorage `maestro.lastClosedProject`).
   - 저장하지 않은 파일이 있을 때만 확인 창으로 물어요("'<이름>' 탭을 닫을까요?", 그 파일 목록, [닫기]). 그 편집은 사라져요. → [메뉴와 확인 창](menus-and-dialogs.md)
   - 끌면 그 묶음 전체가 옮겨져요(분할·합치기·창 밖 새 창). → [워크스페이스](split-and-windows.md)
-- **에이전트 탭:** 앞 아이콘 하나(위 표)와 이름. 툴팁은 이름과 브랜치예요.
+- **에이전트 탭:** 앞 아이콘 하나(위 표)와 이름. 툴팁은 위 줄에서는 이름과 브랜치, 안쪽 줄에서는 이름과 에이전트 종류예요.
 - **영역 탭:** 에이전트 캔버스의 영역 하나를 자기 탭으로 연 것이에요(캔버스에서 영역 Ctrl+더블클릭, 또는 우클릭 → "새 탭에서 열기"). 앞 아이콘은 `Frame` 14, 이름은 영역 이름, 툴팁은 "에이전트 › 영역". 같은 에이전트의 탭과 따로 있고(`StageTab`의 `zone`, `zoneName`), 전체 화면/캔버스 토글이 없어요(늘 캔버스). → [영역](../canvas/zones.md) "새 탭에서 열기"
-- **파일 탭:** 파일 아이콘과 이름. 변경 비교면 비교 아이콘이 붙어요.
+- **파일 탭:** 파일 아이콘과 이름. 변경 비교면 비교 아이콘이 붙어요. 목록에 있는 워크트리의 파일이면 그 워크트리의 안쪽 탭이에요.
+- **터미널 탭:** 그 폴더(나 그 아래)가 목록에 있는 워크트리면 그 워크트리의 안쪽 탭이에요. → [터미널 탭](terminal-tab.md)
+- 파일이나 터미널 탭을 열면 그 아래 깔리는 에이전트도 그 워크트리의 것으로 바뀌어요(그 워크트리의 에이전트 탭이 열려 있을 때). 그래서 위 줄, 사이드바 선택, 오른쪽 패널이 같은 워크트리를 가리켜요.
 - 탭은 프로젝트마다 따로예요.
 
 **오른쪽 묶음**(왼쪽 1px 선, 24×24 버튼 셋)
@@ -42,10 +62,15 @@ updated: 2026-11-25
 **탭 우클릭 메뉴**
 - 오른쪽으로 분할 · 아래로 분할 · 새 창으로 열기 · 탭 고정(미리보기일 때) · 에이전트 설정…(에이전트가 붙은 탭) · ─ · 닫기 · 다른 탭 닫기.
 - "다른 탭 닫기"는 그 탭만 남기고 화면에 그 탭을 보여 줘요. 저장하지 않은 파일이 섞여 있으면 확인 창으로 물어요("다른 탭을 닫을까요?", 그 파일 목록, [닫기]). 묶음은 닫히지 않아요.
+- 안쪽 탭의 메뉴는 같은 항목이고, "다른 탭 닫기"는 그 워크트리 안의 다른 탭만 닫아요.
+- 워크트리 탭의 메뉴: 오른쪽으로 분할 · 아래로 분할 · 새 창으로 열기 · 탭 고정(안에 미리보기 탭이 있을 때) · 에이전트 설정…(그 폴더에 에이전트가 하나일 때) · ─ · 닫기 · 다른 탭 닫기.
+  - 분할은 그 워크트리의 탭 하나를 복사해요: 화면에 있는 탭, 아니면 누르면 보일 탭이에요. 터미널은 복사하지 않아요(셸 하나가 두 곳에 보여요). 그때는 에이전트 탭을 복사해요.
+  - "새 창으로 열기"는 그 폴더의 탭을 모두 새 창으로 옮겨요.
+  - "다른 탭 닫기"는 다른 워크트리의 탭과 주인 없는 탭을 모두 닫아요.
 - 메뉴는 앱 공용 메뉴예요(↑↓ Enter, Esc, 바깥 클릭에 닫힘). → [메뉴와 확인 창](menus-and-dialogs.md)
 
 **키**
-- Ctrl+1…9: 포커스된 묶음의 N번째 탭으로 가요. 프로젝트 탭이 1번이에요(탭 줄에 보이는 순서). 그보다 탭이 적으면 아무 일도 없어요. 미리보기 탭은 미리보기로 남아요.
+- Ctrl+1…9: 포커스된 묶음의 위 줄 N번째 탭으로 가요. 프로젝트 탭이 1번이에요(위 줄에 보이는 순서). 워크트리 탭이면 그 워크트리가 마지막에 보여 준 안쪽 탭이 열려요. 그보다 탭이 적으면 아무 일도 없어요. 미리보기 탭은 미리보기로 남아요. 안쪽 탭을 세는 키는 없어요.
 - 입력칸, 편집기(Monaco), 터미널에 포커스가 있으면 키를 그쪽에 둬요. → [단축키](shortcuts.md)
 
 **미리보기 탭(VS Code 방식)**
@@ -61,6 +86,7 @@ updated: 2026-11-25
 | 열린 화면(캔버스, 에이전트, 편집기) 안 아무 데나 더블클릭 | 지금 탭이 고정돼요 |
 - 미리보기 탭은 이름이 한 단계 흐린 색(`--mae-text-2`)이고, 마우스를 올리면 "미리보기 탭 · 더블클릭하면 고정"이 보여요. 기울임꼴은 쓰지 않아요(Pretendard에 이탤릭이 없어 한글이 기울어지지 않았어요).
 - 이미 열린 것을 다시 열면 새로 만들지 않고 그 탭으로 가요. 고정된 탭은 미리보기로 돌아가지 않아요.
+- 미리보기 자리는 묶음에 하나예요(워크트리마다가 아니에요). 어떤 워크트리의 탭이 미리보기 하나뿐일 때 다른 워크트리를 한 번 클릭하면 그 워크트리 탭이 통째로 바뀌어요. 남기려면 더블클릭해요.
 
 **뒤로 / 앞으로**
 - 위쪽 막대의 ←(뒤로) →(앞으로) 버튼이에요(막대 맨 앞, 왼쪽 패널 토글 앞). 분할해도 자리가 그대로예요. 갈 곳이 없으면 흐리게 꺼져요. → [창 프레임](window-frame.md)
@@ -72,12 +98,17 @@ updated: 2026-11-25
 **닫기**
 - 닫기(16×16, `X` 12)는 열린 탭에서는 늘, 나머지 탭은 마우스를 올리거나 키보드 포커스가 탭 안에 있거나(Tab으로 닫기 버튼에 옴) 그 탭의 메뉴가 열려 있으면 보여요. 휠(가운데 버튼) 클릭으로도 닫혀요.
 - 저장 안 한 파일은 닫기 자리에 6px 점이 보이고(마우스를 올리면 `X`), 닫을 때 확인 창으로 물어요.
-- 열린 탭을 닫으면 바로 왼쪽 탭(없으면 오른쪽, 그것도 없으면 프로젝트)으로 가요.
+- 열린 탭을 닫으면 같은 워크트리의 바로 왼쪽 탭(없으면 오른쪽)으로 가요. 그 워크트리에 남은 탭이 없으면 탭 목록에서 바로 왼쪽 탭(없으면 오른쪽, 그것도 없으면 프로젝트)이에요. 탭 줄이 숨긴 탭은 건너뛰어요.
+- 닫아서 다른 워크트리의 파일이나 터미널이 화면에 오면 그 아래 에이전트도 그 워크트리의 것으로 바뀌어요.
+- **워크트리 탭을 닫으면** 그 폴더의 탭이 모두 닫혀요(탭 줄이 숨긴 탭도). 그 폴더에서 연 터미널의 셸도 끝나요. 저장하지 않은 파일이 있으면 먼저 물어요("'<이름>' 탭을 닫을까요?", "저장하지 않은 파일 N개의 편집은 사라져요", 그 파일 목록, [닫기]). 탭이 하나뿐이면 그 탭을 닫는 것과 같아요.
 - 워크트리를 폐기하면 그 워크트리 탭과 그 안의 파일 탭이 함께 닫혀요.
 
 **순서 바꾸기**
 - 탭을 같은 탭 줄 위에서 좌우로 끌면 순서가 바뀌어요. 놓일 자리에 강조색 세로선이 보여요.
 - 다른 묶음의 탭 줄에 놓으면 그 자리에 끼워 넣어요(`dropTab`의 `index`, `placeAt`).
+- 위 줄에서 워크트리 탭을 끌면 그 폴더의 탭이 모두 함께 옮겨져요(같은 줄 안에서는 순서, 다른 묶음·가장자리·창 밖은 탭 하나를 끌 때와 같은 규칙). → [워크스페이스](split-and-windows.md)
+- 안쪽 줄에서는 그 워크트리의 탭끼리 순서를 바꿔요. 안쪽 탭을 위 줄에 놓아서는 순서가 바뀌지 않아요(위 줄의 자리는 워크트리 탭의 것이에요).
+- 탭이 어느 워크트리 것인지는 그 탭의 폴더가 정해요(에이전트의 폴더, 파일의 폴더, 터미널을 연 폴더). 그래서 다른 워크트리의 안쪽 줄에 놓아도 그 묶음에 들어갈 뿐 자기 워크트리의 줄에 있어요.
 - 프로젝트 탭은 항상 맨 앞이에요.
 
 **탭이 많을 때**
@@ -94,26 +125,41 @@ updated: 2026-11-25
 
 ## 구현
 
-**상태**(store.ts)
-- `tabs: Record<프로젝트 루트, StageTab[]>`
-  - `StageTab`은 `{ kind: "wt", path }` 또는 `{ kind: "file", base, rel, diff }`이고, 둘 다 `preview?`가 있어요.
-- `withTab(tabs, root, tab, pin)`
-  - 이미 있는 탭이면 자리를 그대로 두고, 이번에도 미리보기로 열 때만 미리보기로 남겨요.
-  - 새 탭이면 `pin`일 때 끝에 붙이고, 아니면 기존 미리보기 탭 자리를 대신해요(없으면 끝에 붙여요).
-- 탭을 여는 함수
-  - `select(path, pin?)`: 워크트리로 가요. 편집기도 함께 내려요(`editor: null`). 프로젝트를 바꾸는 `setActive`, `addRepo`도 편집기를 내려요.
-  - `openEditor(e, pin?)`: 파일을 열어요.
-- `pinTab(tab)`: 미리보기를 고정해요. 부르는 곳은 세 군데예요.
+**상태**(store.ts, tabModel.ts)
+- 저장하는 모양은 그대로예요. `Group = { id, root, tabs: StageTab[], path, editor, zone?, term? }`: 탭은 묶음마다 한 줄 목록(`Group.tabs`)이고, 두 줄은 그 목록을 그릴 때만 나눠요. `workspace.json`, `Parked`, `WS`에 더한 칸이 없어요.
+  - `StageTab`: `{ kind: "wt", path, layout?, zone?, zoneName? }`, `{ kind: "file", base, rel, diff, against? }`, `{ kind: "term", id, cwd, name, setup? }`. 모두 `preview?`가 있어요.
+- 지금 화면의 탭은 저장하지 않고 `activeTab`으로 계산해요(터미널 `term` → 열린 파일 `editor` → 고른 에이전트 `path` → 프로젝트).
+- **`tabModel.ts`**(순수 함수, React·스토어 없음, `scripts/tabs-check.ts`가 시험해요)
+  - 탭 규칙
+    - `knownFolders(worktrees, root)`: 그 프로젝트의 목록에 있는 폴더 키들. 문서·런북은 비어 있어요.
+    - `folderOfTab(tab, known)`: 탭의 워크트리(폴더 키). 에이전트·영역 탭은 키의 폴더, 파일은 `base`가 목록에 있을 때, 터미널은 `cwd`가 목록의 폴더이거나 그 아래일 때(가장 깊은 폴더). 아니면 null(주인 없는 탭).
+    - `topEntries(tabs, known, visible)`: 위 줄. 폴더 항목 `{ folder, tabs, index }`와 주인 없는 탭 `{ folder: null, tab, index }`가 처음 나온 순서로. `index`는 그 항목 첫 탭의 한 줄 목록 위치예요.
+    - `folderTabs`, `isAgentTab`, `innerHidden(tabs)`(탭 하나이고 에이전트 탭이면 안쪽 줄 없음), `innerToShow(tabs, remembered)`(워크트리 탭을 누르면 보일 탭).
+    - `nextAfterClose(tabs, i, known, ok)`: 닫은 뒤 보일 탭. `underFor(tabs, folder, path, ok)`: 파일·터미널 아래 깔 에이전트.
+    - `placeBlockAt`, `folderEnd`(끌어 놓기), `pickUrgent`(워크트리 탭 아이콘), `tabId`, `sameTab`.
+  - 묶음이 보여 주는 것(예전에 store.ts에 있던 것을 시험하려고 옮겼어요): `activeTab`, `isActiveTab`, `groupView`, `withTab`, `showing(g, tab, known)`, `withoutTabs(g, gone, known, visible)`, `withoutFolder`, `keepFolder`, `withBlock`.
+  - `withTab(list, tab, pin)`: 이미 있는 탭이면 자리를 그대로 두고, 이번에도 미리보기로 열 때만 미리보기로 남겨요. 새 탭이면 `pin`일 때 끝에 붙이고, 아니면 기존 미리보기 탭 자리를 대신해요(없으면 끝에 붙여요).
+  - 목록에 있는 폴더가 없으면(`known`이 비면) `showing`, `withoutTabs`는 예전 `showing`, `withoutTab`과 같아요.
+- **store.ts**
+  - `tabShows(s, isOn)`: 탭 줄이 그 탭을 그리는지(에이전트가 목록에 있고, 닫힌 도우미가 아니거나 화면의 탭). 그리는 곳과 다음 탭을 고르는 곳이 같이 써요.
+  - `barEntries(group, s, isOn)`: 위 줄이 보여 주는 순서(프로젝트 탭 = null, 그 뒤 `topEntries`). 탭 줄과 Ctrl+1…9가 같은 인자로 불러요.
+  - `rememberedInner(groupId, folder)`: 워크트리가 마지막에 보여 준 안쪽 탭(`tabId`). 창마다 메모리에만 있어요(`groups`가 바뀔 때마다 구독이 적어요). 저장하지 않아요.
+  - `openFolder(folder, pin?)`: 워크트리로 가요(사이드바의 에이전트 여럿인 카드 머리). 그 프로젝트 묶음에 열린 탭이 있으면 `innerToShow`, 없으면 첫 에이전트를 `select`.
+  - `closeFolder(groupId, folder)`(워크트리 탭 닫기, `withoutFolder`), `closeOtherFolders(groupId, folder)`(`keepFolder`), `dropFolder(folder, root, from, target, zone, copy?, index?)`(`dropFolderWS`), `popOutFolder(folder, from, at?)`.
+  - `closeTab`: 화면의 탭을 닫으면 다음 탭으로 한 번에 옮겨 가요(`leaveTab` → `withoutTabs`). 그래서 중간 상태가 기록에 남지 않아요.
+  - `closeOthers(groupId, keep, within?)`: `keep`만 남기고(null이면 다 닫고 프로젝트) 그것을 보여 줘요. `within`(폴더 키)이 있으면 그 워크트리의 다른 탭만 닫아요. 닫는 파일의 초안(`wsDraftSet`)과 `dirtyFiles`도 지워요. 묶음은 탭이 없어도 남아요. 남긴 것이 파일이고 그 아래 에이전트의 탭이 사라졌으면 `path`를 비워 프로젝트를 깔아요.
+  - 탭을 닫고 옮기는 액션은 `known`(`knownFolders`)과 `visible`(`tabShows`)을 `apply` 전에 잡아서 순수 함수에 넘겨요(변경 함수는 거절되면 새 상태에 다시 돌아요).
+  - `select(path, pin?)`: 에이전트로 가요. 편집기도 함께 내려요(`editor: null`). 프로젝트를 바꾸는 `setActive`, `addRepo`도 편집기를 내려요.
+  - `openEditor(e, pin?)`: 파일을 열어요(`showing`으로: 다른 워크트리의 파일이면 그 워크트리의 에이전트가 아래에 깔려요). `openTerminalTab`도 같아요.
+  - `openTab(t)`: 탭을 누른 것과 같아요(파일은 `openEditor`, 터미널은 `openTerminalTab`, 영역은 `openArea`, 나머지는 `select`, 미리보기 여부 유지).
+- `pinTab(tab)`: 미리보기를 고정해요. 부르는 곳은 네 군데예요.
   - `CodeView`: 편집이 생겼을 때
   - `Composer`(AgentNode.tsx): 보낸 뒤
-  - `StageTabs`: 탭을 더블클릭할 때
-  - App.tsx `.stage-body`: 화면 안을 더블클릭할 때
-- 지금 화면의 탭은 저장하지 않고 `activeTab`으로 계산해요(열린 파일 → 고른 워크트리 → 프로젝트).
-- `closeTab`: 화면의 탭을 닫으면 이웃 탭으로 한 번에 옮겨 가요. 그래서 중간 상태가 기록에 남지 않아요.
-- `closeOthers(groupId, keep)`: `keep`만 남기고(null이면 다 닫고 프로젝트) 그것을 보여 줘요. 닫는 파일의 초안(`wsDraftSet`)과 `dirtyFiles`도 지워요. 묶음은 탭이 없어도 남아요. 남긴 것이 파일이면 그 아래 에이전트 탭이 사라졌으니 `path`를 비워 프로젝트를 깔아요.
-- `barTabs(group, s)`: 탭 줄이 보여 주는 순서(프로젝트 탭 = null, 워크트리가 사라진 에이전트 탭은 뺌). Ctrl+1…9가 이 순서로 세요. `openTab(t)`: 탭을 누른 것과 같아요(파일은 `openEditor`, 나머지는 `select`, 미리보기 여부 유지).
+  - `StageTabs`: 탭을 더블클릭할 때(워크트리 탭은 안의 미리보기 탭 모두)
+  - Workspace.tsx `.stage-body`: 화면 안을 더블클릭할 때
 - `useTabLayout(group)`: 화면의 에이전트 탭이 전체 화면인지 캔버스인지. 탭의 `layout`이 있으면 그것, 없으면 역할의 첫 화면(`roleLayout`). `GroupView`와 탭 줄 토글이 같이 써요.
 - `dirtyFiles`, `setFileDirty`: 저장 안 한 파일 목록이에요.
+- `agentActions.ts` `addAgentNow(root, folder, adapterId)`: "+"가 불러요(`ipc.addAgent` → `upsert` → `select(…, true)`). `agents.tsx` `sharesFolder(id)`: 한 폴더의 둘째 에이전트가 될 수 있는 종류(Antigravity 빼고).
 
 **뒤로/앞으로 기록**
 - `nav: { list: Nav[], i }`. `Nav`는 `{ root, path, editor }`예요.
@@ -121,22 +167,38 @@ updated: 2026-11-25
 - `navTarget(s, dir)`는 갈 수 있는(`navValid`) 가장 가까운 기록을 찾아요. `goNav(dir)`는 그 위치를 그대로 되살리고, 탭이 없으면 미리보기로 다시 만들어요.
 
 **화면**
-- `StageTabs`: 왼쪽은 탭 목록(`.stage-tab-list`, 가로 스크롤), 오른쪽(`.tab-actions`)은 `LayoutToggle`(`.seg.layout-seg`, `setTabLayout`만 불러요), 분할, 묶음 메뉴예요. 메뉴는 `openMenu`(ui/Menu.tsx)로 열어요(예전 `.ctx-menu`는 없앴어요).
-- 에이전트 탭 앞 아이콘은 `AgentTabIcon`: `glyphState`가 승인 대기·작업 중·새 응답·에이전트 없음이면 `StatusGlyph`, 쉬는 중·꺼짐이면 로고(`.tab-logo`, opacity .7).
+- `StageTabs`는 두 줄을 프래그먼트로 그려요: `.stage-tabs`(위 줄)와, 화면의 워크트리에 안쪽 줄이 있을 때만 `.inner-tabs`. 둘 다 `section.group`의 자식이라 `.stage-body`는 그대로예요. 파일·터미널 탭은 어느 워크트리가 화면에 있든 모두 마운트돼 있어요(셸과 저장 안 한 편집이 워크트리를 오가도 남아요).
+  - 위 줄의 항목은 `barEntries`에서 와요. 주인 없는 탭과 `innerHidden`인 폴더 항목은 예전 탭 마크업(`renderTab`), 나머지 폴더 항목은 워크트리 탭(`renderHead`, `data-folder`)이에요. `data-index`는 항목 첫 탭의 한 줄 목록 위치라 `indexAt`과 `placeAt`이 그대로 써요.
+  - 안쪽 탭은 `renderTab`에 `.stage-tab.inner`, `data-index`는 그 탭의 한 줄 목록 위치예요. 끝에 `button.inner-add`("+", `addMenu`).
+  - 끌기 데이터: 탭 `{ tab, root, from }`, 워크트리 탭 `{ folder, root, from }`(탭이 하나면 `{ tab }`). `dragging`(Workspace.tsx)에 끄는 탭의 묶음과 워크트리를 적어 둬요: `dragover` 동안은 끌기 데이터를 읽을 수 없어서, 안쪽 줄이 자기 워크트리의 탭일 때만 놓일 자리를 보여 주려는 것이에요.
+  - 두 줄의 넘침 계산·휠·열린 탭 보이기는 `useRowScroll`이에요(안쪽 줄은 화살표 없이 휠로 넘겨요).
+- 위 줄: 왼쪽은 탭 목록(`.stage-tab-list`, 가로 스크롤), 오른쪽(`.tab-actions`)은 `LayoutToggle`(`.seg.layout-seg`, `setTabLayout`만 불러요), 분할, 묶음 메뉴예요. 메뉴는 `openMenu`(ui/Menu.tsx)로 열어요(예전 `.ctx-menu`는 없앴어요).
+- 에이전트 탭과 워크트리 탭의 앞 아이콘은 `AgentTabIcon`(에이전트가 여럿인 워크트리 탭은 `pickUrgent`가 고른 에이전트로, 없으면 `GitBranch`): `glyphState`가 승인 대기·작업 중·새 응답·에이전트 없음이면 `StatusGlyph`, 쉬는 중·꺼짐이면 로고(`.tab-logo`, opacity .7).
 - `.stage-tabs`는 CSS 컨테이너(`container-type: inline-size`)라 `@container (max-width: 260px)`에서 넘침 화살표를 숨겨요. `data-lone`(보이는 탭이 없음)이면 프로젝트 탭의 위쪽 선을 지워요.
-- 뒤로/앞으로 버튼은 `NavButtons`(Workspace.tsx)로 창 위쪽 막대에 한 번 있어요. 키는 `useShortcuts`(ui/useShortcuts.ts)가 같은 `goNav`를 불러요. Ctrl+1…9도 `useShortcuts`가 `tabNumber(e)`(shortcuts.ts)로 번호를 읽어 처리해요.
-- zustand v5는 셀렉터가 매번 새 객체나 배열을 돌려주면 끝없이 다시 그려요. 그래서 `StageTabs`는 스토어 값을 그대로 고르고(`repos`에서 찾은 프로젝트, `worktrees`, `dirtyFiles`, `systemView`), 탭 목록은 셀렉터가 아니라 `group` prop(`group.tabs`)으로 받아요.
-- App.tsx는 모든 프로젝트의 파일 탭마다 `CodeView`를 띄우고, 화면의 것만 `active`예요.
+- 뒤로/앞으로 버튼은 `NavButtons`(Workspace.tsx)로 창 위쪽 막대에 한 번 있어요. 키는 `useShortcuts`(ui/useShortcuts.ts)가 같은 `goNav`를 불러요. Ctrl+1…9도 `useShortcuts`가 `tabNumber(e)`(shortcuts.ts)로 번호를 읽어 `barEntries`의 그 항목을 열어요(워크트리 항목은 `innerToShow(tabs, rememberedInner(…))`).
+- zustand v5는 셀렉터가 매번 새 객체나 배열을 돌려주면 끝없이 다시 그려요. 그래서 `StageTabs`는 스토어 값을 그대로 고르고(`repos`에서 찾은 프로젝트, `worktrees`, `dirtyFiles`, `systemView`, 확인할 일 목록 `useAttention`), 탭 목록은 셀렉터가 아니라 `group` prop(`group.tabs`)으로 받아요.
+- `GroupView`(Workspace.tsx)는 묶음의 파일 탭마다 `CodeView`를, 터미널 탭마다 `TermView`를 띄우고, 화면의 것만 `active`예요.
 
 ## 제약과 알려진 문제
 
 - 뒤로/앞으로 기록은 앱을 다시 켜면 사라져요. 탭 목록은 돌아와요. → [워크스페이스](split-and-windows.md) "다시 켜면 그대로"
 - Ctrl+1…9는 채팅 입력창에 포커스가 있으면 동작하지 않아요(입력칸은 키를 그대로 받아요).
 - 마우스 뒤로/앞으로 버튼은 아직 연결하지 않았어요.
+- 워크트리의 마지막 안쪽 탭 기억은 창마다 메모리에만 있어요. 앱을 다시 켜거나 탭을 새 창·다른 묶음으로 옮기면 첫 에이전트의 탭부터예요(화면에 있던 탭 자체는 돌아와요).
+- 미리보기 자리가 묶음에 하나라, 미리보기 탭 하나뿐인 워크트리는 다른 워크트리를 한 번 클릭하면 위 줄에서 사라져요(예전 규칙 그대로이고, 이제 워크트리 탭이 통째로 바뀌어 보여요).
+- "+"로 에이전트를 더할 때 이름·모델·권한을 고르는 창은 아직 없어요(기본값으로 만들어요. 만든 뒤 에이전트 설정에서 바꿔요).
+- 한 줄 목록에서 스토어의 묶음 옮기기(`leaveWith`, `dropFolderWS`, 창)는 스크립트로 시험하지 않았어요.
 - 화면에서 확인하지 않았어요.
 
 ## 결정 기록
 
+- 2026-12-04 (사용자: "워크트리가 탭 그룹을 가지는 게 맞는 거 같고, 폴더를 누르면 워크트리를 탭으로 가질수 있게 하면되겠네"): 탭 줄을 두 줄로 그려요. 위 줄은 워크트리(폴더), 안쪽 줄은 그 폴더의 에이전트·영역·파일·터미널이에요. 파일과 터미널은 폴더의 것인데 에이전트 탭 옆에 한 줄로 섞여 있어서, 한 폴더에 에이전트가 둘이면 어느 탭이 어느 폴더 것인지 보이지 않았어요.
+  - 저장은 그대로 두고 그리기만 바꿨어요. 탭은 여전히 묶음마다 한 줄 목록이고(`workspace.json`에 더한 칸 없음), 탭의 워크트리는 그 탭이 이미 가진 폴더(에이전트 키, 파일 `base`, 터미널 `cwd`)에서 계산해요. 그래서 옮기기(마이그레이션)가 없고, 예전 빌드가 새 빌드의 파일을 그대로 읽어요.
+  - 에이전트 탭 하나뿐인 워크트리는 안쪽 줄을 숨기고 위 탭을 예전 에이전트 탭 그대로 그려요. 에이전트 하나로 쓰는 사람에게는 달라지는 것이 없어요(달라지는 것은 그 폴더의 파일·터미널 탭이 에이전트 탭 옆이 아니라 안쪽 줄에 놓이는 것).
+  - 목록에 있는 워크트리의 폴더만 워크트리 탭이 돼요. 파일의 폴더를 그대로 워크트리로 보면 문서 폴더(`~/.maestro`)나 Lead 없는 프로젝트 폴더도 워크트리 탭이 돼 버려요.
+  - 닫힌 도우미의 탭은 화면에 있을 때만 그려요. 닫을 때 다음 탭을 고르는 규칙도 같은 판정을 써서, 숨긴 탭으로 가 닫힌 도우미를 다시 켜는 일이 없어요.
+  - 탭 규칙을 `tabModel.ts`(순수)로 옮겨 `scripts/tabs-check.ts`로 시험해요. 스토어는 스크립트가 불러올 수 없어서, 묶음이 보여 주는 것을 정하는 함수(`showing`, `withoutTabs` 등)도 같이 옮겼어요.
+  - `StageTabs`가 따로 갖고 있던 `isSame`은 영역(`zone`)을 보지 않아서 에이전트 탭과 그 영역 탭을 같은 탭으로 봤어요("다른 탭 닫기"의 저장 안 한 파일 계산 등). 안쪽 줄에서는 둘이 나란히 있으니 `sameTab` 하나로 맞췄어요.
 - 2026-11-25: 터미널 탭(`kind: "term"`)을 더했어요. 파일처럼 화면 위에 덮이고(묶음의 `term`), 아이콘은 `SquareTerminal`, 툴팁은 폴더예요. → [터미널 탭](terminal-tab.md)
 - 2026-11-25: 탭 목록이 앱을 다시 켜도 남아요(워크스페이스 상태를 `workspace.json`에 저장). 예전에는 마지막 워크트리 탭 하나만 다시 생겼어요.
 - 2026-11-19: 영역 탭을 더했어요(사용자 요청 "새 탭을 켜서 들어가는 흐름"). 새 탭 종류 대신 에이전트 탭(`kind: "wt"`)에 `zone`을 붙이고, 묶음의 `zone`으로 지금 보이는 것이 영역 탭인지 가려요(`groupView`, `activeTab`, `openArea`).
