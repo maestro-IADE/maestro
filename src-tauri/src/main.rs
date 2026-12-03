@@ -2521,7 +2521,10 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
     // who goes with it: every other agent of its folder (the folder's agent is gone, or the folder itself), or the
     // helpers an added agent or a helper made in the folder. Found by the scan of meta files (`agent_files`)
     let agents: Vec<(String, Vec<String>)> = agent_files(&app, &project_root)?.into_iter().map(|(k, f)| (k, f.read_meta().map(|m| m.workers).unwrap_or_default())).collect();
-    let helpers = drop_agents(&app, &state, &project_root, &goes_with(&worktree_path, &agents))?;
+    let with = goes_with(&worktree_path, &agents);
+    // stopped now (they hold the folder), forgotten only once the folder is gone (below)
+    stop_agents(&state, &with);
+    let helpers = with.len();
     if gone.is_some() || setup_stopped || helpers > 0 {
         std::thread::sleep(Duration::from_millis(300)); // let the processes release file handles (Windows)
     }
@@ -2537,6 +2540,11 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         let heads = app.state::<pr::Prs>().merged_heads(&worktree_path, &branch);
         saved = worktree::discard(&project_root, &worktree_path, &branch, &base_branch(&app, &project_root), keep_branch, choice, &heads)?;
         let _ = std::fs::remove_file(prep::log_path(&worktree::project_dir(&home(&app)?, &project_root), &worktree_path));
+    }
+    // a folder that could not be removed (work still to lose, a file held open) keeps every agent it had, as it
+    // keeps its own: an agent the user added is not lost to a discard that did not happen
+    for k in &with {
+        forget_agent(&app, &project_root, k)?;
     }
     forget_agent(&app, &project_root, &worktree_path)?;
     // its merge request goes with it (no note: nothing was merged or refused); a discarded Maestro takes the requests
@@ -2584,15 +2592,14 @@ fn goes_with(target: &str, agents: &[(String, Vec<String>)]) -> Vec<String> {
     out
 }
 
-/// Stops and forgets `keys` (agents that go with a discarded one); how many.
-fn drop_agents(app: &AppHandle, state: &AppState, project_root: &str, keys: &[String]) -> Result<usize, String> {
+/// Stops `keys` for good (agents that go with a discarded one). Their files stay: `discard_worktree` forgets them
+/// after the folder is removed, so a discard that fails there loses none of them.
+fn stop_agents(state: &AppState, keys: &[String]) {
     for k in keys {
         if let Some(a) = state.agents.lock().unwrap().remove(&k.to_lowercase()) {
             a.retire();
         }
-        forget_agent(app, project_root, k)?;
     }
-    Ok(keys.len())
 }
 
 /// Drops an agent's link from every worker list and deletes all its files (meta and what spawning writes next to it).
