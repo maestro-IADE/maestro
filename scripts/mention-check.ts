@@ -41,6 +41,9 @@ const mates = [
 const targets = mentionTargets(ws, mates);
 deepStrictEqual(targets, [...ws, mates[0], mates[2]]);
 deepStrictEqual(mentionTargets([], mates), [mates[0], mates[1], mates[2]]);
+// the one a name doesn't reach is not among them (its chip offers no `@name`: WorkerStrip.tsx), the worker of that name is
+equal(targets.some((t) => t.path === mates[1].path), false);
+equal(targets.some((t) => t.path === ws[2].path), true);
 // no agent beside it: the workers as they were (and nobody at all: nobody)
 deepStrictEqual(mentionTargets(ws, []), ws);
 deepStrictEqual(mentionTargets([], []), []);

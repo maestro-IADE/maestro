@@ -4,6 +4,7 @@ import { samePath, useStore, type Worktree } from "../store";
 import { AgentGlyph } from "../status";
 import { AgentLogo } from "../agents";
 import { mates as matesOf } from "../worktreeModel";
+import { mentionTargets } from "./mention";
 import { openMenu } from "../ui/Menu";
 
 const NONE: Worktree[] = [];
@@ -34,7 +35,8 @@ export function useMates(path: string): Worktree[] {
  * other agents of its worktree (`mates`, each with its kind's logo: beside each other they are told apart by kind as
  * much as by name), then its workers. Each is a chip with its state and name that opens it; a same-folder worker that
  * reported and closed folds into "닫힘 N", and opening one starts it again on its conversation. Right-click: open, or
- * `@name` in the box. `sent`: the agent a message just went to (`@name`), lit for a moment.
+ * `@name` in the box, on the chips that name reaches (a name means one agent to `@`: mention.ts `mentionTargets`).
+ * `sent`: the agent a message just went to (`@name`), lit for a moment.
  */
 export function WorkerStrip({ workers, mates, sent, onMention }: { workers: Worktree[]; mates: Worktree[]; sent: string | null; onMention: (name: string) => void }) {
   const [showClosed, setShowClosed] = useState(false);
@@ -42,6 +44,9 @@ export function WorkerStrip({ workers, mates, sent, onMention }: { workers: Work
   const open = workers.filter((w) => !w.closed);
   const closed = workers.filter((w) => w.closed);
   const go = (p: string) => useStore.getState().select(p);
+  // who `@name` reaches, as the box reads it: a chip whose name goes to another one (a worker of the same name wins
+  // over an agent beside it) offers no `@name`, the message would land in the wrong chat
+  const reach = mentionTargets(workers, mates);
   const chip = (w: Worktree, mate = false) => (
     <button
       key={w.path}
@@ -55,7 +60,7 @@ export function WorkerStrip({ workers, mates, sent, onMention }: { workers: Work
         e.preventDefault();
         openMenu({ x: e.clientX, y: e.clientY }, [
           { label: w.closed ? "다시 열기" : "열기", onSelect: () => go(w.path) },
-          { label: `@${w.name}`, onSelect: () => onMention(w.name) },
+          ...(reach.some((t) => samePath(t.path, w.path)) ? [{ label: `@${w.name}`, onSelect: () => onMention(w.name) }] : []),
         ]);
       }}
     >
