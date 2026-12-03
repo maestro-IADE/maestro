@@ -1698,17 +1698,37 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .bar-pill > svg, .bar-pill > img { flex: none; }
 .bar-pill:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
 .agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
-/* see-through (배경 진하기 under 100 %): what is behind is blurred so the text stays readable */
-.agent-bar[data-glass] { backdrop-filter: blur(16px) saturate(1.2); }
+/* see-through (배경 진하기 under 100 %): what is behind is blurred as much as 흐림 says */
+.agent-bar[data-glass] { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
 .agent-bar[data-glass] .composer-box { background: color-mix(in srgb, color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)) var(--bar-bg, 100%), transparent); }
 /* parts the user hid (설정 → 캔버스 "표시"): the tool row keeps its + and send; the head stays as a strip to drag by */
 .agent-bar[data-hide~="name"] .agent-bar-head > :not(.spacer):not(.agent-bar-x) { display: none; }
 .agent-bar[data-hide~="buttons"] .agent-bar-head > .agent-bar-x { display: none; }
 .agent-bar[data-hide~="tools"] .composer-chips,
 .agent-bar[data-hide~="tools"] .usage-ring { display: none; }
+/* 아일랜드 and 심플 (설정 → 캔버스 "레이아웃"): no card around it; each part is a piece of its own on the canvas. 아일랜드's
+   head is a small pill over the input box; 심플 is the input box alone (+, text, send) */
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) { gap: 8px; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-head, .agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer-box { border: 1px solid var(--mae-border); background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] > :is(.agent-bar-head, .agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
+.agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] .composer-box { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band) { border-radius: 12px; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-picked { padding: 6px 12px; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer,
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .approvals { padding: 0; }
+.agent-bar[data-layout="island"] > .agent-bar-head { align-self: center; max-width: 100%; min-height: 0; padding: 4px 6px 4px 14px; border-radius: 999px; }
+.agent-bar[data-layout="island"] > .agent-bar-head > .spacer { flex: 0 0 4px; }
+.agent-bar[data-layout="island"][data-hide~="name"][data-hide~="buttons"] > .agent-bar-head,
+.agent-bar[data-layout="simple"] > .agent-bar-head,
+.agent-bar[data-layout="simple"] .composer-chips,
+.agent-bar[data-layout="simple"] .usage-ring { display: none; }
+/* with no head, the tool row's empty part moves it */
+.agent-bar[data-rowdrag] .composer-row { cursor: grab; touch-action: none; }
+.agent-bar[data-rowdrag] .composer-row :is(button, svg) { cursor: pointer; }
 /* 설정 → 캔버스: the box as the settings draw it, at its real size on a strip of canvas (CanvasSection.tsx BarPreview) */
 .bar-preview { position: relative; margin: 4px 12px 12px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); background-image: radial-gradient(circle, color-mix(in srgb, var(--mae-text) 22%, transparent) 1px, transparent 1.2px); background-size: 20px 20px; pointer-events: none; user-select: none; }
-.bar-preview-block { position: absolute; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 13px; }
+.bar-preview-block { position: absolute; opacity: .6; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 13px; }
 .bar-preview-block > span { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--mae-text) 16%, transparent); }
 .bar-preview-block > span:nth-child(odd) { width: 72%; }
 .bar-preview-panel { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }

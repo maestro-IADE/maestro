@@ -278,7 +278,9 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   // its look (설정 → 캔버스 "아래 입력창"): parts hidden, background, and where it was dragged to
   const hide = useSettings((s) => s.barHide ?? []);
   const alpha = useSettings((s) => s.barAlpha ?? 100);
+  const blur = useSettings((s) => s.barBlur ?? 16);
   const at = useSettings((s) => s.barAt ?? null);
+  const layout = useSettings((s) => s.barLayout ?? "default");
   const grip = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const el = e.currentTarget as HTMLElement;
@@ -297,7 +299,8 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up, { once: true });
   };
-  // moved by its head (kept in 설정 → 캔버스 "아래 입력창"); drawn on the element while dragging, saved on release. A box let go near its own place snaps back there.
+  // moved by its head (심플 has none: by the empty part of its tool row), kept in 설정 → 캔버스 "아래 입력창"; drawn
+  // on the element while dragging, saved on release. A box let go near its own place snaps back there.
   const inControl = (t: EventTarget) => !!(t as Element).closest?.("button, a, input, select, textarea");
   const move = (e: React.PointerEvent) => {
     if (e.button !== 0 || inControl(e.target)) return;
@@ -342,6 +345,9 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       { label: "입력창 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openSettings({ section: "canvas" }) },
     ]);
   };
+  // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the tool row's empty part instead
+  const noHead = layout === "simple" || (layout === "island" && hide.includes("name") && hide.includes("buttons"));
+  const bySimpleRow = (t: EventTarget) => noHead && !!(t as Element).closest?.(".composer-row") && !inControl(t);
   // the canvas selection goes along with each message; its × clears the selection on the canvas too
   const along = picked.length > 0;
   const prefix = along ? `[캔버스에서 선택한 블록]\n${picked.map((p) => `- ${pickedLine(p)}`).join("\n")}` : "";
@@ -350,9 +356,14 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   return (
     <div
       className="agent-bar nodrag nowheel nopan"
+      data-layout={layout}
+      data-rowdrag={noHead || undefined}
       data-hide={hide.join(" ") || undefined}
       data-glass={alpha < 100 || undefined}
-      style={{ translate: at ? `${at.x}px ${at.y}px` : undefined, "--bar-bg": `${alpha}%` } as React.CSSProperties}
+      style={{ translate: at ? `${at.x}px ${at.y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px` } as React.CSSProperties}
+      onPointerDown={(e) => bySimpleRow(e.target) && move(e)}
+      onDoubleClick={(e) => bySimpleRow(e.target) && useSettings.getState().set({ barAt: null })}
+      onContextMenu={(e) => bySimpleRow(e.target) && barMenu(e)}
     >
       <div
         className="agent-bar-grip"

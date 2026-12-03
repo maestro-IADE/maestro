@@ -1,4 +1,4 @@
-import { BAR_PARTS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
+import { BAR_LAYOUTS, BAR_PARTS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
 import { useLayoutEffect, useRef, useState } from "react";
 import { shapeOf } from "../edgePath";
 import { AgentLogo } from "../agents";
@@ -11,7 +11,7 @@ const opts = <K extends string>(table: Record<K, { label: string }>) => (Object.
 /**
  * 캔버스: what only the canvases have. How what an agent puts on its canvas comes in (shown at once or let in by
  * hand, how long its line stays, whether the view follows), the lines, the pattern behind everything, and last the
- * chat box at the bottom (what it shows, background, place), its preview closing the section as 채팅's does (what it shows, width, background, place; width and place are also dragged on the box).
+ * chat box at the bottom (layout, what it shows, background, place), its preview closing the section as 채팅's does (what it shows, width, background, place; width and place are also dragged on the box).
  * (docs/features/ui/settings-dialog.md; the look shared by the whole app is 모양.)
  */
 export function CanvasSection() {
@@ -77,6 +77,10 @@ export function CanvasSection() {
       </Group>
 
       <Group title="아래 입력창">
+        <Row label="레이아웃">
+          <Seg value={s.barLayout ?? "default"} options={opts(BAR_LAYOUTS)} onChange={(v) => s.set({ barLayout: v })} />
+        </Row>
+        {(s.barLayout ?? "default") !== "simple" && (
         <Row label="표시">
           <div className="seg">
             {(Object.keys(BAR_PARTS) as BarPart[]).map((p) => {
@@ -94,18 +98,34 @@ export function CanvasSection() {
             })}
           </div>
         </Row>
+        )}
         <Row label="배경 진하기">
           <div className="set-range">
             <input
               type="range"
               aria-label="입력창 배경 진하기"
-              min={40}
+              min={0}
               max={100}
               step={5}
               value={s.barAlpha ?? 100}
               onChange={(e) => s.set({ barAlpha: Number(e.target.value) })}
             />
             <span className="muted small">{s.barAlpha ?? 100}%</span>
+          </div>
+        </Row>
+        <Row label="흐림">
+          <div className="set-range">
+            <input
+              type="range"
+              aria-label="입력창 뒤 흐림"
+              min={0}
+              max={32}
+              step={2}
+              disabled={(s.barAlpha ?? 100) >= 100}
+              value={s.barBlur ?? 16}
+              onChange={(e) => s.set({ barBlur: Number(e.target.value) })}
+            />
+            <span className="muted small">{s.barBlur ?? 16}px</span>
           </div>
         </Row>
         <Row label="위치" desc="머리줄을 끌어 옮겨요">
@@ -144,6 +164,8 @@ function BarPreview() {
   }, []);
   const hide = s.barHide ?? [];
   const alpha = s.barAlpha ?? 100;
+  const blur = s.barBlur ?? 16;
+  const layout = s.barLayout ?? "default";
   const width = Math.min(560, size.w - 48);
   const at = s.barAt;
   const r = size.w / CANVAS_W;
@@ -152,20 +174,22 @@ function BarPreview() {
   const y = at ? Math.max(-(FRAME_H - 16 - 46 - size.h - 8), Math.min(0, at.y * r)) : 0;
   return (
     <div className="bar-preview" ref={frame} aria-label="입력창 미리보기" style={{ height: FRAME_H }}>
-      <div className="bar-preview-block" style={{ left: "12%", right: "12%", top: 56 }}>
+      <div className="bar-preview-block" style={{ left: "8%", top: 28, width: "38%" }}>
         <b>로그인 흐름</b>
-        <span /><span /><span /><span /><span />
+        <span /><span /><span />
       </div>
-      <div className="bar-preview-block" style={{ left: 16, top: 16, width: 140 }}>
+      <div className="bar-preview-block" style={{ right: "8%", top: 48, width: "24%" }}>
         <b>API</b>
+        <span />
       </div>
       <div className="bar-preview-panel" style={{ width }}>
         <div
           ref={bar}
           className="agent-bar"
+          data-layout={layout}
           data-hide={hide.join(" ") || undefined}
           data-glass={alpha < 100 || undefined}
-          style={{ translate: at ? `${x}px ${y}px` : undefined, "--bar-bg": `${alpha}%` } as React.CSSProperties}
+          style={{ translate: at ? `${x}px ${y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px` } as React.CSSProperties}
         >
           <div className="agent-bar-grip" />
           <div className="agent-bar-head">
