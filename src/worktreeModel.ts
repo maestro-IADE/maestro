@@ -52,3 +52,14 @@ export const requestShowsOn = (maestroPath: string | null | undefined, workerPat
  * user added on screen, the notes on its changes go to it and not to the folder's first agent.
  */
 export const commentAgent = (base: string, under: string | null) => (under && folderKey(under) === folderKey(base) ? under : base);
+
+/**
+ * The other agents working in `path`'s folder, for the strip and `@`: not closed, not `path` itself, not one of
+ * `path`'s own workers (those are worker chips already); the primary first, then list order. An agent alone in its
+ * folder has none, and one whose only company is its own `--here` helpers has none either.
+ */
+export function mates<W extends Pick<Worktree, "path" | "folder" | "workers" | "closed">>(wts: W[], path: string): W[] {
+  const me = wts.find((w) => same(w.path, path));
+  const mine = me?.workers ?? [];
+  return visibleIn(wts, me?.folder ?? folderOf(path)).filter((w) => !same(w.path, path) && !mine.some((k) => same(k, w.path)));
+}

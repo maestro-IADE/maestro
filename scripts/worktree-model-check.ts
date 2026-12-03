@@ -1,7 +1,7 @@
 // The worktree as the container of its agents (src/worktreeModel.ts): the folder of an agent key, and the agents of
 // one folder; the sidebar's own copy of the folder rule (src/sidebarModel.ts) agrees with it. Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { agentsIn, commentAgent, folderKey, folderOf, isPrimaryKey, primaryOf, requestShowsOn, visibleIn } from "../src/worktreeModel.ts";
+import { agentsIn, commentAgent, folderKey, folderOf, isPrimaryKey, mates, primaryOf, requestShowsOn, visibleIn } from "../src/worktreeModel.ts";
 import { cardRows } from "../src/sidebarModel.ts";
 
 // the folder of a key: the key itself, or what is before the first `|`
@@ -69,5 +69,43 @@ equal(commentAgent("C:/p/wt", "C:/p/wt"), "C:/p/wt");
 equal(commentAgent("C:/p/wt", "C:/p/other"), "C:/p/wt");
 equal(commentAgent("C:/p/wt", "C:/p/other|Codex"), "C:/p/wt");
 equal(commentAgent("C:/p/wt", null), "C:/p/wt");
+
+// the other agents of an agent's worktree, for the strip over its chat box and `@`
+const m = (path: string, workers: string[] = [], closed = false) => ({ path, folder: folderOf(path), workers, closed });
+const team = [
+  m("C:/p/wt|리뷰"), // an open helper of the primary
+  m("C:/p/other", ["C:/p/other|도우미"]),
+  m("C:/p/wt|Codex", ["C:/p/wt|조사", "C:/p/sub"]), // an agent the user added, with a helper and a worktree of its own
+  m("C:/p/wt", ["C:/p/wt|리뷰", "C:/p/wt|검토"]),
+  m("C:/p/wt|검토", [], true), // a helper of the primary that reported and closed
+  m("C:/p/wt|조사"),
+  m("C:/p/sub"),
+  m("C:/p/other|도우미"),
+  m("C:/p/solo"),
+];
+// an added agent sees the primary first, then the primary's open helper; not itself, not a closed one, not its own
+// helper (a worker chip already), nobody of another folder
+deepStrictEqual(paths(mates(team, "C:/p/wt|Codex")), ["C:/p/wt", "C:/p/wt|리뷰"]);
+// the primary sees the added agent and that one's helper, not its own helpers (open or closed)
+deepStrictEqual(paths(mates(team, "C:/p/wt")), ["C:/p/wt|Codex", "C:/p/wt|조사"]);
+// a helper sees everyone else who is open in the folder, its maker included
+deepStrictEqual(paths(mates(team, "C:/p/wt|리뷰")), ["C:/p/wt", "C:/p/wt|Codex", "C:/p/wt|조사"]);
+// an agent alone in its folder has none, and so has one whose only company is its own helper: the strip, the `@`
+// list and the box's hint stay as they were
+deepStrictEqual(mates(team, "C:/p/solo"), []);
+deepStrictEqual(mates(team, "C:/p/sub"), []);
+deepStrictEqual(mates(team, "C:/p/other"), []);
+deepStrictEqual(paths(mates(team, "C:/p/other|도우미")), ["C:/p/other"]);
+// an agent that isn't listed (yet): whoever works in the folder its key names
+deepStrictEqual(paths(mates(team, "C:/p/solo|새로")), ["C:/p/solo"]);
+deepStrictEqual(mates([], "C:/p/wt"), []);
+// mixed slashes and case, as paths from different places are: the folder, the agent itself and its workers all match
+const mixed = [
+  { path: "C:\\p\\wt", folder: "c:/p/wt", workers: ["c:/P/wt|리뷰"], closed: false },
+  { path: "C:/p/wt|리뷰", folder: "C:/p/wt", workers: [], closed: false },
+  { path: "c:\\P\\WT|Codex", folder: "C:\\p\\wt\\", workers: [], closed: false },
+];
+deepStrictEqual(paths(mates(mixed, "c:/p/WT")), ["c:\\P\\WT|Codex"]);
+deepStrictEqual(paths(mates(mixed, "C:/P/wt|Codex")), ["C:\\p\\wt", "C:/p/wt|리뷰"]);
 
 console.log("worktree-model-check: ok");

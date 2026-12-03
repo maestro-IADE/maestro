@@ -2,7 +2,7 @@
 title: 같은 폴더 워커 (maestro worktree create --here)
 area: orchestration
 status: done
-files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts, src/menuModel.ts, src/discardText.ts, src/AddAgentPopup.tsx]
+files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/styles.css, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts, src/menuModel.ts, src/discardText.ts, src/AddAgentPopup.tsx]
 related: [features/ui/side-panels.md, features/ui/quick-switch.md, features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md]
 updated: 2026-12-04
 ---
@@ -51,17 +51,23 @@ updated: 2026-12-04
 
 **워커 목록과 @멘션**
 
-- 에이전트의 채팅 보기(전체 화면)에서 입력창 위에 그 에이전트의 워커가 칩으로 줄지어 있어요. 워크트리 워커와 같은 폴더 워커 둘 다예요. 워커가 없으면 줄이 없어요.
-  - 칩: 상태 표시와 이름이에요. 누르면 그 워커가 열려요.
+- 에이전트의 채팅 보기(전체 화면)에서 입력창 위에 칩이 줄지어 있어요: 같은 워크트리의 다른 에이전트, 그다음 그 에이전트의 워커예요. 둘 다 없으면 줄이 없어요.
+  - 같은 워크트리의 다른 에이전트: 그 폴더에서 일하는 에이전트 가운데 자기, 자기 워커, 보고하고 닫힌 워커를 뺀 것이에요. 폴더의 첫 에이전트, 사용자가 더한 에이전트, 다른 에이전트가 `--here`로 만든 워커가 여기 들어요. 폴더의 첫 에이전트가 맨 앞이고 나머지는 목록 순서예요.
+  - 워커: 워크트리 워커와 같은 폴더 워커 둘 다예요. 자기가 `--here`로 만든 워커는 여기에만 나와요.
+  - 둘이 다 있으면 사이에 가는 세로선이 있어요.
+  - 칩: 상태 표시와 이름이에요. 같은 워크트리의 다른 에이전트 칩에는 그 사이에 종류 로고가 있어요. 누르면 그 에이전트가 열려요.
   - 보고하고 닫힌 같은 폴더 워커는 "닫힘 N" 칩 하나로 접혀 있어요. 누르면 펼쳐지고, 닫힌 워커는 점선 칩이에요. 그 칩을 누르면 열리면서 같은 대화로 다시 켜져요(사이드바에도 다시 보여요).
   - 우클릭: "열기"(닫힌 것은 "다시 열기"), "@이름"(입력창 맨 앞에 넣어요).
-- 입력창 맨 앞에 `@`를 치면 워커 목록이 떠요. 고르면(Enter, Tab, 클릭) `@이름 `이 들어가요.
-- `@이름 내용`을 보내면 이 에이전트가 아니라 그 워커에게 가요. 그 워커의 채팅에 직접 친 것과 같아요. 닫힌 워커면 다시 켜져요. 보낸 뒤 그 워커의 칩이 잠깐 강조돼요.
+  - 폴더에 혼자인 에이전트, 폴더에 자기와 자기 워커뿐인 에이전트는 예전과 똑같아요(워커 칩만, 워커도 없으면 줄 없음).
+- 입력창 맨 앞에 `@`를 치면 목록이 떠요: 워커가 먼저, 그다음 같은 워크트리의 다른 에이전트예요. 줄 오른쪽에 "워커"나 "에이전트"가 적혀요. 고르면(Enter, Tab, 클릭) `@이름 `이 들어가요.
+- `@이름 내용`을 보내면 이 에이전트가 아니라 그 에이전트에게 가요. 그 에이전트의 채팅에 직접 친 것과 같아요. 닫힌 워커면 다시 켜져요. 보낸 뒤 그 칩이 잠깐 강조돼요.
   - 이 에이전트의 런북 줄과 캔버스 선택은 같이 가지 않아요.
-  - 이름에 띄어쓰기가 있어도 돼요. 워커 이름과 통째로 맞춰 보고, 가장 긴 이름이 먼저예요. 대소문자는 가리지 않아요.
-  - 맨 앞이 아닌 `@`, 워커가 아닌 이름은 보통 메시지예요.
-- 입력창 안내 글은 워커가 있을 때 "메시지 입력 · /로 명령어 · @로 워커"예요.
-- 캔버스 아래 입력창에도 `@`는 돼요. 워커 줄은 캔버스에서는 블록과 선으로 이미 보여서 없어요.
+  - 이름에 띄어쓰기가 있어도 돼요. 이름과 통째로 맞춰 보고, 가장 긴 이름이 먼저예요. 대소문자는 가리지 않아요.
+  - 이름 하나는 에이전트 하나예요. 자기 워커와 같은 워크트리의 다른 에이전트가 이름이 같으면(대소문자 무시) 워커에게 가요. 그 다른 에이전트는 `@` 목록에 없고 `@`로 부를 수 없어요(칩을 눌러 열 수는 있어요). 같은 워크트리의 다른 에이전트 둘이 이름이 같으면 앞의 것이에요.
+  - 다른 에이전트가 만든 같은 폴더 워커를 `@`로 불러도 그 워커의 완료 메모는 만든 에이전트에게 가요. 부른 쪽에는 오지 않아요.
+  - 맨 앞이 아닌 `@`, 목록에 없는 이름은 보통 메시지예요.
+- 입력창 안내 글은 같은 워크트리에 다른 에이전트가 있으면 "메시지 입력 · /로 명령어 · @로 에이전트", 워커만 있으면 "메시지 입력 · /로 명령어 · @로 워커"예요.
+- 캔버스 아래 입력창에도 `@`는 돼요. 칩 줄은 캔버스에는 없어요(에이전트가 블록과 선으로 이미 보여요).
 
 **버리기**
 
@@ -105,7 +111,11 @@ updated: 2026-12-04
 - **버리기**: `discard_worktree`가 `goes_with(대상, 에이전트들)`로 함께 갈 에이전트를 고르고 `stop_agents`로 먼저 끄고(`retire`), 폴더를 지운 뒤에 `forget_agent`해요. 폴더를 지우지 못하면(잃는 작업이 남음, 파일이 잠김) 그 에이전트들의 메타와 대화는 남아요. 폴더 에이전트면 그 폴더의 `|` 에이전트 전부, `|` 에이전트면 같은 폴더에서 그 아래(`workers`)의 `|` 에이전트예요. 다른 폴더의 에이전트는 고르지 않아요. 하나라도 함께 갔으면 `maestro://worktrees`를 보내요. `forget_agent`는 `|` 에이전트의 캔버스 파일과 `.bak`도 지워요.
 - **캔버스 파일**: `canvas_file_key`가 `|`가 든 키는 다른 글자를 `~<16진수>`로 적어요. 한글 이름 둘이 `_`로 겹치지 않게예요. 다른 키는 예전 그대로예요.
 - **화면**: `Worktree.folder/here/closed/peer`(store.ts). 폴더 규칙은 `src/worktreeModel.ts`(순수): `folderOf`, `folderKey`, `isPrimaryKey`, `agentsIn`, `primaryOf`, `visibleIn`. store의 `remove(path)`는 폴더 에이전트면 그 폴더의 에이전트와 그 탭을 모두 빼요. `RightPanel`의 `base`는 `folder`, `worker`는 `here`가 아닐 때만. 사이드바는 `sidebarModel.ts`의 `cardRows`가 에이전트를 폴더 키로 묶어 카드(`CardRow`: `key`, `folder`, `primary`, `agents`)를 만들고, `isListed`가 닫힌 워커를 빼요(화면에 열린 것은 남겨요). `Sidebar.tsx`는 카드마다 `SessionRow`(머리) 하나와, `agents`가 둘 이상이면 에이전트마다 `AgentRow`(`.sess-agent`)를 그려요. 머리의 레인은 `cardStatus(agents)`, 머리 클릭은 `agentActions.ts`의 `folderTarget(w)`예요. 같은 폴더의 `workers` 항목은 카드의 아래(다른 폴더)로 치지 않아서 들여쓰기가 생기지 않아요. `QuickSwitch.tsx`는 `w.here`인 에이전트의 `meta`에 그 폴더 첫 에이전트의 이름을 붙여요.
-- **워커 목록과 @멘션**: `WorkerStrip.tsx`의 `useWorkers(path)`가 그 에이전트의 `workers` 키를 store의 워크트리로 바꿔요. `WorkerStrip`은 `Composer`의 `strip`(전체 화면 채팅만)일 때 그려요. 칩은 `useStore.select`로 열어요. 닫힌 워커는 보기가 열리며 `ensure_with`가 `closed`를 지워요. `mention.ts`의 `mentionOf`(이름 통째 맞춤, 긴 이름 먼저)와 `mentionChoices`(`@` 메뉴)를 `Composer`가 써요. 메뉴는 `/` 메뉴와 같은 목록에 출처 "워커"로 들어가요. 보내기는 `ipc.send(root, 워커 경로, 내용, 첨부)`예요. 시험: `scripts/mention-check.ts`(`npm test`).
+- **워커 목록과 @멘션**: `WorkerStrip.tsx`의 `useWorkers(path)`가 그 에이전트의 `workers` 키를 store의 워크트리로 바꿔요. `WorkerStrip`은 `Composer`의 `strip`(전체 화면 채팅만)일 때 그려요. 칩은 `useStore.select`로 열어요. 닫힌 워커는 보기가 열리며 `ensure_with`가 `closed`를 지워요. `mention.ts`의 `mentionOf`(이름 통째 맞춤, 긴 이름 먼저)와 `mentionChoices`(`@` 메뉴)를 `Composer`가 써요. 보내기는 `ipc.send(root, 받는 에이전트의 키, 내용, 첨부)`예요. 시험: `scripts/mention-check.ts`(`npm test`).
+  - 같은 워크트리의 다른 에이전트: `worktreeModel.ts`의 `mates(worktrees, path)`(순수)가 골라요. `visibleIn`(그 폴더의 닫히지 않은 에이전트, 첫 에이전트 먼저)에서 자기와 자기 `workers`를 빼요. 혼자인 에이전트는 `[]`예요. `WorkerStrip.tsx`의 `useMates(path)`가 store에서 읽어요(비면 늘 같은 빈 배열).
+  - `WorkerStrip({ workers, mates, sent, onMention })`: `mates` 칩(`data-mate`, `AgentGlyph` + `AgentLogo` + 이름), 둘 다 있으면 `.worker-strip-sep`, 열린 워커, "닫힘 N", 펼친 닫힌 워커 순서예요. 둘 다 비면 그리지 않아요. 뿌리의 `aria-label`은 "에이전트"예요.
+  - `@`가 부를 수 있는 이름: `mention.ts`의 `mentionTargets(workers, mates)`가 워커, 그다음 `mates` 순서로 잇고, 이미 나온 이름(대소문자 무시)은 빼요. `Composer`의 `named`가 이것이라 `mentionOf`, `mentionChoices`, 보내기는 그대로예요. 메뉴는 `/` 메뉴와 같은 목록에 출처 "워커"(`WORKER`)나 "에이전트"(`MATE`)로 들어가요. 메뉴 줄의 key는 `출처:이름`이에요.
+  - 백엔드는 바뀌지 않았어요. 완료 메모는 `control::worker_done`이 `parent_of`(그 워커를 `workers`에 둔 에이전트)에게 보내서, 누가 `@`로 불렀는지는 상관없어요.
 - **브리프**: `MAESTRO_HINT`에 `--here true`를 언제 쓰는지, `HERE_HINT`가 같은 폴더 워커의 규칙이에요. 같은 폴더 워커에게는 PR 모드 안내와 워크트리 준비 안내가 붙지 않아요. 사용자가 더한 에이전트는 `HERE_HINT` 대신 `PEER_HINT`를 받고, PR 모드면 워커의 PR 안내(`WORKER_PR_HINT`)도 받아요(그 폴더의 브랜치에 커밋하니까요).
 - **런북**: 기본 지휘의 공통 규칙에 "같은 폴더 워커" 절, multi-lens-review와 review-loop의 리뷰어가 `--here true`예요.
 - 테스트: `util::tests::a_same_folder_key_keeps_its_folder`, `a_slug_keys_back_to_itself`, `tests::same_folder_workers_get_canvases_of_their_own`(main.rs), `agent.rs`의 브리프 테스트, `scripts/sidebar-check.ts`의 a1(같은 폴더의 에이전트는 한 카드에 첫 에이전트부터, 더한 에이전트도 같은 카드, 첫 에이전트가 목록에 없어도 카드 하나, 에이전트가 만든 워크트리는 그 폴더의 카드 아래, 숨은 에이전트는 카드를 한 에이전트로 남기고 제 워크트리는 그대로 아래에)과 d(Ctrl+Shift+↑/↓ 순서), f(`isListed`, `cardStatus`).
@@ -113,6 +123,7 @@ updated: 2026-12-04
   - 버리기와 병합(main.rs): `discarding_a_folder_takes_all_its_agents_and_a_peer_only_its_helpers`, `the_project_folder_is_never_merged_whichever_agent_asks`.
   - 메모와 명령(control.rs): `only_a_helper_reports_and_closes`, `a_card_says_helper_or_peer`, `a_name_goes_to_my_worker_then_to_my_folder`. 메타(agent.rs): `an_old_meta_reads_as_a_helper_and_peer_is_written_only_when_set`.
   - 화면 규칙: `scripts/worktree-model-check.ts`(`npm test`). 사이드바가 따로 가진 폴더 규칙(`cardRows`의 `key`)이 `worktreeModel.folderKey`와 같은지도 여기서 봐요.
+  - 칩 줄과 `@`: `scripts/worktree-model-check.ts`의 `mates`(더한 에이전트는 첫 에이전트와 그 열린 워커를 봄, 자기·닫힌 것·자기 워커는 빠짐, 첫 에이전트는 더한 에이전트를 보고 자기 워커는 안 봄, 혼자면 `[]`, 슬래시와 대소문자가 섞인 경로), `scripts/mention-check.ts`의 `mentionTargets`(워커 먼저, 워커와 이름이 같은 에이전트는 빠짐, `mentionOf`가 같은 워크트리의 에이전트를 맞춤, `mentionChoices`가 둘 다 나열).
 
 ## 제약과 알려진 문제
 
@@ -122,6 +133,8 @@ updated: 2026-12-04
 - 고치는 범위는 브리프로만 정해요. 같은 폴더 워커가 커밋하거나 stash하면 부모의 일에 섞여요.
 - 사용자가 같은 폴더 워커의 채팅에서 직접 말해도 턴이 끝나면 닫혀요. 다시 보내면 이어서 켜져요.
 - 닫힌 워커를 칩으로 열면 보기만 해도 다시 켜져요. 다음 턴이 끝날 때 다시 닫혀요.
+- 자기 워커와 이름이 같은 같은 워크트리의 에이전트는 `@`로 부를 수 없어요(워커가 먼저예요). 칩으로 열어서 직접 말해요.
+- 같은 워크트리의 다른 에이전트 칩 줄과 그 `@`는 개발 빌드에서 움직여 보지 않았어요(타입 검사와 `npm test`만).
 - 앱 화면을 눈으로 보지는 않았어요. 개발 빌드를 원격 디버깅으로 움직여 확인했어요: 워커 줄, `@` 메뉴와 이름 채우기, `@리뷰 …`가 그 워커에게만 가는 것, Lead가 실제로 `--here` 워커를 만들고 그 워커가 보고하고 닫히는 것, "닫힘 1"과 펼치기, 칩으로 다시 켜기.
 
 ## 결정 기록

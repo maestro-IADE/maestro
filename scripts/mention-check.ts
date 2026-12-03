@@ -1,7 +1,7 @@
-// `@이름` in the chat box (src/nodes/mention.ts): which worker a message names, what goes to it, and when the `@` menu
-// shows. Run: `npm test`.
+// `@이름` in the chat box (src/nodes/mention.ts): who `@` can name (the agent's workers, then the other agents of its
+// worktree), which of them a message names, what goes to it, and when the `@` menu shows. Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { mentionChoices, mentionOf } from "../src/nodes/mention.ts";
+import { mentionChoices, mentionOf, mentionTargets } from "../src/nodes/mention.ts";
 
 const ws = [
   { name: "리뷰", path: "C:/p|리뷰" },
@@ -30,5 +30,28 @@ equal(mentionChoices("@리뷰 ", ws), null);
 equal(mentionChoices("@zz", ws), null);
 equal(mentionChoices("hi", ws), null);
 equal(mentionChoices("@", []), null);
+
+// who `@` can name: the workers first, then the other agents of the worktree
+const mates = [
+  { name: "Codex", path: "C:/p/wt|Codex" },
+  { name: "API", path: "C:/p/wt|API" }, // a worker is called "api" already: the worker wins, whatever the case
+  { name: "wt", path: "C:/p/wt" },
+  { name: "codex", path: "C:/p/wt|codex-2" }, // and of two agents beside it with one name, the first
+];
+const targets = mentionTargets(ws, mates);
+deepStrictEqual(targets, [...ws, mates[0], mates[2]]);
+deepStrictEqual(mentionTargets([], mates), [mates[0], mates[1], mates[2]]);
+// no agent beside it: the workers as they were (and nobody at all: nobody)
+deepStrictEqual(mentionTargets(ws, []), ws);
+deepStrictEqual(mentionTargets([], []), []);
+// a message names an agent of the worktree as it names a worker; the shared name still reaches the worker
+deepStrictEqual(mentionOf("@Codex 봐", targets), { to: mates[0], text: "봐" });
+deepStrictEqual(mentionOf("@codex 봐", targets), { to: mates[0], text: "봐" });
+deepStrictEqual(mentionOf("@wt 커밋 전에 알려 줘", targets), { to: mates[2], text: "커밋 전에 알려 줘" });
+deepStrictEqual(mentionOf("@API 상태?", targets), { to: ws[2], text: "상태?" });
+// the menu lists both groups, the workers first, and narrows over both
+deepStrictEqual(mentionChoices("@", targets), [...ws, mates[0], mates[2]]);
+deepStrictEqual(mentionChoices("@c", targets), [mates[0]]);
+equal(mentionChoices("@Codex 봐", targets), null);
 
 console.log("mention-check ok");

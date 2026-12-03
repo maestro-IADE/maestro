@@ -1008,6 +1008,7 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .queue-cards { display: grid; gap: 4px; margin-bottom: 6px; }
 /* an agent's workers over its chat box (WorkerStrip.tsx): chips that open them; closed ones fold into "닫힘 N" */
 .worker-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.worker-strip-sep { width: 1px; height: 16px; align-self: center; background: var(--mae-border); }
 .worker-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 200px; padding: 0 10px 0 8px; border: 1px solid var(--mae-border); border-radius: 999px; background: var(--mae-node); color: var(--mae-text-2); font-size: var(--fs-meta); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease); }
 .worker-chip > svg { flex: none; }
 .worker-chip:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }

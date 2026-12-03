@@ -30,8 +30,8 @@ import { ApprovalCards } from "./ApprovalCards";
 import { ToolPreviewView } from "./ToolDiff";
 import { toolPreview } from "../toolPreview";
 import { PrChip } from "./PrCard";
-import { useWorkers, WorkerStrip } from "./WorkerStrip";
-import { mentionChoices, mentionOf } from "./mention";
+import { useMates, useWorkers, WorkerStrip } from "./WorkerStrip";
+import { mentionChoices, mentionOf, mentionTargets } from "./mention";
 import { matchCommands, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
@@ -1210,6 +1210,10 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
 
 /** What the `/` menu lists a worker under, for `@name` (mention.ts). */
 const WORKER = "워커";
+/** And another agent of the worktree. */
+const MATE = "에이전트";
+/** An agent as `@` names it. */
+const nm = (w: Worktree) => ({ name: w.name, path: w.path });
 
 function Composer({ root, path, running, acp = false, prefix, chat, strip = false }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState; strip?: boolean }) {
   // the terminal waits for an answer: anything sent would land in its question (the backend refuses it too); the
@@ -1290,11 +1294,13 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
       : slash
         ? [...matchCommands(cmds, slash[1]), ...matchCommands(books.map((b) => ({ name: b.title, description: "", source: BOOK })), slash[1])].slice(0, 8)
         : [];
-  // `@` at the start: this agent's workers, and `@name …` goes to that one (mention.ts)
+  // `@` at the start: this agent's workers and the other agents of its worktree, and `@name …` goes to that one
+  // (mention.ts); a worker's name wins over the same name beside it
   const workers = useWorkers(path);
-  const named = useMemo(() => workers.map((w) => ({ name: w.name, path: w.path })), [workers]);
+  const mates = useMates(path);
+  const named = useMemo(() => mentionTargets(workers.map(nm), mates.map(nm)), [workers, mates]);
   const ats = menuClosed || matches.length ? null : mentionChoices(text, named);
-  const menu: SlashCmd[] = ats ? ats.map((w) => ({ name: w.name, description: "", source: WORKER })) : matches;
+  const menu: SlashCmd[] = ats ? ats.map((w) => ({ name: w.name, description: "", source: mates.some((m) => samePath(m.path, w.path)) ? MATE : WORKER })) : matches;
   const [sentTo, setSentTo] = useState<string | null>(null);
   useEffect(() => {
     if (!sentTo) return;
@@ -1309,7 +1315,7 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
   const bash = text.startsWith("!");
   const pick = (c: SlashCmd) => {
     setHi(0);
-    if (c.source === WORKER) return setText(`@${c.name} `);
+    if (c.source === WORKER || c.source === MATE) return setText(`@${c.name} `);
     if (modelArg) return send(`/model ${c.name}`);
     // a playbook, named like a skill: it is picked (a chip over the message), and the message is written after it
     if (c.source === BOOK) {
@@ -1359,8 +1365,9 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
   const queued = useQueued(path, acp);
   const send = async (t = text, steer = false) => {
-    // `@name …`: to that worker, as typed into its own chat (a closed one starts again); nothing of this agent's goes
-    // along (its runbook line, its canvas selection), and its own terminal waiting doesn't hold it
+    // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
+    // nothing of this agent's goes along (its runbook line, its canvas selection), and its own terminal waiting
+    // doesn't hold it
     const to = mentionOf(t, named);
     if (to) {
       if (!to.text || sending) return;
@@ -1415,12 +1422,12 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
         if (rel && !files.includes(rel)) setFiles([...files, rel]);
       }}
     >
-      {strip && <WorkerStrip workers={workers} sent={sentTo} onMention={mention} />}
+      {strip && <WorkerStrip workers={workers} mates={mates} sent={sentTo} onMention={mention} />}
       {!!menu.length && (
         <div className="slash-menu nowheel" role="listbox">
           {menu.map((c, i) => (
             <div
-              key={c.name}
+              key={`${c.source}:${c.name}`}
               role="option"
               aria-selected={i === hi}
               className="slash-item"
@@ -1430,7 +1437,7 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
                 pick(c);
               }}
             >
-              <b>{c.source === WORKER ? `@${c.name}` : modelArg ? c.name : `/${c.name}`}</b>
+              <b>{c.source === WORKER || c.source === MATE ? `@${c.name}` : modelArg ? c.name : `/${c.name}`}</b>
               <span className="ellipsis muted">{c.description}</span>
               <span className="spacer" />
               {c.note ? <span className="slash-note">{c.note}</span> : <span className="muted small">{c.source}</span>}
@@ -1479,7 +1486,7 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
         className="nodrag nowheel"
         rows={1}
         value={text}
-        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : named.length ? "메시지 입력 · /로 명령어 · @로 워커" : "메시지 입력 · /로 명령어"}
+        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : mates.length ? "메시지 입력 · /로 명령어 · @로 에이전트" : named.length ? "메시지 입력 · /로 명령어 · @로 워커" : "메시지 입력 · /로 명령어"}
         onChange={(e) => {
           setText(e.target.value);
           setAt(null); // an edited recalled prompt is the draft now
@@ -1522,8 +1529,8 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
             if (e.key === "Escape") return setMenuClosed(true);
             const cur = menu[Math.min(hi, n - 1)];
             // Tab completes; Enter completes (or, for a model, sends), or sends when the command is already fully typed;
-            // a worker's name is always completed (`@name ` and then the message)
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && (modelArg || cur.source === WORKER || text !== `/${cur.name}`))) {
+            // a worker's or another agent's name is always completed (`@name ` and then the message)
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && (modelArg || cur.source === WORKER || cur.source === MATE || text !== `/${cur.name}`))) {
               e.preventDefault();
               return pick(cur);
             }

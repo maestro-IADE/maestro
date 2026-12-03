@@ -1,10 +1,21 @@
 // `@이름` in the chat box (docs/features/orchestration/same-folder-workers.md "워커 목록과 @멘션"): a message that
-// starts with a worker's name goes to that worker instead of the agent whose box it is. Names may hold spaces, so a
-// name is matched whole against the agent's workers (the longest that fits), never cut at the first space.
+// starts with a worker's name goes to that worker instead of the agent whose box it is, and so does one that starts
+// with the name of another agent of the worktree. Names may hold spaces, so a name is matched whole against the ones
+// `@` can name (the longest that fits), never cut at the first space.
 
 export type Named = { name: string; path: string };
 
 const lower = (s: string) => s.toLocaleLowerCase();
+
+/**
+ * Who `@` can name: the workers first, then the other agents of the worktree; a later entry whose name is already
+ * taken (whatever the case) is left out, so a name means one agent.
+ */
+export function mentionTargets(workers: Named[], mates: Named[]): Named[] {
+  const out: Named[] = [];
+  for (const w of [...workers, ...mates]) if (!out.some((o) => lower(o.name) === lower(w.name))) out.push(w);
+  return out;
+}
 
 /**
  * `@name rest` at the start of `text` for one of `workers` (case-insensitive, the longest name that fits, followed by
