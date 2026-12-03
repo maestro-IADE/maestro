@@ -72,7 +72,7 @@ updated: 2026-12-04
   - `useDiscardBusy(path, folder)`: 그 에이전트나 그 폴더 전체가 지워지는 중인지. 스토어 훅 한 번에 셀렉터 하나예요(`busy[path] ?? busy[folder]`). 훅 둘을 `??`로 이으면 둘째 훅은 첫째가 비었을 때만 불려서, 폐기가 시작되는 순간 훅 수가 달라지고 React가 던져요(타입 검사는 잡지 못해요). `useAgentMenu`(행·카드)와 `AgentPanel`(헤더)이 써요.
   - `useDiscard(wt)`: 예전 호출부를 위한 얇은 껍데기예요(`here`면 `dropAgent`, 아니면 `discardWorktree`. `dialog`는 늘 `null`).
   - `DiscardDialog`: `.modal.discard` 창, 목록은 `.discard-list`(styles.css). 제목은 `discardTitle(name, others)`, 다른 에이전트가 있으면 `losingNote(others)` 한 줄. 버튼 순서는 `취소`, `버리기`(`danger`), `보관`(`primary`, autoFocus). 실행 중에는 버튼이 비활성이에요.
-  - 글(`src/discardText.ts`, 순수 함수. `{ title, body, list?, confirm }`): `dropAgentText`, `cleanText`(잃는 작업 없음의 세 가지 글과 열린 PR 문장), `discardTitle`, `losingNote`, `externalText`, `leadText`, `mergeMethod`. `othersOf(agents, target)`: 대상과 같은 폴더의, 닫히지 않은 다른 에이전트의 이름(메뉴가 세는 `MenuFacts.agents - 1`과 같은 집합).
+  - 글(`src/discardText.ts`, 순수 함수. `{ title, body, list?, confirm }`): `dropAgentText`, `cleanText`(잃는 작업 없음의 세 가지 글과 열린 PR 문장), `discardTitle`, `losingNote`, `externalText`, `leadText`, `mergeMethod`, `busyNote`(폐기가 도는 동안 사이드바 행·에이전트 줄·에이전트 헤더가 쓰는 "확인 중…" / "지우는 중…"). `othersOf(agents, target)`: 대상과 같은 폴더의, 닫히지 않은 다른 에이전트의 이름(메뉴가 세는 `MenuFacts.agents - 1`과 같은 집합).
   - 시험 `scripts/discard-check.ts`(`npm test`): 다른 에이전트가 없을 때 모든 글이 나누기 전의 글과 글자 그대로 같은지(닫힌 도우미만 있는 폴더도), 둘 있을 때의 제목·수(3)·목록, 일하는 중의 앞 문장, Lead의 PR 문장이 끝에 남는지.
 - 타입(`types.ts`): `DiscardCheck { base, changes, commits, keepBranch }`, `DiscardChoice = "clean" | "keep" | "discard"`.
 - 명령(`main.rs`):

@@ -1,7 +1,7 @@
 // What the discard confirmations say (src/discardText.ts): a worktree with one agent reads word for word as before
 // worktrees held several, and one with others names and counts them. Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { cleanText, discardTitle, dropAgentText, externalText, leadText, losingNote, mergeMethod, othersOf } from "../src/discardText.ts";
+import { busyNote, cleanText, discardTitle, dropAgentText, externalText, leadText, losingNote, mergeMethod, othersOf } from "../src/discardText.ts";
 import { visibleIn } from "../src/worktreeModel.ts";
 
 const NONE: string[] = [];
@@ -139,5 +139,13 @@ equal(running.title, "에이전트 버리기 · Codex");
 equal(running.body, "지금 하는 일이 멈춰요.\n폴더와 고친 내용은 그대로 두고 이 에이전트와 대화 기록만 지워요.");
 ok(running.body.startsWith("지금 하는 일이 멈춰요.\n"));
 equal(running.confirm, "버리기");
+
+// ---------- while a discard runs: what the rows and the agent's header say ----------
+
+// looking for work to lose is not removing yet (a worktree's check shows on every agent row of its folder)
+equal(busyNote("check"), "확인 중…");
+equal(busyNote("remove"), "지우는 중…");
+equal(busyNote(null), null);
+equal(busyNote(undefined), null);
 
 console.log("discard-check: ok");

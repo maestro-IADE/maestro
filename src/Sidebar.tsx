@@ -22,6 +22,7 @@ import { copyText, folderTarget, openInSplit, openInWindow, showAgentAs } from "
 import { effectiveView, viewSwitch } from "./settingsMigrate";
 import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, MAX_DEPTH, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, visibleRows, type CardRow } from "./sidebarModel";
 import { folderKey } from "./worktreeModel";
+import { busyNote } from "./discardText";
 import { ciOf, countByRoot, isBlocking, samePath, waitsAt } from "./attention";
 import type { PullRequest, Repo, RepoGroup } from "./types";
 import { ciLabel } from "./nodes/PrCard";
@@ -731,7 +732,7 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
   const agg = cardStatus(row.agents);
   const noAgent = meta.line2 === "noAgent";
   const waiting = meta.line2 === "approval" || meta.line2 === "tui" || meta.line2 === "trust" || meta.line2 === "merge";
-  const busyText = busy ? (busy === "check" ? "확인 중…" : "지우는 중…") : null;
+  const busyText = busyNote(busy);
   // a several-agent head says no waiting reason: each agent row shows its own
   const reason = busyText ?? (multi ? null : reasonText(meta));
   // a same-folder worker shows that instead of its folder's branch
@@ -891,7 +892,8 @@ function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; se
   const { open: openMenuFor, busy } = useAgentMenu(w, "agent");
   const ref = useRef<HTMLDivElement>(null);
   const waiting = meta.line2 === "approval" || meta.line2 === "tui" || meta.line2 === "trust" || meta.line2 === "merge";
-  const note = busy ? "지우는 중…" : reasonText(meta);
+  // (its folder's discard shows here too: while that only looks for work to lose, nothing is being removed yet)
+  const note = busyNote(busy) ?? reasonText(meta);
 
   // brought into view when it becomes the agent on screen, like a one-agent card
   useEffect(() => {

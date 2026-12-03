@@ -27,6 +27,13 @@ export const mergeMethod = (m?: string) => ({ merge: "병합 커밋", squash: "s
 const listOf = (others: string[]) => (others.length ? { list: others } : {});
 
 /**
+ * What a row or an agent's header says while a discard runs: looking for work to lose (nothing is gone yet, the user
+ * may still cancel), then removing. One text for every place: a worktree's discard shows on each agent of its folder,
+ * and its check is the long step there (several git commands).
+ */
+export const busyNote = (busy: "check" | "remove" | null | undefined): string | null => (busy === "check" ? "확인 중…" : busy === "remove" ? "지우는 중…" : null);
+
+/**
  * 에이전트 버리기: one agent beside the folder's first (a `--here` helper, an agent the user added). Only it goes; the
  * folder and what it changed there stay. `running`: it is at work, and that stops.
  */

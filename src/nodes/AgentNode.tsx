@@ -24,6 +24,7 @@ import { AttachAgent } from "./AttachAgent";
 import { AgentLogo, agentDef, agentLabel, chatEngine, INFO_NAMES, permissionOf } from "../agents";
 import { ask } from "../ui/Confirm";
 import { useDiscardBusy } from "../discard";
+import { busyNote } from "../discardText";
 import { openAgentMenu } from "../agentMenu";
 import { ApprovalCards } from "./ApprovalCards";
 import { ToolPreviewView } from "./ToolDiff";
@@ -561,7 +562,7 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
           </button>
         )}
         {extra}
-        {busy && <span className="muted small discard-busy">{busy === "check" ? "확인 중…" : "지우는 중…"}</span>}
+        {busy && <span className="muted small discard-busy">{busyNote(busy)}</span>}
         <button className="icon nodrag" title="에이전트 메뉴" aria-label="에이전트 메뉴" onClick={(e) => menu(e.currentTarget)}>
           <Ellipsis size={14} />
         </button>
