@@ -1,10 +1,13 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ReactFlowProvider } from "@xyflow/react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { Canvas } from "./Canvas";
 import { ProjectMap } from "./ProjectMap";
 import { NewAgentDialog } from "./NewAgentDialog";
+import { AddAgentPopup } from "./AddAgentPopup";
+import { DiscardHost } from "./discard";
 import { AgentSettingsDialog } from "./AgentSettingsDialog";
 import { ConfirmHost } from "./ui/Confirm";
 import { ImportHost } from "./ui/ImportDialog";
@@ -252,9 +255,10 @@ export function SettingsButton() {
 }
 
 /**
- * The window's own layers, outside any group: the new agent and agent settings dialogs, the settings dialog (after
- * them, so a link from one of them, like "설정에서 설치", opens over it and closing it goes back), 빠른 이동 (Ctrl+K;
- * `panels`: the main window's side panels, for its toggles), menus, 프로젝트 추가's forms, confirmations, error toasts.
+ * The window's own layers, outside any group: the new agent dialog, the 에이전트 추가 popup and the agent settings
+ * dialog, the settings dialog (after them, so a link from one of them, like "설정에서 설치", opens over it and closing
+ * it goes back), 빠른 이동 (Ctrl+K; `panels`: the main window's side panels, for its toggles), menus, 프로젝트 추가's
+ * forms, confirmations, the discard dialog (work to lose), error toasts.
  */
 export function WindowLayers({ panels }: { panels?: PanelToggles }) {
   const settings = useStore((s) => s.settings);
@@ -262,6 +266,7 @@ export function WindowLayers({ panels }: { panels?: PanelToggles }) {
   return (
     <>
       <NewAgentHost />
+      <AddAgentHost />
       <AgentSettingsHost />
       {settings && <SettingsDialog target={settings} onClose={closeSettings} />}
       {/* a developer test (dev builds) takes the window under the top bar until it is ended */}
@@ -270,6 +275,7 @@ export function WindowLayers({ panels }: { panels?: PanelToggles }) {
       <MenuHost />
       <ProjectFormHost />
       <ConfirmHost />
+      <DiscardHost />
       <ImportHost />
       <Toasts />
     </>
@@ -283,6 +289,14 @@ function NewAgentHost() {
   const close = useStore((s) => s.closeNewAgent);
   if (!t || !repo) return null;
   return <NewAgentDialog key={`${t.root}|${t.mode}|${t.parentPath ?? ""}`} repo={repo} mode={t.mode} parentPath={t.parentPath} onClose={close} />;
+}
+
+/** The 에이전트 추가 popup this window's store asks for (`openAddAgent`), over the page where it was asked for. */
+function AddAgentHost() {
+  const t = useStore((s) => s.addAgent);
+  const close = useStore((s) => s.closeAddAgent);
+  if (!t) return null;
+  return createPortal(<AddAgentPopup key={t.folder} target={t} onClose={close} />, document.body);
 }
 
 /** The agent settings dialog this window's store asks for (`openAgentSettings`). */

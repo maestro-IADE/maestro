@@ -14,6 +14,9 @@ files:
   - src/nodes/WorktreeCard.tsx
   - src/ProjectMap.tsx
   - src/types.ts
+  - src/discardText.ts
+  - src/agentMenu.tsx
+  - src/menuModel.ts
 related:
   - features/worktrees/create-worktree.md
   - features/worktrees/branch-selection.md
@@ -21,7 +24,7 @@ related:
   - reference/tauri-commands.md
   - features/worktrees/discard-worktree.md
   - features/ui/side-panels.md
-updated: 2026-11-24
+updated: 2026-12-04
 ---
 
 # 외부 워크트리 (Maestro 밖에서 만든 워크트리)
@@ -36,8 +39,8 @@ git이나 다른 도구로 만든 워크트리도 `git worktree list`에 나오�
 - 카드와 프로젝트 캔버스에 `외부` 배지(`ext-badge`)가 붙어요. 툴팁은 "앱 밖에서 만든 워크트리 (폐기해도 폴더는 그대로)"예요.
 - 에이전트가 없으면 블록에 "이 워크트리에는 아직 에이전트가 없어요" 안내와 에이전트·권한 선택, `에이전트 붙이기` 버튼이 나와요. 워커 카드에서는 권한 선택 없는 짧은 형태(`compact`)예요.
 - 붙이면 그 폴더에서 바로 실행돼요.
-- 사이드바에서 에이전트가 없는 행은 상태 레인이 빈 원("에이전트 없음"), 둘째 줄이 "에이전트 연결 필요"(흐린 글자)예요. 레인을 눌러도 아무 일이 없어요. 행 메뉴는 열기 · 에이전트 연결…(고정 탭으로 열어 위 붙이기 화면을 보여요) · 폴더 경로 복사 셋뿐이에요(폐기 없음). → [사이드바](../ui/side-panels.md)
-- 폐기(에이전트 헤더 ⋯ 메뉴 또는 사이드바 행 메뉴의 "폐기…")하면 확인 창("에이전트 폐기 · <이름>", "폴더는 그대로 두고 에이전트만 떼어 내요", [폐기])으로 물은 뒤 에이전트 설정만 지워요. 에이전트가 아직 없는 외부 워크트리의 상태 글리프는 빈 원("에이전트 없음")이에요.
+- 사이드바에서 에이전트가 없는 행은 상태 레인이 빈 원("에이전트 없음"), 둘째 줄이 "에이전트 연결 필요"(흐린 글자)예요. 레인을 눌러도 아무 일이 없어요. 행 메뉴는 열기 · 에이전트 연결…(고정 탭으로 열어 위 붙이기 화면을 보여요) · 터미널 열기 · 탐색기에서 열기 · …로 열기 · 폴더 경로 복사예요(폐기와 에이전트 추가는 없어요). → [사이드바](../ui/side-panels.md)
+- 폐기(워크트리 메뉴의 "폐기…")하면 확인 창("에이전트 폐기 · <이름>", "폴더는 그대로 두고 에이전트만 떼어 내요", [폐기])으로 물은 뒤 에이전트 설정만 지워요. 그 폴더에 에이전트를 더 두었으면 글이 "폴더는 그대로 두고 에이전트 N개를 모두 떼어 내요."가 되고 이름 목록이 붙어요(모두 떼어져요). 더한 에이전트 하나만 떼려면 그 에이전트의 "에이전트 버리기…"예요. 에이전트가 아직 없는 외부 워크트리의 상태 글리프는 빈 원("에이전트 없음")이에요.
 
 ## 구현
 
@@ -51,7 +54,7 @@ git이나 다른 도구로 만든 워크트리도 `git worktree list`에 나오�
   - 모델은 설정의 `agentModels[agent]`예요. 성공하면 `refreshWorktrees(root)`.
   - 에이전트 목록은 `agentUsable`로 걸러요. 기본값은 설정의 `defaultAgent`, `defaultPermission`. 권한 목록은 고른 에이전트가 받는 모드만(`permissionsFor`)이고, 기본 권한을 그 에이전트가 받지 않으면 `permissionFor`로 바꿔 보내요(백엔드 `attach_agent`가 받지 않는 권한을 거절해서예요).
 - 표시: `AgentNode`와 `WorktreeCard`는 `wt.adapterId`가 없으면 `AttachAgent`를 보여 줘요. 사이드바는 `rowMeta`(`src/sidebarModel.ts`)가 `adapterId` 없음을 `line2: "noAgent"`로 가장 먼저 판정해요(승인·질문보다 앞).
-- 폐기: 프론트(`useDiscard`, `src/discard.tsx`)는 외부 워크트리면 `check_discard` 없이 `ask()` 후 `discardWorktree(..., "clean")`을 불러요. `discard_worktree`는 `owns_folder`(Lead가 아니고 `is_managed`)가 거짓이면 에이전트를 끄고 `forget_agent`로 메타와 그 옆 파일(`.json.bak`, `.settings.json`, `.brief.md`, `.brief/`, `.notes.json`, `.stop.json`)만 지워요. `git worktree remove`나 브랜치 삭제를 하지 않아요. `check_discard`도 이런 워크트리에는 빈 결과를 돌려줘요.
+- 폐기: 프론트(`discardWorktree`, `src/discard.tsx`. 글은 `src/discardText.ts`의 `externalText(name, others)`)는 외부 워크트리면 `check_discard` 없이 `ask()` 후 `discardWorktree(..., "clean")`을 불러요. `discard_worktree`는 `owns_folder`(Lead가 아니고 `is_managed`)가 거짓이면 에이전트를 끄고 `forget_agent`로 메타와 그 옆 파일(`.json.bak`, `.settings.json`, `.brief.md`, `.brief/`, `.notes.json`, `.stop.json`)만 지워요. `git worktree remove`나 브랜치 삭제를 하지 않아요. `check_discard`도 이런 워크트리에는 빈 결과를 돌려줘요.
 
 ## 제약과 알려진 문제
 

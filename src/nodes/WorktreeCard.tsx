@@ -88,7 +88,9 @@ export function WorktreeCard({ id, data }: NodeProps<WorktreeCardNode>) {
     };
   }, [wt?.root, running, durable, assistantAgent, assistantModel]);
 
-  const agentMenu = useAgentMenu(wt);
+  // one card per agent for now: a folder's first agent's card stands for the worktree, any other agent's for itself
+  // (with one agent in the folder both are the one menu it always had)
+  const agentMenu = useAgentMenu(wt, wt?.here ? "agent" : "worktree");
   if (!wt) return null;
   return (
     <>
@@ -193,7 +195,6 @@ export function WorktreeCard({ id, data }: NodeProps<WorktreeCardNode>) {
       {wt.adapterId && <QuickPrompt root={wt.root} path={wt.path} ready={ready} hidden={!!item} onBlocked={() => setWoken(true)} />}
       {diff != null && <MergeDiff id={diff} onClose={() => setDiff(null)} />}
     </div>
-    {agentMenu.dialog}
     </>
   );
 }

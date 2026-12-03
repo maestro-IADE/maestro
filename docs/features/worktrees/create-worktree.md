@@ -22,6 +22,10 @@ files:
   - src-tauri/src/prep.rs
   - src-tauri/src/project.rs
   - src-tauri/src/acp_runtime.rs
+  - src/AddAgentPopup.tsx
+  - src/agentActions.ts
+  - src/agentMenu.tsx
+  - src/StageTabs.tsx
 related:
   - features/worktrees/worktree-setup.md
   - features/agents/chat-runtime.md
@@ -38,7 +42,10 @@ related:
   - architecture/agent-runtime.md
   - reference/storage-layout.md
   - reference/tauri-commands.md
-updated: 2026-12-01
+  - features/orchestration/same-folder-workers.md
+  - features/ui/menus-and-dialogs.md
+  - features/ui/stage-tabs.md
+updated: 2026-12-04
 ---
 
 # 에이전트 만들기 (새 에이전트 창)
@@ -71,11 +78,20 @@ updated: 2026-12-01
 - **만든 뒤**: `upsert` → (워커면 `linkWorktrees` + `refreshWorktrees`) → 할 일이 있으면 스토어 `seedComposer(path, 할 일)` → `select(path, true)`로 고정 탭을 열어요(역할별 첫 화면: 에이전트는 설정 `agentLayout`, Lead는 `maestroLayout`). 채팅 입력창이 처음 열릴 때 할 일이 들어 있고 포커스가 가요 → [채팅 보기 "첫 글"](../agents/chat-view.md). 터미널 보기로 열리면 할 일은 채팅 보기를 처음 열 때까지 기다려요. 체크박스("만든 뒤 열기")는 없어요. 늘 열려요.
 - 실패하면 바닥 위 오류 상자(`--mae-err` 글, 같은 색 8% 면)에 백엔드 오류가 보이고 창은 그대로예요.
 - **신뢰**: 새 워크트리는 프로젝트 저장소의 워크트리라서, 프로젝트를 이미 신뢰했으면(Maestro에서 한 번 답함, 새 프로젝트로 만듦, TUI에서 원래 저장소를 신뢰함) 새 에이전트는 묻지 않아요. 아직이면 채팅 런타임에서 처음 뜰 때 "이 프로젝트를 신뢰할까요?"를 한 번 묻고, 그 답은 프로젝트의 다른 에이전트에게도 가요. 터미널 보기로 뜨면 Claude Code가 원래 저장소의 기록을 보고 정해요. → [채팅 런타임](../agents/chat-runtime.md)
+- **에이전트 추가**(이미 있는 워크트리에 에이전트를 하나 더. 새 워크트리는 만들지 않아요): 새 에이전트 창이 아니라 작은 팝업이에요.
+  - 여는 곳: 워크트리 메뉴의 "에이전트 추가"(사이드바 행과 카드 머리, 캔버스·지도 카드, 탭 우클릭, 에이전트가 하나인 워크트리의 에이전트 헤더 ⋯)와, 워크트리 안쪽 탭 줄 끝 "+"의 에이전트 종류(그 종류가 골라진 채로 열려요). 에이전트가 아직 없는 워크트리에는 없어요(먼저 "에이전트 연결…").
+  - 고르는 것: 에이전트, 모델("기본" + 그 종류의 모델), 권한, 이름이에요. 에이전트는 한 폴더를 나눠 쓸 수 있고 지금 쓸 수 있는(설치돼 있고 설정에서 끄지 않은) 종류만 나와요: Claude Code, Codex. Antigravity는 폴더마다 대화가 하나라 나오지 않아요(백엔드도 거절해요).
+  - 처음 값: 에이전트는 "+"에서 고른 종류, 아니면 설정의 기본 에이전트(나눠 쓸 수 있는 종류일 때), 아니면 목록의 첫 종류예요. 권한은 설정의 기본 권한(그 종류가 받지 않으면 파일 수정 자동 허용)이고, 종류를 바꾸면 그 종류가 받는 것으로 맞춰져요. 모델 "기본"은 설정의 그 종류 모델, 없으면 CLI 기본값이에요.
+  - 이름을 비우면 종류 이름이에요("Codex"). 그 폴더에 이미 있으면 "Codex 2"처럼 번호가 붙어요(이름은 백엔드가 지어요). 이름은 `@이름`과 `--to 이름`으로 부르는 그 이름이에요.
+  - auto와 정보량은 팝업에 없고 그 폴더 첫 에이전트의 것을 물려받아요. 만든 뒤 에이전트 설정이나 입력창 칩에서 바꿔요. 할 일 칸도 없어요.
+  - [추가](또는 이름 칸에서 Enter)를 누르면 만들어 고정 탭으로 열어요. 거절되면(같은 이름이 이미 있음 등) 토스트로 이유를 알리고 팝업은 그대로예요.
+  - 이렇게 더한 에이전트는 닫히지 않는 정식 에이전트예요(누구의 워커도 아니에요). → [같은 폴더 워커](../orchestration/same-folder-workers.md) "사용자가 더한 에이전트". 팝업의 모양과 닫히는 규칙 → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md) "에이전트 추가 팝업"
 
 ## 구현
 
 - 프런트:
   - `NewAgentDialog.tsx`: 창 하나. 모드는 `mode`, 워커의 부모는 `parentPath`. Lead 모드 세부(기준 브랜치, 병합 방식, 이미 있을 때)는 [Lead 문서](../orchestration/maestro-agent.md).
+  - `AddAgentPopup.tsx`: 에이전트 추가 팝업. 스토어 `openAddAgent({ root, folder, at, adapterId? })` → `WindowLayers`의 `AddAgentHost`(Workspace.tsx)가 `key={folder}`로 포털에 그려요. 종류 목록은 `AGENTS.filter((a) => sharesFolder(a.id) && agentUsable(a.id, cli, disabledAgents))`. 처음 종류는 `target.adapterId` → `defaultAgentOf(…)`(목록에 있을 때) → 첫 줄. 권한은 `permissionFor(agent, defaultPermission)`, 모델은 `useModels(agent)`. 제출은 `addAgentNow(root, folder, adapterId, { name, model, permissionMode })`(agentActions.ts: `ipc.addAgent`(백엔드 `add_agent`) → `upsert` → `select(…, true)`. 빈 이름과 빈 모델은 기본값, auto와 정보량은 그 폴더 첫 에이전트의 것). 오류는 다시 던져져서 팝업이 `setError`로 보여 주고 열린 채 남아요.
   - `agents.tsx`: `AGENTS`(카탈로그), `defaultAgentOf(defaultAgent, cli, disabled)`(설정의 기본, 못 쓰면 쓸 수 있는 첫 에이전트), `agentBlocker(id, cli, disabled)`("" / "준비 중" / "꺼 둠" / "설치 필요" / "버전 낮음"), `permissionsFor(id)`, `permissionFor(id, wanted)`(받지 않으면 acceptEdits, 그것도 없으면 첫 모드), `useModels(id)`(설정 창과 같이 씀), `BranchSelect`.
   - `agentForm.ts`(순수, `scripts/agent-form-check.ts`가 시험): `nextAgentBranch(branches, from)`(아직 없는 다음 `agent-N`, 로컬·원격 모두 피함), `branchTaken(branches, name)`, `nameFromTask(task)`.
   - 기본 브랜치 이름은 `agent-<이 프로젝트의 Lead 아닌 에이전트 수 + 1>`부터 비어 있는 첫 번호. 사용자가 브랜치 이름을 고치면 그 값을 써요.
@@ -101,6 +117,8 @@ updated: 2026-12-01
 - 할 일은 그 창(메인 또는 분리 창)의 스토어에만 있어요. 다른 창에서 그 에이전트의 채팅을 먼저 열면 거기에는 들어가지 않아요. 앱을 다시 켜면 사라져요.
 
 ## 결정 기록
+
+- 2026-12-04 (워크트리를 그릇으로 올리는 작업의 넷째 단계): 워크트리에 에이전트를 더하는 것을 새 에이전트 창의 모드로 넣지 않고 작은 팝업으로 만들었어요. 새 에이전트 창은 새 워크트리(할 일, 브랜치, 기준, 고급, Lead의 병합 방식, 폭 480, Ctrl+Enter)를 중심으로 만들어져 있고, 이미 있는 폴더에 하나 더할 때 고를 것은 종류·모델·권한·이름뿐이에요. 가벼운 변경은 창이 아니라 그 자리의 팝업으로 한다는 규칙도 따랐어요. 이름을 비웠을 때의 이름은 화면이 아니라 백엔드가 지어요(이름에서 키를 만드는 규칙이 한 곳에만 있게).
 
 - 2026-12-01 (사용자: "캔버스 추천을 없애고 시각 max를 시각auto로 바꾸자", 이어서 "아니다 그냥 auto 토글로 하고 max 유지", 그리고 Claude 앱의 노력 메뉴 아래 Ultracode 스위치 화면을 보이며 "이것 처럼 말이야"): 한 줄의 캔버스 추천 칸을 빼고 정보량 뒤에 auto 스위치를 뒀어요. 워커는 부모의 auto로 시작해요. → [auto](../agents/auto-toggle.md)
 - 2026-12-01 (사용자: "지금 캔버스 민감도를 정보량으로 바꾸고 텍스트, 시각, 텍스트+시각, 시각 max 로 하자", "권한을 추가로 선택 가능하게 하자. 판단수준과 분리해서 3개의 드롭다운으로 하고 캔버스가 2열로 처리하면 되겠네"): 한 줄에 캔버스 추천 옆 "정보량" 칸을 더했어요. 워커는 캔버스 추천처럼 부모의 정보량으로 시작해요. → [정보량](../agents/info-level.md)

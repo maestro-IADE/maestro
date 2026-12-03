@@ -1,10 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Columns2, Copy, CornerDownRight, DocIcon, Ellipsis, ExternalLink, GitBranch, GitMerge, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Moon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, Trash2, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
-import { openMenu, type MenuItem } from "../ui/Menu";
-import { copyText, openInSplit, openInWindow, requestMerge, turnOffAgent } from "../agentActions";
+import { openMenu } from "../ui/Menu";
+import { copyText } from "../agentActions";
 import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
 import { gate } from "../canvasGate";
@@ -21,9 +21,10 @@ import { XTerm } from "./XTerm";
 import { fileB64, IMAGE_EXT } from "./termKeys";
 import { atEdge, loadDraft, promptHistory, recall, rememberSent, saveDraft, sentOf } from "./composerHistory";
 import { AttachAgent } from "./AttachAgent";
-import { AgentLogo, agentDef, agentLabel, chatEngine, chatOnly, INFO_NAMES, permissionOf } from "../agents";
+import { AgentLogo, agentDef, agentLabel, chatEngine, INFO_NAMES, permissionOf } from "../agents";
 import { ask } from "../ui/Confirm";
-import { useDiscard } from "../discard";
+import { useDiscardBusy } from "../discard";
+import { openAgentMenu } from "../agentMenu";
 import { ApprovalCards } from "./ApprovalCards";
 import { ToolPreviewView } from "./ToolDiff";
 import { toolPreview } from "../toolPreview";
@@ -508,8 +509,8 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
   const wt = useWorktree(path);
   const setError = useStore((s) => s.setError);
   const chat = useChat(wt?.root ?? "", path);
-  // the discard flow (asks, checks for work to lose, removes) is shared with the sidebar row menu
-  const { discard, busy, dialog } = useDiscard(wt);
+  // while it, or its whole folder, is being discarded (started from any menu: discard.tsx)
+  const busy = useDiscardBusy(wt?.path, wt?.folder);
   const view = useAgentView(path);
   const global = useSettings((p) => p.agentView);
   const sw = useRuntimeSwitch(wt, (v) => useStore.getState().setViewOverride(path, v));
@@ -521,31 +522,10 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
   // a switch waiting for the turn to end: started here, or (another window) by the backend's "agent://switch"
   const waiting = sw.state?.phase === "waiting" || !!wt.switchPending;
 
-  // the ⋯ menu: what the sidebar row's menu offers for an agent, from where it is on screen
-  const menu = (at: Element) => {
-    const s = useStore.getState();
-    const items: MenuItem[] = [
-      ...(wt.adapterId
-        ? [
-            { label: "에이전트 설정…", icon: <Settings2 size={14} />, onSelect: () => s.openAgentSettings({ path: wt.path }) },
-            { label: "워커 추가", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: wt.root, mode: "worker", parentPath: wt.path }) },
-          ]
-        : []),
-      ...(wt.adapterId && !chatOnly(wt.adapterId)
-        ? [{ label: flip.menu, icon: flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />, onSelect: () => void toggle(flip.to) }]
-        : []),
-      ...(wt.status !== "TERMINATED" ? [{ label: "슬립", icon: <Moon size={14} />, onSelect: () => void turnOffAgent(wt) }] : []),
-      { label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => openInSplit(wt) },
-      { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => openInWindow(wt) },
-      { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(wt.folder) },
-      ...(!wt.isMaestro && !wt.here ? [{ label: "병합·PR 요청", icon: <GitMerge size={14} />, onSelect: () => void requestMerge(wt) }] : []),
-      ...(!wt.here ? [{ label: "브랜치 이름 복사", icon: <GitBranch size={14} />, onSelect: () => copyText(wt.branch) }] : []),
-      { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(wt.folder) },
-      "sep",
-      { label: wt.isMaestro ? "Lead 없애기…" : "폐기…", icon: <Trash2 size={14} />, danger: true, disabled: !!busy, onSelect: () => void discard() },
-    ];
-    openMenu(at, items, { minWidth: 220 });
-  };
+  // the ⋯ menu: the agent's menu as every place builds it (agentMenu.tsx), without 열기 (it is on screen). In a folder
+  // with one agent that is the sidebar row's list, the worktree's items with it. Its view switch is the header's own,
+  // which moves the conversation
+  const menu = (at: Element) => openAgentMenu(at, wt, at, { toggle: (to) => void toggle(to), skip: ["open", "openPinned"] });
 
   return (
     <div className={className} data-view={view}>
@@ -613,7 +593,6 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
           )}
         </>
       )}
-      {dialog}
     </div>
   );
 }
@@ -1342,10 +1321,12 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
   // + : attach files (a picker that starts in this agent's folder; a file inside it goes as its path from there, any
   // other as its full path), or start a `/` command or a `!` shell line
   const attach = async () => {
-    const picked = await openFiles({ multiple: true, title: "첨부할 파일", defaultPath: path }).catch(() => null);
+    // (the folder it works in, not its key: an agent beside its folder's first is keyed `<folder>|<slug>`)
+    const folder = wt?.folder ?? path;
+    const picked = await openFiles({ multiple: true, title: "첨부할 파일", defaultPath: folder }).catch(() => null);
     const list = (Array.isArray(picked) ? picked : picked ? [picked] : []).map((f) => {
       const p = f.replace(/\\/g, "/");
-      const base = path.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+      const base = folder.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
       return p.toLowerCase().startsWith(base.toLowerCase()) ? p.slice(base.length) : p;
     });
     setFiles((cur) => [...cur, ...list.filter((p) => !cur.includes(p))]);

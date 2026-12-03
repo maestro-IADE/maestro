@@ -9,7 +9,7 @@ import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
 import { samePath } from "./attention";
 import { isImeComposing } from "./ime";
-import { changeCode, conflictPrompt, finishLabel, parseRightTab, RIGHT_TAB_KEY, splitPath, splitStaged, type RightTab } from "./rightPanelModel";
+import { changeCode, conflictPrompt, finishLabel, folderMerges, parseRightTab, RIGHT_TAB_KEY, splitPath, splitStaged, type RightTab } from "./rightPanelModel";
 import type { AgentStatus, GitState, MergeMode } from "./types";
 
 export const DRAG_MIME = "application/x-maestro-path";
@@ -54,16 +54,19 @@ export function RightPanel({ visible }: { visible: boolean }) {
   };
   // "모두 접기": a new key remounts the tree with every folder shut
   const [treeKey, setTreeKey] = useState(0);
-  // the folder's files and git (a same-folder worker's are its folder's)
+  // the folder's files and git: the worktree's, whichever of its agents is on screen
   const base = wt?.folder ?? repo?.root ?? null;
-  const changes = useChanges(repo ? base : null, wt?.status, visible, tab === "changes");
+  // any agent of the folder at work changes its files: the lists are read again while one is, and when it stops
+  const busy = useStore((s) => s.worktrees.some((w) => samePath(w.folder, base ?? "") && w.status === "RUNNING"));
+  const status = busy ? "RUNNING" : wt?.status;
+  const changes = useChanges(repo ? base : null, status, visible, tab === "changes");
   // 작업 중 (what isn't committed, against HEAD) or 브랜치 전체 (everything since the branch left the base)
   const [range, setRange] = useState<"work" | "branch">("work");
   const onChanges = visible && tab === "changes";
   const git = useGitState(repo?.root ?? null, repo ? base : null, changes.files, onChanges);
   const whole = useBranchChanges(repo?.root ?? null, repo ? base : null, changes.files, onChanges && range === "branch");
   useEffect(() => setRange("work"), [base]);
-  const [tick, bump] = useTreeTick(repo ? base : null, wt?.status, visible, tab === "files");
+  const [tick, bump] = useTreeTick(repo ? base : null, status, visible, tab === "files");
   const [naming, setNaming] = useState<Naming>(null);
   useEffect(() => setNaming(null), [base]);
 
@@ -167,8 +170,11 @@ export function RightPanel({ visible }: { visible: boolean }) {
         <GitBar
           root={repo.root}
           path={base}
+          // the agent on screen: the one asked to resolve a conflict, and the one left on screen by a merge request
+          agent={wt?.path ?? base}
           state={git.state}
-          worker={!!wt && !wt.here && !samePath(wt.path, repo.root)}
+          // a worktree's work is handed in whichever of its agents is on screen (not the project folder's: the base)
+          worker={!!wt && folderMerges(wt.folder, repo.root)}
           onDone={() => {
             changes.refresh(true);
             git.refresh();
@@ -593,11 +599,13 @@ function useBranchChanges(root: string | null, path: string | null, files: FileC
 /**
  * Under the changes, Orca's source control actions (docs/features/worktrees/commit-push.md): commit everything not
  * committed (a message, Enter); take the upstream's commits (받기); push the branch, forced after asking when the
- * upstream has commits this branch lacks; for a worker, open a pull request now (the PR form in the commit area's
- * place, whatever the project's merge mode), or its open PR once there is one; and in local merge mode hand its work
- * in as a merge request (the card comes up on the agent's own screen). Each shows only when it has something to do.
+ * upstream has commits this branch lacks; for a worktree (`worker`: not the project folder), open a pull request now
+ * (the PR form in the commit area's place, whatever the project's merge mode), or its open PR once there is one; and
+ * in local merge mode hand its work in as a merge request (the card comes up on the folder's agents). Each shows only
+ * when it has something to do. `path`: the folder, which is also what a merge request and a PR are keyed by (its
+ * first agent's key); `agent`: the agent on screen there, any of the folder's.
  */
-function GitBar({ root, path, state, worker, onDone }: { root: string; path: string; state: GitState; worker: boolean; onDone: () => void }) {
+function GitBar({ root, path, agent, state, worker, onDone }: { root: string; path: string; agent: string; state: GitState; worker: boolean; onDone: () => void }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<"" | "commit" | "push" | "pull" | "merge" | "pr" | "end" | "ai">("");
   const [said, setSaid] = useState("");
@@ -641,14 +649,14 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
     await run("push", () => ipc.gitPush(path, force));
   };
   const pull = () => run("pull", () => ipc.gitPull(path));
-  // the conflict card (Orca's): the folder's agent resolves it and finishes, or the user finishes or abandons it
+  // the conflict card (Orca's): the agent on screen resolves it and finishes, or the user finishes or abandons it
   const op = state.busy && state.busy !== "index.lock" ? state.busy : null;
   const resolveWithAi = () =>
     op &&
     run("ai", async () => {
       const files = (await ipc.gitStatus(path)).filter((f) => changeCode(f.code).kind === "conflict").map((f) => f.path);
-      await ipc.send(root, path, conflictPrompt(op, files, path));
-      useStore.getState().select(path, true);
+      await ipc.send(root, agent, conflictPrompt(op, files, path));
+      useStore.getState().select(agent, true);
       return "에이전트에게 충돌 해결을 맡겼어요";
     });
   const endOp = async (finish: boolean) => {
@@ -659,8 +667,8 @@ function GitBar({ root, path, state, worker, onDone }: { root: string; path: str
   const finish = () =>
     run("merge", async () => {
       await ipc.requestMerge(root, path);
-      // the card is on the agent's own screen
-      useStore.getState().select(path, true);
+      // the card is on every agent of the folder: the one on screen stays
+      useStore.getState().select(agent, true);
       return "병합 카드를 올렸어요";
     });
   const startPr = () => {

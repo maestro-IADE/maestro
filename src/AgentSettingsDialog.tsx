@@ -8,6 +8,7 @@ import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
 import { agentPatch, type AgentFields } from "./agentForm";
+import { isPrimaryKey } from "./worktreeModel";
 import type { Branch } from "./types";
 
 /**
@@ -37,9 +38,12 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   const parent = useStore((s) => s.worktrees.find((w) => w.root === wt.root && w.workers.some((p) => samePath(p, wt.path))));
   const upsert = useStore((s) => s.upsert);
   const maestro = wt.isMaestro;
-  // what the agent has now (Worktree.name falls back to the branch: an unset name shows empty, the branch as hint)
+  // what the agent has now (Worktree.name falls back to the branch: an unset name shows empty, the branch as hint).
+  // An agent beside its folder's first (a helper, one the user added) always has a name of its own: it is what `@`
+  // and `--to` take, and the folder's branch is not its to fall back to
+  const own = !isPrimaryKey(wt.path);
   const start = useRef<AgentFields>({
-    name: wt.name === wt.branch ? "" : wt.name,
+    name: !own && wt.name === wt.branch ? "" : wt.name,
     description: wt.description ?? "",
     permissionMode: wt.permissionMode ?? "",
     model: wt.model ?? "",
@@ -80,7 +84,8 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   }, []);
 
   // only what changed is sent: the backend checks only that (an agent made before a rule keeps working)
-  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
+  // (such an agent's emptied name is not saved: it keeps the one it had. Its key does not follow a rename)
+  const { patch, changed, restart: needsRestart } = agentPatch(start, { name: own ? name.trim() || start.name : name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
   const idle = wt.status === "IDLE";
   const working = wt.status === "RUNNING";
   const restartable = idle && !!wt.adapterId;
@@ -164,7 +169,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         {!maestro && (
           <label className="field">
             <span className="field-label">이름 <span className="field-opt">선택</span></span>
-            <input ref={nameRef} value={name} maxLength={60} placeholder={`비우면 브랜치 이름(${wt.branch})`} disabled={locked} onChange={(e) => setName(e.target.value)} />
+            <input ref={nameRef} value={name} maxLength={60} placeholder={own ? agentLabel(wt.adapterId) : `비우면 브랜치 이름(${wt.branch})`} disabled={locked} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
         <label className="field">
@@ -223,8 +228,8 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           <dd className="mono ellipsis" title={wt.branch}>{wt.branch}</dd>
           <dt>폴더</dt>
           <dd className="facts-path">
-            <span className="mono ellipsis" title={wt.path}>{wt.path}</span>
-            <button type="button" className="icon" title="폴더 경로 복사" aria-label="폴더 경로 복사" onClick={() => copyText(wt.path)}>
+            <span className="mono ellipsis" title={wt.folder}>{wt.folder}</span>
+            <button type="button" className="icon" title="폴더 경로 복사" aria-label="폴더 경로 복사" onClick={() => copyText(wt.folder)}>
               <Copy size={12} />
             </button>
           </dd>

@@ -1,7 +1,7 @@
 // The worktree as the container of its agents (src/worktreeModel.ts): the folder of an agent key, and the agents of
 // one folder; the sidebar's own copy of the folder rule (src/sidebarModel.ts) agrees with it. Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { agentsIn, folderKey, folderOf, isPrimaryKey, primaryOf, visibleIn } from "../src/worktreeModel.ts";
+import { agentsIn, commentAgent, folderKey, folderOf, isPrimaryKey, primaryOf, requestShowsOn, visibleIn } from "../src/worktreeModel.ts";
 import { cardRows } from "../src/sidebarModel.ts";
 
 // the folder of a key: the key itself, or what is before the first `|`
@@ -42,5 +42,32 @@ deepStrictEqual(paths(visibleIn(all, "C:/p/other")), ["C:/p/other", "C:/p/other|
 // the sidebar keeps a private copy of the folder rule (pure modules can't import each other): a card's key is this
 // module's `folderKey`, for a first agent, an added one and a folder spelled another way
 for (const k of ["C:\\P\\w1\\", "c:/p/w1|Codex", "C:/p"]) equal(cardRows([{ path: k, isMaestro: false, workers: [] }])[0].key, folderKey(k), k);
+
+// a merge request or PR the user asked for of a worktree itself (both ends the folder): on its first agent and on an
+// agent added to the folder, not on an agent of another folder
+equal(requestShowsOn("C:/p/wt", "C:/p/wt", "C:/p/wt"), true);
+equal(requestShowsOn("C:/p/wt", "c:\\P\\wt", "C:/p/wt|Codex"), true);
+equal(requestShowsOn("C:/p/wt", "C:/p/wt", "C:/p/other"), false);
+equal(requestShowsOn("C:/p/wt", "C:/p/wt", "C:/p/other|Codex"), false);
+equal(requestShowsOn("C:/p/wt", "C:/p/wt", "C:/p"), false);
+// a Lead's request for a worker: on the Lead alone (not on the worker, not on the agents beside either)
+equal(requestShowsOn("C:/p", "C:/p/wt", "C:/p"), true);
+equal(requestShowsOn("C:/p", "C:/p/wt", "C:/p/wt"), false);
+equal(requestShowsOn("C:/p", "C:/p/wt", "C:/p/wt|Codex"), false);
+equal(requestShowsOn("C:/p", "C:/p/wt", "C:/p|Codex"), false);
+// a PR whose Lead was discarded: on every agent of its worktree
+for (const none of ["", null, undefined]) {
+  equal(requestShowsOn(none, "C:/p/wt", "C:/p/wt"), true);
+  equal(requestShowsOn(none, "C:/p/wt", "C:/p/wt|Codex"), true);
+  equal(requestShowsOn(none, "C:/p/wt", "C:/p/other"), false);
+  equal(requestShowsOn(none, "C:/p/wt", "C:/p"), false);
+}
+
+// a diff's line comments go to the agent on screen when it works in the file's folder, else to the folder's first
+equal(commentAgent("C:/p/wt", "c:\\p\\wt|Codex"), "c:\\p\\wt|Codex");
+equal(commentAgent("C:/p/wt", "C:/p/wt"), "C:/p/wt");
+equal(commentAgent("C:/p/wt", "C:/p/other"), "C:/p/wt");
+equal(commentAgent("C:/p/wt", "C:/p/other|Codex"), "C:/p/wt");
+equal(commentAgent("C:/p/wt", null), "C:/p/wt");
 
 console.log("worktree-model-check: ok");

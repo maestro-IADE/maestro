@@ -2,16 +2,16 @@
 title: 메뉴, 확인 창, 토스트
 area: ui
 status: partial
-files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx, src/openIn.tsx, src/agentMenu.tsx, src-tauri/src/openin.rs]
+files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx, src/openIn.tsx, src/agentMenu.tsx, src-tauri/src/openin.rs, src/menuModel.ts, scripts/menu-check.ts, src/discard.tsx, src/discardText.ts, src/AddAgentPopup.tsx, src/nodes/WorktreeCard.tsx, src/ProjectMap.tsx]
 related: [features/ui/terms.md, features/ui/themes-and-motion.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/add-project.md]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 메뉴, 확인 창, 토스트
 
 ## 요약
 
-되돌리기 어렵거나 무언가를 잃는 동작은 앱 안의 확인 창 하나로 물어요. 브라우저 기본 확인 상자(`confirm()`)는 쓰지 않아요. 확인 창은 메인 창과 분리 창 모두에서 같은 모양이고, 떠 있는 동안 터미널이나 캔버스가 키를 가져가지 않아요. 오류는 위 가운데의 토스트로 알려요. 메뉴(⋯ 버튼과 우클릭)도 부품 하나(`Menu`)로 그려요. 사이드바(프로젝트 추가, 프로젝트, 에이전트 행), 탭 줄(탭 우클릭, 묶음 ⋯), 에이전트 헤더 ⋯, 에이전트 캔버스 우클릭(빈 곳, 블록, 선)이 모두 이것을 써요.
+되돌리기 어렵거나 무언가를 잃는 동작은 앱 안의 확인 창 하나로 물어요. 브라우저 기본 확인 상자(`confirm()`)는 쓰지 않아요. 확인 창은 메인 창과 분리 창 모두에서 같은 모양이고, 떠 있는 동안 터미널이나 캔버스가 키를 가져가지 않아요. 오류는 위 가운데의 토스트로 알려요. 메뉴(⋯ 버튼과 우클릭)도 부품 하나(`Menu`)로 그려요. 사이드바(프로젝트 추가, 프로젝트, 에이전트 행), 탭 줄(탭 우클릭, 묶음 ⋯), 에이전트 헤더 ⋯, 에이전트 캔버스 우클릭(빈 곳, 블록, 선)이 모두 이것을 써요. 폴더의 것(열기, 터미널, 병합, 브랜치, 폐기)은 워크트리 메뉴에, 대화 하나의 것(설정, 보기, 슬립, 읽음)은 에이전트 메뉴에 있어요. 에이전트가 하나인 워크트리는 둘을 합친 메뉴 하나예요.
 
 ## 동작
 
@@ -39,15 +39,18 @@ updated: 2026-12-01
 | 오른쪽 패널 파일 트리 줄 우클릭(메뉴 키, Shift+F10) | 새 파일… · 새 폴더…(폴더면 그 안, 파일이면 옆) · ─ · 이름 바꾸기(F2) · 경로 복사 · 상대 경로 복사 · ─ · 휴지통으로 이동(빨강, Delete), → [오른쪽 패널](../editor/file-explorer.md) |
 | 오른쪽 패널 파일 트리 빈 곳 우클릭 | 새 파일… · 새 폴더… · ─ · 새로고침 · 모두 접기 |
 | 사이드바 그룹 머리 ⋯, 우클릭 | 새 저장소 찾기(가져오기 창) · 폴더 경로 복사 · ─ · 그룹 풀기 · 목록에서 제거…(빨강, 그룹과 그 안의 프로젝트), → [사이드바](side-panels.md) "그룹" |
-| 사이드바 에이전트 행 ⋯, 우클릭 | → [사이드바](side-panels.md) "행 메뉴" |
-| 탭 우클릭(에이전트·파일 탭) | 오른쪽으로 분할 · 아래로 분할 · 새 창으로 열기 · 탭 고정(미리보기일 때) · 에이전트 설정…(에이전트가 붙은 탭) · ─ · 닫기 · 다른 탭 닫기 |
+| **합친 메뉴**(에이전트가 하나인 워크트리): 사이드바 행 ⋯·우클릭, 캔버스 워커 카드·지도 카드 | 열기 · 고정 탭으로 열기 · 분할로 열기 · 새 창으로 열기 · 터미널 열기 · 탐색기에서 열기 · (찾은 편집기마다) …로 열기 · ─ · 에이전트 설정…(F2) · 에이전트 추가 · 워커 추가 · 보기 전환 · (켜져 있으면) 슬립 · (프로젝트 폴더가 아니면) 병합·PR 요청 · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 Lead 없애기…). → [사이드바](side-panels.md) "행 메뉴" |
+| **워크트리 메뉴**(에이전트가 여럿인 워크트리): 사이드바 카드 머리 ⋯·우클릭, 캔버스·지도에서 그 폴더 첫 에이전트의 카드 | 열기 · 고정 탭으로 열기 · 분할로 열기 · 새 창으로 열기 · 터미널 열기 · 탐색기에서 열기 · …로 열기 · ─ · 에이전트 추가 · (프로젝트 폴더가 아니면) 병합·PR 요청 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead의 폴더는 Lead 없애기…) |
+| **에이전트 메뉴**(에이전트가 여럿인 워크트리): 사이드바 에이전트 줄 ⋯·우클릭, 에이전트 헤더 ⋯, 캔버스·지도에서 그 밖 에이전트의 카드 | 에이전트 설정…(F2) · 워커 추가 · 보기 전환 · (켜져 있으면) 슬립 · 읽음으로 표시 / 안 읽음으로 표시 · (폴더의 첫 에이전트가 아니면) ─ · 에이전트 버리기…(빨강) |
+| 에이전트가 없는 워크트리의 행 | 열기 · 에이전트 연결… · 터미널 열기 · 탐색기에서 열기 · …로 열기 · 폴더 경로 복사 |
+| 탭 우클릭 | 오른쪽으로 분할 · 아래로 분할 · 새 창으로 열기 · 탭 고정(미리보기일 때) · ─ · (워크트리 탭, 에이전트 탭) 그 워크트리·에이전트의 메뉴 항목 · ─ · 닫기 · 다른 탭 닫기 · ─ · 폐기… / 에이전트 버리기…(빨강). 파일·터미널 탭은 탭의 것과 닫기뿐이에요. → [가운데 화면 탭](stage-tabs.md) "탭 우클릭 메뉴" |
 | 탭 줄 오른쪽 ⋯, 프로젝트 탭 우클릭 | 오른쪽으로 분할 · 아래로 분할 · 이 묶음을 새 창으로(메인 창) · ─ · 다른 탭 모두 닫기 |
 | 에이전트 캔버스 빈 곳 우클릭 | 구조 블록 추가 · 영역 추가 · 프롬프트 블록 추가 · 질문 블록 추가 · 새 워커…(Lead) · ─ · 전체 보기 · 연결점 자동 정리 · 트리로 다시 배치(Lead), → [캔버스 조작](../canvas/canvas-controls.md) "우클릭 메뉴" |
 | 에이전트 캔버스 블록·선 우클릭 | 구조 블록·영역: 이름·메모 편집… (+ 선으로 합치기 / 여기에 구조 블록 추가) · ─ · 지우기(빨강). 선: 선 편집… · 블록으로 꺼내기 · ─ · 선 지우기(빨강) |
-| 에이전트 헤더 ⋯ | 에이전트 설정… · 워커 추가 · (에이전트가 붙어 있으면) 보기 전환(터미널로 보기 / 채팅으로 보기 / "…로 돌아가기", → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(→ [에이전트 끄기](../agents/away-stop.md)) · 분할로 열기 · 새 창으로 열기 · 터미널 열기(→ [터미널 탭](terminal-tab.md)) · 탐색기에서 열기 · (찾은 편집기마다) VS Code로 열기 등 · (워커) 병합·PR 요청 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 Lead 없애기…) |
+| 에이전트 헤더 ⋯ | 그 에이전트의 메뉴에서 열기 · 고정 탭으로 열기를 뺀 것이에요(이미 화면에 있어서). 에이전트가 하나인 워크트리: 분할로 열기 · 새 창으로 열기 · 터미널 열기(→ [터미널 탭](terminal-tab.md)) · 탐색기에서 열기 · (찾은 편집기마다) VS Code로 열기 등 · ─ · 에이전트 설정… · 에이전트 추가 · 워커 추가 · 보기 전환(터미널로 보기 / 채팅으로 보기 / "…로 돌아가기", → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(→ [에이전트 끄기](../agents/away-stop.md)) · (프로젝트 폴더가 아니면) 병합·PR 요청 · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 Lead 없애기…). 에이전트가 여럿인 워크트리: 위 에이전트 메뉴 그대로예요. 여기의 보기 전환은 헤더 아이콘처럼 대화를 옮겨요 |
 
 **밖에서 열기**(Orca의 "Open in"과 같아요)
-- 프로젝트 메뉴와 에이전트 메뉴(행, 카드, 헤더 ⋯)의 "터미널 열기" 바로 아래에 있어요. 그 폴더(프로젝트 폴더, 에이전트의 워크트리)를 열어요.
+- 프로젝트 메뉴와 워크트리 메뉴(행, 카드, 탭, 에이전트가 하나인 워크트리의 헤더 ⋯)의 "터미널 열기" 바로 아래에 있어요. 그 폴더(프로젝트 폴더, 워크트리)를 열어요.
 - "탐색기에서 열기"(macOS "Finder에서 열기", 그 밖 "파일 관리자에서 열기")는 늘 있어요.
 - 편집기는 PATH에 실행 명령이 있는 것만 나와요: VS Code(`code`), Cursor(`cursor`), Windsurf(`windsurf`), Zed(`zed`). VS Code는 PATH에 없어도 설치 폴더(Windows `%LOCALAPPDATA%\Programs`·`Program Files`의 `Microsoft VS Code\bin`, macOS `Applications`)에 있으면 나와요(Orca와 같아요). 이름은 "VS Code로 열기"처럼 보여요. 하나도 없으면 편집기 줄이 없어요.
 - 못 열면(폴더가 사라짐, 편집기가 지워짐) 토스트로 알려요.
@@ -67,13 +70,16 @@ updated: 2026-12-01
 | 사이드바 프로젝트 추가 → 폴더 열기, 고른 폴더가 Git 저장소가 아님 | Git 저장소가 아니에요 | Git 저장소로 만들고 추가 | 아니요 |
 | 같은 경우, 저장소지만 커밋이 없음(저장소 클론으로 받은 저장소가 비어 있을 때도) | 아직 커밋이 없어요 | 첫 커밋 만들고 추가 | 아니요 |
 | 사이드바 프로젝트 메뉴 → 목록에서 제거… | '<이름>'을 목록에서 제거할까요? | 목록에서 제거 | 예 |
-| 에이전트 헤더·사이드바 행 메뉴의 폐기…, 잃는 작업이 없을 때 | 에이전트 폐기 · <이름> | 폐기 | 예 |
-| 외부 워크트리의 폐기("폴더는 그대로 두고 에이전트만 떼어 내요") | 에이전트 폐기 · <이름> | 폐기 | 예 |
-| Lead의 폐기 | Lead 없애기 · <이름> | Lead 없애기 | 예 |
+| 워크트리 메뉴의 폐기…(Maestro가 만든 워크트리), 잃는 작업이 없고 그 폴더에 보이는 에이전트가 하나일 때 | 에이전트 폐기 · <이름> | 폐기 | 예 |
+| 같은 폐기, 그 폴더에 다른 에이전트가 있을 때(글이 에이전트 수를 말하고 이름을 목록으로 보여요) | 워크트리 폐기 · <이름> | 폐기 | 예 |
+| 외부 워크트리의 폐기("폴더는 그대로 두고 에이전트만 떼어 내요", 다른 에이전트가 있으면 "에이전트 N개를 모두 떼어 내요"와 이름 목록) | 에이전트 폐기 · <이름> | 폐기 | 예 |
+| Lead의 폐기(프로젝트 폴더에 다른 에이전트가 있으면 "이 폴더의 다른 에이전트 N개도 함께 지워요"와 이름 목록) | Lead 없애기 · <이름> | Lead 없애기 | 예 |
+| 에이전트 메뉴의 에이전트 버리기…(폴더의 첫 에이전트가 아닌 에이전트 하나. 폴더는 그대로) | 에이전트 버리기 · <이름> | 버리기 | 예 |
 | 채팅↔터미널 전환, 이전 프로세스가 안 끝남 | 전환하지 못했어요 | 새 갈래로 열기 | 아니요 |
 | 채팅↔터미널 전환, 백그라운드 셸이 돎 | 백그라운드 셸이 멈춰요 | 그래도 전환 | 예 |
 | 저장하지 않은 파일 탭 닫기(탭 X, 휠 클릭, 탭 메뉴, 코드 보기 X) | 저장하지 않은 변경이 있어요 | 저장하지 않고 닫기 | 예 |
 | 저장하지 않은 파일이 있는 프로젝트 탭 닫기 | '<이름>' 탭을 닫을까요? | 닫기 | 예 |
+| 저장하지 않은 파일이 있는 워크트리 탭 닫기(그 폴더의 탭이 모두 닫혀요) | '<이름>' 탭을 닫을까요? | 닫기 | 예 |
 | 다른 탭 닫기 / 다른 탭 모두 닫기, 저장하지 않은 파일이 섞여 있을 때 | 다른 탭을 닫을까요? | 닫기 | 예 |
 | 문서·런북 지우기 | '<제목>' 문서를 지울까요? | 지우기 | 예 |
 | 런북·페르소나·문서를 편집기에서 처음 고치려 할 때(앱이 켜져 있는 동안 파일마다 한 번) | 모든 프로젝트의 Lead가 따르는 런북이에요 / 모든 프로젝트가 같이 쓰는 페르소나예요 / 모든 프로젝트가 같이 쓰는 문서예요 | 편집 | 아니요 |
@@ -98,9 +104,23 @@ updated: 2026-12-01
 - 폴더 칸(저장소 클론·새 프로젝트의 "위치"): 접힌 한 줄("위치" + 만들 폴더의 전체 경로 + 쉐브론)이고, 누르면 경로 입력칸과 그 오른쪽 [찾기](OS 폴더 고르기)가 펼쳐져요. 주 버튼은 도는 동안 "클론하는 중…" / "만드는 중…"이에요. → [프로젝트 추가 메뉴](add-project.md)
 → [에이전트 만들기](../worktrees/create-worktree.md), [에이전트 설정](../agents/agent-settings.md)
 
-- 잃는 작업이 있는 폐기는 버튼 세 개(취소 / 버리기 / 보관)가 필요해서 따로 된 폐기 창이에요. 폭·안쪽 여백·버튼은 확인 창과 같아요. → [워크트리 폐기](../worktrees/discard-worktree.md)
+**에이전트 추가 팝업**
+- 워크트리 메뉴(합친 메뉴 포함)의 "에이전트 추가"와, 워크트리 안쪽 탭 줄 끝 "+"의 에이전트 종류가 열어요. 연 자리에 떠요: 우클릭한 점, ⋯ 버튼 아래, "+" 아래.
+- 창이 아니라 메뉴 모양의 작은 패널(폭 260)이에요. 위에서부터 머리글 "에이전트"와 종류 줄(로고 + 이름, 고른 것에 체크), 구분선, 모델("기본" + 그 종류의 모델), 권한, 이름(빈 칸의 안내 글은 종류 이름), 폭을 채운 [추가]예요. 설명 문장은 없어요.
+- 이름 칸에서 Enter는 [추가]예요(한글 조합 중에는 아니에요). 추가하는 동안 버튼은 "추가하는 중…"이에요.
+- 닫히는 때는 메뉴와 같아요: Esc, 팝업 밖을 누름, 팝업 밖의 휠, 창이 포커스를 잃음, 창 크기가 바뀜. 만들고 나면 닫히고 새 에이전트가 고정 탭으로 열려요.
+- 거절되면(같은 이름이 이미 있음 등) 토스트로 이유를 알리고 팝업은 그대로 남아요.
+- 쓸 수 있는 종류가 없으면 "쓸 수 있는 에이전트가 없어요" 한 줄뿐이에요.
+→ [에이전트 만들기](../worktrees/create-worktree.md) "에이전트 추가"
 
-- **에이전트 메뉴는 어디서나 같아요**: 사이드바 행(⋯, 우클릭), Lead 캔버스의 워커 카드(⋯, 우클릭), 프로젝트 지도 카드(우클릭)가 같은 항목을 보여요(`useAgentMenu`, src/agentMenu.tsx).
+- 잃는 작업이 있는 폐기는 버튼 세 개(취소 / 버리기 / 보관)가 필요해서 따로 된 폐기 창이에요. 폭·안쪽 여백·버튼은 확인 창과 같아요. 창마다 하나(`DiscardHost`)가 그려서, 폐기를 시작한 행이나 탭이 사라져도 창은 남아요. → [워크트리 폐기](../worktrees/discard-worktree.md)
+
+- **워크트리 메뉴와 에이전트 메뉴는 어디서나 같아요**: 어떤 항목이 어떤 순서로 나오는지는 순수 함수 `menuIds(scope, facts)`(src/menuModel.ts) 하나가 정하고, 항목의 이름과 동작은 표 하나(src/agentMenu.tsx `itemsOf`)에 한 번씩만 있어요. 사이드바 행과 에이전트 줄, Lead 캔버스의 워커 카드, 프로젝트 지도 카드, 에이전트 헤더 ⋯, 탭 우클릭이 모두 `worktreeItems` / `agentItems`로 만들어요.
+  - 나누는 기준: 폴더의 것(열기, 터미널, 밖에서 열기, 에이전트 추가, 병합·PR 요청, 브랜치·폴더 복사, 폐기)은 워크트리 메뉴, 대화 하나의 것(에이전트 설정, 워커 추가, 보기 전환, 슬립, 읽음)은 에이전트 메뉴예요.
+  - 보이는 에이전트가 하나인 워크트리는 어느 쪽으로 열어도 둘을 합친 메뉴예요. 나누기 전의 에이전트 메뉴에 "에이전트 추가" 하나가 더해진 것이에요. 보고하고 닫힌 같은 폴더 워커는 세지 않아요.
+  - 폴더의 첫 에이전트는 혼자 버릴 수 없어요(그 에이전트의 키가 폴더라서, 버리면 워크트리를 버리는 것). 그래서 첫 에이전트의 에이전트 메뉴에는 빨간 항목이 없고, 워크트리 메뉴의 "폐기…"가 폴더와 그 안의 에이전트를 모두 지워요. 그 밖의 에이전트는 "에이전트 버리기…"로 혼자 지워요.
+  - "병합·PR 요청"은 폴더의 요청이에요. 카드는 그 폴더의 모든 에이전트 화면에 뜨고, 메뉴를 연 에이전트(워크트리 메뉴면 화면에 있던 그 폴더의 에이전트)가 화면에 남아요.
+  - 캔버스와 지도의 카드는 아직 에이전트마다 하나예요. 폴더의 첫 에이전트 카드는 워크트리 메뉴, 그 밖의 카드는 에이전트 메뉴를 열어요.
 
 ## 구현
 
@@ -113,6 +133,12 @@ updated: 2026-12-01
   - 키: 열린 동안 `window` 캡처 `keydown`을 먼저 받아 전파를 끊어요(확인 창과 같은 방식). IME 조합 중이면 건드리지 않아요.
   - 루트 클래스 `menu nodrag nopan nowheel`: React Flow가 이 클래스 아래의 끌기·이동·휠을 무시해요.
   - 스타일(styles.css): `.menu`(z-index 65: 대화상자 50·토스트 60 위, 확인 창 70 아래), `.menu-item[data-hot|data-danger]`, `.menu-icon`, `.menu-label`, `.menu-key`, `.menu-sep`. 높이는 `var(--h-head)`.
+- 워크트리·에이전트 메뉴
+  - `src/menuModel.ts`(순수): `MenuId`, `MenuFacts { hasAgent, chatOnly, off, primary, projectFolder, agents }`, `isUnion(f)`(`primary && agents <= 1`), `menuIds(scope, facts)`, `without(ids, skip)`(뺀 뒤 맨 앞·맨 끝·겹친 구분선을 정리). `agents`는 `visibleIn`(worktreeModel.ts)의 수라 보고하고 닫힌 도우미는 세지 않아요. 시험 `scripts/menu-check.ts`: 합친 목록이 나누기 전 순서 + `addAgent`인지, Lead에 `merge`가 없는지, 워크트리 목록에 에이전트의 것이 없는지, 첫 에이전트의 목록에 빨간 항목이 없는지, 헤더 ⋯의 목록, 어떤 조합에서도 구분선이 끝에 오거나 겹치지 않는지.
+  - `src/agentMenu.tsx`: `worktreeItems(p, at, { skip?, only? })`(`p` = 폴더의 첫 에이전트), `agentItems(w, at, { skip?, only?, toggle? })`, `openWorktreeMenu(at, folder, owner?)`, `openAgentMenu(at, w, owner?, opts?)`, `useAgentMenu(w, scope = "agent")` → `{ open, busy, dialog: null }`. `at`은 에이전트 추가 팝업이 뜰 자리예요(요소면 그 아래). `skip`은 그 자리에 이미 있는 항목을 빼요(헤더 ⋯: 열기 · 고정 탭으로 열기. 탭: 열기 · 분할 · 새 창과 빨간 항목). `only`는 탭 메뉴가 빨간 항목만 맨 끝에 따로 붙일 때 써요. `toggle`은 헤더의 보기 전환(대화를 옮김)이고, 없으면 `showAgentAs`(그 에이전트의 보기만 바꿈)예요.
+  - 합친 메뉴와 워크트리 메뉴의 "열기"는 스토어 `openFolder(folderKey(folder), pin?)`(그 워크트리가 마지막에 보여 준 안쪽 탭, 없으면 첫 에이전트), "분할로 열기"는 `openInSplit(folderTarget(p))`, "병합·PR 요청"은 `requestMerge(p, show)`(agentActions.ts)예요.
+- 에이전트 추가 팝업: 스토어 `addAgent: { root, folder, at, adapterId? } | null`, `openAddAgent`, `closeAddAgent`. `WindowLayers`의 `AddAgentHost`(Workspace.tsx)가 `AddAgentPopup`(src/AddAgentPopup.tsx)을 `document.body` 포털로 그려요. 루트 클래스 `menu add-agent nodrag nopan nowheel`, `role="dialog"`, 자리는 메뉴의 `place`. 닫기는 `window`의 캡처 `keydown`(Esc)·`pointerdown`·`wheel`(팝업 밖)과 `blur`·`resize`예요. 제출은 `addAgentNow(root, folder, adapterId, { name, model, permissionMode })`(agentActions.ts)이고, 실패는 `setError` 뒤 그대로 둬요. 스타일 `.menu.add-agent`, `.add-agent-kinds`, `.add-agent-field`.
+- 폐기: 메뉴 항목이 `discardWorktree(p)` / `dropAgent(w)`(src/discard.tsx, 모듈 상태 `useDiscardState`)를 불러요. 묻는 글은 `src/discardText.ts`, 잃는 작업 창은 `WindowLayers`의 `<DiscardHost />`가 창마다 하나 그려요. → [워크트리 폐기](../worktrees/discard-worktree.md)
 - `src/ui/Confirm.tsx`
   - `ask({ title, body?, list?, confirm, danger? }): Promise<boolean>`. 모듈 안의 대기열(`queue`)에 넣고, 확인하면 `true`, 취소하면 `false`로 풀려요.
   - `<ConfirmHost />`: `useSyncExternalStore`로 대기열을 읽어 맨 앞 요청 하나를 `document.body` 포털로 그려요. 창마다 한 번 마운트해요: 메인 창 `App`(App.tsx), 분리 창 `WorkspaceWindow`(Workspace.tsx). 마운트된 곳이 없으면 요청은 대기열에서 기다려요.
@@ -126,7 +152,7 @@ updated: 2026-12-01
   - `<Toasts />`(ui/Toasts.tsx): 토스트마다 남은 시간을 기억하는 타이머. `onMouseEnter`/`onMouseLeave`로 멈추고 이어 가요. `at`이 바뀌면(같은 글이 또 옴) 8초부터 다시 세요. `Workspace.tsx`의 `WindowLayers`로 메인 창과 분리 창에 한 번씩 있어요.
   - 스타일: `.toasts`(고정 위치 `top: calc(var(--h-chrome) + 8px)`, z-index 60, 쌓임 사이 클릭은 통과), `.toast`, `.toast-text`(6줄 자르기), `.toast-count`, `.toast-x`. 색은 테마의 `--mae-toast-bg`, `--mae-toast-text`, 아이콘 `--mae-err`.
 - 스타일(styles.css): `.confirm-backdrop`(z-index 70, 다른 `.modal-backdrop` 50보다 위), `.modal.confirm`(폭 440), `.confirm-body`, 목록은 폐기 창의 `.discard-list`를 그대로 써요. 위험 버튼 `button.danger-fill`(`--mae-err` 면, 흰 글자).
-- 입력 대화상자: `.modal.form-dialog`(폭 480, 안쪽 24, 사이 16)와 `.field`, `.field-label`, `.field-opt`, `.field-hint[data-warn|data-err]`, `.field-row`(두~네 칸 한 줄. 새 에이전트 창의 줄은 `.new-agent-row`로 칸 폭 비율을 따로 줘요), `.path-pick`(폴더 칸: 입력칸 + [찾기]), `.place`·`.place-head`·`.place-path`·`.place-body`(프로젝트 추가 창의 접힌 위치 줄, `[data-open]`이면 쉐브론이 돌아감), `.advanced`(접힌 고급 줄), `.facts`(읽기 전용 두 칸 표), `.dialog-error`, `.dialog-foot`, `.dialog-status`, `kbd.keycap`. 저장소 클론·새 프로젝트 창은 `openProjectForm(kind)`(src/ui/ProjectForm.tsx)와 창마다 하나인 `<ProjectFormHost />`(`WindowLayers`)예요. 다른 `.modal`(문서 고르기, 폐기 등)은 그대로예요. `WindowLayers`는 새 에이전트 창 → 에이전트 설정 창 → 설정 창 순으로 그려서 같은 z-index(50)에서 설정 창이 위에 와요.
+- 입력 대화상자: `.modal.form-dialog`(폭 480, 안쪽 24, 사이 16)와 `.field`, `.field-label`, `.field-opt`, `.field-hint[data-warn|data-err]`, `.field-row`(두~네 칸 한 줄. 새 에이전트 창의 줄은 `.new-agent-row`로 칸 폭 비율을 따로 줘요), `.path-pick`(폴더 칸: 입력칸 + [찾기]), `.place`·`.place-head`·`.place-path`·`.place-body`(프로젝트 추가 창의 접힌 위치 줄, `[data-open]`이면 쉐브론이 돌아감), `.advanced`(접힌 고급 줄), `.facts`(읽기 전용 두 칸 표), `.dialog-error`, `.dialog-foot`, `.dialog-status`, `kbd.keycap`. 저장소 클론·새 프로젝트 창은 `openProjectForm(kind)`(src/ui/ProjectForm.tsx)와 창마다 하나인 `<ProjectFormHost />`(`WindowLayers`)예요. 다른 `.modal`(문서 고르기, 폐기 등)은 그대로예요. `WindowLayers`는 새 에이전트 창 → 에이전트 추가 팝업 → 에이전트 설정 창 → 설정 창 순으로 그려서 같은 z-index(50)에서 설정 창이 위에 와요.
 - 호출부는 이벤트를 먼저 처리(`stopPropagation`)한 뒤 `await ask(...)`해요. 폐기는 확인 전에 `busy`를 푸는 순서(`setBusy(null)` → 묻기 → `finish`)를 그대로 둬요. 채팅↔터미널 전환(`useRuntimeSwitch`)은 묻는 동안 더 새로운 전환이 있었으면(`mine()`이 거짓) 확인해도 진행하지 않아요.
 
 ## 제약과 알려진 문제
@@ -136,8 +162,16 @@ updated: 2026-12-01
 - 6줄을 넘는 오류 글은 토스트에서 잘려 보여요.
 - 창 밖 클릭으로 취소되는 것은 위험한 동작에서도 같아요(취소 쪽이라 안전해요).
 - 메뉴 안에 하위 메뉴는 없어요.
+- 나뉜 메뉴와 에이전트 추가 팝업은 화면에서 확인하지 않았어요(타입 검사와 `menu-check`만).
+- 에이전트 추가 팝업의 모델·권한 칸은 브라우저 기본 선택 상자예요. 그 목록이 열려 있는 동안 창이 포커스를 잃은 것으로 오는 환경이 있을 수 있어, 포커스가 팝업 안의 선택 상자에 있을 때는 포커스를 잃어도 닫지 않아요.
+- 에이전트가 여럿인 폴더에서 캔버스·지도의 첫 에이전트 카드는 워크트리 메뉴라, 그 에이전트의 설정·슬립·읽음은 사이드바 에이전트 줄이나 헤더 ⋯에서 해요.
 
 ## 결정 기록
+
+- 2026-12-04 (워크트리를 그릇으로 올리는 작업의 넷째 단계): 에이전트 메뉴를 워크트리 메뉴와 에이전트 메뉴로 나눴어요. 한 폴더에 에이전트가 여럿이면 "폐기", "병합·PR 요청", "터미널 열기"가 에이전트마다 되풀이돼 누구의 것인지 흐렸어요. 에이전트가 하나인 워크트리는 합친 메뉴라 예전과 같고, "에이전트 추가" 하나만 늘었어요.
+  - 에이전트 헤더 ⋯ 메뉴도 같은 표에서 만들어요. 손으로 쓴 목록이 행 메뉴와 이미 어긋나 있었어요(읽음 표시와 밖에서 열기가 없었고 순서가 달랐어요). 그래서 헤더 메뉴는 에이전트가 하나인 워크트리에서도 순서가 행 메뉴와 같아지고 "에이전트 추가"와 "읽음으로 표시 / 안 읽음으로 표시"가 생겼어요. 열기 · 고정 탭으로 열기는 이미 화면에 있어서 빼요. 에이전트가 하나인 워크트리에서 예전과 달라지는 메뉴는 이것 하나예요.
+  - "에이전트 추가"는 새 에이전트 창의 모드가 아니라 작은 팝업이에요. 그 창은 새 워크트리(할 일, 브랜치, 기준, 고급, Lead의 병합 방식)를 중심으로 만들어져 있고, 이미 있는 폴더에 하나 더할 때는 종류·모델·권한·이름만 고르면 돼요.
+  - 폐기 흐름을 행마다의 훅에서 모듈 상태와 `DiscardHost`로 옮겼어요. 탭 메뉴에서도 폐기를 부를 수 있어야 했고, 잃는 작업 창이 떠 있을 때 그 프로젝트를 접으면 창이 닫히던 문제가 같이 없어졌어요.
 
 - 2026-12-01 (사용자: "열기·종료 경고", Orca와 맞추는 작업의 다섯 번째): 프로젝트·에이전트 메뉴에 "탐색기에서 열기"와 "…로 열기"(PATH에서 찾은 편집기)를 더했어요. Orca는 "Open in" 하위 메뉴에 저장한 앱 목록(기본 VS Code)과 Finder/탐색기를 두는데, Maestro 메뉴에는 하위 메뉴가 없어서 찾은 것만 한 줄씩 펼쳐 보여요. 편집기 목록은 Orca의 기본 목록(VS Code, Cursor, Zed, Windsurf)을 따랐고, 직접 명령을 더하는 설정은 아직 없어요.
 

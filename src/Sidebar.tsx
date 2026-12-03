@@ -724,7 +724,9 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
   });
   // (PR records are keyed by the folder)
   const pr = prBadge(usePr(w.path));
-  const { open: openAgentMenu, busy, dialog } = useAgentMenu(w);
+  // a several-agent head stands for the folder: the worktree's menu (with one agent, either scope gives the one
+  // menu it always had). `busy`: while it, or its whole folder, is being discarded
+  const { open: openAgentMenu, busy } = useAgentMenu(w, multi ? "worktree" : "agent");
   const ref = useRef<HTMLDivElement>(null);
   const agg = cardStatus(row.agents);
   const noAgent = meta.line2 === "noAgent";
@@ -760,124 +762,120 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
   const menu = (at: MenuAt, owner: Element) => openAgentMenu(at, owner);
   const menuLabel = multi ? "워크트리 메뉴" : "에이전트 메뉴";
 
-  // the discard dialog sits beside the row, not in it: a portal's events still bubble through the React tree
   return (
-    <>
-      <div
-        ref={ref}
-        className="sess-row"
-        role="button"
-        // F2 (shortcuts.ts "rename") opens this agent's settings at its name (a several-agent head: its first agent's)
-        data-agent-path={noAgent ? undefined : w.path}
-        tabIndex={selected ? 0 : -1}
-        data-compact={compact || undefined}
-        data-selected={selected || undefined}
-        // a several-agent head is never the selected row (one of its agent rows is); it is lit instead
-        data-active={active || undefined}
-        data-lead={w.isMaestro || undefined}
-        data-unread={unread || undefined}
-        aria-current={selected || undefined}
-        aria-busy={!!busy || undefined}
-        // the row's own box steps in with its depth, so its hover and selection start just right of the guide it
-        // hangs from and every guide runs on unbroken beside the boxes (not under them)
-        style={{ marginLeft: row.shown * INDENT }}
-        title={title}
-        // a click previews the agent in the reusable tab, a double click keeps its tab (VS Code); it opens in the
-        // split showing its project (select finds or switches one)
-        onClick={() => open()}
-        onDoubleClick={() => open(true)}
-        // dragged onto the stage: an agent's tab opens where it lands
-        draggable
-        onDragStart={(e) => sidebarDrag({ open: "agent", path: target(), root: w.root }).onDragStart(e)}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          if (isMenuKey(e)) {
-            e.preventDefault();
-            return menu(e.currentTarget, e.currentTarget);
-          }
-          // ← folds the workers under it, → brings them back (a tree's keys)
-          if (kids > 0 && ((e.key === "ArrowLeft" && !folded) || (e.key === "ArrowRight" && folded))) {
-            e.preventDefault();
-            return fold();
-          }
-          if (e.key !== "Enter") return;
+    <div
+      ref={ref}
+      className="sess-row"
+      role="button"
+      // F2 (shortcuts.ts "rename") opens this agent's settings at its name (a several-agent head: its first agent's)
+      data-agent-path={noAgent ? undefined : w.path}
+      tabIndex={selected ? 0 : -1}
+      data-compact={compact || undefined}
+      data-selected={selected || undefined}
+      // a several-agent head is never the selected row (one of its agent rows is); it is lit instead
+      data-active={active || undefined}
+      data-lead={w.isMaestro || undefined}
+      data-unread={unread || undefined}
+      aria-current={selected || undefined}
+      aria-busy={!!busy || undefined}
+      // the row's own box steps in with its depth, so its hover and selection start just right of the guide it
+      // hangs from and every guide runs on unbroken beside the boxes (not under them)
+      style={{ marginLeft: row.shown * INDENT }}
+      title={title}
+      // a click previews the agent in the reusable tab, a double click keeps its tab (VS Code); it opens in the
+      // split showing its project (select finds or switches one)
+      onClick={() => open()}
+      onDoubleClick={() => open(true)}
+      // dragged onto the stage: an agent's tab opens where it lands
+      draggable
+      onDragStart={(e) => sidebarDrag({ open: "agent", path: target(), root: w.root }).onDragStart(e)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (isMenuKey(e)) {
           e.preventDefault();
-          open();
-        }}
-        onContextMenu={(e) => {
+          return menu(e.currentTarget, e.currentTarget);
+        }
+        // ← folds the workers under it, → brings them back (a tree's keys)
+        if (kids > 0 && ((e.key === "ArrowLeft" && !folded) || (e.key === "ArrowRight" && folded))) {
           e.preventDefault();
-          menu(e.clientX || e.clientY ? pointOf(e) : e.currentTarget, e.currentTarget);
-        }}
-      >
-        {/* one guide per level, under the lane of the agent it hangs from: left of this row's box, outside it */}
-        {Array.from({ length: row.shown }, (_, k) => (
-          <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - row.shown) * INDENT }} aria-hidden />
-        ))}
-        <span className="sess-lane">
-          {multi ? (
-            <StatusGlyph status={agg.status} waiting={anyWaiting} unread={agg.unread} noAgent={agg.noAgent} />
-          ) : (
-            <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} noAgent={noAgent} onToggleRead={onLane} />
+          return fold();
+        }
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        open();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        menu(e.clientX || e.clientY ? pointOf(e) : e.currentTarget, e.currentTarget);
+      }}
+    >
+      {/* one guide per level, under the lane of the agent it hangs from: left of this row's box, outside it */}
+      {Array.from({ length: row.shown }, (_, k) => (
+        <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - row.shown) * INDENT }} aria-hidden />
+      ))}
+      <span className="sess-lane">
+        {multi ? (
+          <StatusGlyph status={agg.status} waiting={anyWaiting} unread={agg.unread} noAgent={agg.noAgent} />
+        ) : (
+          <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} noAgent={noAgent} onToggleRead={onLane} />
+        )}
+      </span>
+      <span className="sess-text">
+        <span className="sess-line1">
+          <span className="sess-name ellipsis">{w.name}</span>
+          {kids > 0 && (
+            <button
+              type="button"
+              className="sess-kids"
+              data-folded={folded || undefined}
+              data-warn={hiddenWaiting > 0 || undefined}
+              title={chipTitle}
+              aria-label={chipTitle}
+              aria-expanded={!folded}
+              onClick={(e) => {
+                e.stopPropagation();
+                fold();
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <ChevronRight size={12} />
+              {kids}
+            </button>
           )}
+          {compact && !reason && pr && <span className="sess-pr-num" data-tone={pr.tone} title={pr.title}>{pr.num}</span>}
         </span>
-        <span className="sess-text">
-          <span className="sess-line1">
-            <span className="sess-name ellipsis">{w.name}</span>
-            {kids > 0 && (
-              <button
-                type="button"
-                className="sess-kids"
-                data-folded={folded || undefined}
-                data-warn={hiddenWaiting > 0 || undefined}
-                title={chipTitle}
-                aria-label={chipTitle}
-                aria-expanded={!folded}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  fold();
-                }}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                <ChevronRight size={12} />
-                {kids}
-              </button>
+        {!compact && (
+          <span className="sess-line2">
+            {reason ? (
+              <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{reason}</span>
+            ) : (
+              <>
+                {/* several agents: the folder's branch (each agent's logo is on its own row) */}
+                {multi ? <GitBranch size={12} /> : <AgentLogo id={w.adapterId} size={12} />}
+                <span className="sess-branch ellipsis">{where}</span>
+                {pr && <span className="sess-meta sess-pr" data-tone={pr.tone} title={pr.title}>· {pr.text}</span>}
+              </>
             )}
-            {compact && !reason && pr && <span className="sess-pr-num" data-tone={pr.tone} title={pr.title}>{pr.num}</span>}
           </span>
-          {!compact && (
-            <span className="sess-line2">
-              {reason ? (
-                <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{reason}</span>
-              ) : (
-                <>
-                  {/* several agents: the folder's branch (each agent's logo is on its own row) */}
-                  {multi ? <GitBranch size={12} /> : <AgentLogo id={w.adapterId} size={12} />}
-                  <span className="sess-branch ellipsis">{where}</span>
-                  {pr && <span className="sess-meta sess-pr" data-tone={pr.tone} title={pr.title}>· {pr.text}</span>}
-                </>
-              )}
-            </span>
-          )}
-        </span>
-        <span className="sess-more">
-          <button
-            type="button"
-            className="icon"
-            title={menuLabel}
-            aria-label={menuLabel}
-            aria-haspopup="menu"
-            onClick={(e) => {
-              e.stopPropagation();
-              menu(e.currentTarget, e.currentTarget.closest(".sess-row")!);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <Ellipsis size={14} />
-          </button>
-        </span>
-      </div>
-      {dialog}
-    </>
+        )}
+      </span>
+      <span className="sess-more">
+        <button
+          type="button"
+          className="icon"
+          title={menuLabel}
+          aria-label={menuLabel}
+          aria-haspopup="menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            menu(e.currentTarget, e.currentTarget.closest(".sess-row")!);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <Ellipsis size={14} />
+        </button>
+      </span>
+    </div>
   );
 }
 
@@ -890,7 +888,7 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
  */
 function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; selected: boolean; hang: boolean }) {
   const meta = useStore(useShallow((s) => rowMeta(w, selectAttention(s))));
-  const { open: openMenuFor, busy, dialog } = useAgentMenu(w);
+  const { open: openMenuFor, busy } = useAgentMenu(w, "agent");
   const ref = useRef<HTMLDivElement>(null);
   const waiting = meta.line2 === "approval" || meta.line2 === "tui" || meta.line2 === "trust" || meta.line2 === "merge";
   const note = busy ? "지우는 중…" : reasonText(meta);
@@ -902,69 +900,65 @@ function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; se
 
   const { select, markUnread } = useStore.getState();
 
-  // the discard dialog sits beside the row, not in it (as beside a card's head)
   return (
-    <>
-      <div
-        ref={ref}
-        className="sess-agent"
-        role="button"
-        // F2 (shortcuts.ts "rename") opens this agent's settings at its name
-        data-agent-path={w.path}
-        tabIndex={selected ? 0 : -1}
-        data-selected={selected || undefined}
-        data-unread={w.unread || undefined}
-        aria-current={selected || undefined}
-        aria-busy={!!busy || undefined}
-        style={{ marginLeft: shown * INDENT }}
-        title={[w.name, agentLabel(w.adapterId)].join("\n")}
-        onClick={() => select(w.path)}
-        onDoubleClick={() => select(w.path, true)}
-        {...sidebarDrag({ open: "agent", path: w.path, root: w.root })}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          if (isMenuKey(e)) {
-            e.preventDefault();
-            return openMenuFor(e.currentTarget, e.currentTarget);
-          }
-          if (e.key !== "Enter") return;
+    <div
+      ref={ref}
+      className="sess-agent"
+      role="button"
+      // F2 (shortcuts.ts "rename") opens this agent's settings at its name
+      data-agent-path={w.path}
+      tabIndex={selected ? 0 : -1}
+      data-selected={selected || undefined}
+      data-unread={w.unread || undefined}
+      aria-current={selected || undefined}
+      aria-busy={!!busy || undefined}
+      style={{ marginLeft: shown * INDENT }}
+      title={[w.name, agentLabel(w.adapterId)].join("\n")}
+      onClick={() => select(w.path)}
+      onDoubleClick={() => select(w.path, true)}
+      {...sidebarDrag({ open: "agent", path: w.path, root: w.root })}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (isMenuKey(e)) {
           e.preventDefault();
-          select(w.path);
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          openMenuFor(e.clientX || e.clientY ? pointOf(e) : e.currentTarget, e.currentTarget);
-        }}
-      >
-        {/* the head's guides go on beside this row, and under the head's lane the one down to the worktrees below */}
-        {Array.from({ length: shown }, (_, k) => (
-          <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - shown) * INDENT }} aria-hidden />
-        ))}
-        {hang && <span className="sess-guide" style={{ left: LANE_CENTER }} aria-hidden />}
-        <span className="sess-lane">
-          <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} onToggleRead={() => (waiting || w.status === "RUNNING" ? select(w.path) : markUnread(w.path, !w.unread))} />
-        </span>
-        <AgentLogo id={w.adapterId} size={12} />
-        <span className="sess-name ellipsis">{w.name}</span>
-        {note && <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>}
-        <span className="sess-more">
-          <button
-            type="button"
-            className="icon"
-            title="에이전트 메뉴"
-            aria-label="에이전트 메뉴"
-            aria-haspopup="menu"
-            onClick={(e) => {
-              e.stopPropagation();
-              openMenuFor(e.currentTarget, e.currentTarget.closest(".sess-agent")!);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <Ellipsis size={14} />
-          </button>
-        </span>
-      </div>
-      {dialog}
-    </>
+          return openMenuFor(e.currentTarget, e.currentTarget);
+        }
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        select(w.path);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenuFor(e.clientX || e.clientY ? pointOf(e) : e.currentTarget, e.currentTarget);
+      }}
+    >
+      {/* the head's guides go on beside this row, and under the head's lane the one down to the worktrees below */}
+      {Array.from({ length: shown }, (_, k) => (
+        <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - shown) * INDENT }} aria-hidden />
+      ))}
+      {hang && <span className="sess-guide" style={{ left: LANE_CENTER }} aria-hidden />}
+      <span className="sess-lane">
+        <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} onToggleRead={() => (waiting || w.status === "RUNNING" ? select(w.path) : markUnread(w.path, !w.unread))} />
+      </span>
+      <AgentLogo id={w.adapterId} size={12} />
+      <span className="sess-name ellipsis">{w.name}</span>
+      {note && <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>}
+      <span className="sess-more">
+        <button
+          type="button"
+          className="icon"
+          title="에이전트 메뉴"
+          aria-label="에이전트 메뉴"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            openMenuFor(e.currentTarget, e.currentTarget.closest(".sess-agent")!);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <Ellipsis size={14} />
+        </button>
+      </span>
+    </div>
   );
 }

@@ -34,3 +34,21 @@ export const primaryOf = <W extends A>(all: W[], folder: string): W | undefined 
 
 /** `agentsIn` without the helpers that reported and closed. */
 export const visibleIn = <W extends A & { closed?: boolean }>(all: W[], folder: string): W[] => agentsIn(all, folder).filter((w) => !w.closed);
+
+/**
+ * Whether a merge request or a PR record shows as a card on agent `path`'s block:
+ * - on the agent that asked for it (a Lead: `maestroPath`);
+ * - one the user asked for of a worktree itself (the 변경 panel, 병합·PR 요청: recorded with the folder as both ends):
+ *   on every agent of that folder, so it is decided from whichever of them is on screen;
+ * - a PR whose Lead was discarded (`maestroPath` empty): on every agent of its worktree.
+ * A Lead's request for another folder shows on the Lead alone.
+ */
+export const requestShowsOn = (maestroPath: string | null | undefined, workerPath: string, path: string): boolean =>
+  same(maestroPath ?? "", path) || ((!maestroPath || same(maestroPath, workerPath)) && same(workerPath, folderOf(path)));
+
+/**
+ * The agent a diff's line comments belong to and are sent to, for a file of folder `base`: the agent on screen under
+ * it (`under`, its group's) when that one works in the folder, else the folder's first agent. So with an agent the
+ * user added on screen, the notes on its changes go to it and not to the folder's first agent.
+ */
+export const commentAgent = (base: string, under: string | null) => (under && folderKey(under) === folderKey(base) ? under : base);

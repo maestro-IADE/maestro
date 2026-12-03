@@ -31,11 +31,12 @@ function StructureCard({ data }: NodeProps<StructNode>) {
   const repoDefault = useStore((s) => s.repos.find((r) => r.root === wt?.root)?.defaultBranch);
   const [picking, setPicking] = useState(false);
   const waiting = useWaiting(data.worktreePath);
-  const agentMenu = useAgentMenu(wt);
+  // one card per agent for now: a folder's first agent's card stands for the worktree, any other agent's for itself
+  // (with one agent in the folder both are the one menu it always had)
+  const agentMenu = useAgentMenu(wt, wt?.here ? "agent" : "worktree");
   if (!wt) return null;
   const chips = [...wt.personas.map((title) => ({ title, persona: true })), ...wt.docs.map((title) => ({ title, persona: false }))];
   return (
-    <>
     <div
       className="node struct-card"
       data-maestro={wt.isMaestro || undefined}
@@ -84,8 +85,6 @@ function StructureCard({ data }: NodeProps<StructNode>) {
       </div>
       <Handle type="source" id="bottom" position={Position.Bottom} className="struct-handle" isConnectable={false} />
     </div>
-    {agentMenu.dialog}
-    </>
   );
 }
 

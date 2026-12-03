@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AGENTS, AgentLogo, agentLabel, agentUsable, chatOnly, sharesFolder } from "./agents";
-import { addAgentNow } from "./agentActions";
+import { agentItems, worktreeItems } from "./agentMenu";
+import type { MenuId } from "./menuModel";
 import { waitsAt } from "./attention";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits } from "./ui/Confirm";
@@ -93,6 +94,12 @@ function useRowScroll(ref: React.RefObject<HTMLDivElement | null>, present: bool
 }
 
 type FolderEntry = Extract<TopEntry, { folder: string }>;
+
+// What a tab's menu leaves out of the worktree's and the agent's items (agentMenu.tsx): the tab is open already, it
+// has its own 분할 and 새 창으로 열기, and the red items go last, after its own 닫기.
+const TAB_SKIP: MenuId[] = ["open", "openPinned", "split", "window", "discard", "dropAgent"];
+/** Menu sections with a separator between them; an empty one leaves none. */
+const sections = (...parts: MenuItem[][]): MenuItem[] => parts.filter((p) => p.length).flatMap((p, i) => (i ? ["sep" as const, ...p] : p));
 
 /**
  * One group's tab bar (docs/features/ui/stage-tabs.md), in two rows drawn from the group's one flat tab list
@@ -243,45 +250,78 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
     ];
     openMenu(at, items, { owner });
   };
-  // a tab's menu. `within` (an inner tab's worktree): 다른 탭 닫기 closes only that worktree's other tabs
-  const tabMenu = (at: MenuAt, t: StageTab, owner: Element, within?: string) => {
-    const items: MenuItem[] = [
-      { label: "오른쪽으로 분할", icon: <Columns2 size={14} />, onSelect: () => split(t, "right") },
-      { label: "아래로 분할", onSelect: () => split(t, "bottom") },
-      { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => void popOutTab(t, group.id).catch(useStore.getState().setError) },
-      ...(t.preview ? [{ label: "탭 고정", onSelect: () => pinTab(t, group.id) }] : []),
-      // an agent's tab (one with an agent attached): its name, description, permission and model
-      ...(t.kind === "wt" && useStore.getState().worktrees.some((w) => w.adapterId && samePath(w.path, t.path))
-        ? [{ label: "에이전트 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openAgentSettings({ path: t.path }) }]
-        : []),
-      "sep",
-      { label: "닫기", icon: <X size={14} />, onSelect: () => void close(t) },
-      {
-        label: "다른 탭 닫기",
-        disabled: within == null ? !others(t) : !folderTabs(group.tabs, within, known).some((x) => !sameTab(x, t)),
-        onSelect: () => void closeOthers(t, within),
-      },
-    ];
-    openMenu(at, items, { owner });
+  // A tab's menu: its own items (분할, 새 창, 고정), then what it stands for, then 닫기, and the red items last.
+  // - a tab of the inner row (`within`: its worktree; 다른 탭 닫기 closes only that worktree's other tabs): an agent's
+  //   tab gets the agent's menu;
+  // - a worktree's only tab, drawn in the top row (`folder`), stands for the worktree and for that agent: the
+  //   worktree's menu, and the agent's after it when the folder has other agents (with one agent the worktree's menu
+  //   holds both already);
+  // - a file, a terminal, an area's tab: its own items only.
+  const tabMenu = (at: { x: number; y: number }, t: StageTab, owner: Element, o: { folder?: string; within?: string } = {}) => {
+    const { within } = o;
+    const all = useStore.getState().worktrees;
+    const w = t.kind === "wt" && !t.zone ? all.find((x) => samePath(x.path, t.path)) : undefined;
+    let about: MenuItem[] = [];
+    let red: MenuItem[] = [];
+    if (w && within != null) {
+      about = agentItems(w, at, { skip: TAB_SKIP });
+      red = agentItems(w, at, { only: ["discard", "dropAgent"] });
+    } else if (w && o.folder != null) {
+      const p = primaryOf(all, o.folder);
+      const several = visibleIn(all, o.folder).length > 1;
+      // (a helper that closed, on screen alone: its folder's first agent is another one, so only its own menu)
+      const whole = p && (several || samePath(p.path, w.path)) ? p : undefined;
+      const own = several || !whole;
+      about = sections(whole ? worktreeItems(whole, at, { skip: TAB_SKIP }) : [], own ? agentItems(w, at, { skip: TAB_SKIP }) : []);
+      red = [...(whole ? worktreeItems(whole, at, { only: ["discard"] }) : []), ...(own ? agentItems(w, at, { only: ["dropAgent"] }) : [])];
+    }
+    const items = sections(
+      [
+        { label: "오른쪽으로 분할", icon: <Columns2 size={14} />, onSelect: () => split(t, "right") },
+        { label: "아래로 분할", onSelect: () => split(t, "bottom") },
+        { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => void popOutTab(t, group.id).catch(useStore.getState().setError) },
+        ...(t.preview ? [{ label: "탭 고정", onSelect: () => pinTab(t, group.id) }] : []),
+        // an area's tab (of an agent's canvas): that agent's name, description, permission and model
+        ...(t.kind === "wt" && t.zone && all.some((x) => x.adapterId && samePath(x.path, t.path))
+          ? [{ label: "에이전트 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openAgentSettings({ path: t.path }) }]
+          : []),
+      ],
+      about,
+      [
+        { label: "닫기", icon: <X size={14} />, onSelect: () => void close(t) },
+        {
+          label: "다른 탭 닫기",
+          disabled: within == null ? !others(t) : !folderTabs(group.tabs, within, known).some((x) => !sameTab(x, t)),
+          onSelect: () => void closeOthers(t, within),
+        },
+      ],
+      red,
+    );
+    openMenu(at, items, { owner, minWidth: about.length ? 220 : undefined });
   };
-  // a worktree tab's menu: the tab's own items, for the folder's tabs together
-  const folderMenu = (at: MenuAt, e: FolderEntry, owner: Element) => {
-    const { agents } = headOf(e);
-    const one = agents.length === 1 && agents[0].adapterId ? agents[0] : null;
+  // a worktree tab's menu: the tab's own items for the folder's tabs together, the worktree's menu between them, and
+  // 폐기… last
+  const folderMenu = (at: { x: number; y: number }, e: FolderEntry, owner: Element) => {
+    const p = primaryOf(useStore.getState().worktrees, e.folder);
     const previews = e.tabs.filter((t) => t.preview);
-    const items: MenuItem[] = [
-      { label: "오른쪽으로 분할", icon: <Columns2 size={14} />, onSelect: () => split(splitTabOf(e), "right") },
-      { label: "아래로 분할", onSelect: () => split(splitTabOf(e), "bottom") },
-      { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => void popOutFolder(e.folder, group.id).catch(useStore.getState().setError) },
-      ...(previews.length ? [{ label: "탭 고정", onSelect: () => previews.forEach((t) => pinTab(t, group.id)) }] : []),
-      ...(one ? [{ label: "에이전트 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openAgentSettings({ path: one.path }) }] : []),
-      "sep",
-      { label: "닫기", icon: <X size={14} />, onSelect: () => void closeFolderAsk(e) },
-      { label: "다른 탭 닫기", disabled: entries.length < 2, onSelect: () => void closeOtherFoldersAsk(e) },
-    ];
-    openMenu(at, items, { owner });
+    const items = sections(
+      [
+        { label: "오른쪽으로 분할", icon: <Columns2 size={14} />, onSelect: () => split(splitTabOf(e), "right") },
+        { label: "아래로 분할", onSelect: () => split(splitTabOf(e), "bottom") },
+        { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => void popOutFolder(e.folder, group.id).catch(useStore.getState().setError) },
+        ...(previews.length ? [{ label: "탭 고정", onSelect: () => previews.forEach((t) => pinTab(t, group.id)) }] : []),
+      ],
+      p ? worktreeItems(p, at, { skip: TAB_SKIP }) : [],
+      [
+        { label: "닫기", icon: <X size={14} />, onSelect: () => void closeFolderAsk(e) },
+        { label: "다른 탭 닫기", disabled: entries.length < 2, onSelect: () => void closeOtherFoldersAsk(e) },
+      ],
+      p ? worktreeItems(p, at, { only: ["discard"] }) : [],
+    );
+    openMenu(at, items, { owner, minWidth: 220 });
   };
-  // the inner row's "+": one more agent in this folder (each kind that can share one and is installed), a terminal
+  // the inner row's "+": one more agent in this folder (each kind that can share one and is installed; picking one
+  // opens the 에이전트 추가 popup with that kind picked, under the "+"), a terminal
   const addMenu = (owner: Element, folder: string) => {
     const s = useStore.getState();
     const first = primaryOf(mine, folder);
@@ -293,7 +333,14 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
     const agents: MenuItem[] =
       first && !first.adapterId
         ? [{ label: "에이전트 연결…", onSelect: () => s.select(first.path, true) }]
-        : kinds.map((a) => ({ label: agentLabel(a.id), icon: <AgentLogo id={a.id} size={14} />, onSelect: () => void addAgentNow(root, path, a.id) }));
+        : kinds.map((a) => ({
+            label: agentLabel(a.id),
+            icon: <AgentLogo id={a.id} size={14} />,
+            onSelect: () => {
+              const r = owner.getBoundingClientRect();
+              s.openAddAgent({ root, folder: path, at: { x: r.left, y: r.bottom + 4 }, adapterId: a.id });
+            },
+          }));
     openMenu(owner, [...agents, ...(agents.length ? (["sep"] as const) : []), { label: "터미널", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(path) }], { owner });
   };
 
@@ -355,7 +402,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
         onAuxClick={(e) => e.button === 1 && close(t)}
         onContextMenu={(e) => {
           e.preventDefault();
-          tabMenu(pointOf(e), t, e.currentTarget, o.within);
+          tabMenu(pointOf(e), t, e.currentTarget, o);
         }}
       >
         {t.kind === "wt" && t.zone ? (

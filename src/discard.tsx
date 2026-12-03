@@ -1,94 +1,136 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { create } from "zustand";
 import { ipc } from "./ipc";
 import { Spinner } from "./LogoMotion";
 import { ask } from "./ui/Confirm";
 import { samePath, useStore, type Worktree } from "./store";
+import { isPrimaryKey } from "./worktreeModel";
+import { cleanText, discardTitle, dropAgentText, externalText, leadText, losingNote, mergeMethod, othersOf } from "./discardText";
 import type { DiscardCheck, DiscardChoice } from "./types";
 
-/** How a PR was merged, in words: the user's click (병합 커밋, squash) or GitHub on its own (merge queue, auto-merge, the site). */
-const mergeMethod = (m?: string) => ({ merge: "병합 커밋", squash: "squash", github: "GitHub에서 합침" } as Record<string, string>)[m ?? ""] ?? m ?? "";
+type Busy = "check" | "remove";
 
 /**
- * Discarding an agent (docs/features/worktrees/discard-worktree.md), one flow for every place that offers it: the
- * agent header's button and the sidebar row menu. `discard()` asks first, then removes it:
- * - the Maestro: "Lead 없애기", only its agent and worker links go (the project folder and branch stay);
- * - a worktree made outside Maestro: only the agent is taken off (the folder and branch stay);
- * - any other: what it would lose is checked first; nothing to lose asks once, work to lose opens the dialog with
- *   보관 / 버리기 / 취소 (`dialog`, to render where the hook is used).
- * `busy` says which step runs ("check": looking for work to lose, "remove": removing; both run several git commands).
+ * Discards under way in this window, and the one that found work to lose (its dialog, drawn by `DiscardHost`). Module
+ * state, not a hook's: a menu of any place (a row, a card, a tab) starts a discard, and the dialog stays up whatever
+ * happens to the place that opened it (its project folded in the sidebar, its tab closed).
+ * `busy`: by agent key (a folder's first agent's key is the folder), "check" while looking for work to lose, "remove"
+ * while removing (both run several git commands).
  */
-export function useDiscard(wt: Worktree | undefined) {
-  // work that discarding would lose: the user picks 보관 / 버리기 / 취소
-  const [losing, setLosing] = useState<DiscardCheck | null>(null);
-  const [busy, setBusy] = useState<"check" | "remove" | null>(null);
+export const useDiscardState = create<{ busy: Record<string, Busy>; losing: { wt: Worktree; check: DiscardCheck; others: string[] } | null }>(() => ({ busy: {}, losing: null }));
 
-  const finish = async (choice: DiscardChoice) => {
-    if (!wt) return;
-    setBusy("remove");
-    try {
-      await ipc.discardWorktree(wt.root, wt.path, wt.branch, choice);
-      useStore.getState().remove(wt.path);
-    } finally {
-      setBusy(null);
-    }
-  };
+const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const setBusy = (key: string, to: Busy | null) =>
+  useDiscardState.setState((s) => {
+    const busy = { ...s.busy };
+    if (to) busy[key] = to;
+    else delete busy[key];
+    return { busy };
+  });
 
-  const discard = async () => {
-    if (!wt || busy) return;
-    setBusy("check");
-    try {
-      // a same-folder worker: only it goes, its folder (and what it changed there) stays
-      if (wt.here) {
-        setBusy(null);
-        if (await ask({ title: `같은 폴더 워커 폐기 · ${wt.name}`, body: "폴더와 고친 내용은 그대로 두고 이 워커와 대화 기록만 지워요.", confirm: "폐기", danger: true })) await finish("clean");
-        return;
-      }
-      // the Maestro and outside worktrees only lose the agent: their folder and branch stay
-      if (wt.isMaestro || wt.external) {
-        // its workers' PRs stay (each on its own worker's block from then on); their notes go to nobody
-        const prs = wt.isMaestro && useStore.getState().prs.some((p) => !p.hidden && samePath(p.maestroPath, wt.path));
-        const question = wt.isMaestro
-          ? {
-              title: `Lead 없애기 · ${wt.name}`,
-              body: `프로젝트 폴더와 브랜치는 그대로 두고, 에이전트와 워커 연결만 지워요.${prs ? "\n워커들의 PR 카드는 각 워커 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요." : ""}`,
-              confirm: "Lead 없애기",
-            }
-          : {
-              title: `에이전트 폐기 · ${wt.name}`,
-              body: "폴더는 그대로 두고 에이전트만 떼어 내요. 앱 밖에서 만든 워크트리라 브랜치도 남아요.",
-              confirm: "폐기",
-            };
-        setBusy(null);
-        if (await ask({ ...question, danger: true })) await finish("clean");
-        return;
-      }
-      const check = await ipc.checkDiscard(wt.root, wt.path, wt.branch);
-      setBusy(null);
-      if (check.changes.length || check.commits.length) return setLosing(check);
-      const pr = check.mergedByPr;
-      const body = check.keepBranch
-        ? `워크트리 폴더를 지워요. 브랜치 '${wt.branch}'는 남겨요.\n커밋하지 않은 작업은 없어요. 대화 기록은 사라져요.`
-        : pr && !pr.open
-          ? `워크트리와 브랜치 '${wt.branch}'를 지워요.\n잃는 작업은 없어요: PR #${pr.number}으로 합쳐졌어요 (${mergeMethod(pr.method)}).${check.backup ? " 로컬 브랜치는 백업 ref를 남기고 지워요." : ""} 대화 기록은 사라져요.`
-          : `워크트리와 브랜치 '${wt.branch}'를 지워요.\n잃는 작업은 없어요: 커밋은 모두 '${check.base}'에 들어가 있어요. 대화 기록은 사라져요.`;
-      const remote = pr?.open ? `\n열린 PR #${pr.number}과 원격 브랜치는 남아요.` : "";
-      if (await ask({ title: `에이전트 폐기 · ${wt.name}`, body: body + remote, confirm: "폐기", danger: true })) await finish("clean");
-    } catch (e) {
-      useStore.getState().setError(e);
-    } finally {
-      setBusy(null);
-    }
-  };
+/**
+ * An agent's row is busy while it, or its whole folder, is being discarded. One store hook with one selector, never
+ * two hook calls joined by `??`: the second would run only while the first is null, so the number of hooks would
+ * change the moment a discard starts and React would throw exactly when the user presses 폐기 (tsc does not see it).
+ */
+export const useDiscardBusy = (path?: string, folder?: string): Busy | null =>
+  useDiscardState((s) => s.busy[norm(path ?? "")] ?? s.busy[norm(folder ?? "")] ?? null);
 
-  const dialog = losing && wt ? createPortal(<DiscardDialog wt={wt} check={losing} onChoose={finish} onClose={() => setLosing(null)} />, document.body) : null;
-  return { discard, busy, dialog };
+/** Removes agent `w` (and, for a folder's first agent, what goes with it: the backend's and `remove`'s rule). */
+async function finish(w: Worktree, choice: DiscardChoice) {
+  const key = norm(w.path);
+  setBusy(key, "remove");
+  try {
+    await ipc.discardWorktree(w.root, w.path, w.branch, choice);
+    useStore.getState().remove(w.path);
+  } finally {
+    setBusy(key, null);
+  }
 }
 
-/** Discarding would lose work: lists it and lets the user keep it on the branch, throw it away (a backup ref stays) or cancel. */
-function DiscardDialog({ wt, check, onChoose, onClose }: {
+/**
+ * Discarding a worktree (docs/features/worktrees/discard-worktree.md): its first agent `p`, and with it every other
+ * agent working in the folder (the texts name the ones still open: discardText.ts `othersOf`). Asks first:
+ * - the Lead: "Lead 없애기", only the agents and worker links go (the project folder and branch stay);
+ * - a worktree made outside Maestro: only the agents are taken off (the folder and branch stay);
+ * - any other: what it would lose is checked first; nothing to lose asks once, work to lose opens the dialog with
+ *   보관 / 버리기 / 취소 (`DiscardHost`).
+ */
+export async function discardWorktree(p: Worktree): Promise<void> {
+  // (an agent beside the folder's first is never the worktree: only it goes)
+  if (!isPrimaryKey(p.path)) return dropAgent(p);
+  const key = norm(p.path);
+  if (useDiscardState.getState().busy[key]) return;
+  setBusy(key, "check");
+  try {
+    const s = useStore.getState();
+    const others = othersOf(s.worktrees, p.path);
+    // the Lead and outside worktrees only lose their agents: the folder and branch stay
+    if (p.isMaestro || p.external) {
+      // its workers' PRs stay (each on its own worker's block from then on); their notes go to nobody
+      const prs = p.isMaestro && s.prs.some((r) => !r.hidden && samePath(r.maestroPath, p.path));
+      const text = p.isMaestro ? leadText(p.name, prs, others) : externalText(p.name, others);
+      setBusy(key, null);
+      if (await ask({ ...text, danger: true })) await finish(p, "clean");
+      return;
+    }
+    const check = await ipc.checkDiscard(p.root, p.path, p.branch);
+    setBusy(key, null);
+    if (check.changes.length || check.commits.length) return useDiscardState.setState({ losing: { wt: p, check, others } });
+    if (await ask({ ...cleanText(p.name, p.branch, check, others), danger: true })) await finish(p, "clean");
+  } catch (e) {
+    useStore.getState().setError(e);
+  } finally {
+    setBusy(key, null);
+  }
+}
+
+/**
+ * 에이전트 버리기: one agent beside its folder's first (a `--here` helper, an agent the user added). Only it and its
+ * conversation go (and the helpers it made there); the folder and what it changed there stay.
+ */
+export async function dropAgent(w: Worktree): Promise<void> {
+  if (isPrimaryKey(w.path)) return;
+  const key = norm(w.path);
+  if (useDiscardState.getState().busy[key]) return;
+  try {
+    if (await ask({ ...dropAgentText(w.name, w.status === "RUNNING"), danger: true })) await finish(w, "clean");
+  } catch (e) {
+    useStore.getState().setError(e);
+  }
+}
+
+/** The work-to-lose dialog of this window's discard, when one found work to lose. Once per window (WindowLayers). */
+export function DiscardHost(): ReactNode {
+  const losing = useDiscardState((s) => s.losing);
+  if (!losing) return null;
+  return createPortal(
+    <DiscardDialog key={losing.wt.path} wt={losing.wt} check={losing.check} others={losing.others} onChoose={(choice) => finish(losing.wt, choice)} onClose={() => useDiscardState.setState({ losing: null })} />,
+    document.body,
+  );
+}
+
+/**
+ * The discard of one agent for a caller that holds it: the worktree's for a folder's first agent, the agent's alone
+ * for any other. `dialog` is always null now (`DiscardHost` draws it).
+ */
+export function useDiscard(wt: Worktree | undefined) {
+  const busy = useDiscardBusy(wt?.path, wt?.folder);
+  const discard = async () => {
+    if (wt) await (wt.here ? dropAgent(wt) : discardWorktree(wt));
+  };
+  return { discard, busy, dialog: null };
+}
+
+/**
+ * Discarding would lose work: lists it and lets the user keep it on the branch, throw it away (a backup ref stays) or
+ * cancel. `others`: the other agents of the folder, whose conversations go too.
+ */
+function DiscardDialog({ wt, check, others, onChoose, onClose }: {
   wt: Worktree;
   check: DiscardCheck;
+  others: string[];
   onChoose: (choice: DiscardChoice) => Promise<void>;
   onClose: () => void;
 }) {
@@ -110,11 +152,13 @@ function DiscardDialog({ wt, check, onChoose, onClose }: {
       {items.length > 8 && <li className="muted">… 외 {items.length - 8}개</li>}
     </ul>
   );
+  const also = losingNote(others);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal discard" onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}>
-        <h3>에이전트 폐기 · {wt.name}</h3>
+        <h3>{discardTitle(wt.name, others)}</h3>
         <p className="muted small">지우면 잃는 작업이 있어요</p>
+        {also && <p className="muted small">{also}</p>}
         {check.changes.length > 0 && (
           <div>
             <div className="small">커밋하지 않은 파일 {check.changes.length}개</div>

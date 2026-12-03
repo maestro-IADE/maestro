@@ -2,7 +2,7 @@
 title: 같은 폴더 워커 (maestro worktree create --here)
 area: orchestration
 status: done
-files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts]
+files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts, src/menuModel.ts, src/discardText.ts, src/AddAgentPopup.tsx]
 related: [features/ui/side-panels.md, features/ui/quick-switch.md, features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md]
 updated: 2026-12-04
 ---
@@ -45,8 +45,8 @@ updated: 2026-12-04
   - Ctrl+Shift+↑/↓는 한 카드의 에이전트를 차례로 지나가요. 빠른 이동(Ctrl+K)에서는 이 에이전트의 줄에 "<워크트리 이름> · <프로젝트>"가 적혀요. → [빠른 이동](../ui/quick-switch.md)
   - 폴더의 첫 에이전트가 목록에 없고 같은 폴더 에이전트 하나만 보일 때(드물어요)는 그 에이전트가 행 하나로 보이고 둘째 줄이 브랜치 대신 "같은 폴더"예요.
 - 탭: 같은 폴더 워커의 탭은 그 워크트리 탭의 안쪽 탭이에요(폴더의 첫 에이전트, 사용자가 더한 에이전트, 그 폴더의 파일·터미널과 한 줄). 그 폴더에 열린 탭이 그 워커의 탭 하나뿐이면 안쪽 줄 없이 위 줄에 그 워커의 탭으로 보여요. 보고하고 닫힌 워커의 탭은 화면에 있을 때만 보여요: 다른 탭으로 가면 탭 줄에서 빠지고(목록에는 남아 있어요), 닫기나 워크트리 탭을 눌러서 그 탭으로 가지는 않아요. 워크트리 탭을 닫으면 숨은 탭도 같이 닫혀요. → [가운데 화면 탭](../ui/stage-tabs.md) "두 줄"
-- 변경 탭과 파일 탭: 그 폴더의 것이라 부모와 같은 목록이에요. 커밋·받기·푸시 버튼도 그 폴더에 해요. 병합 요청·PR 만들기는 없어요.
-- 메뉴: "터미널 열기", "…로 열기", "폴더 경로 복사"는 그 폴더예요. "병합·PR 요청", "브랜치 이름 복사"는 없어요.
+- 변경 탭과 파일 탭: 그 폴더의 것이라 부모와 같은 목록이에요. 커밋·받기·푸시 버튼도 그 폴더에 해요. 병합과 PR 만들기도 그 폴더(워크트리)의 것으로 보여요(프로젝트 폴더가 아니면). → [커밋·푸시](../worktrees/commit-push.md)
+- 메뉴: 같은 폴더 워커의 메뉴는 에이전트 메뉴예요(에이전트 설정… · 워커 추가 · 보기 전환 · 슬립 · 읽음 표시 · ─ · 에이전트 버리기…). 폴더의 것(터미널 열기, …로 열기, 폴더 경로 복사, 병합·PR 요청, 브랜치 이름 복사, 폐기)은 그 폴더의 워크트리 메뉴에 있어요. → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md)
 - 캔버스는 자기 것이 따로 있어요.
 
 **워커 목록과 @멘션**
@@ -65,7 +65,7 @@ updated: 2026-12-04
 
 **버리기**
 
-- 같은 폴더 워커를 버리면 그 워커와 대화 기록, 그 워커의 캔버스만 지워요. 폴더와 고친 내용은 남아요. 그 워커가 `--here`로 만든 워커(와 그 아래)도 함께 지워져요.
+- 같은 폴더 워커를 버리면("에이전트 버리기…", 확인 창 "에이전트 버리기 · <이름>") 그 워커와 대화 기록, 그 워커의 캔버스만 지워요. 폴더와 고친 내용은 남아요. 그 워커가 `--here`로 만든 워커(와 그 아래)도 함께 지워져요.
 - 폴더 주인(워크트리 에이전트, Lead)을 버리면 그 폴더의 다른 에이전트가 모두 함께 꺼지고 지워져요(같은 폴더 워커와 사용자가 더한 에이전트).
 - 같은 폴더 워커는 캔버스에서 연결을 끊을 수 없어요(끊기면 보고하지도 닫히지도 않는 워커로 남아서예요).
 
@@ -73,7 +73,7 @@ updated: 2026-12-04
 
 - 같은 폴더의 에이전트는 두 가지예요: 에이전트가 `--here`로 만든 워커(이 문서), 그리고 사용자가 워크트리에 더한 에이전트예요.
 - 사용자가 더한 에이전트는 누구의 워커도 아니에요. 완료 메모를 보내지 않고 닫히지 않아요. 캔버스에서 워커로 연결할 수 없어요.
-- 더하는 곳: 워크트리 탭 안쪽 줄 끝의 "+"예요. 종류를 고르면 기본값으로 바로 만들어 고정 탭으로 열어요(`addAgentNow`). → [가운데 화면 탭](../ui/stage-tabs.md)
+- 더하는 곳: 워크트리 메뉴의 "에이전트 추가"와 워크트리 탭 안쪽 줄 끝의 "+"예요. 작은 팝업에서 종류, 모델, 권한, 이름을 고르고 [추가]를 누르면 만들어 고정 탭으로 열어요. → [에이전트 만들기](../worktrees/create-worktree.md) "에이전트 추가"
 - 이름을 비우면 에이전트 종류 이름이에요("Codex"). 그 폴더에 이미 있으면 "Codex 2", "Codex 3"…이에요.
 - Antigravity는 더할 수 없어요(폴더마다 대화가 하나라서예요). 에이전트가 없는 워크트리에도 더할 수 없어요.
 - 브리프: 폴더와 브랜치를 다른 에이전트와 같이 쓰고, 자기 파일만 이름으로 커밋하고, 브랜치 바꾸기·stash·reset·rebase·clean은 하지 말라고 해요. `## 보고` 블록은 쓰지 않아요.
@@ -116,8 +116,6 @@ updated: 2026-12-04
 
 ## 제약과 알려진 문제
 
-- 사용자가 워크트리에 에이전트를 더하는 화면은 아직 없어요. 지금은 백엔드 명령(`add_agent`, `ipc.addAgent`)까지예요. 새 에이전트 창에는 "같은 폴더" 선택지가 없어요. 더한 에이전트는 사이드바 카드의 에이전트 줄과 빠른 이동에 보여요.
-- 사이드바 카드 머리의 ⋯ 메뉴와 에이전트 줄의 메뉴는 아직 예전 에이전트 메뉴 그대로예요(워크트리 메뉴와 에이전트 메뉴로 나누기 전). 같은 폴더 에이전트의 폐기 확인 글도 "같은 폴더 워커 폐기"예요(사용자가 더한 에이전트에도).
 - 가운데 탭 줄은 아직 에이전트마다 탭 하나예요(워크트리 탭과 안쪽 탭 줄은 다음 단계).
 - 목록이 메타 파일을 따라서, 부모가 사라진 예전 같은 폴더 워커의 메타가 남아 있으면 그것도 목록에 나와요(닫힌 것은 사이드바에 보이지 않아요).
 - 사용자가 더한 에이전트의 이름을 바꿔도 키(슬러그)는 처음 이름 그대로예요.

@@ -102,9 +102,10 @@ export function openInWindow(w: Worktree) {
 }
 
 /**
- * One more agent in `folder` (the inner tab row's "+"), with the defaults: the kind's name, the default permission and
- * model, the folder's first agent's auto and info level. Opens it pinned. `opts`: what a form picked instead; a
- * caller that passes them shows the error itself (it is thrown again).
+ * One more agent in `folder` (the 에이전트 추가 popup's 추가, AddAgentPopup.tsx). Without `opts` it gets the defaults:
+ * the kind's name, the default permission and model, and always the folder's first agent's auto and info level. Opens
+ * it pinned. `opts`: what the popup picked instead (an empty name or model is still the default); a caller that
+ * passes them shows the error itself (it is thrown again).
  */
 export async function addAgentNow(root: string, folder: string, adapterId: string, opts?: { name?: string; model?: string; permissionMode?: string }): Promise<void> {
   const s = useStore.getState();
@@ -130,13 +131,14 @@ export async function addAgentNow(root: string, folder: string, adapterId: strin
 }
 
 /**
- * Hands a worker's work in without a Lead (docs/features/orchestration/merge-request.md "사용자가 직접"): a merge
- * request, or a PR in PR mode, whose card comes up on the agent's own screen, decided there like a Lead's.
+ * Hands a worktree's work in without a Lead (docs/features/orchestration/merge-request.md "사용자가 직접"): a merge
+ * request, or a PR in PR mode, decided on its card like a Lead's. The request is the folder's (`p`, its first agent);
+ * the card comes up on every agent of the folder, so `show`, the agent the menu was for, is the one brought on screen.
  */
-export async function requestMerge(w: Worktree) {
+export async function requestMerge(p: Worktree, show = p.path) {
   try {
-    await ipc.requestMerge(w.root, w.path);
-    useStore.getState().select(w.path, true);
+    await ipc.requestMerge(p.root, p.path);
+    useStore.getState().select(show, true);
   } catch (e) {
     useStore.getState().setError(String(e));
   }

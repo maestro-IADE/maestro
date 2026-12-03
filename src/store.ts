@@ -9,7 +9,7 @@ import { withToast, type Toast } from "./ui/toastList";
 import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } from "./attention";
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
-import { folderKey, isPrimaryKey } from "./worktreeModel";
+import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
 import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
@@ -107,6 +107,11 @@ export type SettingsTarget = { section?: string; agent?: string; root?: string }
  */
 export type NewAgentTarget = { root: string; mode: "agent" | "worker" | "maestro"; parentPath?: string };
 /**
+ * The 에이전트 추가 popup of this window (AddAgentPopup.tsx): one more agent in `folder` (a worktree of project `root`
+ * that has an agent already), opened at `at`. `adapterId`: the kind picked already (the inner tab row's "+").
+ */
+export type AddAgentTarget = { root: string; folder: string; at: { x: number; y: number }; adapterId?: string };
+/**
  * The agent settings dialog of this window (AgentSettingsDialog.tsx): for which agent, and which field takes the
  * focus first (F2: the name; a header chip: its own field).
  */
@@ -147,6 +152,10 @@ type Store = {
   newAgent: NewAgentTarget | null;
   openNewAgent: (target: NewAgentTarget) => void;
   closeNewAgent: () => void;
+  /** the 에이전트 추가 popup of this window: open (for that folder) or not */
+  addAgent: AddAgentTarget | null;
+  openAddAgent: (target: AddAgentTarget) => void;
+  closeAddAgent: () => void;
   /** the agent settings dialog of this window: open (for that agent) or not */
   agentSettings: AgentSettingsTarget | null;
   openAgentSettings: (target: AgentSettingsTarget) => void;
@@ -738,6 +747,9 @@ export const useStore = create<Store>((set, get) => ({
   newAgent: null,
   openNewAgent: (target) => set({ newAgent: target }),
   closeNewAgent: () => set({ newAgent: null }),
+  addAgent: null,
+  openAddAgent: (target) => set({ addAgent: target }),
+  closeAddAgent: () => set({ addAgent: null }),
   agentSettings: null,
   openAgentSettings: (target) => set({ agentSettings: target }),
   closeAgentSettings: () => set({ agentSettings: null }),
@@ -1393,8 +1405,11 @@ export function useTabLayout(g: Group): "full" | "canvas" | null {
 export const useApprovals = (path: string) => useStore(useShallow((s) => s.approvals.filter((a) => same(a.worktreePath, path))));
 /** the same folder, whatever the case or slashes (pure, in attention.ts) */
 export { samePath };
-/** merge requests this agent (a Maestro) asked for */
-export const useMerges = (path: string) => useStore(useShallow((s) => s.merges.filter((m) => samePath(m.maestroPath, path))));
+/**
+ * The merge cards on an agent's block: the requests it (a Lead) asked for, and the ones the user asked for of its own
+ * worktree, which show on every agent of that folder (worktreeModel.ts `requestShowsOn`).
+ */
+export const useMerges = (path: string) => useStore(useShallow((s) => s.merges.filter((m) => requestShowsOn(m.maestroPath, m.workerPath, path))));
 /** what this agent's terminal waits for, while it does */
 export const useTuiWait = (path: string) => useStore((s) => s.tuiWaits.find((w) => samePath(w.worktreePath, path)));
 /** this agent waits on the folder trust question */
@@ -1447,9 +1462,9 @@ export const useWaiting = (path: string) => useStore((s) => waitsAt(selectAttent
 /** this worker's pull request (PR mode), unless dismissed */
 export const usePr = (path: string) => useStore((s) => s.prs.find((p) => !p.hidden && samePath(p.workerPath, path)));
 /**
- * The PR cards on an agent's block: the pull requests of the workers this Maestro asked for, and on a worker's own
- * block its PR once the Maestro that asked was discarded (`maestroPath` empty), so the PR stays reachable (merge,
- * base update, failed log, dismiss) with no note going to a later Maestro.
+ * The PR cards on an agent's block: the pull requests of the workers this Maestro asked for; the PR the user made of
+ * its own worktree (the 변경 panel, 병합·PR 요청), on every agent of that folder; and on a worktree's agents its PR once
+ * the Maestro that asked was discarded (`maestroPath` empty), so the PR stays reachable (merge, base update, failed
+ * log, dismiss) with no note going to a later Maestro.
  */
-export const usePrs = (path: string) =>
-  useStore(useShallow((s) => s.prs.filter((p) => !p.hidden && (samePath(p.maestroPath, path) || (!p.maestroPath && samePath(p.workerPath, path))))));
+export const usePrs = (path: string) => useStore(useShallow((s) => s.prs.filter((p) => !p.hidden && requestShowsOn(p.maestroPath, p.workerPath, path))));

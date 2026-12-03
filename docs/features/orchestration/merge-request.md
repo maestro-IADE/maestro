@@ -21,6 +21,11 @@ files:
   - src/Workspace.tsx
   - src-tauri/src/pr.rs
   - src-tauri/src/project.rs
+  - src/worktreeModel.ts
+  - scripts/worktree-model-check.ts
+  - src/agentActions.ts
+  - src/agentMenu.tsx
+  - src/RightPanel.tsx
 related:
   - features/orchestration/pr-mode.md
   - features/orchestration/maestro-agent.md
@@ -34,7 +39,7 @@ related:
   - reference/tauri-commands.md
   - reference/events.md
   - reference/storage-layout.md
-updated: 2026-11-27
+updated: 2026-12-04
 ---
 
 # 병합 요청 (maestro merge-request와 앱 병합)
@@ -46,7 +51,7 @@ updated: 2026-11-27
 ## 동작
 
 **요청 (사용자가 직접, Lead 없이)**
-- 변경 탭 아래 `병합` 버튼(로컬 병합 방식)이나 에이전트 메뉴 `병합·PR 요청`으로 워커의 요청을 사용자가 직접 만들어요. 변경 탭의 `PR 만들기`는 카드 없이 PR 모드 요청을 만들어 곧바로 승인해요(병합 방식과 상관없이, 실패하면 카드가 남아요). 확인하는 것과 카드는 아래 Lead 요청과 같고, 카드와 결과 메모가 그 워커 자신에게 가요(`maestro_path` = 그 워커). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
+- 변경 탭 아래 `병합` 버튼(로컬 병합 방식)이나 워크트리 메뉴 `병합·PR 요청`으로 워크트리의 요청을 사용자가 직접 만들어요. 그 폴더의 어느 에이전트를 보고 있어도 돼요(요청은 폴더의 것이에요). 변경 탭의 `PR 만들기`는 카드 없이 PR 모드 요청을 만들어 곧바로 승인해요(병합 방식과 상관없이, 실패하면 카드가 남아요). 확인하는 것과 카드는 아래 Lead 요청과 같아요. 카드는 그 워크트리의 모든 에이전트 화면에 떠요(폴더의 첫 에이전트, 그 폴더에 더한 에이전트, 같은 폴더 워커 어느 쪽에서든 승인·거부해요). 이렇게 만든 PR의 카드도 같아요. 결과 메모는 그 폴더의 첫 에이전트에게 가요(`maestro_path` = 그 폴더). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
 
 **요청 (지휘자)**
 - `maestro merge-request <워커>` 또는 `maestro merge-request --to <워커> [--verified "확인한 내용과 결과"]`. 워커는 이름·브랜치·폴더 이름·경로 중 하나예요(`feat/x` 같은 브랜치도 그대로 써요).
@@ -129,7 +134,7 @@ updated: 2026-11-27
 
 **비교 내용:** `merge_file(id, path)` → `merge::file_diff`. `path`는 그 요청의 `files[].path` 중 하나여야 해요(그래서 `..`나 절대 경로가 들어올 수 없어요). `original = show_at(root, merge_base, oldPath ‖ path)`, `modified = show_at(root, tip_sha, path)`, 없는 쪽은 `null`. 한쪽이 2MB를 넘으면 `tooLarge`, numstat가 `-`였거나 앞 8KB에 NUL이 있으면 `binary`(둘 다 내용은 보내지 않아요).
 
-**화면:** `ApprovalCards`가 `useMerges(path)`(Lead 경로 대소문자·슬래시 무시)의 `MergeCard`를 도구 승인보다 먼저 그려요. 대기 표시는 `useWaiting(path)` = 도구 승인 또는 병합 요청. `Workspace.tsx`가 시작할 때 `listMerges()`로 채우고 `maestro://merge`(추가), `maestro://merge-done`(삭제)를 들어요. `addMerge`는 같은 워커의 이전 요청을 빼요. 비교 창 `MergeDiffDialog`는 lazy로 읽어서 Monaco가 열 때만 로드돼요. 카드의 답하기는 `answerMergeRequest(id, approve, reason?, pr?)`(MergeCard.tsx에서 내보냄)로 묶여 있어서 카드와 비교 창 바닥이 같은 함수를 불러요: `ipc.answerMerge` 뒤 `stale | conflict | failed`와 할 말이 있는 거부를 오류 알림(`setError`)으로 보내고, 호출 실패는 던져서 부른 쪽(카드 안 오류 / 바닥 빨간 글)이 보여요. 바닥은 그리드 셋째 줄(`grid-template-rows: auto 1fr 48px`, `.merge-diff-foot`)이에요. Monaco 설정(워커, 테마, `OPTIONS`, `languageOf`)은 `src/monaco.ts`로 옮겨 `CodeView`와 같이 써요.
+**화면:** `ApprovalCards`가 `useMerges(path)`(Lead 경로 대소문자·슬래시 무시)의 `MergeCard`를 도구 승인보다 먼저 그려요. `useMerges`와 `usePrs`(PR 카드)는 순수 `requestShowsOn(maestroPath, workerPath, path)`(worktreeModel.ts)로 걸러요: 요청한 에이전트(Lead)의 블록, 사용자가 워크트리에 직접 올린 것(양 끝이 그 폴더)은 그 폴더의 모든 에이전트 블록, Lead가 폐기된 PR(`maestroPath` 빔)은 그 워크트리의 모든 에이전트 블록이에요. Lead가 다른 폴더에 한 요청은 Lead에만 보여요. 저장된 요청은 그대로예요(요청자 = 폴더). 시험 `scripts/worktree-model-check.ts`. 대기 표시는 `useWaiting(path)` = 도구 승인 또는 병합 요청. `Workspace.tsx`가 시작할 때 `listMerges()`로 채우고 `maestro://merge`(추가), `maestro://merge-done`(삭제)를 들어요. `addMerge`는 같은 워커의 이전 요청을 빼요. 비교 창 `MergeDiffDialog`는 lazy로 읽어서 Monaco가 열 때만 로드돼요. 카드의 답하기는 `answerMergeRequest(id, approve, reason?, pr?)`(MergeCard.tsx에서 내보냄)로 묶여 있어서 카드와 비교 창 바닥이 같은 함수를 불러요: `ipc.answerMerge` 뒤 `stale | conflict | failed`와 할 말이 있는 거부를 오류 알림(`setError`)으로 보내고, 호출 실패는 던져서 부른 쪽(카드 안 오류 / 바닥 빨간 글)이 보여요. 바닥은 그리드 셋째 줄(`grid-template-rows: auto 1fr 48px`, `.merge-diff-foot`)이에요. Monaco 설정(워커, 테마, `OPTIONS`, `languageOf`)은 `src/monaco.ts`로 옮겨 `CodeView`와 같이 써요.
 
 **`/api` 토큰:** `Approvals::agent_token(path)`(실행마다 새 키, 경로 소문자·슬래시 통일)을 `MAESTRO_TOKEN`으로 넣고, `/api`는 `x-maestro-token`이 `x-maestro-worktree`의 토큰과 같을 때만 받아요. 워커가 `MAESTRO_WORKTREE`를 프로젝트 폴더로 바꿔도 403이라 Lead인 척 `merge-request`를 부를 수 없어요. → [로컬 서버](../../architecture/local-server.md)
 
@@ -139,6 +144,7 @@ updated: 2026-11-27
 
 ## 제약과 알려진 문제
 
+- 사용자가 직접 올린 요청의 카드는 그 폴더의 모든 에이전트 화면에 뜨지만, 확인할 일과 사이드바의 대기 표시, 결과 메모는 폴더의 첫 에이전트에만 붙어요.
 - 로컬 방식은 squash를 고를 수 없어요(D6). squash는 PR 모드의 PR 병합에서만 돼요. → [PR 모드](pr-mode.md)
 - 저장소 훅(`pre-merge-commit` 등)은 앱 병합에서도 돌아요. 훅이 거부하면 카드에 그 메시지가 보이고 다시 시도할 수 있어요.
 - 마지막 확인과 `git merge` 사이에 아주 짧은 틈이 남아요(사용자, IDE, 에이전트. 앱이 병합하는 동안에도 에이전트의 git 명령은 막지 않아요). 그 틈에 기준이 움직였거나 브랜치가 바뀌었으면 병합 커밋은 생겼지만 승인한 병합이 아니라서 `Failed { touched: true }`로 사용자 확인을 부탁해요(자동으로 되돌리지 않아요). `merge-tree` + `commit-tree` + `update-ref <기준> <새> <base_sha>`(비교 후 교체)로 완전히 막는 방법도 있지만, 저장소 병합 훅과 `git merge`의 충돌 처리를 그대로 두려고 쓰지 않았어요.

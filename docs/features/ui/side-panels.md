@@ -2,7 +2,7 @@
 title: 사이드바와 양쪽 패널 (숨기기, 너비 조절, 프로젝트 머리)
 area: ui
 status: done
-files: [src/App.tsx, src/Sidebar.tsx, src/ui/ImportDialog.tsx, src/ui/ProjectForm.tsx, src-tauri/src/main.rs, src-tauri/src/project.rs, src/ipc.ts, src/types.ts, src/sidebarModel.ts, src/discard.tsx, src/agentActions.ts, src/settingsMigrate.ts, src/RightPanel.tsx, src/rightPanelModel.ts, src/styles.css, src/store.ts, src/settings.ts, src/status.tsx, src/ui/Confirm.tsx, src/ui/Menu.tsx, src/ui/useShortcuts.ts, src/Workspace.tsx, src/attention.ts, src/AgentSettingsDialog.tsx, src/worktreeModel.ts, scripts/sidebar-check.ts, scripts/worktree-model-check.ts]
+files: [src/App.tsx, src/Sidebar.tsx, src/ui/ImportDialog.tsx, src/ui/ProjectForm.tsx, src-tauri/src/main.rs, src-tauri/src/project.rs, src/ipc.ts, src/types.ts, src/sidebarModel.ts, src/discard.tsx, src/agentActions.ts, src/settingsMigrate.ts, src/RightPanel.tsx, src/rightPanelModel.ts, src/styles.css, src/store.ts, src/settings.ts, src/status.tsx, src/ui/Confirm.tsx, src/ui/Menu.tsx, src/ui/useShortcuts.ts, src/Workspace.tsx, src/attention.ts, src/AgentSettingsDialog.tsx, src/worktreeModel.ts, scripts/sidebar-check.ts, scripts/worktree-model-check.ts, src/agentMenu.tsx, src/menuModel.ts, src/discardText.ts]
 related: [features/orchestration/same-folder-workers.md, features/ui/attention.md, features/ui/add-project.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md, features/ui/split-and-windows.md, features/ui/shortcuts.md, features/orchestration/worker-hierarchy.md, features/worktrees/discard-worktree.md, features/worktrees/external-worktrees.md, features/editor/file-explorer.md, features/canvas/canvas-controls.md]
 updated: 2026-12-04
 ---
@@ -84,9 +84,9 @@ updated: 2026-12-04
   - 머리의 레인은 안의 에이전트 중 가장 급한 상태 하나예요: 누군가 기다리면 승인 대기, 누군가 일하면 작업 중, 새 응답이 있으면 새 응답, 그다음 쉬는 중, 모두 꺼졌으면 꺼짐. 눌러도 읽음이 바뀌지 않아요(읽음은 에이전트 줄마다 바꿔요).
   - 머리의 둘째 줄은 `GitBranch` 아이콘 12 → 브랜치 → PR이에요. 기다리는 이유는 머리에 쓰지 않아요(에이전트 줄마다 자기 것을 보여요). 폐기 점검·삭제 중에는 "확인 중…" / "지우는 중…".
   - 머리는 선택된 행이 되지 않아요. 안의 에이전트가 화면에 열려 있으면 이름이 500 진한 글자가 돼요(`data-active`). 새 응답이 하나라도 있어도 같아요.
-  - 머리를 누르면 그 워크트리의 탭으로 가요: 마지막에 보여 준 안쪽 탭, 그 묶음에 열린 탭이 없으면 첫 에이전트예요(더블클릭은 고정 탭). 끌어 놓으면 그 폴더의 에이전트 중 지금 화면에 열린 것, 없으면 첫 에이전트가 열려요. → [가운데 화면 탭](stage-tabs.md) "두 줄" ⋯의 이름은 "워크트리 메뉴"이고 내용은 첫 에이전트의 행 메뉴예요.
+  - 머리를 누르면 그 워크트리의 탭으로 가요: 마지막에 보여 준 안쪽 탭, 그 묶음에 열린 탭이 없으면 첫 에이전트예요(더블클릭은 고정 탭). 끌어 놓으면 그 폴더의 에이전트 중 지금 화면에 열린 것, 없으면 첫 에이전트가 열려요. → [가운데 화면 탭](stage-tabs.md) "두 줄" ⋯(이름 "워크트리 메뉴")와 우클릭은 워크트리 메뉴예요: 폴더의 것만 있어요(아래 "행 메뉴").
   - **에이전트 줄**(24px, 머리와 같은 들여쓰기): 상태 레인(머리 이름 선 아래, 왼쪽 28) → 에이전트 로고 12 → 이름 12px → 오른쪽 끝에 기다리는 이유("승인 대기 · Bash", 경고색) 또는 "지우는 중…". 이름은 `@이름`과 `--to`가 받는 그 이름이고, 종류는 로고와 툴팁(이름, 종류)으로 보여요. 선택·hover 면과 새 응답의 굵은 이름은 세션 행과 같아요.
-  - 에이전트 줄을 누르면 그 에이전트를 열어요(미리보기 탭, 더블클릭은 고정 탭, 끌어 놓기). 레인은 세션 행처럼 읽음 ↔ 안 읽음. ⋯(마우스를 올리면)와 우클릭은 그 에이전트의 행 메뉴예요.
+  - 에이전트 줄을 누르면 그 에이전트를 열어요(미리보기 탭, 더블클릭은 고정 탭, 끌어 놓기). 레인은 세션 행처럼 읽음 ↔ 안 읽음. ⋯(마우스를 올리면)와 우클릭은 그 에이전트의 에이전트 메뉴예요(아래 "행 메뉴").
   - 카드 아래에 워크트리가 달려 있고 펴져 있으면, 머리 레인 아래의 안내선이 에이전트 줄들을 지나 아래 카드까지 이어져요. 들여쓰기가 3단계에서 멈춘 카드는 아래 워크트리가 같은 자리에 오므로 이 선을 그리지 않아요.
 - 카드가 계층 순서로 나와요. Lead의 폴더가 먼저, 그 워커의 워크트리가 들여쓰기돼 아래에 와요. 들여쓰기는 워크트리 사이의 것이에요: 어떤 카드의 에이전트(닫힌 도우미도 포함)가 만든 워커가 다른 폴더에 있으면 그 폴더의 카드가 아래에 달려요. 같은 폴더의 에이전트는 달리지 않고 같은 카드에 있어요. 아무도 이끌지 않는 워크트리는 Lead의 트리 다음에 들여쓰기 없이 와요. 따로 제목은 없어요: Lead 이름이 진한 글자이고 워커는 안내선에 매달려 있어서, 매달리지 않은 행이 곧 독립 에이전트예요. → [워커 계층](../orchestration/worker-hierarchy.md)
 - 높이는 40px로 고정이고 행 사이는 2px예요(상태와 상관없이 같아요). 안쪽 위아래 2, 왼쪽·오른쪽 8, 반경 8. 레인과 글 사이 8이라 이름은 행 상자 왼쪽에서 32px에서 시작해요.
@@ -108,13 +108,18 @@ updated: 2026-12-04
 - 클릭은 미리보기 탭, 더블클릭은 고정 탭으로 열어요. 레인과 ⋯는 행 클릭으로 번지지 않아요.
 - 행, 프로젝트 머리, 맨 위 `문서`·`런북` 줄은 가운데 화면으로 끌어 놓으면 거기서 열려요. 묶음 가장자리에 놓으면 분할이에요. → [워크스페이스](split-and-windows.md) "사이드바에서 끌기"
 - 마우스를 올리거나 행 안에 포커스가 있거나 메뉴가 열려 있으면 첫 줄 오른쪽 끝에 20×20 `Ellipsis` "에이전트 메뉴"가 행과 같은 면으로 이름 끝을 덮어요(글 폭은 그대로). 폐기 버튼은 행에 두지 않아요.
-- **행 메뉴**(⋯ 또는 우클릭, 메뉴 키·Shift+F10, 폭 220):
+- **행 메뉴**(⋯ 또는 우클릭, 메뉴 키·Shift+F10, 폭 220). 에이전트가 하나인 워크트리의 행은 워크트리의 것과 에이전트의 것을 합친 메뉴예요:
   1. 열기(미리보기 탭) · 고정 탭으로 열기 · 분할로 열기(지금 묶음 오른쪽에 새 묶음) · 새 창으로 열기(고정 탭으로 연 뒤 그 탭을 새 창으로) · 터미널 열기(그 에이전트 폴더의 셸, → [터미널 탭](terminal-tab.md)) · 탐색기에서 열기 · (찾은 편집기마다) VS Code로 열기 등(→ [메뉴, 확인 창, 토스트](menus-and-dialogs.md) "밖에서 열기")
   2. ─
-  3. 에이전트 설정…(오른쪽에 `F2`, 이름·설명·권한·모델을 바꾸는 창 → [에이전트 설정](../agents/agent-settings.md)) · 워커 추가(새 에이전트 창, 이 에이전트의 워커로) · 터미널로 보기 / 채팅으로 돌아가기(그 에이전트만 잠시, 지금 보이는 보기의 반대. 에이전트 보기가 터미널이면 "채팅으로 보기" / "터미널로 돌아가기". 그 에이전트를 고정 탭으로 열고 터미널이면 전체 화면 → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(작업 중이면 먼저 물어요 → [에이전트 끄기](../agents/away-stop.md)) · (워커) 병합·PR 요청(→ [커밋·푸시](../worktrees/commit-push.md)) · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사
+  3. 에이전트 설정…(오른쪽에 `F2`, 이름·설명·권한·모델을 바꾸는 창 → [에이전트 설정](../agents/agent-settings.md)) · 에이전트 추가(이 폴더에 에이전트를 하나 더, 그 자리에 작은 팝업 → [에이전트 만들기](../worktrees/create-worktree.md) "에이전트 추가") · 워커 추가(새 에이전트 창, 이 에이전트의 워커로) · 터미널로 보기 / 채팅으로 돌아가기(그 에이전트만 잠시, 지금 보이는 보기의 반대. 에이전트 보기가 터미널이면 "채팅으로 보기" / "터미널로 돌아가기". 그 에이전트를 고정 탭으로 열고 터미널이면 전체 화면 → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(작업 중이면 먼저 물어요 → [에이전트 끄기](../agents/away-stop.md)) · (프로젝트 폴더가 아니면) 병합·PR 요청(→ [커밋·푸시](../worktrees/commit-push.md)) · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사
   4. ─
-  5. 폐기…(빨강. Lead는 "Lead 없애기…"): 에이전트 헤더 ⋯ 메뉴의 폐기와 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
+  5. 폐기…(빨강. Lead는 "Lead 없애기…"): 어느 메뉴에서 눌러도 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
   - 에이전트가 없는 행: 열기 · 에이전트 연결…(고정 탭으로 열어 에이전트 붙이기 화면을 보여요) · 터미널 열기 · 탐색기에서 열기 · (찾은 편집기마다) …로 열기 · 폴더 경로 복사.
+  - **에이전트가 여럿인 카드**는 메뉴가 둘로 나뉘어요.
+    - 카드 머리(워크트리 메뉴): 위 1번 묶음 · ─ · 에이전트 추가 · (프로젝트 폴더가 아니면) 병합·PR 요청 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(그 폴더의 에이전트를 모두 함께 지워요. 확인 창이 수와 이름을 보여 줘요).
+    - 에이전트 줄(에이전트 메뉴): 에이전트 설정…(F2) · 워커 추가 · 보기 전환 · (켜져 있으면) 슬립 · 읽음으로 표시 / 안 읽음으로 표시. 폴더의 첫 에이전트가 아닌 줄은 끝에 ─ · 에이전트 버리기…(빨강: 그 에이전트와 대화 기록만 지우고 폴더는 그대로)가 있어요.
+    - 첫 에이전트의 줄에는 빨간 항목이 없어요. 첫 에이전트만 버리고 워크트리를 남길 수는 없어요(머리의 폐기…가 워크트리를 버려요).
+    - 화면에 연 닫힌 워커 때문에 줄이 둘로 보이는 카드(보이는 에이전트는 하나)의 머리는 합친 메뉴예요.
 - **촘촘 모드**(설정 키 `sidebarDensity: "one"`): 28px 한 줄, 레인 + 이름 + 오른쪽 끝 PR 번호(11px). 둘째 줄 내용은 툴팁으로 보여요. 행 사이는 똑같이 2px. 설정 → 일반 → "사이드바 줄"에서 골라요. 기본은 두 줄(`"two"`)이에요.
 - 에이전트가 하나도 없는 프로젝트에는 28px 줄 `Plus` "새 에이전트"가 하나 있어요. 누르면 새 에이전트 창이 떠요.
 
@@ -172,8 +177,8 @@ updated: 2026-12-04
   - 옛 키 이행: 목록을 읽은 뒤 `maestro.projectsShut`이 있으면 지워요. 그 값이 `"1"`이고 `maestro.foldedProjects`가 아직 없으면 그때 있던 모든 프로젝트를 접힌 것으로 저장해요.
   - 접힌 요약: `useProjectSummary(root)`가 확인할 일 목록(`selectAttention`, `src/attention.ts`)에서 에이전트를 멈춰 세우는 것(`isBlocking`: 도구 승인·터미널 질문·병합 요청, PR은 빼요)만 `countByRoot`로 세고, `RUNNING` 에이전트 수를 세요. 상단 막대·창 제목과 같은 목록이에요. → [확인할 일](attention.md)
   - 프로젝트 메뉴: `openMenu(at, items, { owner: 머리 })`(ui/Menu.tsx). 우클릭은 포인터 자리, 메뉴 키처럼 좌표가 없으면 머리 아래, ⋯는 버튼 아래에 떠요.
-  - 카드 머리 = `SessionRow({ row: CardRow, compact, selectedPath, kids, folded, hiddenWaiting })`. `w = row.primary ?? row.agents[0]`, `multi = row.agents.length > 1`. `multi`가 거짓이면 카드로 묶기 전의 세션 행 코드 그대로예요. 참이면: 레인은 `cardStatus(row.agents)` + `anyWaiting`(`waitsAt`)을 넣은 `StatusGlyph`(`onToggleRead` 없음), 둘째 줄은 `GitBranch` + 브랜치 + PR(`usePr(w.path)`, PR 기록은 폴더 키), `data-selected`·`aria-current` 없이 `data-active`(안의 에이전트가 화면에 있음), `tabIndex` −1, `data-unread`는 안의 누구든, 클릭·더블클릭·Enter는 스토어 `openFolder(folderKey(row.folder), pin?)`, 끌기는 `folderTarget(w)`(agentActions.ts: 화면의 에이전트가 이 폴더 것이면 그것, 아니면 `w`), ⋯ 이름 "워크트리 메뉴"(메뉴는 `useAgentMenu(w)` 그대로), 접기는 `toggleAgentFold(row.folder)`. 카드는 에이전트가 하나와 여럿 사이를 오가도 React key가 같아서(도우미가 생기고 닫힐 때마다), 머리의 훅은 `multi`와 상관없이 매번 같은 순서로 불러요(`anyWaiting`은 늘 부르고 `multi`일 때만 읽어요). `multi` 뒤에 훅을 두면 React가 훅 수가 달라졌다고 던져요.
-  - 에이전트 줄 = `AgentRow({ w, shown, selected, hang })`. `.sess-agent`(높이 `var(--h-row)` 24, 안쪽 `0 8px 0 28px`, 사이 6, `role="button"`, `data-agent-path`, `data-selected`, `data-unread`, 인라인 `margin-left: shown×20`). 안에 `.sess-lane`의 `StatusGlyph`(읽음 버튼) · `AgentLogo` 12 · `.sess-name`(12px) · `.sess-reason[data-warn]`(오른쪽 끝, 11px) · `.sess-more`(⋯ "에이전트 메뉴", `useAgentMenu(w)`). 안내선은 머리와 같은 `shown`개에 더해, `hang`(아래 워크트리가 있고 펴져 있고, 카드의 `depth`가 `MAX_DEPTH`보다 얕아 아래 카드가 한 단계 들여 그려짐)이면 `left: 16`(머리 레인 가운데)에 하나 더 그려요. 폐기 창(`dialog`)은 줄 바깥 형제예요. 머리의 굵은 이름은 `.sess-row[data-active] .sess-name`.
+  - 카드 머리 = `SessionRow({ row: CardRow, compact, selectedPath, kids, folded, hiddenWaiting })`. `w = row.primary ?? row.agents[0]`, `multi = row.agents.length > 1`. `multi`가 거짓이면 카드로 묶기 전의 세션 행 코드 그대로예요. 참이면: 레인은 `cardStatus(row.agents)` + `anyWaiting`(`waitsAt`)을 넣은 `StatusGlyph`(`onToggleRead` 없음), 둘째 줄은 `GitBranch` + 브랜치 + PR(`usePr(w.path)`, PR 기록은 폴더 키), `data-selected`·`aria-current` 없이 `data-active`(안의 에이전트가 화면에 있음), `tabIndex` −1, `data-unread`는 안의 누구든, 클릭·더블클릭·Enter는 스토어 `openFolder(folderKey(row.folder), pin?)`, 끌기는 `folderTarget(w)`(agentActions.ts: 화면의 에이전트가 이 폴더 것이면 그것, 아니면 `w`), ⋯ 이름 "워크트리 메뉴"(메뉴는 `useAgentMenu(w, multi ? "worktree" : "agent")`: 보이는 에이전트가 하나면 어느 쪽이든 합친 메뉴), 접기는 `toggleAgentFold(row.folder)`. 카드는 에이전트가 하나와 여럿 사이를 오가도 React key가 같아서(도우미가 생기고 닫힐 때마다), 머리의 훅은 `multi`와 상관없이 매번 같은 순서로 불러요(`anyWaiting`은 늘 부르고 `multi`일 때만 읽어요). `multi` 뒤에 훅을 두면 React가 훅 수가 달라졌다고 던져요.
+  - 에이전트 줄 = `AgentRow({ w, shown, selected, hang })`. `.sess-agent`(높이 `var(--h-row)` 24, 안쪽 `0 8px 0 28px`, 사이 6, `role="button"`, `data-agent-path`, `data-selected`, `data-unread`, 인라인 `margin-left: shown×20`). 안에 `.sess-lane`의 `StatusGlyph`(읽음 버튼) · `AgentLogo` 12 · `.sess-name`(12px) · `.sess-reason[data-warn]`(오른쪽 끝, 11px) · `.sess-more`(⋯ "에이전트 메뉴", `useAgentMenu(w, "agent")`). 안내선은 머리와 같은 `shown`개에 더해, `hang`(아래 워크트리가 있고 펴져 있고, 카드의 `depth`가 `MAX_DEPTH`보다 얕아 아래 카드가 한 단계 들여 그려짐)이면 `left: 16`(머리 레인 가운데)에 하나 더 그려요. 머리의 굵은 이름은 `.sess-row[data-active] .sess-name`.
   - 세션 행: `SessionRow`(Sidebar.tsx). `.sess-list`(세로 flex, `gap: var(--gap-session)` 2, 위 안쪽 2) 안의 `.sess-row`(높이 `var(--h-session)`, 촘촘 `[data-compact]`이면 `var(--h-head)`), 깊이만큼 상자 자체가 들어가요(인라인 `margin-left: shown×20`, `INDENT`). 안쪽은 늘 8. 레인 `.sess-lane`(16×20) 안의 `StatusGlyph`(`onToggleRead`가 있어 버튼), 글 `.sess-text` = `.sess-line1`(20) + `.sess-line2`(16). 이름 굵기·색은 `[data-selected]`, `[data-unread]`로 바꿔요. 덮개 `.sess-more`는 `position: absolute; top: 2px; right: 4px`(촘촘 행은 `top: 4px`), `background: inherit`(행의 지금 면), `:hover`·`:focus-within`·`[data-menu-open]`일 때 보여요. 안내선 `.sess-guide`는 깊이마다 하나로, 행 상자 왼쪽 바깥에 그려요(`left: 16 + (k − shown)×20`, `LANE_CENTER` 16 = 안쪽 8 + 레인 절반, `top: -gap`으로 위 틈까지). 칩 `.sess-kids[data-folded|data-warn]`(버튼, `aria-expanded`, 클릭은 `stopPropagation`). 프로젝트가 비었을 때의 `.wt-empty`는 `+`를 레인 칸(8~24)에, 글자를 이름 선(32)에 맞춰요.
   - 순서·깊이·둘째 줄은 순수 모듈 `src/sidebarModel.ts`:
     - `cardRows(wts, visible?)` → `CardRow[]` = `{ key, folder, primary?, agents, depth, shown, loose }[]`. 에이전트를 폴더(`folderKey`)로 묶은 카드예요. `key`는 폴더 키(접기 목록의 값이자 React key), `folder`는 첫 에이전트가 쓰는 폴더 표기, `primary`는 키가 폴더인 에이전트(목록에 보일 때만), `agents`는 보이는 에이전트(첫 에이전트 먼저, 나머지는 목록 순서, 비지 않아요). Lead의 폴더부터 깊이 우선, 그다음 아무도 이끌지 않는 워크트리(`loose`, Lead가 있을 때만). `shown = min(depth, MAX_DEPTH=3)`. 아래에 달리는 워크트리는 카드의 모든 에이전트의 `workers`가 가리키는 다른 폴더예요.
@@ -187,7 +192,7 @@ updated: 2026-12-04
     - 경로 비교(대소문자·슬래시 무시)는 `attention.ts`의 `samePath`와 같은 규칙을 파일 안에 따로 둬요. Node가 번들러 없이 시험을 돌려서 순수 모듈끼리 서로 불러올 수 없어서예요. 앱 코드는 `attention.ts`(또는 그것을 다시 내보내는 `store.ts`)의 `samePath`를 써요.
     - 테스트: `scripts/sidebar-check.ts`(`npm test`).
   - 읽음 표시: 스토어 `markUnread(path, unread)`. 레인 클릭과 행 메뉴가 써요. 에이전트를 열면(`select`) 지금처럼 읽음이 돼요.
-  - 폐기: `useDiscard(wt)`(`src/discard.tsx`)가 돌려주는 `discard()`를 행 메뉴가 불러요. 잃는 작업 창(`dialog`)은 행 바깥(형제)에 그려요. 포털이어도 React 이벤트가 행으로 번지기 때문이에요.
+  - 폐기: 메뉴 항목이 `discardWorktree(p)`(워크트리) 또는 `dropAgent(w)`(에이전트 하나)를 불러요(`src/discard.tsx`, 모듈 상태). 행의 "확인 중…" / "지우는 중…"은 `useAgentMenu`가 돌려주는 `busy`예요(안에서 `useDiscardBusy(path, folder)`를 한 번 불러요: 그 에이전트나 그 폴더 전체가 지워지는 중). 그래서 머리에서 시작한 폐기는 머리와 그 폴더의 에이전트 줄 모두에 보여요. 잃는 작업 창은 행이 아니라 창마다 하나인 `DiscardHost`(Workspace.tsx `WindowLayers`)가 그려요.
   - 분할로 열기(`openInSplit`): `dropTab({ kind: "wt", path }, root, focus, focus, "right", copy=true)`. 새 창으로 열기(`openInWindow`): `select(path, true)` 뒤 `popOutTab(tab, focus)`. 복사(`copyText`)와 함께 `src/agentActions.ts`에 있어 에이전트 헤더 ⋯ 메뉴도 같은 함수를 써요.
   - 키보드: `.sb-body`의 `onKeyDown`이 ↑/↓로 `.rgroup-head, .repo-head, .sess-row, .sess-agent`(`LIST_ITEMS`) 사이 포커스를 옮겨요. 행의 `tabIndex`는 선택된 행(에이전트가 여럿인 카드에서는 선택된 에이전트 줄)만 0, 나머지는 -1이에요. F2는 포커스에서 가장 가까운 `[data-agent-path]`를 읽어서(`ui/useShortcuts.ts`) 에이전트 줄에서도 돼요. 메뉴 키·Shift+F10은 행·머리의 `onKeyDown`이 받아 메뉴를 그 요소 아래에 열어요. 행이 선택되면 `scrollIntoView({ block: "nearest" })`.
   - `addProjectMenu(at, owner?)`: 프로젝트 추가 메뉴(`openMenu`). 사이드바 머리, 사이드바 빈 상태, 가운데 빈 화면(App.tsx)이 같이 써요. 항목은 `addProject()`(폴더 열기: 폴더 고르기 → `addFolder`), `cloneProject()`, `newProject()`(`openProjectForm` → `addFolder`). `addFolder(dir)`: `repo_state` → (가져오기 창 또는 확인 창) `init_repo` → `addRepo`. → [프로젝트 추가 메뉴](add-project.md)
@@ -200,7 +205,6 @@ updated: 2026-12-04
 - 행 메뉴의 "터미널로 보기"는 대화를 옮기지 않아요. 채팅이 대화를 쥐고 있으면 열린 터미널 위 "터미널로 넘기기"를 한 번 더 눌러요(헤더 아이콘은 바로 옮겨요).
 - 세션 행도 버튼 역할(`role="button"`) 안에 버튼(레인, ⋯)이 들어 있어요.
 - 접힌 프로젝트 안의 에이전트가 열려 있으면 Ctrl+Shift+↑/↓는 그 에이전트를 목록에 없는 것으로 보고 처음(↓)이나 끝(↑)에서 시작해요.
-- 행 하나가 폐기 흐름을 들고 있어서, 잃는 작업 창이 떠 있는 동안 그 프로젝트를 접으면 창도 닫혀요(아무것도 지우지 않아요).
 - 접힌 요약의 "승인 대기 N"은 기다리는 일의 개수예요(에이전트 수가 아니에요). 한 에이전트에 승인이 둘이면 2예요.
 - 프로젝트 머리는 버튼 역할(`role="button"`) 안에 버튼(쉐브론, 덮개)이 들어 있어요. 화면 읽기 프로그램에서는 머리와 버튼이 따로 읽혀요.
 - 워커 개수 칩, 12px 간격, 32px 이름 선은 화면에서 확인하지 않았어요(코드로만 맞췄어요). 그룹과 가져오기 창, 프로젝트 추가 메뉴와 그 두 입력 창도 화면에서 확인하지 않았어요.
@@ -209,18 +213,20 @@ updated: 2026-12-04
 - 빠른 이동(Ctrl+K)의 순서는 그룹으로 모으기 전의 목록 순서예요.
 - 선택한 에이전트가 접힌 워커 안에 있으면 사이드바에 그 행이 보이지 않아요. 저절로 펴지 않아요.
 - 도우미가 일하는 동안 그 폴더의 40px 행 하나가 머리 + 에이전트 줄로 늘었다가, 닫히면 다시 줄어요. 목록 높이가 그만큼 움직여요(일부러 그래요).
-- 에이전트가 여럿인 카드의 머리 메뉴는 아직 첫 에이전트의 행 메뉴 그대로예요(이름만 "워크트리 메뉴"). 워크트리 메뉴와 에이전트 메뉴로 나누는 것은 다음 단계예요. 머리와 첫 에이전트의 줄이 폐기 흐름을 따로 들고 있어서, 한쪽에서 폐기를 시작하면 "지우는 중…"은 그쪽에만 보여요.
+- 나뉜 메뉴(카드 머리의 워크트리 메뉴, 에이전트 줄의 에이전트 메뉴)는 화면에서 확인하지 않았어요.
 - 촘촘 모드에서도 에이전트 줄은 24px이에요(머리만 28px 한 줄이 돼요).
 - 에이전트 줄의 모양(28px 들여 쓴 레인, 오른쪽 끝의 이유, 이어지는 안내선)은 화면에서 확인하지 않았어요(코드로만 맞췄어요).
 - 이름이 아주 길면 마우스를 올렸을 때 나오는 ⋯ 덮개가 칩을 가릴 수 있어요. 칩은 이름 바로 뒤에 붙어서, 보통 길이의 이름에서는 가리지 않아요.
 
 ## 결정 기록
 
+- 2026-12-04 (워크트리를 그릇으로 올리는 작업의 넷째 단계): 에이전트가 여럿인 카드의 머리는 워크트리 메뉴, 에이전트 줄은 에이전트 메뉴를 열어요. 머리가 첫 에이전트의 메뉴를 그대로 열면 "에이전트 설정"이 누구 것인지, "폐기"가 에이전트 하나인지 폴더 전체인지 읽을 수 없었어요. 에이전트가 하나인 행의 메뉴는 그대로이고 "에이전트 추가" 하나만 늘었어요. 폐기 창을 행이 들고 있지 않게 해서, 창이 떠 있는 동안 프로젝트를 접어도 닫히지 않아요. → [메뉴, 확인 창, 토스트](menus-and-dialogs.md) 결정 기록
+
 - 2026-12-04 (사용자: "생각해보니까 파일 구조도 워크트리 마다 바뀌니까 워크트리가 탭 그룹을 가지는 게 맞는 거 같고"): 목록의 단위를 에이전트에서 워크트리(폴더)로 바꿨어요. 파일·변경·브랜치·병합은 폴더의 것인데 행이 에이전트라, 한 폴더에 에이전트가 둘이면 같은 폴더가 두 행으로 갈려 보였어요. 저장하는 것은 하나도 바꾸지 않고 에이전트를 폴더로 묶어 그리기만 해요. 접기 키도 그대로예요.
   - 에이전트가 하나인 워크트리는 예전 행과 똑같이 그려요. 대부분의 워크트리가 이 경우라서, 묶기 때문에 달라지는 화면을 에이전트가 여럿인 폴더로만 좁혔어요.
   - 같은 폴더 워커는 예전에 만든 에이전트 아래 한 단계 들여쓰기 행이었어요. 이제 같은 카드의 에이전트 줄이에요. 들여쓰기는 워크트리 사이에만 남겨, "들여쓰기 = 다른 폴더"로 뜻이 하나가 됐어요.
   - 에이전트 줄의 글자는 종류가 아니라 이름이에요. `@이름`과 `--to 이름`으로 부르는 것이 그 이름이라, 부르는 자리에 보여야 해요. 종류는 로고와 툴팁에 있어요.
-  - 머리에 "+" 버튼을 두지 않았어요. 마우스를 올렸을 때 버튼이 하나 늘면 에이전트가 하나인 행의 모양이 바뀌어서예요. 에이전트 추가는 메뉴 항목으로 와요(다음 단계).
+  - 머리에 "+" 버튼을 두지 않았어요. 마우스를 올렸을 때 버튼이 하나 늘면 에이전트가 하나인 행의 모양이 바뀌어서예요. 에이전트 추가는 메뉴 항목이에요(행 메뉴와 워크트리 메뉴의 "에이전트 추가").
   - 머리의 레인은 읽음을 바꾸지 않아요. 여럿의 읽음을 한 번에 뒤집으면 어느 에이전트의 새 응답을 치웠는지 알 수 없어요.
   - Ctrl+Shift+↑/↓는 워크트리가 아니라 에이전트를 한 걸음씩 가요. 이름이 "이전/다음 에이전트"이고, 워크트리로 걸으면 둘째 에이전트에 키보드로 닿을 수 없어요. 같이, 목록에 없는 닫힌 도우미에 서던 것도 고쳤어요(목록과 같은 `isListed`를 써요).
 

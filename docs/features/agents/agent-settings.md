@@ -24,6 +24,8 @@ files:
   - src-tauri/src/pty.rs
   - src/settings.ts
   - src/settingsMigrate.ts
+  - src/worktreeModel.ts
+  - src/agentMenu.tsx
 related:
   - features/worktrees/create-worktree.md
   - features/worktrees/branch-selection.md
@@ -37,7 +39,7 @@ related:
   - features/ui/shortcuts.md
   - architecture/agent-runtime.md
   - reference/tauri-commands.md
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 에이전트 설정 (만든 뒤 이름·설명·권한·정보량·auto·모델 바꾸기)
@@ -50,14 +52,14 @@ updated: 2026-12-01
 
 - **여는 곳**(모두 스토어 `openAgentSettings({ path, focus? })`, 창마다 `WindowLayers`의 `AgentSettingsHost`가 그려요. 메인 창과 분리 창 둘 다):
   - (입력창과 헤더의 권한·모델 칩은 이 창이 아니라 작은 팝업을 띄워요 → [채팅 뷰](chat-view.md) "입력창")
-  - 에이전트 헤더 ⋯ 메뉴 첫 항목 "에이전트 설정…".
-  - 사이드바 행 메뉴(⋯, 우클릭) "에이전트 설정…"(오른쪽에 `F2`), 그리고 사이드바 행에 포커스가 있을 때 **F2**(이름 칸에 포커스, 글 전체 선택). 프로젝트 머리와 에이전트 없는 행에서는 F2가 아무것도 하지 않아요.
-  - 탭 우클릭 "에이전트 설정…"(에이전트가 붙은 탭만).
+  - 에이전트 헤더 ⋯ 메뉴의 "에이전트 설정…".
+  - 사이드바 행 메뉴와 에이전트 줄 메뉴(⋯, 우클릭) "에이전트 설정…"(오른쪽에 `F2`), 그리고 사이드바 행이나 에이전트 줄에 포커스가 있을 때 **F2**(이름 칸에 포커스, 글 전체 선택). 프로젝트 머리와 에이전트 없는 행에서는 F2가 아무것도 하지 않아요.
+  - 에이전트 탭 우클릭 "에이전트 설정…"(에이전트가 붙은 탭만. 에이전트가 여럿인 워크트리의 워크트리 탭에는 없고 안쪽 에이전트 탭에 있어요).
   - 설정 → 프로젝트의 그 프로젝트 줄 "Lead 설정…"(Lead가 있을 때. 설정 창을 닫고 이 창을 열어요, `settings/ProjectsSection.tsx`).
 - **창**(폭 480, 안쪽 24, 필드 사이 16):
   - 제목: `Settings2` + "<이름> 설정". Lead는 "Lead 설정".
-  - 바꿀 수 있는 것: 이름 [선택](Lead는 숨김, 최대 60자, 비우면 브랜치 이름), 설명 [선택], 권한(그 에이전트가 받는 모드만, `permissionsFor`) · 정보량(텍스트 · 시각 · 텍스트+시각 · 시각 max → [정보량](info-level.md)) · auto(켜기/끄기 스위치, 툴팁 "Maestro 방식을 묻지 않고 바로 써요" → [auto](auto-toggle.md)) · 모델("기본" + 그 에이전트의 모델 목록, 이름만) · 추론 수준("기본" + 낮음 · 중간 · 높음 · 매우 높음 · 최대, 추론 수준이 있는 에이전트만) 한 줄, 권한 설명 한 줄(모두 허용은 warn 색), (Lead만) 워커 기준 브랜치.
-  - 읽기 전용 두 칸 표(12px): 에이전트 종류(로고 + 이름), 브랜치, 폴더(복사 버튼), 상위(워커면 부모 이름).
+  - 바꿀 수 있는 것: 이름 [선택](Lead는 숨김, 최대 60자, 비우면 브랜치 이름. 폴더의 첫 에이전트가 아닌 에이전트는 비워도 원래 이름이 남아요), 설명 [선택], 권한(그 에이전트가 받는 모드만, `permissionsFor`) · 정보량(텍스트 · 시각 · 텍스트+시각 · 시각 max → [정보량](info-level.md)) · auto(켜기/끄기 스위치, 툴팁 "Maestro 방식을 묻지 않고 바로 써요" → [auto](auto-toggle.md)) · 모델("기본" + 그 에이전트의 모델 목록, 이름만) · 추론 수준("기본" + 낮음 · 중간 · 높음 · 매우 높음 · 최대, 추론 수준이 있는 에이전트만) 한 줄, 권한 설명 한 줄(모두 허용은 warn 색), (Lead만) 워커 기준 브랜치.
+  - 읽기 전용 두 칸 표(12px): 에이전트 종류(로고 + 이름), 브랜치, 폴더(그 에이전트가 일하는 폴더, 복사 버튼), 상위(워커면 부모 이름).
   - 바닥 위 안내 12px muted: "다시 시작하면 적용돼요". Lead의 권한을 바꾸고 있으면 "새로 만드는 워커부터 이 권한을 물려받아요".
   - 버튼: [취소] [저장]. 쉬는 중(IDLE)이고 다시 시작이 필요한 것(권한·정보량·auto·모델·추론 수준·Lead 기준 브랜치. 채팅 런타임으로 도는 에이전트는 권한·모델·추론 수준을 바로 바꿔서 정보량·auto·기준 브랜치만)을 바꿨으면 [저장하고 다시 시작](주)이 더해지고 [저장]은 보조가 돼요. 작업 중(RUNNING)이고 그런 것을 바꿨으면 바닥 왼쪽에 "작업이 끝나면 다시 시작할 수 있어요". 바뀐 것이 없으면 [저장]이 꺼져 있어요.
   - 키: Ctrl+Enter = 주 버튼, Esc = 닫기(저장 중 제외), 한 줄 입력칸의 그냥 Enter는 아무것도 하지 않아요. 한글 조합 중에는 키를 보지 않아요. 포커스가 창 밖(페이지 본문)으로 떨어져도 같아요: 저장하는 동안 누른 버튼이 잠겨 포커스를 잃었거나 창의 글자를 눌렀을 때(`ui/useBodyKeys.ts`).
@@ -76,7 +78,7 @@ updated: 2026-12-01
 
 ## 구현
 
-- `AgentSettingsDialog.tsx`: `AgentSettingsDialog({ target, onClose })`가 `useWorktree`로 에이전트를 찾고 `Form`을 그려요. 처음 값(`start`)은 열 때 한 번 잡아요(`Worktree.name`이 브랜치와 같으면 이름이 없던 것으로 보고 빈 칸 + 브랜치 안내).
+- `AgentSettingsDialog.tsx`: `AgentSettingsDialog({ target, onClose })`가 `useWorktree`로 에이전트를 찾고 `Form`을 그려요. 처음 값(`start`)은 열 때 한 번 잡아요(`Worktree.name`이 브랜치와 같으면 이름이 없던 것으로 보고 빈 칸 + 브랜치 안내). 폴더의 첫 에이전트가 아닌 에이전트(`!isPrimaryKey(path)`: 같은 폴더 워커, 사용자가 더한 에이전트)는 늘 자기 이름이 있어요(`@이름`, `--to 이름`이 받는 것). 그래서 처음 값이 늘 `wt.name`이고, 빈 칸의 안내 글은 에이전트 종류 이름이며, 빈 이름은 보내지 않아요(`agentPatch`에 `name.trim() || start.name`). 이름을 바꿔도 키(`<폴더>|<이름에서 만든 부분>`)는 그대로예요. 폴더 칸은 `wt.folder`예요(이런 에이전트의 `path`는 폴더가 아니라 키예요).
 - 보낼 것: 순수 `agentPatch(was, now, maestro)`(`src/agentForm.ts`) → `{ patch, changed, restart }`. 바뀐 필드만 `patch`에 넣어요(공백 정리, Lead 이름 제외, 기준 브랜치는 Lead만). 빈 문자열은 지우기(이름 → 브랜치 이름, 모델 → CLI 기본값). 시험은 `scripts/agent-form-check.ts`(`npm test`).
 - `ipc.updateAgent({ projectRoot, worktreePath, ...patch })` → `{ info, applied }` → `upsert(root, info)`. `ipc.restartAgent(projectRoot, worktreePath)`.
 - 다시 시작 버튼은 `wt.status === "IDLE"`일 때만(스토어 상태라 창이 열린 동안 바뀌면 따라가요). 실제 거절 판단은 백엔드 `can_restart`와 `Agent::restart`가 해요.
