@@ -79,6 +79,9 @@ pub struct Scrollback {
     /// come after a pause with input already up, so it's ready only once its own REPL prompt (`repl_prompt`) is drawn
     /// after `mark`
     pub needs_prompt: bool,
+    /// Codex's TUI (`PtyRuntime::codex_screens`): a screen it puts up before its composer (hooks to review, a
+    /// folder to trust, a model to pick) is a startup dialog, never ready (`codex_dialog_up`)
+    pub codex: bool,
     /// (`needs_prompt` only) the REPL's prompt was drawn since `mark` with no select dialog after it (`repl_prompt`) and
     /// no bypass warning up: kept by `push` after that prompt leaves the 8 KB looked at (an animating screen), reset
     /// when a dialog is drawn later and whenever `mark` moves (`move_mark`)
@@ -424,12 +427,46 @@ fn startup_dialog() -> LaunchFailure {
     LaunchFailure::LoginRequired { message: "Claude가 시작하면서 묻는 창이 떠 있어요. CLI 보기에서 답하고 다시 시도해 주세요.".into() }
 }
 
+/// Codex: how long after a paste its Enter goes, and when it goes again if Codex isn't working by then.
+const CODEX_ENTER_AFTER: Duration = Duration::from_millis(400);
+const CODEX_RESUBMIT_AFTER: Duration = Duration::from_millis(1500);
+
+fn codex_dialog() -> LaunchFailure {
+    LaunchFailure::LoginRequired { message: "Codex가 시작하면서 묻는 창이 떠 있어요(훅 검토, 폴더 신뢰 같은 것). 터미널 보기에서 답하고 다시 시도해 주세요.".into() }
+}
+
+/// The key hints under Codex's full-screen choices (hooks to review, trusting a folder, a new model), `squash`ed.
+const CODEX_DIALOG_HINTS: [&str; 4] = ["enterconfirm·escskip", "entercontinue·escback", "pressentertocontinue", "entertoconfirm"];
+/// What its composer's footer says once it takes input.
+const CODEX_COMPOSER: [&str; 3] = ["forshortcuts", "contextleft", "ctxleft"];
+
+/// Codex's TUI is past its loading frame (`squash`ed text since the mark): its last header ("OpenAI Codex (v…)",
+/// letters ConPTY may drop aside) goes on with where it runs, not "loading". Its loading frame draws a composer and
+/// its footer too, and a startup screen (hooks to review) may come after that, so neither counts.
+fn codex_live(flat: &str) -> bool {
+    let Some(at) = flat.rfind("codex(v") else { return false };
+    let Some(close) = flat[at..].find(')') else { return false };
+    let rest = &flat[at + close + 1..];
+    !rest.is_empty() && !rest.starts_with("loading")
+}
+
+/// Codex's TUI shows one of its startup choices (`squash`ed text since the mark): a dialog's key hints drawn after
+/// the composer's footer last was (or with none drawn yet).
+fn codex_dialog_up(flat: &str) -> bool {
+    let last = |words: &[&str]| words.iter().filter_map(|w| flat.rfind(w)).max();
+    match (last(&CODEX_DIALOG_HINTS), last(&CODEX_COMPOSER)) {
+        (Some(d), Some(c)) => d > c,
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
 fn login_required() -> LaunchFailure {
     LaunchFailure::LoginRequired { message: "로그인(또는 첫 실행 설정)이 필요해요. CLI 보기에서 마치고 다시 시도하거나, 설정 → 에이전트의 터미널에서 로그인해 주세요.".into() }
 }
 
 /// TUI output as text: escape sequences (CSI, OSC) and control characters dropped, lines kept.
-fn plain(bytes: &[u8]) -> String {
+pub(crate) fn plain(bytes: &[u8]) -> String {
     plain_text(bytes, false)
 }
 
@@ -556,7 +593,13 @@ impl Scrollback {
             // screen it can't read, an unknown dialog or a prompt drawn some other way, is never pasted into). The trust
             // question has no paste to protect. With its prompt up there is no trust dialog, whatever says "trust" (a
             // folder name in its banner, a resumed conversation).
-            let prompt = !self.needs_prompt || self.prompt_shown();
+            // Codex: one of its startup screens is up, the paste would land in it (Enter picks its first choice)
+            if self.codex && codex_dialog_up(&squash(&plain(self.since_mark()))) {
+                return Some(Err(codex_dialog()));
+            }
+            // Codex: its loading frame has a composer too, and a screen (hooks to review) may still come after it; it
+            // takes input once its header says what it runs on instead of "loading" (`codex_live`)
+            let prompt = if self.codex { codex_live(&squash(&plain(self.since_mark()))) } else { !self.needs_prompt || self.prompt_shown() };
             let trust = !self.trust_answered && !(self.needs_prompt && prompt) && self.asks_trust();
             if trust || prompt {
                 self.trust_answered = false;
@@ -567,7 +610,7 @@ impl Scrollback {
             }
             // another startup dialog is up: the paste would land in it and its Enter pick a choice (the user's answer).
             // Nothing is kept: the next look (a retry) sees the REPL's prompt once the user answered in the CLI view.
-            if self.dialog_seen || other_dialog(&plain_rows(self.since_mark())) {
+            if !self.codex && (self.dialog_seen || other_dialog(&plain_rows(self.since_mark()))) {
                 return Some(Err(startup_dialog()));
             }
         }
@@ -641,8 +684,11 @@ impl Scrollback {
 
     /// Output since `mark` mentions trust → Claude's first-run "trust this folder?" dialog.
     /// shortcut: plain text match on raw TUI output; switch to a screen parser if the wording changes.
+    /// Never for Codex: its folder is trusted on its command line (codex.rs `tui_argv`), and a trust screen it shows
+    /// anyway is one of its startup dialogs (`codex_dialog_up`), while "trust" is in its other screens' choices (hooks
+    /// to review: "Trust all and continue").
     fn asks_trust(&self) -> bool {
-        String::from_utf8_lossy(self.since_mark()).to_lowercase().contains("trust")
+        !self.codex && String::from_utf8_lossy(self.since_mark()).to_lowercase().contains("trust")
     }
 
     fn push(&mut self, data: &[u8]) {
@@ -846,6 +892,14 @@ impl PtyRuntime {
     }
 }
 
+impl PtyRuntime {
+    /// This is Codex's TUI: its startup screens are dialogs (`Scrollback::codex`). Set right after `start`, before
+    /// anyone waits on `ready`.
+    pub fn codex_screens(&self) {
+        self.scrollback.lock().unwrap().codex = true;
+    }
+}
+
 impl Runtime for PtyRuntime {
     fn kind(&self) -> catalog::Runtime {
         catalog::Runtime::Pty
@@ -936,9 +990,30 @@ impl Runtime for PtyRuntime {
         for f in &p.files {
             body.push_str(&format!(" @{f}"));
         }
+        let codex = self.scrollback.lock().unwrap().codex;
         self.write(format!("\x1b[200~{body}\x1b[201~").as_bytes())?;
-        thread::sleep(Duration::from_millis(60)); // let the TUI finish taking the paste before Enter
+        // let the TUI finish taking the paste before Enter. Codex on Windows gets a paste as fast key presses and takes
+        // an Enter right after them as part of it (a new line): it waits longer, and gets Enter again below if needed
+        thread::sleep(if codex { CODEX_ENTER_AFTER } else { Duration::from_millis(60) });
+        let sent_at = self.scrollback.lock().unwrap().total;
         self.write(b"\r")?;
+        if codex {
+            // Enter again when its working line ("esc to interrupt") hasn't come up: the first one was taken as a new
+            // line in the paste (as Orca's retry). On an empty composer, or once it is working, Enter does nothing
+            let (sb, w, ex) = (self.scrollback.clone(), self.writer.clone(), self.exited.clone());
+            thread::spawn(move || {
+                thread::sleep(CODEX_RESUBMIT_AFTER);
+                let working = {
+                    let s = sb.lock().unwrap();
+                    let from = s.buf.len().saturating_sub((s.total - sent_at) as usize);
+                    squash(&plain(&s.buf[from..])).contains("esctointerrupt")
+                };
+                if !working && !ex.load(Ordering::SeqCst) {
+                    let mut w = w.lock().unwrap();
+                    let _ = w.write_all(b"\r").and_then(|_| w.flush());
+                }
+            });
+        }
         // a picker still in the output from before this prompt isn't one now
         let mut s = self.scrollback.lock().unwrap();
         s.picker_mark = s.total;
@@ -1036,6 +1111,23 @@ impl Terminal for PtyRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_startup_screens_are_dialogs() {
+        // the hooks review over its composer (captured from codex 0.167 in a PTY), then answered
+        let hooks = squash("› Ask Codex to do anything\n  ? for shortcuts\nHooks need review\n› 1. Review hooks\n  2. Trust all and continue\n  3. Continue without trusting\nenter confirm · esc skip");
+        assert!(codex_dialog_up(&hooks));
+        assert!(!codex_dialog_up(&format!("{hooks}{}", squash("› Ask Codex to do anything\n ? for shortcuts"))));
+        assert!(codex_dialog_up(&squash("Trust this folder?\n› 1. Trust and continue\nenter continue · esc back")));
+        // its composer alone; "untrusted" (a mode's name) is no trust question either
+        assert!(!codex_dialog_up(&squash("› Ask Codex to do anything\n 100% context left")));
+        // the loading frame (a composer and its footer under ">_ OpenAI Codex (v…) loading") isn't ready; the live
+        // header (where it runs, ConPTY's dropped letters and all) is
+        let loading = squash(">_ OpenAI Codex (v0.167.0-alpha.3.2)\n     loading\n› Ask Codex to do anything\n  ? for shortcuts");
+        assert!(!codex_live(&loading));
+        assert!(codex_live(&format!("{loading}{}", squash(">_ OpeAI Codex (v0.167.0-alpha.3.2)   ~\\.maestro\\projects\\x\n› Ask Codex"))));
+        assert!(!codex_live(""));
+    }
 
     /// Dumps what the Claude TUI prints while starting (no message sent): `cargo test -- --ignored tui_startup --nocapture`
     #[test]

@@ -235,8 +235,8 @@ pub static AGENTS: [AgentDef; 3] = [
         dirs: &["AppData/Roaming/npm", ".local/bin", "AppData/Local/OpenAI/Codex/bin/*"],
         install: Install::Npm { package: "@openai/codex" },
         login_cmd: "codex login",
-        // the chat view only, through `codex app-server` (codex_runtime.rs); no terminal view yet
-        runtimes: &[Runtime::Acp],
+        // the chat view through `codex app-server` (codex_runtime.rs), the CLI view its TUI (codex.rs `launch`)
+        runtimes: &[Runtime::Acp, Runtime::Pty],
         acp: None,
         version_args: &["--version"],
         // `app-server` with thread/turn v2 and `turn/steer` (Orca's minimum is 0.136; 0.167 is what was run here)
@@ -334,8 +334,8 @@ mod tests {
             assert!(a.min_version.is_some(), "{}", a.id);
             assert!(a.login_hints.iter().all(|h| *h == h.to_lowercase()), "{}", a.id);
         }
-        // Codex runs in the chat view only (codex_runtime.rs)
-        assert!(get("codex").is_some_and(|a| a.launchable() && !a.runtimes.contains(&Runtime::Pty)));
+        // Codex: its chat runtime (codex_runtime.rs) and its TUI
+        assert!(get("codex").is_some_and(|a| a.launchable() && a.runtimes.contains(&Runtime::Pty)));
         assert!(get(crate::antigravity::ID).is_some_and(|a| a.launchable())); // the PTY runtime's own branch
 
         assert!(require("nope").is_err());
