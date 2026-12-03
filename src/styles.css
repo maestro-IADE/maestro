@@ -1735,6 +1735,12 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar[data-layout="simple"] > .agent-bar-head,
 .agent-bar[data-layout="simple"] .composer-chips,
 .agent-bar[data-layout="simple"] .composer-btn[data-kind="usage"] { display: none; }
+/* the grip (drag up to see the conversation) is always inside a box, never loose on the canvas: 아일랜드 with its ^
+   button has none (^ opens it); with no ^ (버튼 hidden) and in 심플 it sits in a thin island of its own, a little
+   narrower than the input box */
+.agent-bar[data-layout="island"]:not([data-hide~="buttons"]) > .agent-bar-grip { display: none; }
+.agent-bar:is([data-layout="island"][data-hide~="buttons"], [data-layout="simple"]) > .agent-bar-grip { align-self: center; width: calc(100% - 64px); height: 16px; box-sizing: border-box; border: 1px solid var(--mae-border); border-radius: 999px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); }
+.agent-bar:is([data-layout="island"][data-hide~="buttons"], [data-layout="simple"])[data-glass] > .agent-bar-grip { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
 /* with no head, the input box's empty part moves it */
 .agent-bar[data-rowdrag] :is(.composer-row, .composer-box) { cursor: grab; touch-action: none; }
 .agent-bar[data-rowdrag] .composer-row :is(button, svg) { cursor: pointer; }
