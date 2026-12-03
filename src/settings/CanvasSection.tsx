@@ -174,11 +174,11 @@ function BarPreview() {
   const y = at ? Math.max(-(FRAME_H - 16 - 46 - size.h - 8), Math.min(0, at.y * r)) : 0;
   return (
     <div className="bar-preview" ref={frame} aria-label="입력창 미리보기" style={{ height: FRAME_H }}>
-      <div className="bar-preview-block" style={{ left: "8%", top: 28, width: "38%" }}>
+      <div className="bar-preview-block" style={{ left: "8%", top: 8, width: "38%" }}>
         <b>로그인 흐름</b>
         <span /><span /><span />
       </div>
-      <div className="bar-preview-block" style={{ right: "8%", top: 48, width: "24%" }}>
+      <div className="bar-preview-block" style={{ right: "8%", top: 8, width: "24%" }}>
         <b>API</b>
         <span />
       </div>
