@@ -168,7 +168,7 @@ type Prefs = {
   /** pattern spacing (one of CANVAS_GAPS) and how strongly it shows, 10–100 % */
   canvasGap: number;
   canvasAlpha: number;
-  /** the canvas chat box: its layout, parts it hides, background 0–100 % and the blur behind it (px, while not
+  /** the canvas chat box: its layout, parts it hides, background 0–100 % (설정 shows it the other way round, as 투명도) and the blur behind it (px, while not
    * solid), and its offset from its place at the bottom middle (px, null = there) */
   barLayout: BarLayout;
   barHide: BarPart[];

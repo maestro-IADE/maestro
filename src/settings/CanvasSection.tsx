@@ -99,18 +99,19 @@ export function CanvasSection() {
           </div>
         </Row>
         )}
-        <Row label="배경 진하기">
+        {/* 투명도: how much shows through, the other way round from the stored background strength */}
+        <Row label="투명도">
           <div className="set-range">
             <input
               type="range"
-              aria-label="입력창 배경 진하기"
+              aria-label="입력창 투명도"
               min={0}
               max={100}
               step={5}
-              value={s.barAlpha ?? 100}
-              onChange={(e) => s.set({ barAlpha: Number(e.target.value) })}
+              value={100 - (s.barAlpha ?? 100)}
+              onChange={(e) => s.set({ barAlpha: 100 - Number(e.target.value) })}
             />
-            <span className="muted small">{s.barAlpha ?? 100}%</span>
+            <span className="muted small">{100 - (s.barAlpha ?? 100)}%</span>
           </div>
         </Row>
         <Row label="흐림">
@@ -143,7 +144,7 @@ const FRAME_H = 300;
 
 /**
  * The chat box as these settings draw it, live (the settings window covers the real one): at its real size, so the
- * text reads, in front of a block (so 배경 진하기 shows) on the canvas pattern. Same classes as the real box
+ * text reads, in front of blocks (so 투명도 shows) on the canvas pattern. Same classes as the real box
  * (`.agent-bar`, `.composer-box`…), so what hides and how see-through it is come from the same rules. Its width is
  * the preview's own, not the box's; a dragged place is moved by its share of a canvas and kept inside.
  */
@@ -180,7 +181,11 @@ function BarPreview() {
       </div>
       <div className="bar-preview-block" style={{ right: "8%", top: 8, width: "24%" }}>
         <b>API</b>
-        <span /><span /><span /><span /><span /><span />
+        <span /><span />
+      </div>
+      <div className="bar-preview-block" style={{ right: "8%", top: 104, width: "24%" }}>
+        <b>테스트</b>
+        <span /><span /><span /><span /><span />
       </div>
       <div className="bar-preview-panel" style={{ width }}>
         <div
