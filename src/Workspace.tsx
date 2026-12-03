@@ -52,7 +52,9 @@ export type TabDrag =
 /**
  * The tab being dragged from a bar of this window: its group and, for one tab, the worktree it belongs to (null: a
  * loose tab, a whole worktree, a group). A worktree's inner row reads it to tell a re-order of its own tabs from a tab
- * coming in: `dataTransfer.getData` is not readable during `dragover`. Set when the drag starts, cleared when it ends.
+ * coming in: `dataTransfer.getData` is not readable during `dragover`. Set when the drag starts, cleared when it ends
+ * or lands (a tab that moved to another group is drawn anew there, so its `dragend` never reaches the bar it left)
+ * and when a sidebar row's drag starts.
  */
 export const dragging: { now: { from: string; folder: string | null } | null } = { now: null };
 
@@ -62,6 +64,7 @@ export const sidebarDrag = (data: Extract<TabDrag, { open: string }>) => ({
   onDragStart: (e: React.DragEvent) => {
     e.dataTransfer.setData(TAB_MIME, JSON.stringify(data));
     e.dataTransfer.effectAllowed = "move";
+    dragging.now = null;
   },
 });
 
@@ -306,6 +309,7 @@ function zoneAt(e: React.DragEvent, el: HTMLElement): Side | "center" {
 export function dropOn(raw: string, target: string, zone: Side | "center", index?: number) {
   const d = JSON.parse(raw) as TabDrag;
   const s = useStore.getState();
+  dragging.now = null;
   if ("group" in d) s.moveGroup(d.group, target, zone);
   else if ("folder" in d) s.dropFolder(d.folder, d.root, d.from, target, zone, false, index);
   else if ("tab" in d) s.dropTab(d.tab, d.root, d.from, target, zone, false, index);

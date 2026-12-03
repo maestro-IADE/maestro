@@ -10,7 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey } from "./worktreeModel";
-import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
+import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -257,6 +257,11 @@ type Store = {
    * project), on an edge a new group splits off that way. `from` (in any window) loses it unless `copy`.
    */
   dropTab: (tab: StageTab, root: string, from: string, target: string, zone: Side | "center", copy?: boolean, index?: number) => void;
+  /**
+   * A tab of group `groupId` moved along its worktree's inner row: before the tab at flat position `index`, among its
+   * own worktree's tabs only (the worktree's tab keeps its place in the top row).
+   */
+  moveInFolder: (groupId: string, tab: StageTab, index: number) => void;
   /** goes to a worktree (a folder key): its remembered inner tab in its project's group; none open there: its first agent's tab */
   openFolder: (folder: string, pin?: boolean) => void;
   /** closes every tab of worktree `folder` in the group (hidden ones too; unsaved edits of its files are dropped: ask first) */
@@ -1113,6 +1118,14 @@ export const useStore = create<Store>((set, get) => ({
     const known = knownFolders(get().worktrees, root);
     const visible = tabShows(get());
     apply((ws) => dropTabWS(ws, tab, root, from, target, zone, copy, id, spare, known, visible, index));
+  },
+  moveInFolder: (groupId, tab, index) => {
+    const known = knownFolders(get().worktrees, get().groups[groupId]?.root ?? null);
+    apply((ws) => {
+      const g = ws.groups[groupId];
+      const tabs = g && placeInFolder(g.tabs, tab, index, known);
+      return g && tabs ? putGroup(ws, { ...g, tabs }) : ws;
+    });
   },
   openFolder: (folder, pin = false) => {
     const s = get();

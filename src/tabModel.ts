@@ -115,6 +115,28 @@ export function placeBlockAt(list: StageTab[], block: StageTab[], index: number)
   const placed = block.map((b) => ({ ...(list.find((t) => sameTab(t, b)) ?? b), preview: false }));
   return [...rest.slice(0, at), ...placed, ...rest.slice(at)];
 }
+/**
+ * `list` with `tab` moved among its own folder's tabs, before the one at flat position `index` (past the folder's
+ * last: at their end), pinned like any dragged tab. Only the places the folder's tabs already hold are used: tabs of
+ * several worktrees sit mixed in the flat list (in the order they were opened), and a worktree's place in the top row
+ * is its first tab's, so moving that one past another worktree's tab would move the worktree's own tab along the top
+ * row. Null: `tab` is loose or not in the list.
+ */
+export function placeInFolder(list: StageTab[], tab: StageTab, index: number, known: Folders): StageTab[] | null {
+  const folder = folderOfTab(tab, known);
+  if (folder === null) return null;
+  const slots = list.flatMap((t, j) => (folderOfTab(t, known) === folder ? [j] : []));
+  const own = slots.map((j) => list[j]);
+  const i = own.findIndex((t) => sameTab(t, tab));
+  if (i < 0) return null;
+  const rest = own.filter((_, k) => k !== i);
+  // (its new place among the others: after those that sit before `index`)
+  const at = slots.filter((j, k) => k !== i && j < index).length;
+  const order = [...rest.slice(0, at), { ...own[i], preview: false }, ...rest.slice(at)];
+  const out = [...list];
+  slots.forEach((j, k) => (out[j] = order[k]));
+  return out;
+}
 /** Flat index right after a folder's last tab (a drop at the end of its inner row). */
 export function folderEnd(tabs: StageTab[], folder: string, known: Folders): number {
   for (let j = tabs.length - 1; j >= 0; j--) if (folderOfTab(tabs[j], known) === folder) return j + 1;

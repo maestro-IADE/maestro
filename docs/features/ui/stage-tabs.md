@@ -107,7 +107,7 @@ updated: 2026-12-04
 - 탭을 같은 탭 줄 위에서 좌우로 끌면 순서가 바뀌어요. 놓일 자리에 강조색 세로선이 보여요.
 - 다른 묶음의 탭 줄에 놓으면 그 자리에 끼워 넣어요(`dropTab`의 `index`, `placeAt`).
 - 위 줄에서 워크트리 탭을 끌면 그 폴더의 탭이 모두 함께 옮겨져요(같은 줄 안에서는 순서, 다른 묶음·가장자리·창 밖은 탭 하나를 끌 때와 같은 규칙). → [워크스페이스](split-and-windows.md)
-- 안쪽 줄에서는 그 워크트리의 탭끼리 순서를 바꿔요. 안쪽 탭을 위 줄에 놓아서는 순서가 바뀌지 않아요(위 줄의 자리는 워크트리 탭의 것이에요).
+- 안쪽 줄에서는 그 워크트리의 탭끼리 순서를 바꿔요. 위 줄의 워크트리 탭 순서는 그대로예요. 안쪽 탭을 위 줄에 놓아서는 순서가 바뀌지 않고, 위 줄에 놓일 자리 표시도 나오지 않아요(위 줄의 자리는 워크트리 탭의 것이에요).
 - 탭이 어느 워크트리 것인지는 그 탭의 폴더가 정해요(에이전트의 폴더, 파일의 폴더, 터미널을 연 폴더). 그래서 다른 워크트리의 안쪽 줄에 놓아도 그 묶음에 들어갈 뿐 자기 워크트리의 줄에 있어요.
 - 프로젝트 탭은 항상 맨 앞이에요.
 
@@ -137,6 +137,7 @@ updated: 2026-12-04
     - `folderTabs`, `isAgentTab`, `innerHidden(tabs)`(탭 하나이고 에이전트 탭이면 안쪽 줄 없음), `innerToShow(tabs, remembered)`(워크트리 탭을 누르면 보일 탭).
     - `nextAfterClose(tabs, i, known, ok)`: 닫은 뒤 보일 탭. `underFor(tabs, folder, path, ok)`: 파일·터미널 아래 깔 에이전트.
     - `placeBlockAt`, `folderEnd`(끌어 놓기), `pickUrgent`(워크트리 탭 아이콘), `tabId`, `sameTab`.
+    - `placeInFolder(list, tab, index, known)`: 안쪽 줄에서 탭을 옮겨요. 그 워크트리의 탭들이 한 줄 목록에서 차지한 자리 안에서만 순서를 바꿔요.
   - 묶음이 보여 주는 것(예전에 store.ts에 있던 것을 시험하려고 옮겼어요): `activeTab`, `isActiveTab`, `groupView`, `withTab`, `showing(g, tab, known)`, `withoutTabs(g, gone, known, visible)`, `withoutFolder`, `keepFolder`, `withBlock`.
   - `withTab(list, tab, pin)`: 이미 있는 탭이면 자리를 그대로 두고, 이번에도 미리보기로 열 때만 미리보기로 남겨요. 새 탭이면 `pin`일 때 끝에 붙이고, 아니면 기존 미리보기 탭 자리를 대신해요(없으면 끝에 붙여요).
   - 목록에 있는 폴더가 없으면(`known`이 비면) `showing`, `withoutTabs`는 예전 `showing`, `withoutTab`과 같아요.
@@ -146,6 +147,7 @@ updated: 2026-12-04
   - `rememberedInner(groupId, folder)`: 워크트리가 마지막에 보여 준 안쪽 탭(`tabId`). 창마다 메모리에만 있어요(`groups`가 바뀔 때마다 구독이 적어요). 저장하지 않아요.
   - `openFolder(folder, pin?)`: 워크트리로 가요(사이드바의 에이전트 여럿인 카드 머리). 그 프로젝트 묶음에 열린 탭이 있으면 `innerToShow`, 없으면 첫 에이전트를 `select`.
   - `closeFolder(groupId, folder)`(워크트리 탭 닫기, `withoutFolder`), `closeOtherFolders(groupId, folder)`(`keepFolder`), `dropFolder(folder, root, from, target, zone, copy?, index?)`(`dropFolderWS`), `popOutFolder(folder, from, at?)`.
+  - `moveInFolder(groupId, tab, index)`: 안쪽 줄에서 자기 워크트리의 탭을 옮겨 놓을 때(`placeInFolder`).
   - `closeTab`: 화면의 탭을 닫으면 다음 탭으로 한 번에 옮겨 가요(`leaveTab` → `withoutTabs`). 그래서 중간 상태가 기록에 남지 않아요.
   - `closeOthers(groupId, keep, within?)`: `keep`만 남기고(null이면 다 닫고 프로젝트) 그것을 보여 줘요. `within`(폴더 키)이 있으면 그 워크트리의 다른 탭만 닫아요. 닫는 파일의 초안(`wsDraftSet`)과 `dirtyFiles`도 지워요. 묶음은 탭이 없어도 남아요. 남긴 것이 파일이고 그 아래 에이전트의 탭이 사라졌으면 `path`를 비워 프로젝트를 깔아요.
   - 탭을 닫고 옮기는 액션은 `known`(`knownFolders`)과 `visible`(`tabShows`)을 `apply` 전에 잡아서 순수 함수에 넘겨요(변경 함수는 거절되면 새 상태에 다시 돌아요).
@@ -170,7 +172,8 @@ updated: 2026-12-04
 - `StageTabs`는 두 줄을 프래그먼트로 그려요: `.stage-tabs`(위 줄)와, 화면의 워크트리에 안쪽 줄이 있을 때만 `.inner-tabs`. 둘 다 `section.group`의 자식이라 `.stage-body`는 그대로예요. 파일·터미널 탭은 어느 워크트리가 화면에 있든 모두 마운트돼 있어요(셸과 저장 안 한 편집이 워크트리를 오가도 남아요).
   - 위 줄의 항목은 `barEntries`에서 와요. 주인 없는 탭과 `innerHidden`인 폴더 항목은 예전 탭 마크업(`renderTab`), 나머지 폴더 항목은 워크트리 탭(`renderHead`, `data-folder`)이에요. `data-index`는 항목 첫 탭의 한 줄 목록 위치라 `indexAt`과 `placeAt`이 그대로 써요.
   - 안쪽 탭은 `renderTab`에 `.stage-tab.inner`, `data-index`는 그 탭의 한 줄 목록 위치예요. 끝에 `button.inner-add`("+", `addMenu`).
-  - 끌기 데이터: 탭 `{ tab, root, from }`, 워크트리 탭 `{ folder, root, from }`(탭이 하나면 `{ tab }`). `dragging`(Workspace.tsx)에 끄는 탭의 묶음과 워크트리를 적어 둬요: `dragover` 동안은 끌기 데이터를 읽을 수 없어서, 안쪽 줄이 자기 워크트리의 탭일 때만 놓일 자리를 보여 주려는 것이에요.
+  - 끌기 데이터: 탭 `{ tab, root, from }`, 워크트리 탭 `{ folder, root, from }`(탭이 하나면 `{ tab }`). `dragging`(Workspace.tsx)에 끄는 탭의 묶음과 워크트리를 적어 둬요: `dragover` 동안은 끌기 데이터를 읽을 수 없어서, 안쪽 줄이 자기 워크트리의 탭일 때만 놓일 자리를 보여 주고 위 줄은 안쪽 탭에 자리를 보여 주지 않으려는 것이에요. 끌기가 끝나거나 놓이면(`dropOn`), 사이드바 행을 끌기 시작하면 비워요(다른 묶음으로 옮겨 간 탭은 떠난 탭 줄에 `dragend`가 오지 않아요).
+  - 안쪽 줄에 자기 워크트리의 탭을 놓으면 `dropOn`이 아니라 `moveInFolder`를 불러요. 한 줄 목록에는 여러 워크트리의 탭이 연 순서대로 섞여 있어서, 목록에서 그대로 옮기면(`placeAt`) 워크트리의 첫 탭이 다른 워크트리의 탭 뒤로 가면서 위 줄의 워크트리 탭 순서가 바뀌어요. 그 밖의 탭은 `dropOn(raw, group.id, "center")`로 묶음에 들어와요.
   - 두 줄의 넘침 계산·휠·열린 탭 보이기는 `useRowScroll`이에요(안쪽 줄은 화살표 없이 휠로 넘겨요).
 - 위 줄: 왼쪽은 탭 목록(`.stage-tab-list`, 가로 스크롤), 오른쪽(`.tab-actions`)은 `LayoutToggle`(`.seg.layout-seg`, `setTabLayout`만 불러요), 분할, 묶음 메뉴예요. 메뉴는 `openMenu`(ui/Menu.tsx)로 열어요(예전 `.ctx-menu`는 없앴어요).
 - 에이전트 탭과 워크트리 탭의 앞 아이콘은 `AgentTabIcon`(에이전트가 여럿인 워크트리 탭은 `pickUrgent`가 고른 에이전트로, 없으면 `GitBranch`): `glyphState`가 승인 대기·작업 중·새 응답·에이전트 없음이면 `StatusGlyph`, 쉬는 중·꺼짐이면 로고(`.tab-logo`, opacity .7).
@@ -198,6 +201,7 @@ updated: 2026-12-04
   - 목록에 있는 워크트리의 폴더만 워크트리 탭이 돼요. 파일의 폴더를 그대로 워크트리로 보면 문서 폴더(`~/.maestro`)나 Lead 없는 프로젝트 폴더도 워크트리 탭이 돼 버려요.
   - 닫힌 도우미의 탭은 화면에 있을 때만 그려요. 닫을 때 다음 탭을 고르는 규칙도 같은 판정을 써서, 숨긴 탭으로 가 닫힌 도우미를 다시 켜는 일이 없어요.
   - 탭 규칙을 `tabModel.ts`(순수)로 옮겨 `scripts/tabs-check.ts`로 시험해요. 스토어는 스크립트가 불러올 수 없어서, 묶음이 보여 주는 것을 정하는 함수(`showing`, `withoutTabs` 등)도 같이 옮겼어요.
+  - 안쪽 줄의 순서 바꾸기는 그 워크트리의 탭들이 목록에서 차지한 자리 안에서만 해요(`placeInFolder`). 처음에는 탭 하나를 목록에서 옮기는 `placeAt`을 그대로 썼는데, 탭이 연 순서대로 섞여 있으면(에이전트 A, 에이전트 B, A의 파일) A의 첫 탭을 안쪽 줄 끝으로 옮길 때 위 줄에서 A 탭이 B 탭 뒤로 갔어요.
   - `StageTabs`가 따로 갖고 있던 `isSame`은 영역(`zone`)을 보지 않아서 에이전트 탭과 그 영역 탭을 같은 탭으로 봤어요("다른 탭 닫기"의 저장 안 한 파일 계산 등). 안쪽 줄에서는 둘이 나란히 있으니 `sameTab` 하나로 맞췄어요.
 - 2026-11-25: 터미널 탭(`kind: "term"`)을 더했어요. 파일처럼 화면 위에 덮이고(묶음의 `term`), 아이콘은 `SquareTerminal`, 툴팁은 폴더예요. → [터미널 탭](terminal-tab.md)
 - 2026-11-25: 탭 목록이 앱을 다시 켜도 남아요(워크스페이스 상태를 `workspace.json`에 저장). 예전에는 마지막 워크트리 탭 하나만 다시 생겼어요.

@@ -16,6 +16,7 @@ import {
   nextAfterClose,
   pickUrgent,
   placeBlockAt,
+  placeInFolder,
   sameTab,
   showing,
   tabId,
@@ -168,6 +169,24 @@ equal(innerHidden([]), false);
   equal(folderEnd(tabs, "c:/p/a", KNOWN), 3);
   equal(folderEnd(tabs, "c:/p/b", KNOWN), 5);
   equal(folderEnd(tabs, "c:/p/none", KNOWN), 5, "no tab of the folder: the end of the list");
+  // a tab moved along its worktree's inner row takes a place among its own worktree's tabs: the flat list holds
+  // several worktrees' tabs mixed, and the top row (each worktree at its first tab) must stay as it was
+  const tA2 = term("ta", A);
+  const mixed = [a1, b1, a2, loose, tA2, b2];
+  const top = (l: StageTab[]) => topEntries(l, KNOWN).map((e) => [e.folder, e.index]);
+  const toEnd = placeInFolder(mixed, a1, folderEnd(mixed, "c:/p/a", KNOWN), KNOWN)!;
+  deepStrictEqual(ids(toEnd), ids([a2, b1, tA2, loose, a1, b2]), "the first tab to the end: the others move up into its place");
+  deepStrictEqual(top(toEnd), top(mixed), "the worktree's tab did not move past B's in the top row");
+  deepStrictEqual(ids(placeInFolder(mixed, tA2, 0, KNOWN)!), ids([tA2, b1, a1, loose, a2, b2]), "the last tab to the front");
+  deepStrictEqual(ids(placeInFolder(mixed, a1, 4, KNOWN)!), ids([a2, b1, a1, loose, tA2, b2]), "before the tab at that flat place");
+  deepStrictEqual(ids(placeInFolder(mixed, a2, 2, KNOWN)!), ids(mixed), "onto its own place: nothing moves");
+  deepStrictEqual(ids(placeInFolder(mixed, a2, 4, KNOWN)!), ids(mixed), "before its right neighbour: nothing moves");
+  // side by side in the list it is the move `placeAt` makes
+  deepStrictEqual(ids(placeInFolder([a1, a2, b1], a1, 2, KNOWN)!), ids([a2, a1, b1]));
+  // pinned, and what the list knows of the tab is kept
+  deepStrictEqual(placeInFolder([wt(A, { layout: "canvas", preview: true }), b1, a2], wt(A), 3, KNOWN), [a2, b1, { kind: "wt", path: A, layout: "canvas", preview: false }]);
+  equal(placeInFolder(mixed, loose, 0, KNOWN), null, "a loose tab has no worktree to move in");
+  equal(placeInFolder([b1, a2], a1, 0, KNOWN), null, "a tab the list does not have");
 }
 
 // i: a tab's identity

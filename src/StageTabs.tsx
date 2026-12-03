@@ -124,7 +124,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   const lastPos = useRef({ x: 0, y: 0 });
   const list = useRef<HTMLDivElement>(null);
   const innerList = useRef<HTMLDivElement>(null);
-  const { closeTab, pinTab, dropTab, splitEmpty, popOutTab, popOutGroup, popOutFolder, closeFolder, closeOtherFolders } = useStore.getState();
+  const { closeTab, pinTab, dropTab, splitEmpty, popOutTab, popOutGroup, popOutFolder, closeFolder, closeOtherFolders, moveInFolder } = useStore.getState();
   const view = groupView(group);
   // (a terminal comes back from activeTab with its id only: the group's own tab has its folder and name)
   const shownTab = activeTab(view);
@@ -463,6 +463,12 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   // only a tab of this worktree, dragged from this bar, is put at a spot of the inner row: anything else coming in
   // joins the group and sits in its own worktree's row (a tab's worktree is its folder, never where it was dropped)
   const ownDrag = () => !!activeEntry && dragging.now?.from === group.id && dragging.now.folder === activeEntry.folder;
+  // a tab of a worktree with more open, dragged from this bar, has no place of its own in the top row (its worktree's
+  // tab has): no spot is marked for it there
+  const innerDrag = () => {
+    const d = dragging.now;
+    return d?.from === group.id && d.folder !== null && entries.some((x) => x.folder !== null && x.folder === d.folder && x.tabs.length > 1);
+  };
 
   return (
     <>
@@ -483,7 +489,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
             if (!e.dataTransfer.types.includes(TAB_MIME)) return;
             e.preventDefault();
             e.stopPropagation();
-            setDropAt(indexAt(e.clientX));
+            setDropAt(innerDrag() ? null : indexAt(e.clientX));
           }}
           onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}
           onDrop={(e) => {
@@ -577,7 +583,12 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
               if (!raw) return;
               e.preventDefault();
               e.stopPropagation();
-              dropOn(raw, group.id, "center", at);
+              // its own tab: a new place among this worktree's tabs. The flat list holds the tabs of several worktrees
+              // mixed, so it moves within the places its worktree's tabs hold (`placeInFolder`), not along the list:
+              // that could carry the worktree's own tab past another's in the top row.
+              const d = JSON.parse(raw) as TabDrag;
+              if (at != null && "tab" in d && d.from === group.id) moveInFolder(group.id, d.tab, at);
+              else dropOn(raw, group.id, "center");
             }}
           >
             {inner.map((t, n) => {
