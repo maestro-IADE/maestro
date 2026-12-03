@@ -2,9 +2,9 @@
 title: 캔버스 구성 (프로젝트 캔버스, Lead 캔버스, 워크트리 캔버스)
 area: canvas
 status: done
-files: [src/report.ts, src/status.tsx, src/App.tsx, src/Workspace.tsx, src/StageTabs.tsx, src/store.ts, src/settings.ts, src/settingsMigrate.ts, src/types.ts, src/ProjectMap.tsx, src/Canvas.tsx, src/AgentFull.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentNode.tsx, src/nodes/Attention.tsx, src/attention.ts, src/styles.css, src-tauri/src/main.rs]
+files: [src/report.ts, src/status.tsx, src/App.tsx, src/Workspace.tsx, src/StageTabs.tsx, src/store.ts, src/settings.ts, src/settingsMigrate.ts, src/settings/CanvasSection.tsx, src/types.ts, src/ProjectMap.tsx, src/Canvas.tsx, src/AgentFull.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentNode.tsx, src/nodes/Attention.tsx, src/attention.ts, src/styles.css, src-tauri/src/main.rs]
 related: [features/canvas/canvas-reading.md, features/canvas/canvas-controls.md, features/ui/attention.md, features/canvas/minimap.md, features/canvas/prompt-blocks.md, features/canvas/markdown-blocks.md, features/orchestration/maestro-agent.md, features/orchestration/worker-hierarchy.md, features/agents/answer-summaries.md]
-updated: 2026-11-16
+updated: 2026-12-03
 ---
 
 # 캔버스 구성
@@ -63,7 +63,13 @@ updated: 2026-11-16
 - 연결점은 블록 네 변에 있어요. 선은 두 블록이 마주 보는 변에서 나가고 들어와요(`facingSides`).
 - **에이전트 블록 접기**: 에이전트 블록 헤더의 접기 버튼을 누르면 작은 블록(336×96 = 격자 14×4)이 돼요. 블록 가운데를 기준으로 줄어들고 펼칠 때도 가운데에서 커지며(격자에 맞추면 가운데에서 벗어나서 이때만 맞추지 않아요), 설정의 모션 속도를 따라 움직여요. 상태 글리프, 에이전트 로고, 이름, 그 아래 페르소나·참조 문서 태그(최대 두 줄)만 보이고, 승인을 기다리면 "승인 대기"가 붙어요. 작업 중은 글리프의 도는 고리로 보여요(따로 된 로딩 표시는 없어요). 이 블록을 누르면 아래 입력창이 열리고, 다시 누르면 닫혀요. 알약의 펼치기 버튼을 누르면 접기 전 크기의 창으로 돌아가요. 접은 상태는 캔버스와 함께 저장돼요.
 
-- **아래 입력창**: 에이전트 캔버스 맨 아래 가운데에 높이 32 알약 버튼이 있어요. 그 에이전트의 로고 16 + "<이름>에게 지시"(Lead 캔버스면 "Lead에게 지시", 최대 240px 말줄임). 누르면 그 위에 이 캔버스 에이전트에게 보내는 입력창(승인 카드 포함)이 열리고, 버튼은 둥근 "입력창 닫기" 버튼으로 바뀌어요. 원 안에는 그 에이전트의 로고가 타일 없이 마크만(24px) 들어가고, 마우스를 올리면 옅은 크롬 광택이 비스듬히 스쳐 지나가요. 입력창 위쪽에는 상태 글리프, 에이전트 이름, LLM 로고와 이름, 닫기(`X`)가 있어요. 입력창 폭은 왼쪽 줌 바와 오른쪽 미니맵을 피하도록 캔버스 폭에 맞춰 줄어요(최대 680px). 캔버스의 다른 곳을 눌러도 닫히지 않고, 같은 버튼(또는 접힌 에이전트 블록)을 다시 눌러야 닫혀요.
+- **아래 입력창**: 에이전트 캔버스 맨 아래 가운데에 높이 32 알약 버튼이 있어요. 그 에이전트의 로고 16 + "<이름>에게 지시"(Lead 캔버스면 "Lead에게 지시", 최대 240px 말줄임). 누르면 그 위에 이 캔버스 에이전트에게 보내는 입력창(승인 카드 포함)이 열리고, 버튼은 둥근 "입력창 닫기" 버튼으로 바뀌어요. 원 안에는 그 에이전트의 로고가 타일 없이 마크만(24px) 들어가고, 마우스를 올리면 옅은 크롬 광택이 비스듬히 스쳐 지나가요. 입력창 위쪽에는 상태 글리프, 에이전트 이름, LLM 로고와 이름, 닫기(`X`)가 있어요. 입력창 폭은 기본이면 왼쪽 줌 바와 오른쪽 미니맵을 피하도록 캔버스 폭에 맞춰 줄어요(최대 680px). 캔버스의 다른 곳을 눌러도 닫히지 않고, 같은 버튼(또는 접힌 에이전트 블록)을 다시 눌러야 닫혀요.
+- **아래 입력창 모양 바꾸기**(설정 → 캔버스 "아래 입력창", 모든 캔버스에 같이 적용):
+  - 보이는 것: 이름(상태 글리프, 이름, LLM, PR 칩) · 모델 칩 · 권한 칩 · 사용량 링을 하나씩 끄고 켜요. 이름을 꺼도 머리줄의 펼치기·전체 화면·닫기 버튼은 남아요.
+  - 폭: 좁게 480 / 보통 680 / 넓게 880 / 꽉 차게(캔버스 폭에서 양쪽 16px씩 뺀 만큼). 입력창의 양옆 가장자리를 끌어도 돼요. 가운데를 기준으로 양쪽이 같이 늘고 줄어요(최소 360px). 보통 680 근처(12px 안)에서 놓으면 보통으로 붙고, 끝까지 끌면 꽉 차게가 돼요. 가장자리를 더블클릭하면 보통으로 돌아가요. 보통이 아닌 폭은 줌 바와 미니맵을 피하지 않고 고른 그대로예요.
+  - 배경 진하기: 40~100%. 100%가 아니면 입력창과 메시지 칸이 비쳐 보이고 뒤가 흐려져요.
+  - 위치: 머리줄의 빈 곳을 끌어 캔버스 안 아무 데나 옮겨요(가장자리에서 8px 안쪽까지). 원래 자리 근처(16px 안)에서 놓으면 원래 자리로 붙어요. 머리줄 빈 곳을 더블클릭하거나 설정의 "처음 자리로"로 되돌려요. 옮겨도 아래 알약·둥근 버튼은 원래 자리에 있어요.
+  - 머리줄 빈 곳을 오른쪽 클릭하면 "자리와 폭 되돌리기", "입력창 설정…"(설정 → 캔버스) 메뉴가 떠요.
 - **아래 입력창에서 대화 보기**: 입력창 맨 위 손잡이를 끌어 올리면 그만큼 대화 내용이 입력창 위에 보여요(최대 화면 높이의 60%). 끌어 내리면 줄고, 조금만 남기면 닫혀요. 헤더의 화살표 버튼(또는 손잡이 더블클릭)은 가장 작은 높이(160px)로 열고 닫아요. 높이는 에이전트마다 기억해요.
 - **전체 화면으로**: 아래 입력창 헤더의 전체 화면 버튼, 또는 캔버스 에이전트 블록의 헤더(접힌 블록이면 블록)를 더블클릭하면 그 에이전트 전체 화면으로 넘어가요. 채팅 안을 더블클릭하는 건 글자 선택이라 넘어가지 않아요. 캔버스로 돌아오면 아래 입력창이 열려 있던 그대로예요(앱을 켜 둔 동안 캔버스마다 기억).
 - **선택을 함께 보내기**: 캔버스에서 블록(워커, 문서, 프롬프트 블록)을 선택한 채 아래 입력창을 쓰면, 입력창 위에 "선택 N개" 칩과 이름들이 보여요. 이대로 보내면 메시지 앞에 `[캔버스에서 선택한 블록]` 목록이 붙어요(슬래시 명령과 `!` 명령에는 안 붙어요). 칩의 ×를 누르면 캔버스의 선택도 함께 풀려요(그래서 `maestro selection`도 비어요). 에이전트는 `maestro selection`으로도 지금 선택을 읽을 수 있어요. → [maestro CLI](../orchestration/maestro-cli.md)
@@ -102,6 +108,7 @@ updated: 2026-11-16
   - `orchestrates`(계층), `reference`(참조) — 이 둘은 에이전트 메타에서 그려요
 - 연결 모드는 `ConnectionMode.Loose`예요. 네 변의 연결점이 모두 `source` 타입이어도 서로 이어져요.
 - 줌을 많이 줄이면(`LOD_ZOOM` 아래) 블록이 가벼운 모양으로 그려져요.
+- 입력창 모양: 설정 값 `barHide`(숨긴 것: `name` / `model` / `perm` / `usage`), `barWidth`(px, 0 = 꽉 차게, 기본 `BAR_WIDTH` 680), `barAlpha`(40~100), `barAt`(원래 자리에서 옮긴 만큼 `{x, y}` px, `null` = 원래 자리)이에요(settings.ts `BAR_PARTS`, `BAR_WIDTHS`, `BAR_MIN`). Canvas가 폭이 기본이 아니면 패널에 `data-free`와 `--bar-w`를 붙이고(styles.css `.agent-bar-panel[data-free]`), `AgentBar`가 `.agent-bar`에 `data-hide`, `data-glass`, `--bar-bg`, CSS `translate`를 붙여요(애니메이션 `pop-in`의 `transform`과 따로라서 겹치지 않아요). 끄는 동안은 요소의 스타일만 바꾸고 놓을 때 설정에 저장해요(`move`, `widen`). 대화 보기 높이의 최댓값은 위로 옮긴 만큼 줄어요.
 - 접기: 노드 데이터의 `compact`(접힘)와 `full`(펼칠 때 크기). `AgentChip`이 알약, `AgentBar`가 아래 입력창이에요(AgentNode.tsx). 캔버스의 `barOpen` 상태가 아래 입력창을 열고 닫아요(모듈의 `barOpen` 지도에 캔버스별로, 대화 높이는 `peeks`에 에이전트별로 남겨서 전체 화면에 다녀와도 그대로예요). 전체 화면 전환은 Workspace가 넘긴 `onFull`(`setTabLayout(..., "full")`)이에요. `Panel position="bottom-center"`에 `AgentBar`와 버튼(`BarButton({ path, open })`: 닫혀 있으면 `.bar-pill` 알약, 열려 있으면 `.bar-button` 원 안에 `AgentLogo bare`. 크롬 광택은 `.bar-button::before`의 흰빛 띠 그라데이션이 호버 때 나타나며 `background-position`으로 미끄러져요. 움직임 줄이기면 미끄러짐 없이 나타나기만 해요)이 있고, 접힌 에이전트 블록 클릭(`onNodeClick`, 끌기 뒤에는 오지 않아요)도 같은 상태를 바꿔요. 입력창은 채팅 화면과 같은 `Composer`이고, 에이전트가 아직 안 켜졌으면 `useAgentBoot`로 켜요. 접고 펼치는 움직임은 `useFold`(AgentNode.tsx)가 맡아요: 크기 차이의 절반만큼 위치를 옮기고, 그동안만 `.folding` 전환 클래스를 붙여요. 워커 카드는 `data.compact`와 `CARD_COMPACT`(WorktreeCard.tsx)를 써요. 접힌 블록 크기는 `COMPACT_SIZE`이고 `normalize`가 불러올 때 그 크기로 맞춰요.
 
 - 워커 카드 확인 줄: `cardItem(selectAttention(s), path)`(attention.ts) → `AttentionRow size="compact"`(nodes/Attention.tsx)를 `.wt-card-attn`에 그려요. `QuickPrompt`는 `hidden`으로 남겨 둬요. `.wt-card-prompt`와 `.wt-card-attn`은 둘 다 `height: 48px`라 카드 높이가 바뀌지 않아요. [변경 보기]는 팝오버와 같은 `MergeDiff`(비교 창 포털)예요.
@@ -110,6 +117,7 @@ updated: 2026-11-16
 
 ## 제약과 알려진 문제
 
+- 아래 입력창의 자리는 모든 캔버스가 같이 써요. 창을 줄여서 옮겨 둔 입력창이 캔버스 밖으로 나가면, 설정 → 캔버스의 "처음 자리로"로 되돌려요. 입력창 모양 설정은 앱 화면에서 확인하지 않았어요.
 - 워커 카드 확인 줄은 한 건만 보여요. 같은 워커에 승인이 여러 건이면 하나씩 답해야 다음 것이 보여요(전부는 확인할 일 팝오버에서 봐요).
 
 - 예전에 레이아웃 토글로 저장된 `agentLayout`은 그대로 남아요. 설정 → 일반 → "열 때 화면 — 에이전트"에서 다시 고를 수 있어요.
@@ -117,6 +125,7 @@ updated: 2026-11-16
 
 ## 결정 기록
 
+- 2026-12-03 (사용자: "얘의 디자인 적 설정을 좀 더 자유롭게 하고 싶네", 고른 것: 표시 요소, 레이아웃, 위치 옮기기, 반투명 배경 / 설정 → 캔버스, 그리고 "둘다"): 아래 입력창에 보이는 것, 폭, 배경 진하기, 위치를 더했어요. 설정 → 캔버스에서 모두 바꾸고, 폭과 위치는 입력창에서 직접 끌어서도 바꿔요. 값은 캔버스마다가 아니라 하나예요. 어느 캔버스에서나 같은 자리에 있어야 찾기 쉬워서예요. 옮겨도 여닫는 버튼은 제자리에 둬요. 그 버튼이 늘 같은 곳에 있어야 입력창을 다시 열 수 있어요.
 - 2026-11-14: 지도의 선에 관계 모양과 라벨, 범례를 입혔어요(`MapEdge`, ProjectMap.tsx). 지도 선 id `<lead>><worker>`에 `orch_`를 붙인 것이 Lead 캔버스의 선 id예요.
 - 2026-11-14: 입력창을 열었을 때 둥근 버튼이 Maestro 로고(호버 때 로딩 움직임)였어요. 누구에게 지시하는지 보이도록 그 에이전트의 마크(타일 없음)로 바꾸고, 호버는 옅은 크롬 광택으로 바꿨어요.
 - 2026-11-14: 지도가 열 때마다, 그리고 워커가 하나 생길 때마다 화면을 전체 보기로 되돌렸어요. 이제 마지막 위치를 기억하고 처음만 맞춰요. 지도 카드에도 승인 대기 강조와 우클릭 메뉴를 붙였어요.

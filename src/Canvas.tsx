@@ -33,7 +33,7 @@ import { VIEW_MIME, VIEW_SIZE, ViewBlock, viewKind } from "./nodes/ViewBlock";
 import { QUESTION_WIDTH, QuestionBlock, QuestionEditor } from "./nodes/QuestionBlock";
 import { useStore, type Worktree } from "./store";
 import { ViewMap } from "./ViewMap";
-import { isLightTheme, motionMs, useSettings, GUIDE_SECONDS } from "./settings";
+import { BAR_WIDTH, isLightTheme, motionMs, useSettings, GUIDE_SECONDS } from "./settings";
 import { ArrowRight, Bot, BookOpen, Check, ChevronRight, ChevronUp, Focus, RotateCcw, Workflow, CircleHelp, FileText, Frame, ListCollapse, Play, Maximize2, MessageCircleQuestion, MessageSquarePlus, Minimize2, Minus, Network, Palette, PencilRuler, Plus, Scan, Shrink, Spline, Square, SquarePlus, Trash2, Waypoints, Pencil, X, Pause, FolderOpen, ArrowUp, ChevronLeft, ExternalLink, ChevronDown } from "./icons";
 import { openMenu, pointOf, type MenuItem } from "./ui/Menu";
 import { allOf, colorVar, relationOfLine, resolve, useRelFile, type Behavior } from "./relations";
@@ -1290,6 +1290,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   const [guide, setGuide] = useState<{ key: number; say: string; ends: number } | null>(null);
   const holdUntil = useRef(0), pumpTimer = useRef(0), hideTimer = useRef(0), credits = useRef(0);
   const manual = useSettings((s) => (s.guideMode ?? "auto") === "manual");
+  // the chat box's width (설정 → 캔버스 "아래 입력창", or its sides dragged): the default keeps clear of the zoom bar and
+  // the minimap; any other the user picked is taken as asked, up to the canvas less its margins
+  const barW = useSettings((s) => s.barWidth ?? BAR_WIDTH);
   // (a playbook the user named for this turn lets its steps in without a press: canvasGate.ts `loosen`)
   const loose = useGate((s) => !!s.loose[gate.key(scope)]);
   // 플레이 (canvas-flows.md): a kept play going again. It moves on by itself or by press as its own line says
@@ -2743,7 +2746,12 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       )}
       {/* this canvas's own agent, spoken to from the bottom: the logo button (or its folded block) opens and closes it */}
       {!bare && (
-        <Panel position="bottom-center" className="agent-bar-panel">
+        <Panel
+          position="bottom-center"
+          className="agent-bar-panel"
+          data-free={barW !== BAR_WIDTH || undefined}
+          style={barW !== BAR_WIDTH ? ({ "--bar-w": barW ? `${barW}px` : "100%" } as React.CSSProperties) : undefined}
+        >
           {barOpen && <AgentBar key={scope} cards={!selfShown()} path={scope} picked={picked} onUnpick={() => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)))} onClose={() => setBarOpen(false)} onFull={onFull} />}
           <BarButton path={scope} open={barOpen} onClick={() => setBarOpen(!barOpen)} />
         </Panel>

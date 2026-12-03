@@ -1676,6 +1676,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 }
 .agent-bar-panel > * { pointer-events: auto; }
 .agent-bar-panel > .agent-bar { width: 100%; }
+/* a width the user picked (설정 → 캔버스, or the box's sides dragged): taken as asked, over the zoom bar and the
+   minimap if it must, never past the canvas's margins */
+.react-flow__panel.agent-bar-panel[data-free] { width: min(var(--bar-w, 680px), calc(100% - 32px)); }
 .bar-button { width: var(--h-chrome); height: var(--h-chrome); padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text); box-shadow: var(--mae-shadow); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease), box-shadow var(--mae-color) var(--mae-color-ease); }
 .bar-button:hover { border-color: var(--mae-line-strong); background: var(--mae-hover); }
 .bar-button:active { background: var(--mae-selected); }
@@ -1696,8 +1699,22 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .bar-pill { display: inline-flex; align-items: center; gap: 8px; height: var(--h-chrome); max-width: 240px; box-sizing: border-box; padding: 0 14px 0 10px; border-radius: 18px; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text-2); font-size: var(--fs-body); box-shadow: var(--mae-shadow); }
 .bar-pill > svg, .bar-pill > img { flex: none; }
 .bar-pill:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
-.agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: 16px; background: var(--mae-node); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
-.agent-bar-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 8px 0 16px; font-size: 13px; }
+.agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
+/* see-through (배경 진하기 under 100 %): what is behind is blurred so the text stays readable */
+.agent-bar[data-glass] { backdrop-filter: blur(16px) saturate(1.2); }
+.agent-bar[data-glass] .composer-box { background: color-mix(in srgb, color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)) var(--bar-bg, 100%), transparent); }
+/* parts the user hid (설정 → 캔버스 "보이는 것"): the name row keeps its buttons, the tool row its + and send */
+.agent-bar[data-hide~="name"] .agent-bar-head > :not(.spacer):not(.agent-bar-x) { display: none; }
+.agent-bar[data-hide~="model"] .composer-chip[data-kind="model"],
+.agent-bar[data-hide~="perm"] .composer-chip[data-kind="perm"],
+.agent-bar[data-hide~="usage"] .usage-ring { display: none; }
+/* its sides widen it (both at once, it stays centred); its head moves it */
+.agent-bar-edge { position: absolute; z-index: 3; top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; touch-action: none; }
+.agent-bar-edge[data-side="left"] { left: -4px; }
+.agent-bar-edge[data-side="right"] { right: -4px; }
+.agent-bar-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 8px 0 16px; font-size: 13px; cursor: grab; touch-action: none; user-select: none; }
+.agent-bar-head:active { cursor: grabbing; }
+.agent-bar-head button { cursor: pointer; }
 .agent-bar-head b { min-width: 0; }
 .agent-bar-head > :not(b):not(.spacer) { flex: none; }
 .agent-bar-x { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 6px; color: var(--mae-muted); }

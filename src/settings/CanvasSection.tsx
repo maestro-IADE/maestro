@@ -1,4 +1,4 @@
-import { CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings } from "../settings";
+import { BAR_PARTS, BAR_WIDTH, BAR_WIDTHS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
 import { shapeOf } from "../edgePath";
 import { Group, Row, Seg, Switch } from "./parts";
 
@@ -7,7 +7,8 @@ const opts = <K extends string>(table: Record<K, { label: string }>) => (Object.
 
 /**
  * 캔버스: what only the canvases have. How what an agent puts on its canvas comes in (shown at once or let in by
- * hand, how long its line stays, whether the view follows), the lines, and the pattern behind everything.
+ * hand, how long its line stays, whether the view follows), the lines, the pattern behind everything, and the chat
+ * box at the bottom (what it shows, width, background, place; width and place are also dragged on the box).
  * (docs/features/ui/settings-dialog.md; the look shared by the whole app is 모양.)
  */
 export function CanvasSection() {
@@ -37,6 +38,50 @@ export function CanvasSection() {
             options={Object.entries(LINE_LABELS).map(([id, l]) => [id as keyof typeof LINE_LABELS, l.label] as const)}
             onChange={(v) => s.set({ lineLabels: v })}
           />
+        </Row>
+      </Group>
+
+      <Group title="아래 입력창">
+        <Row label="보이는 것">
+          <div className="seg">
+            {(Object.keys(BAR_PARTS) as BarPart[]).map((p) => {
+              const shown = !(s.barHide ?? []).includes(p);
+              return (
+                <button
+                  key={p}
+                  data-on={shown || undefined}
+                  aria-pressed={shown}
+                  onClick={() => s.set({ barHide: shown ? [...(s.barHide ?? []), p] : (s.barHide ?? []).filter((x) => x !== p) })}
+                >
+                  {BAR_PARTS[p]}
+                </button>
+              );
+            })}
+          </div>
+        </Row>
+        <Row label="폭" desc="양옆 가장자리를 끌어도 돼요">
+          <div className="seg">
+            {BAR_WIDTHS.map((w) => (
+              <button key={w.px} data-on={w.px === (s.barWidth ?? BAR_WIDTH) || undefined} title={w.px ? `${w.px}px` : undefined} onClick={() => s.set({ barWidth: w.px })}>{w.label}</button>
+            ))}
+          </div>
+        </Row>
+        <Row label="배경 진하기">
+          <div className="set-range">
+            <input
+              type="range"
+              aria-label="입력창 배경 진하기"
+              min={40}
+              max={100}
+              step={5}
+              value={s.barAlpha ?? 100}
+              onChange={(e) => s.set({ barAlpha: Number(e.target.value) })}
+            />
+            <span className="muted small">{s.barAlpha ?? 100}%</span>
+          </div>
+        </Row>
+        <Row label="위치" desc="머리줄을 끌어 옮겨요">
+          <button disabled={!s.barAt} onClick={() => s.set({ barAt: null })}>처음 자리로</button>
         </Row>
       </Group>
 
