@@ -74,6 +74,8 @@
   --mae-scrollbar: color-mix(in srgb, var(--mae-text) 14%, transparent);
   --mae-backdrop: rgb(0 0 0 / .5);
   --mae-shadow: 0 2px 6px rgb(0 0 0 / .26), 0 1px 1px rgb(0 0 0 / .22);
+  /* the shadow's strength alone, for shadows drawn stronger or weaker (the canvas chat box's 배경 분리) */
+  --mae-shadow-a: .26;
   /* motion: set from settings (settings.ts) */
   --mae-ease: cubic-bezier(.2, 0, 0, 1);
   --mae-dur: 240ms;
@@ -165,6 +167,7 @@
   --mae-scrollbar: rgba(245, 245, 245, .16);
   --mae-backdrop: rgb(0 0 0 / .6);
   --mae-shadow: 0 2px 6px rgb(0 0 0 / .3), 0 1px 1px rgb(0 0 0 / .26);
+  --mae-shadow-a: .3;
 }
 /* 모카: the warm ramp, barely warm, so the surfaces stay grey to the eye; the amber lives only in the accent */
 [data-theme="mocha"] {
@@ -212,6 +215,7 @@
   --mae-toast-text: #991b1b;
   --mae-backdrop: rgb(0 0 0 / .2);
   --mae-shadow: 0 2px 6px rgb(0 0 0 / .06), 0 1px 1px rgb(0 0 0 / .06);
+  --mae-shadow-a: .06;
   --mae-status-idle: #16a34a;
   --mae-border: color-mix(in srgb, var(--mae-text) 10%, transparent);
   --mae-line-strong: color-mix(in srgb, var(--mae-text) 16%, transparent);
@@ -1697,7 +1701,9 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .bar-pill { display: inline-flex; align-items: center; gap: 8px; height: var(--h-chrome); max-width: 240px; box-sizing: border-box; padding: 0 14px 0 10px; border-radius: 18px; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text-2); font-size: var(--fs-body); box-shadow: var(--mae-shadow); }
 .bar-pill > svg, .bar-pill > img { flex: none; }
 .bar-pill:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
-.agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); transform-origin: 50% 100%; animation: bar-in calc(var(--mae-dur) * 1.4) var(--mae-ease); }
+/* 배경 분리 (settings.ts barEdge): --bar-k 0–2, 1 = the theme's own line and shadow; above 1 the shadow drops further and spreads */
+.agent-bar { --bar-k: 1; --bar-shadow: 0 calc(2px + 6px * max(0, var(--bar-k) - 1)) calc(6px * var(--bar-k) + 12px * max(0, var(--bar-k) - 1)) rgb(0 0 0 / calc(var(--mae-shadow-a, .26) * var(--bar-k))), 0 1px 1px rgb(0 0 0 / calc(var(--mae-shadow-a, .26) * .85 * min(1, var(--bar-k)))); }
+.agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--bar-line, var(--mae-border)); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--bar-shadow); transform-origin: 50% 100%; animation: bar-in calc(var(--mae-dur) * 1.4) var(--mae-ease); }
 /* opening, it rises out of its button below and grows to size (pop-in's 4px was too slight to see); 모션 off makes
    --mae-dur 0 */
 @keyframes bar-in { from { opacity: 0; transform: translateY(16px) scale(.96); } }
@@ -1716,7 +1722,7 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
 .agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-who,
 .agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools > .agent-bar-x,
-.agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer-box { border: 1px solid var(--mae-border); background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer-box { border: 1px solid var(--bar-line, var(--mae-border)); background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--bar-shadow); }
 .agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
 .agent-bar[data-layout="island"][data-glass] > .agent-bar-head > .agent-bar-who,
 .agent-bar[data-layout="island"][data-glass] > .agent-bar-head > .agent-bar-tools > .agent-bar-x,

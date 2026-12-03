@@ -101,6 +101,17 @@ export const BAR_LAYOUTS = { default: { label: "기본" }, island: { label: "아
 export type BarLayout = keyof typeof BAR_LAYOUTS;
 /** 블러 at 100 %, px */
 export const BAR_BLUR_MAX = 12;
+/**
+ * 배경 분리 (0–100, 50 = the theme's own): how much the box stands off what is behind it, its edge line and shadow
+ * together. Below 50 both fade out; above, the line darkens toward the text and the shadow deepens and spreads.
+ */
+export function barEdge(edge: number): Record<string, string | number> {
+  const k = Math.max(0, Math.min(100, edge)) / 50;
+  return {
+    "--bar-k": k,
+    "--bar-line": k <= 1 ? `color-mix(in srgb, var(--mae-border) ${Math.round(k * 100)}%, transparent)` : `color-mix(in srgb, var(--mae-text) ${Math.round((k - 1) * 24)}%, var(--mae-border))`,
+  };
+}
 
 // 채팅 (설정 → 채팅): how a conversation reads, everywhere it shows. Each a few steps, no free values.
 export const CHAT_FONTS = {
@@ -176,6 +187,8 @@ type Prefs = {
   barHide: BarPart[];
   barAlpha: number;
   barBlur: number;
+  /** 배경 분리: its edge line and shadow together, 0–100 (50 = as the theme draws them; barEdge) */
+  barEdge: number;
   barAt: { x: number; y: number } | null;
   defaultAgent: string;
   /** permission mode new worktrees start with: 모두 허용 (bypassPermissions) unless picked otherwise, like Orca */
@@ -227,7 +240,7 @@ export const AWAY_CHOICES = [
 ] as const;
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
-  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
+  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
     name: "maestro.settings",
     // each saved version is stepped up to SETTINGS_VERSION in turn: the steps (v1 … v8) are listed in settingsMigrate.ts
     version: SETTINGS_VERSION,

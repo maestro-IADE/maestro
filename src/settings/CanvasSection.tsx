@@ -1,4 +1,4 @@
-import { BAR_BLUR_MAX, BAR_LAYOUTS, BAR_PARTS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
+import { BAR_BLUR_MAX, BAR_LAYOUTS, barEdge, BAR_PARTS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
 import { useLayoutEffect, useRef, useState } from "react";
 import { shapeOf } from "../edgePath";
 import { AgentLogo } from "../agents";
@@ -129,8 +129,20 @@ export function CanvasSection() {
             <span className="muted small">{s.barBlur ?? 100}%</span>
           </div>
         </Row>
-        <Row label="위치" desc="머리줄을 끌어 옮겨요">
-          <button disabled={!s.barAt} onClick={() => s.set({ barAt: null })}>처음 자리로</button>
+        {/* 배경 분리: the edge line and shadow together, 50 = as the theme draws them */}
+        <Row label="배경 분리">
+          <div className="set-range">
+            <input
+              type="range"
+              aria-label="입력창 배경 분리"
+              min={0}
+              max={100}
+              step={5}
+              value={s.barEdge ?? 50}
+              onChange={(e) => s.set({ barEdge: Number(e.target.value) })}
+            />
+            <span className="muted small">{s.barEdge ?? 50}%</span>
+          </div>
         </Row>
         <BarPreview />
       </Group>
@@ -138,41 +150,33 @@ export function CanvasSection() {
   );
 }
 
-/** the canvas a dragged place was measured on, roughly: the preview moves the box by its share of that */
-const CANVAS_W = 1200;
 const FRAME_H = 300;
 
 /**
  * The chat box as these settings draw it, live (the settings window covers the real one): at its real size, so the
  * text reads, in front of blocks (so 투명도 shows) on the canvas pattern. Same classes as the real box
  * (`.agent-bar`, `.composer-box`…), so what hides and how see-through it is come from the same rules. Its width is
- * the preview's own, not the box's; a dragged place is moved by its share of a canvas and kept inside.
+ * the preview's own, not the box's, and it stays at its own place: where the box was dragged on the canvas isn't
+ * drawn here.
  */
 function BarPreview() {
   const s = useSettings();
   const frame = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 560, h: 180 });
+  const [frameW, setFrameW] = useState(560);
   useLayoutEffect(() => {
-    const el = frame.current, b = bar.current;
-    if (!el || !b) return;
-    const fit = () => setSize({ w: el.clientWidth, h: b.offsetHeight });
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => setFrameW(el.clientWidth);
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    ro.observe(b);
     return () => ro.disconnect();
   }, []);
   const hide = s.barHide ?? [];
   const alpha = s.barAlpha ?? 100;
   const blur = ((s.barBlur ?? 100) / 100) * BAR_BLUR_MAX;
   const layout = s.barLayout ?? "default";
-  const width = Math.min(560, size.w - 48);
-  const at = s.barAt;
-  const r = size.w / CANVAS_W;
-  // the box sits 16px over the foot, above its 36px button and a 10px gap
-  const x = at ? Math.max(-(size.w - width) / 2 + 8, Math.min((size.w - width) / 2 - 8, at.x * r)) : 0;
-  const y = at ? Math.max(-(FRAME_H - 16 - 46 - size.h - 8), Math.min(0, at.y * r)) : 0;
+  const width = Math.min(560, frameW - 48);
   return (
     <div className="bar-preview" ref={frame} aria-label="입력창 미리보기" style={{ height: FRAME_H }}>
       <div className="bar-preview-block" style={{ left: "8%", top: 8, width: "38%" }}>
@@ -189,12 +193,11 @@ function BarPreview() {
       </div>
       <div className="bar-preview-panel" style={{ width }}>
         <div
-          ref={bar}
           className="agent-bar"
           data-layout={layout}
           data-hide={hide.join(" ") || undefined}
           data-glass={alpha < 100 || undefined}
-          style={{ translate: at ? `${x}px ${y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px` } as React.CSSProperties}
+          style={{ "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px`, ...barEdge(s.barEdge ?? 50) } as React.CSSProperties}
         >
           {/* the grip as the box has it (AgentBar): 기본 at the card's top, 아일랜드 with no ^ in a thin shut piece, else none */}
           {layout === "default" && <div className="agent-bar-grip" />}

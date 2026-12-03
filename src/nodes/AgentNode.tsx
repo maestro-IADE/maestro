@@ -10,7 +10,7 @@ import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playboo
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
-import { BAR_BLUR_MAX, motionMs, useSettings } from "../settings";
+import { BAR_BLUR_MAX, BAR_LAYOUTS, BAR_PARTS, barEdge, motionMs, useSettings, type BarLayout, type BarPart } from "../settings";
 import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -220,6 +220,36 @@ const pickedLine = (p: Picked) =>
 const pickedName = (p: Picked) => (p.kind === "line" ? `${p.from} → ${p.to}` : "title" in p ? p.title : p.name);
 
 /**
+ * The chat box's right-click menu (its head, the button under it): the 설정 → 캔버스 "아래 입력창" choices a click
+ * sets — its place back, 레이아웃, 표시 — and the settings for the rest (투명도, 블러, 배경 분리 are sliders there).
+ */
+export function openBarMenu(e: React.MouseEvent) {
+  e.preventDefault();
+  const s = useSettings.getState();
+  const set = (p: Parameters<typeof s.set>[0]) => useSettings.getState().set(p);
+  const layout = s.barLayout ?? "default";
+  const hide = s.barHide ?? [];
+  const on = (yes: boolean) => (yes ? <Check size={14} /> : undefined);
+  openMenu({ x: e.clientX, y: e.clientY }, [
+    { label: "처음 자리로", disabled: !s.barAt, onSelect: () => set({ barAt: null }) },
+    "sep",
+    ...(Object.keys(BAR_LAYOUTS) as BarLayout[]).map((l) => ({ label: BAR_LAYOUTS[l].label, icon: on(layout === l), onSelect: () => set({ barLayout: l }) })),
+    ...(layout === "simple"
+      ? []
+      : [
+          "sep" as const,
+          ...(Object.keys(BAR_PARTS) as BarPart[]).map((p) => ({
+            label: BAR_PARTS[p],
+            icon: on(!hide.includes(p)),
+            onSelect: () => set({ barHide: hide.includes(p) ? hide.filter((x) => x !== p) : [...hide, p] }),
+          })),
+        ]),
+    "sep",
+    { label: "입력창 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openSettings({ section: "canvas" }) },
+  ]);
+}
+
+/**
  * The button under the canvas that opens / closes the chat box (AgentBar). Closed, a 32px pill that says to whom:
  * the agent's logo and "<이름>에게 지시" ("Lead에게 지시" on the Maestro's canvas). Open, a round button with that
  * agent's mark alone (no tile) that closes it, with a faint chrome sheen on hover.
@@ -229,7 +259,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
   if (!open) {
     const label = `${wt?.isMaestro ? "Lead" : (wt?.name ?? "에이전트")}에게 지시`;
     return (
-      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick}>
+      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={openBarMenu}>
         <AgentLogo id={wt?.adapterId} size={16} />
         <span className="ellipsis">{label}</span>
       </button>
@@ -243,6 +273,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
       aria-label="입력창 닫기"
       aria-expanded
       onClick={onClick}
+      onContextMenu={openBarMenu}
     >
       <AgentLogo id={wt?.adapterId} size={20} bare />
     </button>
@@ -281,6 +312,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   const blur = useSettings((s) => ((s.barBlur ?? 100) / 100) * BAR_BLUR_MAX);
   const at = useSettings((s) => s.barAt ?? null);
   const layout = useSettings((s) => s.barLayout ?? "default");
+  const edge = useSettings((s) => s.barEdge ?? 50);
   const grip = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const el = e.currentTarget as HTMLElement;
@@ -340,15 +372,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       { once: true },
     );
   };
-  const barMenu = (e: React.MouseEvent) => {
-    if (inControl(e.target)) return;
-    e.preventDefault();
-    const s = useSettings.getState();
-    openMenu({ x: e.clientX, y: e.clientY }, [
-      { label: "처음 자리로", disabled: !s.barAt, onSelect: () => useSettings.getState().set({ barAt: null }) },
-      { label: "입력창 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openSettings({ section: "canvas" }) },
-    ]);
-  };
+  const barMenu = (e: React.MouseEvent) => !inControl(e.target) && openBarMenu(e);
   // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the input box's empty part instead
   // (its tool row, or the box itself when it is one line)
   const noHead = layout === "simple" || (layout === "island" && hide.includes("name") && hide.includes("buttons"));
@@ -379,7 +403,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       data-rowdrag={noHead || undefined}
       data-hide={hide.join(" ") || undefined}
       data-glass={alpha < 100 || undefined}
-      style={{ translate: at ? `${at.x}px ${at.y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px` } as React.CSSProperties}
+      style={{ translate: at ? `${at.x}px ${at.y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px`, ...barEdge(edge) } as React.CSSProperties}
       onPointerDown={(e) => bySimpleRow(e.target) && move(e)}
       onDoubleClick={(e) => bySimpleRow(e.target) && useSettings.getState().set({ barAt: null })}
       onContextMenu={(e) => bySimpleRow(e.target) && barMenu(e)}
