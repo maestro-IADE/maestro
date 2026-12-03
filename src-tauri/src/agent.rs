@@ -911,10 +911,10 @@ fn chat_target(def: &'static catalog::AgentDef, home: &Path, folder: &str) -> (T
     }
 }
 
-/// Codex has no terminal view yet (codex.rs): asked for, it says so.
+/// An agent with no terminal view in the catalog (none now): asked for, it says so.
 fn has_terminal(def: &catalog::AgentDef) -> Result<(), String> {
-    if def.id == crate::codex::ID {
-        return Err("Codex는 아직 채팅 보기로만 열려요".into());
+    if !def.runtimes.contains(&catalog::Runtime::Pty) {
+        return Err(format!("{}은(는) 채팅 보기로만 열려요", def.name));
     }
     Ok(())
 }
@@ -1072,7 +1072,11 @@ impl Agent {
             return Err(format!("{}은(는) 아직 워크트리 에이전트로 실행할 수 없어요", def.name));
         }
         let (target, kind, note) = if def.id == crate::codex::ID {
-            (Target::Codex, catalog::Runtime::Acp, None)
+            // Codex: its own chat runtime, or the terminal (its TUI) when the CLI view asks
+            match want {
+                Want::Cli => (Target::Pty, catalog::Runtime::Pty, None),
+                Want::Auto => (Target::Codex, catalog::Runtime::Acp, None),
+            }
         } else {
             match acp_setup::plan_for(def, home, crate::util::folder_of(worktree_path), want) {
                 Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
@@ -1220,7 +1224,7 @@ impl Agent {
                 // first message on the command line, as Orca does: Claude sends it once its own startup dialogs are
                 // answered, so it is never pasted into one
                 let direct = !launch.argv.first().is_some_and(|a| a.eq_ignore_ascii_case("cmd.exe"));
-                let taken = if def.id == "claude-code" { self.notes.as_deref().and_then(|f| crate::control::take_for_argv(f, direct)) } else { None };
+                let taken = if def.id == "claude-code" || def.id == crate::codex::ID { self.notes.as_deref().and_then(|f| crate::control::take_for_argv(f, direct)) } else { None };
                 if let Some((text, _)) = &taken {
                     launch.argv.push(text.clone());
                 }
@@ -1241,6 +1245,9 @@ impl Agent {
                 // to approve): ready only once its own prompt is up, in any permission mode
                 let needs_prompt = def.id == "claude-code";
                 let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(crate::util::folder_of(path)), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui);
+                if let (Ok(rt), true) = (&rt, def.id == crate::codex::ID) {
+                    rt.codex_screens();
+                }
                 // didn't start: what it was to take stays kept for the next start
                 if let (Err(_), Some((_, notes)), Some(f)) = (&rt, &taken, self.notes.as_deref()) {
                     crate::control::keep_notes(f, notes);
@@ -1658,7 +1665,7 @@ impl Agent {
         // the plan may probe the CLI and the adapter (seconds): before the locks, as a switch does
         let owner = self.owner();
         let (target, kind, note) = match restart_want(&owner) {
-            Want::Cli if def.id != crate::codex::ID => (Target::Pty, catalog::Runtime::Pty, owner.note.clone()),
+            Want::Cli => (Target::Pty, catalog::Runtime::Pty, owner.note.clone()),
             _ => chat_target(def, &ctx.home, crate::util::folder_of(&self.worktree_path)),
         };
         // a turn that just ended still draws for a moment

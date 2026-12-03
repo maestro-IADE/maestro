@@ -1,6 +1,7 @@
 //! Codex (OpenAI's CLI) as an agent (docs/features/agents/codex.md): where it keeps a conversation, its rollout
 //! file read into the common events, Maestro's permission modes as its approval policy and sandbox, and its model
-//! list. The chat view runs it through `codex app-server` (codex_runtime.rs); there is no terminal view yet.
+//! list. The chat view runs it through `codex app-server` (codex_runtime.rs); the CLI view runs its TUI in a PTY
+//! (`launch`), told everything on its command line (`-c` overrides): nothing is written to `~/.codex`.
 //!
 //! The rollout (`~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`) is the durable record, as Claude's
 //! transcript is under its chat runtime: what the chat, `maestro read`, worker notes and summaries read. Only its
@@ -13,8 +14,10 @@ use crate::events::{RuntimeEvent, TurnOutcome, UserKind};
 use crate::runtime::{Launch, LaunchCtx, PtyAgent};
 use crate::transcript::{Normalize, TurnTracker};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
 pub const ID: &str = "codex";
 
@@ -104,6 +107,212 @@ pub fn models(exe: &[String]) -> Result<Vec<(String, String, bool)>, String> {
     out
 }
 
+/// When each folder's TUI was last started on a new thread (`launch`), by `same_folder`: the thread it starts is
+/// the first rollout written for that folder after it (Codex can't be told an id for a new one).
+static LAUNCHED: Mutex<Option<HashMap<String, SystemTime>>> = Mutex::new(None);
+
+/// A folder as compared with a rollout's `cwd`: one separator, no trailing one, case-insensitive on Windows.
+fn same_folder(p: &str) -> String {
+    let s = p.replace('\\', "/").trim_end_matches('/').to_string();
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
+
+/// The newest rollout under `codex_home` whose `session_meta` names `folder` and that was written to since `since`
+/// (a second of slack for clocks): its thread id. Only the last two days' folders are looked at.
+pub fn newest_for(codex_home: &Path, folder: &str, since: SystemTime) -> Option<String> {
+    let want = same_folder(folder);
+    let since = since - Duration::from_secs(1);
+    let sorted_dirs = |p: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        v.sort();
+        v.reverse();
+        v
+    };
+    let mut days = vec![];
+    'all: for y in sorted_dirs(&codex_home.join("sessions")) {
+        for m in sorted_dirs(&y) {
+            for d in sorted_dirs(&m) {
+                days.push(d);
+                if days.len() == 2 {
+                    break 'all;
+                }
+            }
+        }
+    }
+    let mut best: Option<(SystemTime, String)> = None;
+    for d in days {
+        for f in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
+            let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
+                continue;
+            }
+            let Some(at) = std::fs::metadata(&f).and_then(|m| m.modified()).ok().filter(|t| *t >= since) else { continue };
+            if best.as_ref().is_some_and(|b| b.0 >= at) {
+                continue;
+            }
+            let Some(first) = std::fs::read_to_string(&f).ok().and_then(|s| s.lines().next().map(String::from)) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&first) else { continue };
+            if v["type"] != "session_meta" || v["payload"]["cwd"].as_str().map(same_folder).as_deref() != Some(want.as_str()) {
+                continue;
+            }
+            if let Some(id) = v["payload"]["id"].as_str() {
+                best = Some((at, id.to_string()));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// `s` as a TOML basic string for a `-c key=value` override. Besides TOML's own escapes, the characters `cmd.exe`
+/// would act on (`"` `%` `&` `|` `<` `>` `^`) go as `\uXXXX`, so the value passes a `cmd.exe /c` launcher (an npm
+/// shim) unchanged; Codex decodes them.
+pub fn toml_str(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            '"' | '%' | '&' | '|' | '<' | '>' | '^' => o.push_str(&format!("\\u{:04X}", c as u32)),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => o.push_str(&format!("\\u{:04X}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The folders whose trust lets Codex start without asking: the folder itself and, for a git worktree, its
+/// repository's main folder (Codex keys trust by the repository root).
+fn trust_roots(folder: &str) -> Vec<String> {
+    let mut v = vec![folder.to_string()];
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    let common = crate::cli::quiet(&mut cmd).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    if let Some(root) = common.as_deref().and_then(|d| Path::new(d).parent()).map(|p| p.to_string_lossy().into_owned()) {
+        if same_folder(&root) != same_folder(folder) {
+            v.push(root);
+        }
+    }
+    v
+}
+
+/// The TUI's command line: `exe [resume <id>]` and the `-c` overrides that tell it what the chat runtime's
+/// `thread/start` says: the mode (approval policy, sandbox, reviewer), the model and reasoning, the `maestro`
+/// environment for its sandboxed commands (`shell_environment_policy.set`, past the default filter that drops
+/// `*TOKEN*`), `trusted` for `roots` (no trust question: the project's trust is Maestro's), and last the brief as
+/// developer instructions. In-process (`--no-daemon`): the TUI runs in this PTY's environment.
+pub fn tui_argv(exe: Vec<String>, meta: &AgentMeta, resume: Option<&str>, brief: &str, env: &[(String, String)], roots: &[String]) -> Vec<String> {
+    let mut a = exe;
+    if let Some(id) = resume {
+        a.extend(["resume".into(), id.into()]);
+    }
+    let (approval, sandbox, reviewer) = policy(&meta.permission_mode);
+    // no "update available" screen: Enter there (the first prompt's) picks "update now" (as Orca)
+    a.extend(["--no-daemon".into(), "-c".into(), "check_for_update_on_startup=false".into()]);
+    a.extend(["-c".into(), format!("approval_policy={}", toml_str(approval)), "-s".into(), sandbox.into()]);
+    if reviewer != "user" {
+        a.extend(["-c".into(), format!("approvals_reviewer={}", toml_str(reviewer))]);
+    }
+    if let Some(m) = meta.model.as_deref().filter(|m| !m.is_empty()) {
+        a.extend(["-m".into(), m.into()]);
+    }
+    if let Some(e) = meta.effort.as_deref().filter(|e| !e.is_empty()) {
+        a.extend(["-c".into(), format!("model_reasoning_effort={}", toml_str(e))]);
+    }
+    for (k, v) in env {
+        a.extend(["-c".into(), format!("shell_environment_policy.set.{k}={}", toml_str(v))]);
+    }
+    if !roots.is_empty() {
+        let mut keys: Vec<String> = vec![];
+        for r in roots {
+            for k in [r.clone(), r.replace('/', "\\"), r.replace('/', "\\").to_lowercase()] {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
+        let table: Vec<String> = keys.iter().map(|r| format!("{} = {{ trust_level = {} }}", toml_str(r), toml_str("trusted"))).collect();
+        a.extend(["-c".into(), format!("projects={{ {} }}", table.join(", "))]);
+    }
+    a.extend(["-c".into(), format!("developer_instructions={}", toml_str(brief))]);
+    a
+}
+
+/// An npm shim (`cmd.exe /c call …\codex.cmd`) as the native `codex.exe` it ends up running, when the package has
+/// one: no `cmd.exe` between Maestro and the TUI (its 8191-character line would cut the brief).
+pub fn native_exe(exe: Vec<String>) -> Vec<String> {
+    if !exe.first().is_some_and(|a| a.eq_ignore_ascii_case("cmd.exe")) {
+        return exe;
+    }
+    let Some(dir) = exe.last().and_then(|s| Path::new(s).parent()).map(|d| d.join("node_modules").join("@openai")) else { return exe };
+    fn find(p: &Path, depth: u32) -> Option<PathBuf> {
+        for e in std::fs::read_dir(p).ok()?.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                if depth > 0 {
+                    if let Some(hit) = find(&path, depth - 1) {
+                        return Some(hit);
+                    }
+                }
+            } else if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("codex.exe")) {
+                return Some(path);
+            }
+        }
+        None
+    }
+    find(&dir, 7).map(|p| vec![p.to_string_lossy().into_owned()]).unwrap_or(exe)
+}
+
+/// An attachment that is a picture Codex can look at (sent as a `localImage` input, not a path in the text).
+pub fn is_image(path: &str) -> bool {
+    let ext = Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
+}
+
+/// `path` as an absolute path: an attachment named from the worktree (the file tree) is under `cwd`.
+pub fn absolute(cwd: &str, path: &str) -> String {
+    let p = Path::new(path);
+    if p.is_absolute() {
+        path.to_string()
+    } else {
+        Path::new(cwd).join(p).to_string_lossy().into_owned()
+    }
+}
+
+/// What a running command item (`item/started`) runs: the model's own commands (`commandActions`), not the shell
+/// line around them, as the rollout's `parsed_cmd` shows it once it ended.
+pub fn live_command(item: &Value) -> String {
+    let actions: Vec<&str> = item["commandActions"].as_array().into_iter().flatten().filter_map(|a| a["command"].as_str()).collect();
+    if !actions.is_empty() {
+        return actions.join(" && ");
+    }
+    match &item["command"] {
+        Value::Array(a) => a.last().and_then(Value::as_str).unwrap_or("").to_string(),
+        v => v.as_str().unwrap_or("").to_string(),
+    }
+}
+
+/// The account's default model (`model/list`'s), asked at most once every ten minutes; None when it can't be asked.
+pub fn default_model(exe: &[String]) -> Option<String> {
+    static KEPT: Mutex<Option<(std::time::Instant, Option<String>)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, m)) = kept.as_ref() {
+        if at.elapsed() < Duration::from_secs(600) {
+            return m.clone();
+        }
+    }
+    let m = models(exe).ok()?.into_iter().find(|m| m.2).map(|m| m.0);
+    *kept = Some((std::time::Instant::now(), m.clone()));
+    m
+}
+
 pub struct CodexAgent;
 pub static CODEX: CodexAgent = CodexAgent;
 
@@ -112,8 +321,35 @@ impl PtyAgent for CodexAgent {
         ID
     }
 
-    fn launch(&self, _ctx: &LaunchCtx, _meta: &mut AgentMeta, _files: &Files, _exe: Vec<String>) -> Result<Launch, String> {
-        Err("Codex는 아직 채팅 보기로만 열려요".into())
+    /// Its TUI on the saved thread (`codex resume <id>`), else a new one, found once Codex writes its rollout
+    /// (`current_conversation`). The brief, the mode, the model, the `maestro` environment for its sandboxed commands
+    /// and the folder's trust go on the command line (`tui_argv`).
+    fn launch(&self, ctx: &LaunchCtx, meta: &mut AgentMeta, _files: &Files, exe: Vec<String>) -> Result<Launch, String> {
+        let codex = home_dir(ctx.home);
+        let folder = crate::util::folder_of(ctx.worktree);
+        // a saved thread with no rollout (never got a turn, or deleted): a new one
+        let id = meta.cli_session_id.clone().filter(|id| find_rollout(&codex, id).is_some());
+        if id.is_none() {
+            LAUNCHED.lock().unwrap().get_or_insert_with(HashMap::new).insert(same_folder(folder), SystemTime::now());
+        }
+        let brief = crate::agent::system_brief(ctx.home, meta, ctx.worktree);
+        let env = crate::agent::maestro_env(ctx.home, ctx.worktree, ctx.approvals);
+        let exe = native_exe(exe);
+        // no model named: the account's default, as the chat runtime does (the user's config may name one this
+        // account can't use); the agent's own meta stays as it is
+        let mut run = meta.clone();
+        if run.model.as_deref().is_none_or(str::is_empty) {
+            run.model = default_model(&exe);
+        }
+        let argv = tui_argv(exe, &run, id.as_deref(), &brief, &env, &trust_roots(folder));
+        Ok(Launch { transcript: id.as_ref().and_then(|id| find_rollout(&codex, id)), argv, resumed: id.is_some() })
+    }
+
+    /// The thread the folder's TUI started (`launch`): the newest rollout written for this folder since then.
+    fn current_conversation(&self, home: &Path, cwd: &str) -> Option<String> {
+        let folder = crate::util::folder_of(cwd);
+        let since = *LAUNCHED.lock().unwrap().as_ref()?.get(&same_folder(folder))?;
+        newest_for(&home_dir(home), folder, since)
     }
 
     fn transcript(&self, home: &Path, _cwd: &str, id: &str) -> PathBuf {
@@ -197,8 +433,11 @@ impl CodexNormalizer {
     }
 
     fn tool(&mut self, turn: String, id: &str, name: &str, input: Value, output: String, is_error: bool, out: &mut Vec<RuntimeEvent>) {
-        self.t.tool_started(&turn, id, name, &input);
-        out.push(RuntimeEvent::ToolStarted { turn_id: turn, tool_call_id: id.into(), message_id: None, name: name.into(), input });
+        // already shown while it ran (the chat runtime's `item/started`, `LiveTail::live_tool`): only its end now
+        if self.t.owner(id).is_none() {
+            self.t.tool_started(&turn, id, name, &input);
+            out.push(RuntimeEvent::ToolStarted { turn_id: turn, tool_call_id: id.into(), message_id: None, name: name.into(), input });
+        }
         let turn_id = self.t.tool_finished(id);
         out.push(RuntimeEvent::ToolFinished { turn_id, tool_call_id: id.into(), output, is_error });
     }
@@ -278,7 +517,11 @@ impl Normalize for CodexNormalizer {
                     out.push(RuntimeEvent::AgentText { turn_id, item_id: format!("l{line_no}"), message_id: None, text: text.into() });
                 }
             }
-            "task_complete" | "turn_complete" => self.t.end(TurnOutcome::Done { stop_reason: "end_turn".into() }, None, out),
+            // a turn that failed (a model the account can't use, a lost connection) ends with its error
+            "task_complete" | "turn_complete" => match p["error"]["message"].as_str().filter(|m| !m.is_empty()) {
+                Some(m) => self.t.close_with_notice(TurnOutcome::Failed { error: "codex".into(), message: m.into() }, None, out),
+                None => self.t.end(TurnOutcome::Done { stop_reason: "end_turn".into() }, None, out),
+            },
             "turn_aborted" => self.t.end(TurnOutcome::Cancelled, None, out),
             _ => {}
         }
@@ -380,5 +623,199 @@ mod tests {
     fn reads_the_model_list() {
         let r = json!({ "data": [{ "id": "gpt-6-luna", "model": "gpt-6-luna", "displayName": "GPT-6 Luna", "isDefault": true }, { "id": "h", "model": "h", "hidden": true }, { "model": "gpt-5.6-terra" }] });
         assert_eq!(parse_models(&r), vec![("gpt-6-luna".into(), "GPT-6 Luna".into(), true), ("gpt-5.6-terra".into(), "gpt-5.6-terra".into(), false)]);
+    }
+
+    #[test]
+    fn the_tui_is_told_everything_on_its_command_line() {
+        // TOML strings: escapes, and what cmd.exe would act on as \u escapes
+        assert_eq!(toml_str("a\"b\\c\nd%e&f|g<h>i^j 한"), "\"a\\u0022b\\\\c\\nd\\u0025e\\u0026f\\u007Cg\\u003Ch\\u003Ei\\u005Ej 한\"");
+        let meta = AgentMeta { adapter_id: ID.into(), permission_mode: "auto".into(), model: Some("gpt-6-luna".into()), effort: Some("low".into()), ..Default::default() };
+        let env = vec![("MAESTRO_TOKEN".to_string(), "t1".to_string())];
+        let a = tui_argv(vec!["codex.exe".into()], &meta, Some("th-1"), "brief \"x\"", &env, &["C:/p/wt".into(), "C:/p".into()]);
+        let line = a.join(" ");
+        assert!(line.starts_with("codex.exe resume th-1 --no-daemon -c check_for_update_on_startup=false"), "{line}");
+        assert!(line.contains("-c approval_policy=\"on-request\" -s workspace-write -c approvals_reviewer=\"auto_review\""), "{line}");
+        assert!(line.contains("-m gpt-6-luna -c model_reasoning_effort=\"low\""), "{line}");
+        assert!(line.contains("-c shell_environment_policy.set.MAESTRO_TOKEN=\"t1\""), "{line}");
+        // each folder as given, with backslashes, and lowercased with backslashes (the spelling Codex looks up on Windows)
+        let t = |k: &str| format!("{} = {{ trust_level = \"trusted\" }}", toml_str(k));
+        let want = ["C:/p/wt", "C:\\p\\wt", "c:\\p\\wt", "C:/p", "C:\\p", "c:\\p"].map(t).join(", ");
+        assert!(line.contains(&format!("-c projects={{ {want} }}")), "{line}");
+        assert_eq!(a.last().unwrap(), "developer_instructions=\"brief \\u0022x\\u0022\"");
+        // 전체 허용: never asks, no sandbox; a new thread has no `resume`
+        let meta = AgentMeta { adapter_id: ID.into(), permission_mode: "bypassPermissions".into(), ..Default::default() };
+        let line = tui_argv(vec!["codex.exe".into()], &meta, None, "b", &[], &[]).join(" ");
+        assert!(line.starts_with("codex.exe --no-daemon") && line.contains("approval_policy=\"never\" -s danger-full-access") && !line.contains("reviewer"), "{line}");
+    }
+
+    #[test]
+    fn finds_the_thread_a_new_tui_started() {
+        let home = std::env::temp_dir().join(format!("maestro-codex-newest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let day = home.join("sessions").join("2026").join("12").join("03");
+        std::fs::create_dir_all(&day).unwrap();
+        let before = SystemTime::now() - Duration::from_secs(5);
+        let meta = |id: &str, cwd: &str| format!("{}\n", json!({ "type": "session_meta", "payload": { "id": id, "cwd": cwd } }));
+        std::fs::write(day.join("rollout-2026-12-03T01-00-00-other.jsonl"), meta("other", "C:\\elsewhere")).unwrap();
+        std::fs::write(day.join("rollout-2026-12-03T01-00-01-mine.jsonl"), meta("mine", "C:\\Proj\\WT")).unwrap();
+        // the folder's spelling doesn't matter; another folder's thread is never it
+        assert_eq!(newest_for(&home, "c:/proj/wt/", before).as_deref(), Some("mine"));
+        assert_eq!(newest_for(&home, "C:/proj/other", before), None);
+        // nothing written since the launch: none yet
+        assert_eq!(newest_for(&home, "C:/Proj/WT", SystemTime::now() + Duration::from_secs(60)), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_command_shown_while_it_ran_is_only_finished_by_the_rollout() {
+        let mut n = CodexNormalizer::default();
+        let mut out = vec![];
+        n.line(&ev(json!({ "type": "task_started", "turn_id": "t1" })), 1, &mut out);
+        // what `LiveTail::live_tool` does when the chat runtime sees it start
+        n.tracker_mut().tool_started("t1", "exec-1", "Bash", &json!({ "command": "ls" }));
+        out.clear();
+        n.line(&ev(json!({ "type": "item_completed", "turn_id": "t1", "item": { "type": "CommandExecution", "id": "exec-1", "command": "ls", "status": "completed", "aggregated_output": "a.txt", "exit_code": 0 } })), 2, &mut out);
+        assert_eq!(out, vec![RuntimeEvent::ToolFinished { turn_id: "t1".into(), tool_call_id: "exec-1".into(), output: "a.txt".into(), is_error: false }]);
+        assert!(is_image("C:/t/paste.PNG") && !is_image("notes.md"));
+        assert_eq!(live_command(&json!({ "command": "pwsh -c ls", "commandActions": [{ "command": "ls" }] })), "ls");
+    }
+
+    /// The real TUI in a PTY, as the CLI view runs it: its first instruction on the command line, a second one pasted
+    /// and sent with Enter as `PtyRuntime::prompt` does, the brief, the `maestro` environment in its sandboxed commands,
+    /// no trust question in a folder Codex never saw, and the thread found from its rollout (`newest_for`).
+    /// `cargo test codex_tui_live -- --ignored --nocapture`. Leaves no thread behind.
+    #[test]
+    #[ignore]
+    fn codex_tui_live() {
+        use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+        use std::io::{Read, Write};
+        let def = crate::catalog::get(ID).unwrap();
+        let exe = native_exe(crate::cli::command(def).expect("codex executable"));
+        let home = PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap());
+        let codex = home_dir(&home);
+        let folder = std::env::temp_dir().join(format!("maestro-codex-tui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let _ = std::process::Command::new("git").args(["init", "-q"]).current_dir(&folder).status();
+        let cwd = crate::worktree::norm(&folder);
+        // as `launch` runs it: the account's default model when the agent names none
+        let meta = AgentMeta { adapter_id: ID.into(), permission_mode: "acceptEdits".into(), effort: Some("low".into()), model: default_model(&exe), ..Default::default() };
+        println!("model {:?}", meta.model);
+        let env = vec![("MAESTRO_AGENT".to_string(), "tui-live-key".to_string())];
+        let mut argv = tui_argv(exe, &meta, None, "Always end your answer with the word BANANA.", &env, &trust_roots(&cwd));
+        argv.push("Run this PowerShell command once: echo $env:MAESTRO_AGENT . Reply with exactly what it printed.".into());
+        let since = SystemTime::now();
+        let pair = native_pty_system().openpty(PtySize { rows: 32, cols: 110, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new(&argv[0]);
+        cmd.args(&argv[1..]);
+        cmd.cwd(&folder);
+        cmd.env("TERM", "xterm-256color");
+        for (k, v) in &env {
+            cmd.env(k, v);
+        }
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let writer = std::sync::Arc::new(std::sync::Mutex::new(pair.master.take_writer().unwrap()));
+        let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let (sc, w) = (screen.clone(), writer.clone());
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if buf[..n].windows(4).any(|x| x == b"\x1b[6n") {
+                    let _ = w.lock().unwrap().write_all(b"\x1b[1;1R");
+                }
+                sc.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        });
+        let tail = |n: usize| {
+            let s = screen.lock().unwrap();
+            crate::pty::plain(&s[s.len().saturating_sub(n)..])
+        };
+        // the thread, once its rollout is written
+        let start = std::time::Instant::now();
+        let id = loop {
+            if let Some(id) = newest_for(&codex, &cwd, since) {
+                break id;
+            }
+            assert!(start.elapsed() < Duration::from_secs(90), "no rollout; screen:\n{}", tail(4000));
+            let flat: String = tail(6000).chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+            assert!(!flat.contains("trustthisfolder"), "asked about trust:\n{}", tail(1500));
+            // the user's own hooks waiting for review (a plugin's): what the CLI view leaves to the user; here
+            // "continue without trusting" (nothing runs, nothing is saved)
+            if flat.ends_with("enterconfirm·escskip") && flat.contains("hooks") {
+                println!("hooks to review: continuing without trusting them");
+                writer.lock().unwrap().write_all(b"3").unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+                writer.lock().unwrap().write_all(b"\r").unwrap();
+                std::thread::sleep(Duration::from_millis(1500));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        };
+        println!("thread {id}");
+        let read = |id: &str| -> Vec<RuntimeEvent> {
+            let f = find_rollout(&codex, id).unwrap();
+            let mut n = CodexNormalizer::default();
+            let mut out = vec![];
+            for (i, l) in std::fs::read_to_string(&f).unwrap().lines().enumerate() {
+                if let Ok(v) = serde_json::from_str::<Value>(l) {
+                    n.line(&v, i as u64 + 1, &mut out);
+                }
+            }
+            out
+        };
+        let ended = |evs: &[RuntimeEvent]| evs.iter().filter(|e| matches!(e, RuntimeEvent::TurnEnded { .. })).count();
+        let wait_turns = |k: usize| {
+            let start = std::time::Instant::now();
+            loop {
+                let evs = read(&id);
+                if ended(&evs) >= k {
+                    return evs;
+                }
+                assert!(start.elapsed() < Duration::from_secs(240), "turn {k} never ended; screen:\n{}", tail(4000));
+                std::thread::sleep(Duration::from_millis(700));
+            }
+        };
+        let evs = wait_turns(1);
+        let said = |evs: &[RuntimeEvent]| evs.iter().filter_map(|e| if let RuntimeEvent::AgentText { text, .. } = e { Some(text.clone()) } else { None }).collect::<Vec<_>>().join(" | ");
+        println!("turn 1: {}", said(&evs));
+        let shown = tail(200_000);
+        let flat: String = shown.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+        assert!(!flat.contains("doyoutrust"), "asked about trust:\n{shown}");
+        assert!(said(&evs).contains("tui-live-key"), "the sandboxed command didn't see MAESTRO_AGENT");
+        assert!(said(&evs).to_uppercase().contains("BANANA"), "the brief didn't reach it");
+        // a second instruction pasted into the composer, then Enter, as the CLI view's prompt does
+        std::thread::sleep(Duration::from_millis(1500));
+        {
+            let mut w = writer.lock().unwrap();
+            w.write_all(b"\x1b[200~Reply with the single word PONG.\x1b[201~").unwrap();
+            w.flush().unwrap();
+        }
+        // as `PtyRuntime::prompt` does for Codex: Enter after a pause, and again when it isn't working by then
+        std::thread::sleep(Duration::from_millis(400));
+        let sent_at = screen.lock().unwrap().len();
+        writer.lock().unwrap().write_all(b"\r").unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        let working = {
+            let s = screen.lock().unwrap();
+            crate::pty::plain(&s[sent_at..]).chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase().contains("esctointerrupt")
+        };
+        println!("working after the first Enter: {working}");
+        if !working {
+            writer.lock().unwrap().write_all(b"\r").unwrap();
+        }
+        let evs = wait_turns(2);
+        println!("turn 2: {}", said(&evs));
+        assert!(said(&evs).to_uppercase().contains("PONG"), "the pasted prompt wasn't sent:\n{}", tail(3000));
+        println!("--- screen tail ---\n{}", tail(1500));
+        let _ = child.kill();
+        // leave nothing behind: the thread's rollout and the folder
+        if let Some(f) = find_rollout(&codex, &id) {
+            let _ = std::fs::remove_file(f);
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

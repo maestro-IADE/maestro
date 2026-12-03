@@ -401,6 +401,26 @@ impl LiveTail {
         self.tail = Some(t);
     }
 
+    /// A tool call the runtime sees start before the transcript records it (Codex writes a command only once it has
+    /// ended): shown now, in the open turn. The transcript's record of it then only finishes it (the normalizer
+    /// skips a start its tracker has). Nothing when no turn is open or it is shown already.
+    pub fn live_tool(&mut self, id: &str, name: &str, input: Value) {
+        let Some(t) = self.tail.as_mut() else { return };
+        let tr = t.norm.tracker_mut();
+        if tr.owner(id).is_some() {
+            return;
+        }
+        let Some(turn) = tr.current().map(String::from) else { return };
+        tr.tool_started(&turn, id, name, &input);
+        self.emit(RuntimeEvent::ToolStarted { turn_id: turn, tool_call_id: id.into(), message_id: None, name: name.into(), input });
+    }
+
+    /// A running tool call's output so far (`live_tool`'s).
+    pub fn live_tool_output(&mut self, id: &str, output: String) {
+        let Some(turn) = self.tail.as_ref().and_then(|t| t.norm.tracker().owner(id)).map(String::from) else { return };
+        self.emit(RuntimeEvent::ToolUpdated { turn_id: turn, tool_call_id: id.into(), status: None, title: None, input: None, output: Some(output) });
+    }
+
     /// The process ended: the open turn is over.
     pub fn exited(&self) {
         self.emitter.push(RuntimeEvent::Exited { turn_id: self.open_turn() });
