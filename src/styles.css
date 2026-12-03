@@ -975,6 +975,14 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
 /* messages waiting for the turn to end (AgentNode.tsx QueueCards), right above the composer box */
 .queue-cards { display: grid; gap: 4px; margin-bottom: 6px; }
+/* an agent's workers over its chat box (WorkerStrip.tsx): chips that open them; closed ones fold into "닫힘 N" */
+.worker-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.worker-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 200px; padding: 0 10px 0 8px; border: 1px solid var(--mae-border); border-radius: 999px; background: var(--mae-node); color: var(--mae-text-2); font-size: var(--fs-meta); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease); }
+.worker-chip > svg { flex: none; }
+.worker-chip:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
+.worker-chip[data-closed] { color: var(--mae-muted); border-style: dashed; }
+.worker-chip[data-more] { padding: 0 10px; color: var(--mae-muted); }
+.worker-chip[data-sent] { border-color: var(--mae-accent); color: var(--mae-text); }
 .queue-card { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); background: var(--mae-panel); }
 .queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-text-2); }
 .queue-card button.icon { display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }

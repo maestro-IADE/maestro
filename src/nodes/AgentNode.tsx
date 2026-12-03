@@ -28,6 +28,8 @@ import { ApprovalCards } from "./ApprovalCards";
 import { ToolPreviewView } from "./ToolDiff";
 import { toolPreview } from "../toolPreview";
 import { PrChip } from "./PrCard";
+import { useWorkers, WorkerStrip } from "./WorkerStrip";
+import { mentionChoices, mentionOf } from "./mention";
 import { matchCommands, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
@@ -942,7 +944,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
         <Messages chat={chat} running={running} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
-        <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
+        <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} strip />
       </>
     );
   return (
@@ -1226,7 +1228,10 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
   );
 }
 
-function Composer({ root, path, running, acp = false, prefix, chat }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState }) {
+/** What the `/` menu lists a worker under, for `@name` (mention.ts). */
+const WORKER = "워커";
+
+function Composer({ root, path, running, acp = false, prefix, chat, strip = false }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState; strip?: boolean }) {
   // the terminal waits for an answer: anything sent would land in its question (the backend refuses it too); the
   // draft stays
   const tui = !!useTuiWait(path);
@@ -1305,9 +1310,26 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
       : slash
         ? [...matchCommands(cmds, slash[1]), ...matchCommands(books.map((b) => ({ name: b.title, description: "", source: BOOK })), slash[1])].slice(0, 8)
         : [];
+  // `@` at the start: this agent's workers, and `@name …` goes to that one (mention.ts)
+  const workers = useWorkers(path);
+  const named = useMemo(() => workers.map((w) => ({ name: w.name, path: w.path })), [workers]);
+  const ats = menuClosed || matches.length ? null : mentionChoices(text, named);
+  const menu: SlashCmd[] = ats ? ats.map((w) => ({ name: w.name, description: "", source: WORKER })) : matches;
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sentTo) return;
+    const t = setTimeout(() => setSentTo(null), 1500);
+    return () => clearTimeout(t);
+  }, [sentTo]);
+  const mention = (name: string) => {
+    setText((cur) => `@${name} ${(mentionOf(cur, named)?.text ?? cur).replace(/^@\S*\s*/, "")}`);
+    setMenuClosed(false);
+    box.current?.focus();
+  };
   const bash = text.startsWith("!");
   const pick = (c: SlashCmd) => {
     setHi(0);
+    if (c.source === WORKER) return setText(`@${c.name} `);
     if (modelArg) return send(`/model ${c.name}`);
     // a playbook, named like a skill: it is picked (a chip over the message), and the message is written after it
     if (c.source === BOOK) {
@@ -1355,6 +1377,25 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
   const queued = useQueued(path, acp);
   const send = async (t = text, steer = false) => {
+    // `@name …`: to that worker, as typed into its own chat (a closed one starts again); nothing of this agent's goes
+    // along (its runbook line, its canvas selection), and its own terminal waiting doesn't hold it
+    const to = mentionOf(t, named);
+    if (to) {
+      if (!to.text || sending) return;
+      setSending(true);
+      try {
+        await ipc.send(root, to.to.path, to.text, files);
+        rememberSent(path, t);
+        setSentTo(to.to.path);
+        setText("");
+        setAt(null);
+        setFiles([]);
+      } catch (e) {
+        setError(e);
+      }
+      setSending(false);
+      return;
+    }
     if (!t.trim() || tui || sending) return;
     if (modelCommand && t.trim() === "/model") return setText("/model "); // open the model list instead of the TUI picker
     setSending(true);
@@ -1392,9 +1433,10 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         if (rel && !files.includes(rel)) setFiles([...files, rel]);
       }}
     >
-      {!!matches.length && (
+      {strip && <WorkerStrip workers={workers} sent={sentTo} onMention={mention} />}
+      {!!menu.length && (
         <div className="slash-menu nowheel" role="listbox">
-          {matches.map((c, i) => (
+          {menu.map((c, i) => (
             <div
               key={c.name}
               role="option"
@@ -1406,7 +1448,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
                 pick(c);
               }}
             >
-              <b>{modelArg ? c.name : `/${c.name}`}</b>
+              <b>{c.source === WORKER ? `@${c.name}` : modelArg ? c.name : `/${c.name}`}</b>
               <span className="ellipsis muted">{c.description}</span>
               <span className="spacer" />
               {c.note ? <span className="slash-note">{c.note}</span> : <span className="muted small">{c.source}</span>}
@@ -1455,7 +1497,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         className="nodrag nowheel"
         rows={1}
         value={text}
-        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : "메시지 입력 · /로 명령어"}
+        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : named.length ? "메시지 입력 · /로 명령어 · @로 워커" : "메시지 입력 · /로 명령어"}
         onChange={(e) => {
           setText(e.target.value);
           setAt(null); // an edited recalled prompt is the draft now
@@ -1482,23 +1524,24 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           // it goes once the last syllable has landed in the box (its value, not the state, which may lag a render)
           if (isImeComposing(e)) {
             const ev = e.nativeEvent;
-            if (e.key === "Enter" && !e.shiftKey && !ev.isComposing && ev.keyCode !== 229 && !matches.length) {
+            if (e.key === "Enter" && !e.shiftKey && !ev.isComposing && ev.keyCode !== 229 && !menu.length) {
               e.preventDefault();
               setTimeout(() => void send(box.current?.value ?? text), 0);
             }
             return;
           }
-          if (matches.length) {
-            const n = matches.length;
+          if (menu.length) {
+            const n = menu.length;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               setHi((hi + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
               return;
             }
             if (e.key === "Escape") return setMenuClosed(true);
-            const cur = matches[Math.min(hi, n - 1)];
-            // Tab completes; Enter completes (or, for a model, sends), or sends when the command is already fully typed
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && (modelArg || text !== `/${cur.name}`))) {
+            const cur = menu[Math.min(hi, n - 1)];
+            // Tab completes; Enter completes (or, for a model, sends), or sends when the command is already fully typed;
+            // a worker's name is always completed (`@name ` and then the message)
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && (modelArg || cur.source === WORKER || text !== `/${cur.name}`))) {
               e.preventDefault();
               return pick(cur);
             }
