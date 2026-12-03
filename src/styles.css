@@ -1711,20 +1711,23 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
    head is a small pill over the input box; 심플 is the input box alone (+, text, send) */
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) { gap: 8px; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
-.agent-bar[data-layout="island"] > .agent-bar-head > :is(.agent-bar-who, .agent-bar-tools),
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-who,
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools > .agent-bar-x,
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer-box { border: 1px solid var(--mae-border); background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); }
 .agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
-.agent-bar[data-layout="island"][data-glass] > .agent-bar-head > :is(.agent-bar-who, .agent-bar-tools),
+.agent-bar[data-layout="island"][data-glass] > .agent-bar-head > .agent-bar-who,
+.agent-bar[data-layout="island"][data-glass] > .agent-bar-head > .agent-bar-tools > .agent-bar-x,
 .agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] .composer-box { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band) { border-radius: 12px; }
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-picked { padding: 6px 12px; }
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer,
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) .approvals { padding: 0; }
 .agent-bar[data-layout="island"] > .agent-bar-head { min-height: 0; padding: 0; }
-/* 아일랜드's head: who on the left, the buttons on the right, each a pill; the gap between them still drags the box */
-.agent-bar[data-layout="island"] > .agent-bar-head > :is(.agent-bar-who, .agent-bar-tools) { height: 32px; box-sizing: border-box; border-radius: 999px; }
-.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-who { padding: 0 14px 0 12px; }
-.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools { padding: 0 3px; gap: 2px; }
+/* 아일랜드's head: who in a pill on the left, each button a circle of its own on the right; the gap between them
+   still drags the box */
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-who { height: 32px; box-sizing: border-box; padding: 0 14px 0 12px; border-radius: 999px; }
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools { gap: 6px; }
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools > .agent-bar-x { width: 32px; height: 32px; border-radius: 50%; }
 .agent-bar[data-layout="island"][data-hide~="name"][data-hide~="buttons"] > .agent-bar-head,
 .agent-bar[data-layout="simple"] > .agent-bar-head,
 .agent-bar[data-layout="simple"] .composer-chips,
