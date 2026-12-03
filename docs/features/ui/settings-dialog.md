@@ -2,9 +2,9 @@
 title: 설정 창
 area: ui
 status: done
-files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
+files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 설정 창
@@ -115,7 +115,7 @@ updated: 2026-12-01
 ## 목록 나누기 (2026-11-18)
 
 - 왼쪽 목록은 일곱 개예요: 일반 / 에이전트 / 프로젝트 / **캔버스** / **채팅** / 모양 / 정보.
-- **캔버스**(`CanvasSection.tsx`): 캔버스에만 있는 것. "에이전트의 시각화"(추천 그림 바로 / 눌러서, 화면 따라가기. 안내 시간은 2026-11-19부터 플레이의 안내 줄에서 바꿔요), "선"(연결선, 선 라벨), "바탕"(무늬, 간격, 진하기).
+- **캔버스**(`CanvasSection.tsx`): 캔버스에만 있는 것. "에이전트의 시각화"(추천 그림 바로 / 눌러서, 화면 따라가기. 안내 시간은 2026-11-19부터 플레이의 안내 줄에서 바꿔요), "선"(연결선, 선 라벨), "바탕"(무늬, 간격, 진하기), 맨 끝에 "아래 입력창"(레이아웃 기본 / 아일랜드 / 심플, 표시 이름 · 모델·권한·사용량 · 버튼(심플이면 없음), 투명도 0~100%, 블러 0~100%(최대 12px), 배경 분리 0~100%(선과 그림자, 기본 50%), 맨 아래 실제 크기 미리보기(늘 원래 자리). 위치는 설정에 없고 캔버스에서 입력창 머리줄을 끌어 바꿔요. 되돌리기와 레이아웃·표시는 입력창이나 아래 둥근 버튼의 오른쪽 클릭 메뉴에서도 해요 → [캔버스 구성](../canvas/two-level-canvas.md) "아래 입력창 모양 바꾸기").
 - **채팅**(`ChatSection.tsx`): 대화에만 있는 것. 글꼴, 글자 크기, 줄 간격, 대화 폭, 말풍선 폭과 미리보기.
 - **모양**(`LookSection.tsx`): 앱 전체가 함께 쓰는 것만. 테마와 내 팔레트, 패널 구분, 모션.
 - "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 권하지 않고 바로 쓰는지는 이 창이 아니라 에이전트마다의 auto예요 → [auto](../agents/auto-toggle.md). 얼마나 그리는지는 에이전트마다의 정보량이에요 → [정보량](../agents/info-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"

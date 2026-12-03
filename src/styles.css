@@ -74,6 +74,8 @@
   --mae-scrollbar: color-mix(in srgb, var(--mae-text) 14%, transparent);
   --mae-backdrop: rgb(0 0 0 / .5);
   --mae-shadow: 0 2px 6px rgb(0 0 0 / .26), 0 1px 1px rgb(0 0 0 / .22);
+  /* the shadow's strength alone, for shadows drawn stronger or weaker (the canvas chat box's 배경 분리) */
+  --mae-shadow-a: .26;
   /* motion: set from settings (settings.ts) */
   --mae-ease: cubic-bezier(.2, 0, 0, 1);
   --mae-dur: 240ms;
@@ -165,6 +167,7 @@
   --mae-scrollbar: rgba(245, 245, 245, .16);
   --mae-backdrop: rgb(0 0 0 / .6);
   --mae-shadow: 0 2px 6px rgb(0 0 0 / .3), 0 1px 1px rgb(0 0 0 / .26);
+  --mae-shadow-a: .3;
 }
 /* 모카: the warm ramp, barely warm, so the surfaces stay grey to the eye; the amber lives only in the accent */
 [data-theme="mocha"] {
@@ -212,6 +215,7 @@
   --mae-toast-text: #991b1b;
   --mae-backdrop: rgb(0 0 0 / .2);
   --mae-shadow: 0 2px 6px rgb(0 0 0 / .06), 0 1px 1px rgb(0 0 0 / .06);
+  --mae-shadow-a: .06;
   --mae-status-idle: #16a34a;
   --mae-border: color-mix(in srgb, var(--mae-text) 10%, transparent);
   --mae-line-strong: color-mix(in srgb, var(--mae-text) 16%, transparent);
@@ -1497,6 +1501,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-recheck { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .set-card { border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); background: var(--mae-bg); }
 .set-card > * + * { border-top: 1px solid var(--mae-line); }
+/* a preview closing a card (채팅, 캔버스 "아래 입력창") sits inset in it, its frame clear of the card's own */
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 10px 16px; min-height: 44px; font-size: var(--fs-title); }
 .set-row:has(.set-desc) { padding: 12px 16px; min-height: 56px; }
 .set-label { min-width: 0; }
@@ -1510,7 +1515,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0; }
 .set-range > input { width: 160px; accent-color: var(--mae-accent); }
 /* 설정 → 채팅: a short exchange in the chosen font, size, spacing and bubble width (the full screen's size) */
-.chat-preview { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-chat); font-family: var(--chat-font, inherit); font-size: var(--chat-fs, 14px); cursor: default; }
+.chat-preview { display: flex; flex-direction: column; gap: 12px; margin: 4px 12px 12px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-chat); font-family: var(--chat-font, inherit); font-size: var(--chat-fs, 14px); cursor: default; }
 .set-range > span { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .set-alert { border: 1px solid var(--mae-warn); background: color-mix(in srgb, var(--mae-warn) 8%, transparent); border-radius: var(--mae-r-menu); padding: 10px 12px; font-size: var(--fs-body); }
 .set-cmd { font: 12px var(--mae-mono); background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 6px; padding: 4px 8px; user-select: all; justify-self: start; }
@@ -1677,10 +1682,10 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .agent-bar-panel > * { pointer-events: auto; }
 .agent-bar-panel > .agent-bar { width: 100%; }
 .bar-button { width: var(--h-chrome); height: var(--h-chrome); padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text); box-shadow: var(--mae-shadow); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease), box-shadow var(--mae-color) var(--mae-color-ease); }
-.bar-button:hover { border-color: var(--mae-line-strong); background: var(--mae-hover); }
-.bar-button:active { background: var(--mae-selected); }
-.bar-button[data-on] { border-color: var(--mae-text-2); background: var(--mae-selected); }
-button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--mae-text) 18%, var(--mae-node)); }
+/* solid in every state: the app-wide `button:hover` (a see-through tint) must not reach it */
+button.bar-button:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); }
+.bar-button[data-on], button.bar-button[data-on]:hover:not(:disabled) { border-color: var(--mae-text-2); background: var(--mae-selected); }
+button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:disabled) { background: color-mix(in srgb, var(--mae-text) 18%, var(--mae-node)); }
 /* open: the agent's bare mark; on hover a faint chrome sheen (a soft light band across a cool metal tint) */
 .bar-button { position: relative; overflow: hidden; isolation: isolate; }
 .bar-button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; pointer-events: none;
@@ -1696,10 +1701,83 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .bar-pill { display: inline-flex; align-items: center; gap: 8px; height: var(--h-chrome); max-width: 240px; box-sizing: border-box; padding: 0 14px 0 10px; border-radius: 18px; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text-2); font-size: var(--fs-body); box-shadow: var(--mae-shadow); }
 .bar-pill > svg, .bar-pill > img { flex: none; }
 .bar-pill:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
-.agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: 16px; background: var(--mae-node); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
-.agent-bar-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 8px 0 16px; font-size: 13px; }
+/* 배경 분리 (settings.ts barEdge): --bar-k 0–2, 1 = the theme's own line and shadow; above 1 the shadow drops further and spreads */
+.agent-bar { --bar-k: 1; --bar-shadow: 0 calc(2px + 8px * max(0, var(--bar-k) - 1)) calc(6px * var(--bar-k) + 18px * max(0, var(--bar-k) - 1)) rgb(0 0 0 / min(.9, calc(var(--mae-shadow-a, .26) * (var(--bar-k) + .75 * max(0, var(--bar-k) - 1))))), 0 1px 1px rgb(0 0 0 / calc(var(--mae-shadow-a, .26) * .85 * min(1, var(--bar-k)))); }
+.agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--bar-line, var(--mae-border)); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--bar-shadow); transform-origin: 50% 100%; animation: bar-in calc(var(--mae-dur) * 1.4) var(--mae-ease); }
+/* opening, it rises out of its button below and grows to size (pop-in's 4px was too slight to see); 모션 off makes
+   --mae-dur 0 */
+@keyframes bar-in { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+/* see-through (투명도 over 0 %): what is behind is blurred as much as 블러 says */
+.agent-bar[data-glass] { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
+.agent-bar[data-glass] .composer-box { background: color-mix(in srgb, color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)) var(--bar-bg, 100%), transparent); }
+/* parts the user hid (설정 → 캔버스 "표시"): the tool row keeps its + and send; the head stays as a strip to drag by.
+   The usage ring hides with its button (UsageButton.tsx `data-kind="usage"`), or an empty button stays behind */
+.agent-bar[data-hide~="name"] .agent-bar-who,
+.agent-bar[data-hide~="buttons"] .agent-bar-tools { display: none; }
+.agent-bar[data-hide~="tools"] .composer-chips,
+.agent-bar[data-hide~="tools"] .composer-btn[data-kind="usage"] { display: none; }
+/* 아일랜드 and 심플 (설정 → 캔버스 "레이아웃"): no card around it; each part is a piece of its own on the canvas. 아일랜드's
+   head is a small pill over the input box; 심플 is the input box alone (+, text, send) */
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) { gap: 8px; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-who,
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools > .agent-bar-x,
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer-box { border: 1px solid var(--bar-line, var(--mae-border)); background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--bar-shadow); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band),
+.agent-bar[data-layout="island"][data-glass] > .agent-bar-head > .agent-bar-who,
+.agent-bar[data-layout="island"][data-glass] > .agent-bar-head > .agent-bar-tools > .agent-bar-x,
+.agent-bar:is([data-layout="island"], [data-layout="simple"])[data-glass] .composer-box { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > :is(.agent-bar-peek, .agent-bar-picked, .agent-bar-note, .tui-wait-band) { border-radius: 12px; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-picked { padding: 6px 12px; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .composer,
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) .approvals { padding: 0; }
+.agent-bar[data-layout="island"] > .agent-bar-head { min-height: 0; padding: 0; }
+/* 아일랜드's head: who in a pill on the left, each button a circle of its own on the right; the gap between them
+   still drags the box */
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-who { height: 32px; box-sizing: border-box; padding: 0 14px 0 12px; border-radius: 999px; }
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools { gap: 6px; }
+.agent-bar[data-layout="island"] > .agent-bar-head > .agent-bar-tools > .agent-bar-x { width: 32px; height: 32px; border-radius: 50%; }
+.agent-bar[data-layout="island"][data-hide~="name"][data-hide~="buttons"] > .agent-bar-head,
+.agent-bar[data-layout="simple"] > .agent-bar-head,
+.agent-bar[data-layout="simple"] .composer-chips,
+.agent-bar[data-layout="simple"] .composer-btn[data-kind="usage"] { display: none; }
+/* the grip (drag up to see the conversation) is always inside a box (AgentBar `pieceGrip`): in 아일랜드 and 심플 it
+   heads the conversation's piece. Shut (심플, 아일랜드 with no ^) that piece is a thin island of the grip alone, a little
+   narrower than the input box; pulled up it widens to the box's width and grows with the pointer */
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek { align-self: center; width: 100%; box-sizing: border-box; overflow: hidden; transition: width var(--mae-dur) var(--mae-ease), height var(--mae-dur) var(--mae-ease), border-radius var(--mae-dur) var(--mae-ease); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek[data-shut] { width: min(240px, calc(100% - 128px)); border-radius: 8px; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek[data-drag] { transition: width var(--mae-dur) var(--mae-ease), border-radius var(--mae-dur) var(--mae-ease); }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek > .agent-bar-grip { border-radius: 0; }
+/* with no head, the input box's empty part moves it */
+.agent-bar[data-rowdrag] :is(.composer-row, .composer-box) { cursor: grab; touch-action: none; }
+.agent-bar[data-rowdrag] .composer-row :is(button, svg) { cursor: pointer; }
+/* one line, when 모델·권한·사용량 are hidden (and in 심플): + · the message · stop and send in a row, attached files
+   above; the tool row gives its pieces to the box (display: contents) and they are put in order */
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box { flex-direction: row; flex-wrap: wrap; align-items: flex-end; column-gap: 4px; row-gap: 6px; padding: 6px; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > .chips { order: -1; flex: 1 0 100%; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row { display: contents; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .spacer { display: none; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > :is(textarea, .bar-preview-ph) { order: 1; flex: 1 1 0; width: auto; box-sizing: border-box; min-height: 30px; padding: 5px 2px; line-height: 20px; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > * { order: 2; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > [data-kind="plus"] { order: 0; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .composer-btn { height: 30px; }
+/* 설정 → 캔버스: the box as the settings draw it, at its real size on a strip of canvas (CanvasSection.tsx BarPreview) */
+.bar-preview { position: relative; margin: 4px 12px 12px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); background-image: radial-gradient(circle, color-mix(in srgb, var(--mae-text) 22%, transparent) 1px, transparent 1.2px); background-size: 20px 20px; pointer-events: none; user-select: none; }
+.bar-preview-block { position: absolute; opacity: .6; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 13px; }
+.bar-preview-block > span { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--mae-text) 16%, transparent); }
+.bar-preview-block > span:nth-child(odd) { width: 72%; }
+.bar-preview-panel { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.bar-preview-panel > .agent-bar { width: 100%; animation: none; }
+.bar-preview-dot { flex: none; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: var(--mae-text-2); }
+.bar-preview-ph { min-height: 22px; padding: 2px 4px; font-size: 13px; }
+.agent-bar-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; box-sizing: border-box; padding: 8px 8px 0 16px; font-size: 13px; cursor: grab; touch-action: none; user-select: none; }
+/* its head moves it */
+.agent-bar-head:active { cursor: grabbing; }
+.agent-bar-head button { cursor: pointer; }
 .agent-bar-head b { min-width: 0; }
-.agent-bar-head > :not(b):not(.spacer) { flex: none; }
+.agent-bar-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agent-bar-who > :not(b) { flex: none; }
+.agent-bar-tools { display: flex; align-items: center; gap: 8px; flex: none; }
 .agent-bar-x { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 6px; color: var(--mae-muted); }
 .agent-bar-x:hover { color: var(--mae-text); }
 /* the chat box itself: like the full-screen one, borderless inside the bar */

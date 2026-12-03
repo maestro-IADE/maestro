@@ -10,7 +10,7 @@ import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playboo
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
-import { motionMs, useSettings } from "../settings";
+import { BAR_BLUR_MAX, BAR_LAYOUTS, BAR_PARTS, barEdge, motionMs, useSettings, type BarLayout, type BarPart } from "../settings";
 import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -220,6 +220,36 @@ const pickedLine = (p: Picked) =>
 const pickedName = (p: Picked) => (p.kind === "line" ? `${p.from} → ${p.to}` : "title" in p ? p.title : p.name);
 
 /**
+ * The chat box's right-click menu (its head, the button under it): the 설정 → 캔버스 "아래 입력창" choices a click
+ * sets — its place back, 레이아웃, 표시 — and the settings for the rest (투명도, 블러, 배경 분리 are sliders there).
+ */
+export function openBarMenu(e: React.MouseEvent) {
+  e.preventDefault();
+  const s = useSettings.getState();
+  const set = (p: Parameters<typeof s.set>[0]) => useSettings.getState().set(p);
+  const layout = s.barLayout ?? "default";
+  const hide = s.barHide ?? [];
+  const on = (yes: boolean) => (yes ? <Check size={14} /> : undefined);
+  openMenu({ x: e.clientX, y: e.clientY }, [
+    { label: "처음 자리로", disabled: !s.barAt, onSelect: () => set({ barAt: null }) },
+    "sep",
+    ...(Object.keys(BAR_LAYOUTS) as BarLayout[]).map((l) => ({ label: BAR_LAYOUTS[l].label, icon: on(layout === l), onSelect: () => set({ barLayout: l }) })),
+    ...(layout === "simple"
+      ? []
+      : [
+          "sep" as const,
+          ...(Object.keys(BAR_PARTS) as BarPart[]).map((p) => ({
+            label: BAR_PARTS[p],
+            icon: on(!hide.includes(p)),
+            onSelect: () => set({ barHide: hide.includes(p) ? hide.filter((x) => x !== p) : [...hide, p] }),
+          })),
+        ]),
+    "sep",
+    { label: "입력창 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openSettings({ section: "canvas" }) },
+  ]);
+}
+
+/**
  * The button under the canvas that opens / closes the chat box (AgentBar). Closed, a 32px pill that says to whom:
  * the agent's logo and "<이름>에게 지시" ("Lead에게 지시" on the Maestro's canvas). Open, a round button with that
  * agent's mark alone (no tile) that closes it, with a faint chrome sheen on hover.
@@ -229,7 +259,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
   if (!open) {
     const label = `${wt?.isMaestro ? "Lead" : (wt?.name ?? "에이전트")}에게 지시`;
     return (
-      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick}>
+      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={openBarMenu}>
         <AgentLogo id={wt?.adapterId} size={16} />
         <span className="ellipsis">{label}</span>
       </button>
@@ -243,6 +273,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
       aria-label="입력창 닫기"
       aria-expanded
       onClick={onClick}
+      onContextMenu={openBarMenu}
     >
       <AgentLogo id={wt?.adapterId} size={20} bare />
     </button>
@@ -275,63 +306,151 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
     setPeekState(h);
   };
   const chat = useChat(wt?.root ?? "", path);
+  // its look (설정 → 캔버스 "아래 입력창"): parts hidden, background, and where it was dragged to
+  const hide = useSettings((s) => s.barHide ?? []);
+  const alpha = useSettings((s) => s.barAlpha ?? 100);
+  const blur = useSettings((s) => ((s.barBlur ?? 100) / 100) * BAR_BLUR_MAX);
+  const at = useSettings((s) => s.barAt ?? null);
+  const layout = useSettings((s) => s.barLayout ?? "default");
+  const edge = useSettings((s) => s.barEdge ?? 50);
   const grip = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    // never taller than the canvas leaves room for (the box's own head, input and button take about 260px)
+    // its piece (아일랜드, 심플) follows the pointer while dragged, not a beat behind it
+    const piece = el.closest(".agent-bar-peek");
+    piece?.setAttribute("data-drag", "");
+    // never taller than the canvas leaves room for (the box's own head, input and button take about 260px, and it
+    // may have been moved up)
     const host = el.closest(".react-flow") as HTMLElement | null;
-    const y0 = e.clientY, h0 = peek, max = Math.max(96, Math.min(window.innerHeight * 0.6, (host?.clientHeight ?? window.innerHeight) - 260));
+    const room = (host?.clientHeight ?? window.innerHeight) - 260 + Math.min(0, at?.y ?? 0);
+    const y0 = e.clientY, h0 = peek, max = Math.max(96, Math.min(window.innerHeight * 0.6, room));
     const move = (m: PointerEvent) => setPeekState(Math.max(0, Math.min(max, h0 + y0 - m.clientY)));
     const up = (u: PointerEvent) => {
       el.removeEventListener("pointermove", move);
+      piece?.removeAttribute("data-drag");
       const h = Math.max(0, Math.min(max, h0 + y0 - u.clientY));
       setPeek(h < 48 ? 0 : h); // a short pull snaps shut
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up, { once: true });
   };
+  // moved by its head (심플 has none: by the empty part of its tool row), kept in 설정 → 캔버스 "아래 입력창"; drawn
+  // on the element while dragging, saved on release. A box let go near its own place snaps back there.
+  const inControl = (t: EventTarget) => !!(t as Element).closest?.("button, a, input, select, textarea");
+  const move = (e: React.PointerEvent) => {
+    if (e.button !== 0 || inControl(e.target)) return;
+    const head = e.currentTarget as HTMLElement;
+    const bar = head.closest(".agent-bar") as HTMLElement | null;
+    const host = head.closest(".react-flow") as HTMLElement | null;
+    if (!bar || !host) return;
+    head.setPointerCapture(e.pointerId);
+    const r = bar.getBoundingClientRect(), h = host.getBoundingClientRect();
+    const x0 = at?.x ?? 0, y0 = at?.y ?? 0, px = e.clientX, py = e.clientY;
+    const to = (m: PointerEvent) => ({
+      x: Math.round(x0 + Math.max(h.left + 8 - r.left, Math.min(h.right - 8 - r.right, m.clientX - px))),
+      y: Math.round(y0 + Math.max(h.top + 8 - r.top, Math.min(h.bottom - 8 - r.bottom, m.clientY - py))),
+    });
+    const go = (m: PointerEvent) => {
+      const p = to(m);
+      bar.style.translate = `${p.x}px ${p.y}px`;
+    };
+    head.addEventListener("pointermove", go);
+    head.addEventListener(
+      "pointerup",
+      (u) => {
+        head.removeEventListener("pointermove", go);
+        if (Math.abs(u.clientX - px) + Math.abs(u.clientY - py) < 4) {
+          bar.style.translate = at ? `${at.x}px ${at.y}px` : "";
+          return;
+        }
+        const p = to(u);
+        const home = Math.abs(p.x) < 16 && Math.abs(p.y) < 16;
+        if (home) bar.style.translate = "";
+        useSettings.getState().set({ barAt: home ? null : p });
+      },
+      { once: true },
+    );
+  };
+  const barMenu = (e: React.MouseEvent) => !inControl(e.target) && openBarMenu(e);
+  // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the input box's empty part instead
+  // (its tool row, or the box itself when it is one line)
+  const noHead = layout === "simple" || (layout === "island" && hide.includes("name") && hide.includes("buttons"));
+  const bySimpleRow = (t: EventTarget) => noHead && !!(t as Element).closest?.(".composer-row, .composer-box") && !inControl(t);
   // the canvas selection goes along with each message; its × clears the selection on the canvas too
   const along = picked.length > 0;
   const prefix = along ? `[캔버스에서 선택한 블록]\n${picked.map((p) => `- ${pickedLine(p)}`).join("\n")}` : "";
   const { boot, retry, trust } = useAgentBoot(wt?.root ?? "", path, !!wt?.adapterId);
+  // the grip that pulls the conversation up, always inside a box: at the top of the card (기본); in 아일랜드 at the top
+  // of the conversation's own piece. Shut, that piece is a thin island of the grip alone when there is no ^ (버튼
+  // hidden), which widens to the box's width and grows as it is pulled up; with ^ there is none until ^ opens it.
+  // 심플 shows no conversation at all.
+  const pieceGrip = layout !== "default";
+  const shutIsland = layout === "island" && hide.includes("buttons");
+  const gripEl = (
+    <div
+      className="agent-bar-grip"
+      title="끌어 올리면 대화가 보여요 · 더블클릭으로 열고 닫기"
+      onPointerDown={grip}
+      onDoubleClick={() => setPeek(peek ? 0 : PEEK_MIN)}
+    />
+  );
   if (!wt) return null;
   return (
-    <div className="agent-bar nodrag nowheel nopan">
-      <div
-        className="agent-bar-grip"
-        title="끌어 올리면 대화가 보여요 · 더블클릭으로 열고 닫기"
-        onPointerDown={grip}
-        onDoubleClick={() => setPeek(peek ? 0 : PEEK_MIN)}
-      />
-      {peek > 0 && (
-        <div className="agent-bar-peek" style={{ height: peek }}>
-          <Messages chat={chat} running={wt.status === "RUNNING"} />
-        </div>
-      )}
-      <div className="agent-bar-head">
-        <AgentGlyph w={wt} />
-        <b className="ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
-        <AgentTag wt={wt} />
-        <PrChip path={wt.path} />
+    <div
+      className="agent-bar nodrag nowheel nopan"
+      data-layout={layout}
+      data-rowdrag={noHead || undefined}
+      data-hide={hide.join(" ") || undefined}
+      data-glass={alpha < 100 || undefined}
+      style={{ translate: at ? `${at.x}px ${at.y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px`, ...barEdge(edge) } as React.CSSProperties}
+      onPointerDown={(e) => bySimpleRow(e.target) && move(e)}
+      onDoubleClick={(e) => bySimpleRow(e.target) && useSettings.getState().set({ barAt: null })}
+      onContextMenu={(e) => bySimpleRow(e.target) && barMenu(e)}
+    >
+      {!pieceGrip && gripEl}
+      {layout === "simple"
+        ? null
+        : pieceGrip
+        ? (peek > 0 || shutIsland) && (
+            <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
+              {gripEl}
+              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} />}
+            </div>
+          )
+        : peek > 0 && (
+            <div className="agent-bar-peek" style={{ height: peek }}>
+              <Messages chat={chat} running={wt.status === "RUNNING"} />
+            </div>
+          )}
+      <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
+        {/* two groups, so 아일랜드 can draw them as a pill on each side: who it is, and its buttons */}
+        <span className="agent-bar-who">
+          <AgentGlyph w={wt} />
+          <b className="ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
+          <AgentTag wt={wt} />
+          <PrChip path={wt.path} />
+        </span>
         <span className="spacer" />
-        <button
-          className="icon agent-bar-x"
-          title={peek ? "대화 접기" : "대화 펼치기"}
-          aria-label={peek ? "대화 접기" : "대화 펼치기"}
-          aria-expanded={peek > 0}
-          onClick={() => setPeek(peek ? 0 : PEEK_MIN)}
-        >
-          {peek ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </button>
-        {onFull && (
-          <button className="icon agent-bar-x" title="전체 화면으로 보기" aria-label="전체 화면으로 보기" onClick={onFull}>
-            <Maximize2 size={14} />
+        <span className="agent-bar-tools">
+          <button
+            className="icon agent-bar-x"
+            title={peek ? "대화 접기" : "대화 펼치기"}
+            aria-label={peek ? "대화 접기" : "대화 펼치기"}
+            aria-expanded={peek > 0}
+            onClick={() => setPeek(peek ? 0 : PEEK_MIN)}
+          >
+            {peek ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
-        )}
-        <button className="icon agent-bar-x" title="닫기" aria-label="입력창 닫기" onClick={onClose}>
-          <X size={14} />
-        </button>
+          {onFull && (
+            <button className="icon agent-bar-x" title="전체 화면으로 보기" aria-label="전체 화면으로 보기" onClick={onFull}>
+              <Maximize2 size={14} />
+            </button>
+          )}
+          <button className="icon agent-bar-x" title="닫기" aria-label="입력창 닫기" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </span>
       </div>
       {along && (
         <div className="agent-bar-picked">
@@ -1405,7 +1524,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         }}
       />
       <div className="composer-row">
-        <button className="composer-btn plain" title="파일 첨부 · 명령어(/) · 셸 명령(!)" aria-label="더하기" aria-haspopup="menu" onClick={(e) => plusMenu(e.currentTarget)}>
+        <button className="composer-btn plain" data-kind="plus" title="파일 첨부 · 명령어(/) · 셸 명령(!)" aria-label="더하기" aria-haspopup="menu" onClick={(e) => plusMenu(e.currentTarget)}>
           <Plus size={18} />
         </button>
         <span className="spacer" />

@@ -154,7 +154,7 @@ function OwnUsage({ of, running }: { of: { key: keyof UsageReport; name: string 
   const said = windows.length ? `사용량 · ${windows.map((w) => `${w.label} ${clamp(w.percent)}%`).join(" · ")}` : "사용량";
   return (
     <>
-      <button ref={btn} className="composer-btn plain" title={said} aria-label={said} aria-expanded={open} onClick={toggle}>
+      <button ref={btn} className="composer-btn plain" data-kind="usage" title={said} aria-label={said} aria-expanded={open} onClick={toggle}>
         <Ring pct={full} />
       </button>
       {open && at && createPortal(
