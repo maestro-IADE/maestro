@@ -1473,7 +1473,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         }}
       />
       <div className="composer-row">
-        <button className="composer-btn plain" title="파일 첨부 · 명령어(/) · 셸 명령(!)" aria-label="더하기" aria-haspopup="menu" onClick={(e) => plusMenu(e.currentTarget)}>
+        <button className="composer-btn plain" data-kind="plus" title="파일 첨부 · 명령어(/) · 셸 명령(!)" aria-label="더하기" aria-haspopup="menu" onClick={(e) => plusMenu(e.currentTarget)}>
           <Plus size={18} />
         </button>
         <span className="spacer" />

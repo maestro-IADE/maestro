@@ -210,13 +210,13 @@ function BarPreview() {
             <div className="composer-box">
               <div className="bar-preview-ph muted">메시지 입력 · /로 명령어</div>
               <div className="composer-row">
-                <span className="composer-btn plain"><Plus size={18} /></span>
+                <span className="composer-btn plain" data-kind="plus"><Plus size={18} /></span>
                 <span className="spacer" />
                 <span className="composer-chips">
                   <span className="composer-chip" data-kind="model"><span className="composer-chip-label">Opus 5.5</span><span className="composer-chip-sub">중간</span><ChevronDown size={12} /></span>
                   <span className="composer-chip" data-kind="perm"><span className="composer-chip-label">자동 판단</span><span className="composer-chip-sub">시각</span><ChevronDown size={12} /></span>
                 </span>
-                <svg className="usage-ring" width="18" height="18" viewBox="0 0 18 18" aria-hidden><circle cx="9" cy="9" r="6.5" /></svg>
+                <span className="composer-btn plain" data-kind="usage"><svg className="usage-ring" width="18" height="18" viewBox="0 0 18 18" aria-hidden><circle cx="9" cy="9" r="6.5" /></svg></span>
                 <span className="composer-btn send"><ArrowUp size={16} /></span>
               </div>
             </div>

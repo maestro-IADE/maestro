@@ -1701,11 +1701,12 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 /* see-through (투명도 over 0 %): what is behind is blurred as much as 블러 says */
 .agent-bar[data-glass] { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
 .agent-bar[data-glass] .composer-box { background: color-mix(in srgb, color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)) var(--bar-bg, 100%), transparent); }
-/* parts the user hid (설정 → 캔버스 "표시"): the tool row keeps its + and send; the head stays as a strip to drag by */
+/* parts the user hid (설정 → 캔버스 "표시"): the tool row keeps its + and send; the head stays as a strip to drag by.
+   The usage ring hides with its button (UsageButton.tsx `data-kind="usage"`), or an empty button stays behind */
 .agent-bar[data-hide~="name"] .agent-bar-head > :not(.spacer):not(.agent-bar-x) { display: none; }
 .agent-bar[data-hide~="buttons"] .agent-bar-head > .agent-bar-x { display: none; }
 .agent-bar[data-hide~="tools"] .composer-chips,
-.agent-bar[data-hide~="tools"] .usage-ring { display: none; }
+.agent-bar[data-hide~="tools"] .composer-btn[data-kind="usage"] { display: none; }
 /* 아일랜드 and 심플 (설정 → 캔버스 "레이아웃"): no card around it; each part is a piece of its own on the canvas. 아일랜드's
    head is a small pill over the input box; 심플 is the input box alone (+, text, send) */
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) { gap: 8px; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
@@ -1722,7 +1723,7 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar[data-layout="island"][data-hide~="name"][data-hide~="buttons"] > .agent-bar-head,
 .agent-bar[data-layout="simple"] > .agent-bar-head,
 .agent-bar[data-layout="simple"] .composer-chips,
-.agent-bar[data-layout="simple"] .usage-ring { display: none; }
+.agent-bar[data-layout="simple"] .composer-btn[data-kind="usage"] { display: none; }
 /* with no head, the input box's empty part moves it */
 .agent-bar[data-rowdrag] :is(.composer-row, .composer-box) { cursor: grab; touch-action: none; }
 .agent-bar[data-rowdrag] .composer-row :is(button, svg) { cursor: pointer; }
@@ -1732,9 +1733,10 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > .chips { order: -1; flex: 1 0 100%; }
 .agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row { display: contents; }
 .agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .spacer { display: none; }
-.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > :is(textarea, .bar-preview-ph) { order: 1; flex: 1 1 0; width: auto; align-self: center; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > :is(textarea, .bar-preview-ph) { order: 1; flex: 1 1 0; width: auto; box-sizing: border-box; min-height: 30px; padding: 5px 2px; line-height: 20px; }
 .agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > * { order: 2; }
-.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .composer-btn.plain { order: 0; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > [data-kind="plus"] { order: 0; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .composer-btn { height: 30px; }
 /* 설정 → 캔버스: the box as the settings draw it, at its real size on a strip of canvas (CanvasSection.tsx BarPreview) */
 .bar-preview { position: relative; margin: 4px 12px 12px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); background-image: radial-gradient(circle, color-mix(in srgb, var(--mae-text) 22%, transparent) 1px, transparent 1.2px); background-size: 20px 20px; pointer-events: none; user-select: none; }
 .bar-preview-block { position: absolute; opacity: .6; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 13px; }
