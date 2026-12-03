@@ -1702,7 +1702,7 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .bar-pill > svg, .bar-pill > img { flex: none; }
 .bar-pill:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
 /* 배경 분리 (settings.ts barEdge): --bar-k 0–2, 1 = the theme's own line and shadow; above 1 the shadow drops further and spreads */
-.agent-bar { --bar-k: 1; --bar-shadow: 0 calc(2px + 6px * max(0, var(--bar-k) - 1)) calc(6px * var(--bar-k) + 12px * max(0, var(--bar-k) - 1)) rgb(0 0 0 / calc(var(--mae-shadow-a, .26) * var(--bar-k))), 0 1px 1px rgb(0 0 0 / calc(var(--mae-shadow-a, .26) * .85 * min(1, var(--bar-k)))); }
+.agent-bar { --bar-k: 1; --bar-shadow: 0 calc(2px + 10px * max(0, var(--bar-k) - 1)) calc(6px * var(--bar-k) + 24px * max(0, var(--bar-k) - 1)) rgb(0 0 0 / min(.9, calc(var(--mae-shadow-a, .26) * (var(--bar-k) + 1.5 * max(0, var(--bar-k) - 1))))), 0 1px 1px rgb(0 0 0 / calc(var(--mae-shadow-a, .26) * .85 * min(1, var(--bar-k)))); }
 .agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--bar-line, var(--mae-border)); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--bar-shadow); transform-origin: 50% 100%; animation: bar-in calc(var(--mae-dur) * 1.4) var(--mae-ease); }
 /* opening, it rises out of its button below and grows to size (pop-in's 4px was too slight to see); 모션 off makes
    --mae-dur 0 */

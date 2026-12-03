@@ -109,7 +109,7 @@ export function barEdge(edge: number): Record<string, string | number> {
   const k = Math.max(0, Math.min(100, edge)) / 50;
   return {
     "--bar-k": k,
-    "--bar-line": k <= 1 ? `color-mix(in srgb, var(--mae-border) ${Math.round(k * 100)}%, transparent)` : `color-mix(in srgb, var(--mae-text) ${Math.round((k - 1) * 24)}%, var(--mae-border))`,
+    "--bar-line": k <= 1 ? `color-mix(in srgb, var(--mae-border) ${Math.round(k * 100)}%, transparent)` : `color-mix(in srgb, var(--mae-text) ${Math.round((k - 1) * 40)}%, var(--mae-border))`,
   };
 }
 
