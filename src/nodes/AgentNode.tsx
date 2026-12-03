@@ -353,6 +353,18 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   const along = picked.length > 0;
   const prefix = along ? `[캔버스에서 선택한 블록]\n${picked.map((p) => `- ${pickedLine(p)}`).join("\n")}` : "";
   const { boot, retry, trust } = useAgentBoot(wt?.root ?? "", path, !!wt?.adapterId);
+  // the grip that pulls the conversation up: at the top of the card (기본); in 아일랜드 and 심플, once the conversation
+  // is open, at the top of its own piece, so it is always inside a box (closed: 심플 and ^-less 아일랜드 give it a thin
+  // island, 아일랜드 with ^ has none)
+  const gripInPeek = layout !== "default" && peek > 0;
+  const gripEl = (
+    <div
+      className="agent-bar-grip"
+      title="끌어 올리면 대화가 보여요 · 더블클릭으로 열고 닫기"
+      onPointerDown={grip}
+      onDoubleClick={() => setPeek(peek ? 0 : PEEK_MIN)}
+    />
+  );
   if (!wt) return null;
   return (
     <div
@@ -366,14 +378,10 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       onDoubleClick={(e) => bySimpleRow(e.target) && useSettings.getState().set({ barAt: null })}
       onContextMenu={(e) => bySimpleRow(e.target) && barMenu(e)}
     >
-      <div
-        className="agent-bar-grip"
-        title="끌어 올리면 대화가 보여요 · 더블클릭으로 열고 닫기"
-        onPointerDown={grip}
-        onDoubleClick={() => setPeek(peek ? 0 : PEEK_MIN)}
-      />
+      {!gripInPeek && gripEl}
       {peek > 0 && (
         <div className="agent-bar-peek" style={{ height: peek }}>
+          {gripInPeek && gripEl}
           <Messages chat={chat} running={wt.status === "RUNNING"} />
         </div>
       )}
