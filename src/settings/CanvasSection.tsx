@@ -176,11 +176,11 @@ function BarPreview() {
     <div className="bar-preview" ref={frame} aria-label="입력창 미리보기" style={{ height: FRAME_H }}>
       <div className="bar-preview-block" style={{ left: "8%", top: 8, width: "38%" }}>
         <b>로그인 흐름</b>
-        <span /><span /><span />
+        <span /><span /><span /><span /><span /><span /><span /><span />
       </div>
       <div className="bar-preview-block" style={{ right: "8%", top: 8, width: "24%" }}>
         <b>API</b>
-        <span />
+        <span /><span /><span /><span /><span /><span />
       </div>
       <div className="bar-preview-panel" style={{ width }}>
         <div
