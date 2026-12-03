@@ -1739,7 +1739,7 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
    heads the conversation's piece. Shut (심플, 아일랜드 with no ^) that piece is a thin island of the grip alone, a little
    narrower than the input box; pulled up it widens to the box's width and grows with the pointer */
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek { align-self: center; width: 100%; box-sizing: border-box; overflow: hidden; transition: width var(--mae-dur) var(--mae-ease), height var(--mae-dur) var(--mae-ease), border-radius var(--mae-dur) var(--mae-ease); }
-.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek[data-shut] { width: calc(100% - 64px); border-radius: 8px; }
+.agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek[data-shut] { width: calc(100% - 128px); border-radius: 8px; }
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek[data-drag] { transition: width var(--mae-dur) var(--mae-ease), border-radius var(--mae-dur) var(--mae-ease); }
 .agent-bar:is([data-layout="island"], [data-layout="simple"]) > .agent-bar-peek > .agent-bar-grip { border-radius: 0; }
 /* with no head, the input box's empty part moves it */
