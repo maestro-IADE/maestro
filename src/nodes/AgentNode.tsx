@@ -285,6 +285,9 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
     if (e.button !== 0) return;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
+    // its piece (아일랜드, 심플) follows the pointer while dragged, not a beat behind it
+    const piece = el.closest(".agent-bar-peek");
+    piece?.setAttribute("data-drag", "");
     // never taller than the canvas leaves room for (the box's own head, input and button take about 260px, and it
     // may have been moved up)
     const host = el.closest(".react-flow") as HTMLElement | null;
@@ -293,6 +296,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
     const move = (m: PointerEvent) => setPeekState(Math.max(0, Math.min(max, h0 + y0 - m.clientY)));
     const up = (u: PointerEvent) => {
       el.removeEventListener("pointermove", move);
+      piece?.removeAttribute("data-drag");
       const h = Math.max(0, Math.min(max, h0 + y0 - u.clientY));
       setPeek(h < 48 ? 0 : h); // a short pull snaps shut
     };
@@ -353,10 +357,11 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   const along = picked.length > 0;
   const prefix = along ? `[캔버스에서 선택한 블록]\n${picked.map((p) => `- ${pickedLine(p)}`).join("\n")}` : "";
   const { boot, retry, trust } = useAgentBoot(wt?.root ?? "", path, !!wt?.adapterId);
-  // the grip that pulls the conversation up: at the top of the card (기본); in 아일랜드 and 심플, once the conversation
-  // is open, at the top of its own piece, so it is always inside a box (closed: 심플 and ^-less 아일랜드 give it a thin
-  // island, 아일랜드 with ^ has none)
-  const gripInPeek = layout !== "default" && peek > 0;
+  // the grip that pulls the conversation up, always inside a box: at the top of the card (기본); in 아일랜드 and 심플 at
+  // the top of the conversation's own piece. Shut, that piece is a thin island of the grip alone (심플, and 아일랜드
+  // with no ^), which widens to the box's width and grows as it is pulled up; 아일랜드 with ^ has none until ^ opens it.
+  const pieceGrip = layout !== "default";
+  const shutIsland = layout === "simple" || (layout === "island" && hide.includes("buttons"));
   const gripEl = (
     <div
       className="agent-bar-grip"
@@ -378,13 +383,19 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       onDoubleClick={(e) => bySimpleRow(e.target) && useSettings.getState().set({ barAt: null })}
       onContextMenu={(e) => bySimpleRow(e.target) && barMenu(e)}
     >
-      {!gripInPeek && gripEl}
-      {peek > 0 && (
-        <div className="agent-bar-peek" style={{ height: peek }}>
-          {gripInPeek && gripEl}
-          <Messages chat={chat} running={wt.status === "RUNNING"} />
-        </div>
-      )}
+      {!pieceGrip && gripEl}
+      {pieceGrip
+        ? (peek > 0 || shutIsland) && (
+            <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
+              {gripEl}
+              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} />}
+            </div>
+          )
+        : peek > 0 && (
+            <div className="agent-bar-peek" style={{ height: peek }}>
+              <Messages chat={chat} running={wt.status === "RUNNING"} />
+            </div>
+          )}
       <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
         {/* two groups, so 아일랜드 can draw them as a pill on each side: who it is, and its buttons */}
         <span className="agent-bar-who">
