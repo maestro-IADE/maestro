@@ -357,11 +357,12 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   const along = picked.length > 0;
   const prefix = along ? `[캔버스에서 선택한 블록]\n${picked.map((p) => `- ${pickedLine(p)}`).join("\n")}` : "";
   const { boot, retry, trust } = useAgentBoot(wt?.root ?? "", path, !!wt?.adapterId);
-  // the grip that pulls the conversation up, always inside a box: at the top of the card (기본); in 아일랜드 and 심플 at
-  // the top of the conversation's own piece. Shut, that piece is a thin island of the grip alone (심플, and 아일랜드
-  // with no ^), which widens to the box's width and grows as it is pulled up; 아일랜드 with ^ has none until ^ opens it.
+  // the grip that pulls the conversation up, always inside a box: at the top of the card (기본); in 아일랜드 at the top
+  // of the conversation's own piece. Shut, that piece is a thin island of the grip alone when there is no ^ (버튼
+  // hidden), which widens to the box's width and grows as it is pulled up; with ^ there is none until ^ opens it.
+  // 심플 shows no conversation at all.
   const pieceGrip = layout !== "default";
-  const shutIsland = layout === "simple" || (layout === "island" && hide.includes("buttons"));
+  const shutIsland = layout === "island" && hide.includes("buttons");
   const gripEl = (
     <div
       className="agent-bar-grip"
@@ -384,7 +385,9 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       onContextMenu={(e) => bySimpleRow(e.target) && barMenu(e)}
     >
       {!pieceGrip && gripEl}
-      {pieceGrip
+      {layout === "simple"
+        ? null
+        : pieceGrip
         ? (peek > 0 || shutIsland) && (
             <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
               {gripEl}

@@ -196,7 +196,13 @@ function BarPreview() {
           data-glass={alpha < 100 || undefined}
           style={{ translate: at ? `${x}px ${y}px` : undefined, "--bar-bg": `${alpha}%`, "--bar-blur": `${blur}px` } as React.CSSProperties}
         >
-          <div className="agent-bar-grip" />
+          {/* the grip as the box has it (AgentBar): 기본 at the card's top, 아일랜드 with no ^ in a thin shut piece, else none */}
+          {layout === "default" && <div className="agent-bar-grip" />}
+          {layout === "island" && hide.includes("buttons") && (
+            <div className="agent-bar-peek" data-shut="" style={{ height: 16 }}>
+              <div className="agent-bar-grip" />
+            </div>
+          )}
           <div className="agent-bar-head">
             <span className="agent-bar-who">
               <span className="bar-preview-dot" />
