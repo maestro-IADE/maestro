@@ -1497,6 +1497,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-recheck { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .set-card { border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); background: var(--mae-bg); }
 .set-card > * + * { border-top: 1px solid var(--mae-line); }
+/* a preview closing a card (채팅, 캔버스 "아래 입력창") sits inset in it, its frame clear of the card's own */
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 10px 16px; min-height: 44px; font-size: var(--fs-title); }
 .set-row:has(.set-desc) { padding: 12px 16px; min-height: 56px; }
 .set-label { min-width: 0; }
@@ -1510,7 +1511,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0; }
 .set-range > input { width: 160px; accent-color: var(--mae-accent); }
 /* 설정 → 채팅: a short exchange in the chosen font, size, spacing and bubble width (the full screen's size) */
-.chat-preview { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-chat); font-family: var(--chat-font, inherit); font-size: var(--chat-fs, 14px); cursor: default; }
+.chat-preview { display: flex; flex-direction: column; gap: 12px; margin: 4px 12px 12px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-chat); font-family: var(--chat-font, inherit); font-size: var(--chat-fs, 14px); cursor: default; }
 .set-range > span { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .set-alert { border: 1px solid var(--mae-warn); background: color-mix(in srgb, var(--mae-warn) 8%, transparent); border-radius: var(--mae-r-menu); padding: 10px 12px; font-size: var(--fs-body); }
 .set-cmd { font: 12px var(--mae-mono); background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 6px; padding: 4px 8px; user-select: all; justify-self: start; }
@@ -1710,7 +1711,7 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar[data-hide~="usage"] .usage-ring { display: none; }
 /* its sides widen it (both at once, it stays centred); its head moves it */
 /* 설정 → 캔버스: the box as the settings draw it, on a small canvas scaled to the card (CanvasSection.tsx BarPreview) */
-.bar-preview { position: relative; margin-top: 8px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); pointer-events: none; user-select: none; }
+.bar-preview { position: relative; margin: 4px 12px 12px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); pointer-events: none; user-select: none; }
 .bar-preview-view { position: absolute; left: 0; top: 0; transform-origin: 0 0; background-image: radial-gradient(circle, color-mix(in srgb, var(--mae-text) 22%, transparent) 1.5px, transparent 1.6px); background-size: 24px 24px; }
 .bar-preview-block { position: absolute; width: 440px; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 15px; }
 .bar-preview-block > span { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--mae-text) 16%, transparent); }
