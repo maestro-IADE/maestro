@@ -1,4 +1,4 @@
-import { BAR_LAYOUTS, BAR_PARTS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
+import { BAR_BLUR_MAX, BAR_LAYOUTS, BAR_PARTS, CANVAS_BGS, CANVAS_GAPS, EDGE_SHAPES, GUIDE_MODES, LINE_LABELS, useSettings, type BarPart } from "../settings";
 import { useLayoutEffect, useRef, useState } from "react";
 import { shapeOf } from "../edgePath";
 import { AgentLogo } from "../agents";
@@ -114,19 +114,19 @@ export function CanvasSection() {
             <span className="muted small">{100 - (s.barAlpha ?? 100)}%</span>
           </div>
         </Row>
-        <Row label="흐림">
+        <Row label="블러">
           <div className="set-range">
             <input
               type="range"
-              aria-label="입력창 뒤 흐림"
+              aria-label="입력창 뒤 블러"
               min={0}
-              max={32}
-              step={2}
+              max={100}
+              step={5}
               disabled={(s.barAlpha ?? 100) >= 100}
-              value={s.barBlur ?? 16}
+              value={s.barBlur ?? 100}
               onChange={(e) => s.set({ barBlur: Number(e.target.value) })}
             />
-            <span className="muted small">{s.barBlur ?? 16}px</span>
+            <span className="muted small">{s.barBlur ?? 100}%</span>
           </div>
         </Row>
         <Row label="위치" desc="머리줄을 끌어 옮겨요">
@@ -165,7 +165,7 @@ function BarPreview() {
   }, []);
   const hide = s.barHide ?? [];
   const alpha = s.barAlpha ?? 100;
-  const blur = s.barBlur ?? 16;
+  const blur = ((s.barBlur ?? 100) / 100) * BAR_BLUR_MAX;
   const layout = s.barLayout ?? "default";
   const width = Math.min(560, size.w - 48);
   const at = s.barAt;

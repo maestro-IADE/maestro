@@ -10,7 +10,7 @@ import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playboo
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
-import { motionMs, useSettings } from "../settings";
+import { BAR_BLUR_MAX, motionMs, useSettings } from "../settings";
 import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -278,7 +278,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
   // its look (설정 → 캔버스 "아래 입력창"): parts hidden, background, and where it was dragged to
   const hide = useSettings((s) => s.barHide ?? []);
   const alpha = useSettings((s) => s.barAlpha ?? 100);
-  const blur = useSettings((s) => s.barBlur ?? 16);
+  const blur = useSettings((s) => ((s.barBlur ?? 100) / 100) * BAR_BLUR_MAX);
   const at = useSettings((s) => s.barAt ?? null);
   const layout = useSettings((s) => s.barLayout ?? "default");
   const grip = (e: React.PointerEvent) => {

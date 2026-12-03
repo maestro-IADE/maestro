@@ -1698,7 +1698,7 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .bar-pill > svg, .bar-pill > img { flex: none; }
 .bar-pill:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); color: var(--mae-text); }
 .agent-bar { position: relative; display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: 16px; background: color-mix(in srgb, var(--mae-node) var(--bar-bg, 100%), transparent); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
-/* see-through (투명도 over 0 %): what is behind is blurred as much as 흐림 says */
+/* see-through (투명도 over 0 %): what is behind is blurred as much as 블러 says */
 .agent-bar[data-glass] { backdrop-filter: blur(var(--bar-blur, 16px)) saturate(1.2); }
 .agent-bar[data-glass] .composer-box { background: color-mix(in srgb, color-mix(in srgb, var(--mae-node) 93%, var(--mae-text)) var(--bar-bg, 100%), transparent); }
 /* parts the user hid (설정 → 캔버스 "표시"): the tool row keeps its + and send; the head stays as a strip to drag by */
