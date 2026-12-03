@@ -1723,9 +1723,18 @@ button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--m
 .agent-bar[data-layout="simple"] > .agent-bar-head,
 .agent-bar[data-layout="simple"] .composer-chips,
 .agent-bar[data-layout="simple"] .usage-ring { display: none; }
-/* with no head, the tool row's empty part moves it */
-.agent-bar[data-rowdrag] .composer-row { cursor: grab; touch-action: none; }
+/* with no head, the input box's empty part moves it */
+.agent-bar[data-rowdrag] :is(.composer-row, .composer-box) { cursor: grab; touch-action: none; }
 .agent-bar[data-rowdrag] .composer-row :is(button, svg) { cursor: pointer; }
+/* one line, when 모델·권한·사용량 are hidden (and in 심플): + · the message · stop and send in a row, attached files
+   above; the tool row gives its pieces to the box (display: contents) and they are put in order */
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box { flex-direction: row; flex-wrap: wrap; align-items: flex-end; column-gap: 4px; row-gap: 6px; padding: 6px; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > .chips { order: -1; flex: 1 0 100%; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row { display: contents; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .spacer { display: none; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-box > :is(textarea, .bar-preview-ph) { order: 1; flex: 1 1 0; width: auto; align-self: center; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > * { order: 2; }
+.agent-bar:is([data-hide~="tools"], [data-layout="simple"]) .composer-row > .composer-btn.plain { order: 0; }
 /* 설정 → 캔버스: the box as the settings draw it, at its real size on a strip of canvas (CanvasSection.tsx BarPreview) */
 .bar-preview { position: relative; margin: 4px 12px 12px; border: 1px solid var(--mae-border); border-radius: 12px; overflow: hidden; background-color: var(--mae-canvas, var(--mae-bg)); background-image: radial-gradient(circle, color-mix(in srgb, var(--mae-text) 22%, transparent) 1px, transparent 1.2px); background-size: 20px 20px; pointer-events: none; user-select: none; }
 .bar-preview-block { position: absolute; opacity: .6; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--mae-border); border-radius: 12px; background: var(--mae-node); box-shadow: var(--mae-shadow); font-size: 13px; }

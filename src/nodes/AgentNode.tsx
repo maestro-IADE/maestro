@@ -345,9 +345,10 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       { label: "입력창 설정…", icon: <Settings2 size={14} />, onSelect: () => useStore.getState().openSettings({ section: "canvas" }) },
     ]);
   };
-  // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the tool row's empty part instead
+  // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the input box's empty part instead
+  // (its tool row, or the box itself when it is one line)
   const noHead = layout === "simple" || (layout === "island" && hide.includes("name") && hide.includes("buttons"));
-  const bySimpleRow = (t: EventTarget) => noHead && !!(t as Element).closest?.(".composer-row") && !inControl(t);
+  const bySimpleRow = (t: EventTarget) => noHead && !!(t as Element).closest?.(".composer-row, .composer-box") && !inControl(t);
   // the canvas selection goes along with each message; its × clears the selection on the canvas too
   const along = picked.length > 0;
   const prefix = along ? `[캔버스에서 선택한 블록]\n${picked.map((p) => `- ${pickedLine(p)}`).join("\n")}` : "";
