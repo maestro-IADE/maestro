@@ -1682,10 +1682,10 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .agent-bar-panel > * { pointer-events: auto; }
 .agent-bar-panel > .agent-bar { width: 100%; }
 .bar-button { width: var(--h-chrome); height: var(--h-chrome); padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--mae-border); background: var(--mae-node); color: var(--mae-text); box-shadow: var(--mae-shadow); transition: border-color var(--mae-color) var(--mae-color-ease), background-color var(--mae-color) var(--mae-color-ease), transform var(--mae-fast) var(--mae-ease), box-shadow var(--mae-color) var(--mae-color-ease); }
-.bar-button:hover { border-color: var(--mae-line-strong); background: var(--mae-hover); }
-.bar-button:active { background: var(--mae-selected); }
-.bar-button[data-on] { border-color: var(--mae-text-2); background: var(--mae-selected); }
-button.bar-button:active:not(:disabled) { background: color-mix(in srgb, var(--mae-text) 18%, var(--mae-node)); }
+/* solid in every state: the app-wide `button:hover` (a see-through tint) must not reach it */
+button.bar-button:hover:not(:disabled) { border-color: var(--mae-line-strong); background: var(--mae-hover); }
+.bar-button[data-on], button.bar-button[data-on]:hover:not(:disabled) { border-color: var(--mae-text-2); background: var(--mae-selected); }
+button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:disabled) { background: color-mix(in srgb, var(--mae-text) 18%, var(--mae-node)); }
 /* open: the agent's bare mark; on hover a faint chrome sheen (a soft light band across a cool metal tint) */
 .bar-button { position: relative; overflow: hidden; isolation: isolate; }
 .bar-button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; pointer-events: none;
