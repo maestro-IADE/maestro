@@ -10,8 +10,8 @@ const opts = <K extends string>(table: Record<K, { label: string }>) => (Object.
 
 /**
  * 캔버스: what only the canvases have. How what an agent puts on its canvas comes in (shown at once or let in by
- * hand, how long its line stays, whether the view follows), the lines, the pattern behind everything, and the chat
- * box at the bottom (what it shows, width, background, place; width and place are also dragged on the box).
+ * hand, how long its line stays, whether the view follows), the lines, the pattern behind everything, and last the
+ * chat box at the bottom, its preview closing the section as 채팅's does (what it shows, width, background, place; width and place are also dragged on the box).
  * (docs/features/ui/settings-dialog.md; the look shared by the whole app is 모양.)
  */
 export function CanvasSection() {
@@ -41,6 +41,38 @@ export function CanvasSection() {
             options={Object.entries(LINE_LABELS).map(([id, l]) => [id as keyof typeof LINE_LABELS, l.label] as const)}
             onChange={(v) => s.set({ lineLabels: v })}
           />
+        </Row>
+      </Group>
+
+      <Group title="바탕">
+        <Row label="무늬">
+          <Seg
+            value={s.canvasBg ?? "lines"}
+            options={Object.entries(CANVAS_BGS).map(([id, b]) => [id as keyof typeof CANVAS_BGS, b.label] as const)}
+            onChange={(v) => s.set({ canvasBg: v })}
+          />
+        </Row>
+        <Row label="간격">
+          <div className="seg">
+            {CANVAS_GAPS.map((g) => (
+              <button key={g.px} disabled={s.canvasBg === "none"} data-on={g.px === (s.canvasGap ?? 24) || undefined} title={`${g.px}px`} onClick={() => s.set({ canvasGap: g.px })}>{g.label}</button>
+            ))}
+          </div>
+        </Row>
+        <Row label="진하기">
+          <div className="set-range">
+            <input
+              type="range"
+              aria-label="무늬 진하기"
+              min={10}
+              max={100}
+              step={5}
+              disabled={s.canvasBg === "none"}
+              value={s.canvasAlpha ?? 100}
+              onChange={(e) => s.set({ canvasAlpha: Number(e.target.value) })}
+            />
+            <span className="muted small">{s.canvasAlpha ?? 100}%</span>
+          </div>
         </Row>
       </Group>
 
@@ -87,38 +119,6 @@ export function CanvasSection() {
           <button disabled={!s.barAt} onClick={() => s.set({ barAt: null })}>처음 자리로</button>
         </Row>
         <BarPreview />
-      </Group>
-
-      <Group title="바탕">
-        <Row label="무늬">
-          <Seg
-            value={s.canvasBg ?? "lines"}
-            options={Object.entries(CANVAS_BGS).map(([id, b]) => [id as keyof typeof CANVAS_BGS, b.label] as const)}
-            onChange={(v) => s.set({ canvasBg: v })}
-          />
-        </Row>
-        <Row label="간격">
-          <div className="seg">
-            {CANVAS_GAPS.map((g) => (
-              <button key={g.px} disabled={s.canvasBg === "none"} data-on={g.px === (s.canvasGap ?? 24) || undefined} title={`${g.px}px`} onClick={() => s.set({ canvasGap: g.px })}>{g.label}</button>
-            ))}
-          </div>
-        </Row>
-        <Row label="진하기">
-          <div className="set-range">
-            <input
-              type="range"
-              aria-label="무늬 진하기"
-              min={10}
-              max={100}
-              step={5}
-              disabled={s.canvasBg === "none"}
-              value={s.canvasAlpha ?? 100}
-              onChange={(e) => s.set({ canvasAlpha: Number(e.target.value) })}
-            />
-            <span className="muted small">{s.canvasAlpha ?? 100}%</span>
-          </div>
-        </Row>
       </Group>
     </>
   );
