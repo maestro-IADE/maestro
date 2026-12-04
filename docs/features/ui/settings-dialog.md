@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # 설정 창
@@ -37,8 +37,7 @@ updated: 2026-12-03
 **일반**
 - 화면
   - 에이전트 보기 [채팅 | 터미널] (`agentView`, 설명 "다음에 여는 대화부터 이 보기로 열려요. 진행 중인 대화는 터미널 위 막대로 넘겨요"): 전체 화면, 캔버스 블록, 분리 창이 모두 이 보기예요. 한 에이전트만 잠시 다르게 보려면 그 에이전트 헤더의 보기 아이콘을 써요. 바꾸면 그런 예외는 모두 없어져요. 이 값을 쓰는 곳은 여기 한 곳뿐이에요. → [채팅 뷰](../agents/chat-view.md)
-  - 열 때 화면 — 에이전트 [전체 화면 | 캔버스] (`agentLayout`): Lead가 아닌 에이전트를 새 탭으로 열 때 처음 화면. 탭 막대의 전환 버튼은 그 탭만 바꿔요.
-  - 열 때 화면 — Lead [캔버스 | 전체 화면] (`maestroLayout`).
+  - 열 때 화면 두 줄(에이전트, Lead)은 2026-12-05에 없앴어요. 워크트리의 탭은 그 워크트리의 캔버스, 에이전트의 탭은 그 에이전트의 채팅이라 고를 것이 없어요(설정 값 `agentLayout`, `maestroLayout`은 파일에 남아 있어도 읽지 않아요). → [가운데 화면 탭](stage-tabs.md)
   - 사이드바 줄 [두 줄 | 한 줄] (`sidebarDensity`). → [사이드바](side-panels.md)
   - 에이전트 없는 워크트리 [숨기기 | 보이기], 기본 숨기기 (`showBareWorktrees`): 앱 밖에서 만든 워크트리 중 에이전트가 없는 것을 사이드바에 보일지. → [사이드바](side-panels.md)
 - (제목 없는 카드) "OS 알림" [모두 | 기다릴 때만 | 끔], 기본 모두 (`osNotify`). Maestro 창에 포커스가 없을 때 에이전트가 기다리기 시작하거나 물으면(모두면 정말 끝나도) 운영체제 알림을 띄워요. 설명 줄은 없어요. → [OS 알림](os-notifications.md)

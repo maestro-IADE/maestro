@@ -4,7 +4,7 @@ area: ui
 status: partial
 files: [src/status.tsx, src/agents.tsx, src/settingsMigrate.ts, src/nodes/XTerm.tsx, src/ui/Confirm.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/PromptNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentNode.tsx, src/discardText.ts, src/menuModel.ts, src/agentMenu.tsx]
 related: [features/agents/auto-toggle.md, features/agents/info-level.md, features/ui/themes-and-motion.md, features/ui/menus-and-dialogs.md, features/agents/approvals.md, features/ui/os-notifications.md, features/worktrees/worktree-agents.md, features/worktrees/discard-worktree.md, features/orchestration/same-folder-workers.md]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 용어
@@ -28,7 +28,7 @@ updated: 2026-12-04
 | **워크트리** | 폴더 하나와 그 브랜치. 에이전트(하나 이상), 파일, 터미널, 변경 목록, 병합·PR을 담는 그릇이에요. 화면 글에서는 폴더의 것을 말할 때 써요(고급 칸, 툴팁, 출처 줄, "워크트리 폐기", "이 워크트리에…"). 에이전트가 하나인 워크트리는 예전처럼 에이전트로 불러요("에이전트 폐기") → [워크트리의 에이전트](../worktrees/worktree-agents.md) | |
 | **워크트리 카드** | 사이드바, Lead 캔버스, 프로젝트 지도에서 워크트리 하나를 그린 것. 에이전트가 하나면 예전 행·카드 그대로예요 | |
 | **에이전트 줄** | 에이전트가 여럿인 워크트리 카드 안에서 에이전트 하나의 줄(상태, 종류 로고, 이름) | |
-| **워크트리 탭 / 안쪽 탭 줄** | 위 탭 줄의 워크트리 하나 / 그 아래 그 폴더의 에이전트·영역·파일·터미널 탭 줄(에이전트 탭 하나뿐이면 없어요) | |
+| **워크트리 탭** | 탭 줄(한 줄)에서 워크트리 하나의 캔버스로 가는 탭. 그 폴더 첫 에이전트의 이름. 탭 줄에 "안쪽 줄"은 없어요(2026-12-04의 두 줄은 2026-12-05에 한 줄로 돌아갔어요) | 에이전트 탭(채팅) |
 | **첫 에이전트** | 워크트리와 함께 생긴 에이전트. 키가 폴더 경로이고 이름이 워크트리 이름이에요 | 폴더 주인 |
 | **더한 에이전트** | 사용자가 "에이전트 추가"로 워크트리에 더한 에이전트. 누구의 워커도 아니고 닫히지 않아요. 문장에서는 "사용자가 더한 에이전트" | |
 | **도우미** (같은 폴더 워커) | 에이전트가 `--here`로 자기 폴더에 띄운 워커. 보고하면 닫혀요. 화면 글과 런북은 "같은 폴더 워커", 더한 에이전트와 가를 때 "도우미". 그리기 도우미(`maestro draw-helper`)는 다른 것이에요 → [같은 폴더 워커](../orchestration/same-folder-workers.md) | |
@@ -38,7 +38,7 @@ updated: 2026-12-04
 | **에이전트 보기** | 설정의 채팅/터미널 전역 값 | fullView, 보기 방식 |
 | **채팅 런타임** | 채팅을 돌리는 ACP 구성요소 | "모델 · 로그인" 안의 숨은 이름 |
 | **채팅 연결: 자동 / 터미널 경유** | 채팅 보기를 채팅 런타임으로 돌릴지 | 채팅 방식: 자동 / 터미널(PTY)(설정) |
-| **전체 화면 / 캔버스** | 에이전트 탭의 두 레이아웃 | 레이아웃 |
+| **전체 화면 / 캔버스** | 예전 에이전트 탭의 두 레이아웃. 지금은 없고, 에이전트의 탭이 채팅(전체 화면), 워크트리의 탭이 캔버스예요 | 레이아웃 |
 | **프로젝트 지도** | 에이전트를 고르지 않은 프로젝트 탭 | 허브 |
 | **문서 / 런북** | 모든 프로젝트가 같이 쓰는 자료 | 시스템(탭 이름) |
 | **런북** | Lead가 일을 나누고 진행하는 절차를 적은 문서(`~/.maestro/playbooks`). 영어로는 Runbook | 절차, 레시피, 스킬, 워크플로, 루틴, 모드 |

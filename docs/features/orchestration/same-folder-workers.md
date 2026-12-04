@@ -4,7 +4,7 @@ area: orchestration
 status: done
 files: [src-tauri/src/util.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/claude.rs, src-tauri/src/helper.rs, src-tauri/src/term.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/seed/playbooks/default.md, src-tauri/seed/playbooks/multi-lens-review.md, src-tauri/seed/playbooks/review-loop.md, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/types.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/agentActions.ts, src/QuickSwitch.tsx, src/RightPanel.tsx, src/agentMenu.tsx, src/discard.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx, src/nodes/WorkerStrip.tsx, src/nodes/AgentRows.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/styles.css, src/ipc.ts, scripts/sidebar-check.ts, scripts/mention-check.ts, scripts/worktree-model-check.ts, src/menuModel.ts, src/discardText.ts, src/AddAgentPopup.tsx]
 related: [features/canvas/two-level-canvas.md, features/ui/side-panels.md, features/ui/quick-switch.md, features/orchestration/maestro-cli.md, features/orchestration/worker-hierarchy.md, features/orchestration/worker-done-notes.md, features/orchestration/merge-request.md, features/worktrees/create-worktree.md, features/worktrees/worktree-agents.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/menus-and-dialogs.md]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 같은 폴더 워커 (도우미)
@@ -41,16 +41,16 @@ updated: 2026-12-04
 
 **화면**
 
-- 사이드바: 그 폴더의 워크트리 카드 안에 있어요. 한 폴더에 보이는 에이전트가 둘 이상이면 카드 머리 아래에 24px 에이전트 줄이 에이전트마다 하나씩 생겨요(그 폴더의 첫 에이전트가 맨 위, 같은 폴더 워커와 사용자가 더한 에이전트가 그 아래). 줄에는 상태, 종류 로고, 이름, 기다리는 일이 보이고, 누르면 그 에이전트가 열려요. 만든 에이전트 아래로 들여 쓰지 않아요: 들여쓰기는 워크트리 사이의 것이에요. → [사이드바](../ui/side-panels.md) "워크트리 카드와 에이전트 줄"
-  - 닫힌 워커는 보이지 않아요(지금 화면에 연 것은 빼고). 그래서 워커가 일하는 동안에만 카드가 머리 + 줄로 늘고, 보고하고 닫히면 다시 행 하나예요.
-  - 카드 머리의 상태는 안의 에이전트 중 가장 급한 것이에요. 머리를 누르면 그 워크트리의 탭으로 가요: 마지막에 보여 준 안쪽 탭, 없으면 첫 에이전트예요.
+- 사이드바: 그 폴더의 워크트리 카드 안에 있어요. 카드는 머리(워크트리) 아래에 "에이전트 N개"와 24px 에이전트 줄이 에이전트마다 하나씩 있어요(그 폴더의 첫 에이전트가 맨 위, 같은 폴더 워커와 사용자가 더한 에이전트가 그 아래). 줄에는 상태, 종류 로고, 이름, 모델(또는 기다리는 일)이 보이고, 누르면 그 에이전트의 채팅 탭이 열려요. 만든 에이전트 아래로 들여 쓰지 않아요: 들여쓰기는 워크트리 사이의 것이에요. → [사이드바](../ui/side-panels.md) "워크트리 카드와 에이전트 줄"
+  - 닫힌 워커는 보이지 않아요(지금 화면에 연 것은 빼고). 그래서 워커가 일하는 동안에만 카드에 줄이 늘고, 보고하고 닫히면 다시 줄어요.
+  - 카드 접힌 줄의 상태는 안의 에이전트 중 가장 급한 것이에요. 머리를 누르면 그 워크트리의 탭(캔버스)이 열려요.
   - Ctrl+Shift+↑/↓는 한 카드의 에이전트를 차례로 지나가요. 빠른 이동(Ctrl+K)에서는 이 에이전트의 줄에 "<워크트리 이름> · <프로젝트>"가 적혀요. → [빠른 이동](../ui/quick-switch.md)
-  - 폴더의 첫 에이전트가 목록에 없고 같은 폴더 에이전트 하나만 보일 때(드물어요)는 그 에이전트가 행 하나로 보이고 둘째 줄이 브랜치 대신 "같은 폴더"예요.
-- 탭: 같은 폴더 워커의 탭은 그 워크트리 탭의 안쪽 탭이에요(폴더의 첫 에이전트, 사용자가 더한 에이전트, 그 폴더의 파일·터미널과 한 줄). 그 폴더에 열린 탭이 그 워커의 탭 하나뿐이면 안쪽 줄 없이 위 줄에 그 워커의 탭으로 보여요. 보고하고 닫힌 워커의 탭은 화면에 있을 때만 보여요: 다른 탭으로 가면 탭 줄에서 빠지고(목록에는 남아 있어요), 닫기나 워크트리 탭을 눌러서 그 탭으로 가지는 않아요. 워크트리 탭을 닫으면 숨은 탭도 같이 닫혀요. → [가운데 화면 탭](../ui/stage-tabs.md) "두 줄"
+  - 폴더의 첫 에이전트가 목록에 없고 같은 폴더 에이전트 하나만 보일 때(드물어요)는 그 에이전트의 줄 하나가 카드 안에 있어요.
+- 탭: 같은 폴더 워커의 채팅 탭은 한 줄 탭 줄에서 그 워크트리의 탭들 바로 뒤에 놓여요(폴더의 첫 에이전트, 사용자가 더한 에이전트의 채팅 탭과 그 폴더의 파일·터미널이 같은 줄에 있어요). 보고하고 닫힌 워커의 탭은 화면에 있을 때만 보여요: 다른 탭으로 가면 탭 줄에서 빠지고(목록에는 남아 있어요), 탭을 닫을 때 그 탭으로 가지는 않아요. → [가운데 화면 탭](../ui/stage-tabs.md) "한 줄"
 - 변경 탭과 파일 탭: 그 폴더의 것이라 부모와 같은 목록이에요. 커밋·받기·푸시 버튼도 그 폴더에 해요. 병합과 PR 만들기도 그 폴더(워크트리)의 것으로 보여요(프로젝트 폴더가 아니면). → [커밋·푸시](../worktrees/commit-push.md)
 - 메뉴: 같은 폴더 워커의 메뉴는 에이전트 메뉴예요(사용자가 더한 에이전트도 같아요)(에이전트 설정… · 워커 추가 · 보기 전환 · 슬립 · 읽음 표시 · ─ · 에이전트 버리기…). 폴더의 것(터미널 열기, …로 열기, 폴더 경로 복사, 병합·PR 요청, 브랜치 이름 복사, 폐기)은 그 폴더의 워크트리 메뉴에 있어요. → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md)
 - Lead 캔버스와 프로젝트 지도: 따로 된 카드가 없어요. 그 폴더의 워크트리 카드 안에 에이전트 줄로 보여요(첫 에이전트가 맨 위, 줄을 누르면 그 에이전트가 열리고 우클릭하면 그 에이전트의 메뉴). Lead의 같은 폴더 워커는 Lead 블록 머리 아래의 줄이에요. 만든 에이전트와의 선은 그리지 않아요. 보고하고 닫히면 줄에서 빠지고 카드가 다시 줄어요. 사용자가 더한 에이전트가 다른 워크트리를 이끌면 선이 그 카드에서 나가요. → [캔버스 구성](../canvas/two-level-canvas.md) "워크트리 카드와 에이전트 줄"
-- 캔버스는 자기 것이 따로 있어요(에이전트마다 하나, 자기 에이전트 블록만 있어요).
+- 캔버스는 워크트리의 것을 같이 써요: 같은 폴더 워커도 그 워크트리의 캔버스(하나)에 그리고, 거기서 읽고, 고른 선택을 받아요. 따로 캔버스가 없어요. 프로젝트 폴더의 워커는 Lead의 캔버스를 써요. → [캔버스 구성](../canvas/two-level-canvas.md) "워크트리마다 캔버스 하나"
 
 **워커 목록과 @멘션**
 
@@ -80,7 +80,7 @@ updated: 2026-12-04
 
 **사용자가 더한 에이전트와 다른 점**
 
-- 폴더의 첫 에이전트가 아닌 에이전트는 두 가지예요: 에이전트가 `--here`로 만든 워커(도우미, 이 문서), 그리고 사용자가 워크트리에 더한 에이전트예요. 키 모양(`<폴더>|<슬러그>`), 화면의 자리(같은 카드의 에이전트 줄, 안쪽 탭, 에이전트 메뉴), 버리는 법("에이전트 버리기…")은 같아요.
+- 폴더의 첫 에이전트가 아닌 에이전트는 두 가지예요: 에이전트가 `--here`로 만든 워커(도우미, 이 문서), 그리고 사용자가 워크트리에 더한 에이전트예요. 키 모양(`<폴더>|<슬러그>`), 화면의 자리(같은 카드의 에이전트 줄, 그 워크트리의 탭 옆 채팅 탭, 에이전트 메뉴), 버리는 법("에이전트 버리기…")은 같아요.
 - 다른 것은 셋이에요: 더한 에이전트는 누구의 워커도 아니고(캔버스에서 워커로 연결할 수도 없어요), 완료 메모를 보내지 않고, 닫히지 않아요. 브리프도 달라요(`## 보고` 블록 없음, 자기 파일은 이름으로 커밋).
 - 더하는 곳, 팝업, 이름 규칙, 브리프, 제약 → [워크트리의 에이전트](../worktrees/worktree-agents.md)
 
@@ -165,7 +165,7 @@ updated: 2026-12-04
   - 줄의 글자는 이름이에요(종류가 아니라). `@이름`, `--to 이름`으로 부르는 것이 보여야 해요.
   - 저장하는 것은 바꾸지 않았어요. 접기 목록(`maestro.foldedAgents`)의 값도 첫 에이전트의 키 = 폴더라 그대로 읽혀요.
 - 2026-12-04 (워크트리 그릇 여섯째 단계): Lead 캔버스와 프로젝트 지도에서 같은 폴더 워커와 더한 에이전트를 따로 된 카드 대신 그 폴더 카드의 에이전트 줄로 그려요. 정한 것:
-  - 캔버스는 에이전트마다 그대로예요. 바뀐 것은 Lead 캔버스와 지도가 그리는 카드예요.
+  - 캔버스는 에이전트마다 그대로예요. 바뀐 것은 Lead 캔버스와 지도가 그리는 카드예요. (2026-12-05에 워크트리마다 하나로 바뀌었어요 → [캔버스 구성](../canvas/two-level-canvas.md) 결정 기록)
   - 닫힌 워커는 줄에도 없어요(사이드바와 같은 규칙). 예전에는 닫힌 워커의 카드와 선이 Lead 캔버스에 계속 남았어요.
   - 예전 카드에 이어 둔 프롬프트 선은 그 폴더의 카드로 옮기되 여전히 그 워커에게 보내요. 선이 가리키던 에이전트가 바뀌면 안 돼서예요.
 - 2026-12-04 (워크트리 그릇 마지막 단계, 문서 정리): 이 문서를 도우미(에이전트가 `--here`로 만든 같은 폴더 워커)의 문서로 좁히고, 여러 에이전트가 한 워크트리를 쓰는 구조 전체는 [워크트리의 에이전트](../worktrees/worktree-agents.md)로 옮겼어요. 정한 것:

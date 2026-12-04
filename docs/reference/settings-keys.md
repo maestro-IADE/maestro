@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src/settings.ts, src/palette.ts, src/settingsMigrate.ts, src/ui/useOsNotify.ts, scripts/view-check.ts, src/App.tsx, src/store.ts, src/StageTabs.tsx, src/UpdateNotice.tsx, src/Sidebar.tsx, src/RightPanel.tsx, src/nodes/PrCard.tsx, src/rightPanelModel.ts, src/ui/ProjectForm.tsx]
 related: [reference/storage-layout.md, architecture/overview.md]
-updated: 2026-11-30
+updated: 2026-12-05
 ---
 
 # 설정 키 목록
@@ -46,8 +46,8 @@ updated: 2026-11-30
 | `agentModels` | `Record<string, string>` | `{}` | 에이전트별 새 에이전트의 기본 `--model`(설정 → 에이전트 → 관리 → 기본 모델). 없으면 CLI 기본값 |
 | `assistantAgent` | `string` | `"claude-code"` | 가벼운 백그라운드 작업(프로젝트 캔버스 요약)에 쓸 에이전트 CLI, 또는 `"off"` |
 | `assistantModel` | `string` | `""` | 보조 모델. `""`은 그 에이전트의 싼 기본값(Claude는 Haiku) |
-| `agentLayout` | `"full"` / `"canvas"` | `"full"` | Lead가 아닌 에이전트의 새 탭이 처음 여는 화면(전체 화면 또는 블록이 있는 캔버스). 탭 줄의 전환 버튼은 그 탭만 바꾸고 이 값을 쓰지 않아요(예전에는 마지막으로 고른 값이 여기 남았어요). 설정 → 일반 → "열 때 화면 — 에이전트" → [2단계 캔버스](../features/canvas/two-level-canvas.md) |
-| `maestroLayout` | `"full"` / `"canvas"` | `"canvas"` | Lead의 새 탭이 처음 여는 화면. 새 키라 저장 형식 버전은 그대로예요(없으면 기본값). 설정 → 일반 → "열 때 화면 — Lead" |
+| `agentLayout` | `"full"` / `"canvas"` | `"full"` | 더는 읽지 않아요(2026-12-05). 예전에는 Lead가 아닌 에이전트의 새 탭이 처음 여는 화면이었어요. 이제 에이전트의 탭은 채팅, 워크트리의 탭은 캔버스예요. 설정 창의 "열 때 화면 — 에이전트"도 없어요. → [2단계 캔버스](../features/canvas/two-level-canvas.md) |
+| `maestroLayout` | `"full"` / `"canvas"` | `"canvas"` | 더는 읽지 않아요(2026-12-05). 예전에는 Lead의 새 탭이 처음 여는 화면이었어요. 설정 창의 "열 때 화면 — Lead"도 없어요. |
 | `agentView` | `"chat"` / `"cli"` (`AgentView`) | `"chat"` | 에이전트 보기: 전체 화면, 캔버스 블록, 분리 창이 모두 쓰는 채팅/터미널. 바꾸면 다음에 여는 대화부터 이 보기로 열리고(열린 패널은 보기만 바뀌고 돌고 있는 대화는 터미널 위 띠로 넘겨요), "이 에이전트만" 예외(스토어 `viewOverride`, 저장 안 함)가 모두 없어져요. 메인 창이 `set_view_default`로 백엔드에 알려 화면 없는 시작도 이 값을 따라요. 설정 → 일반 → "에이전트 보기"에서만 써요(헤더 아이콘·메뉴·"터미널에서 답하기"는 쓰지 않아요). 저장 형식 v3에서 `fullView`의 값을 이어받았어요 → [채팅 뷰](../features/agents/chat-view.md) |
 | `awayMinutes` | `number` (선택지 `5`, `15`, `60`, `0`) | `0` | 떠난 지 이 분이 지난 프로젝트의 쉬는 에이전트를 멈춰요. `0`은 끄지 않음. 예전 기본값 `15`는 v7에서 한 번 `0`으로 바뀌어요. `ipc.setAway`로 백엔드에 전달. 설정 → 일반 → 자리 비움 |
 | `sidebarDensity` | `"two"` / `"one"` | `"two"` | 사이드바 세션 행: 두 줄(40px, 이름 + 브랜치·PR 또는 기다리는 일) / 한 줄(28px, 둘째 줄은 툴팁). 새 키라 저장 형식 버전은 그대로예요(없으면 기본값). 설정 → 일반 → "사이드바 줄" → [사이드바](../features/ui/side-panels.md) |

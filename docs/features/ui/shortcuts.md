@@ -4,7 +4,7 @@ area: ui
 status: partial
 files: [src/shortcuts.ts, src/ui/useShortcuts.ts, src/QuickSwitch.tsx, src/settings/AboutSection.tsx, src/store.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/attention.ts, src/nodes/Attention.tsx, src/App.tsx, src/Workspace.tsx, src/ime.ts, scripts/chrome-check.ts, scripts/sidebar-check.ts, scripts/attention-check.ts]
 related: [features/ui/attention.md, features/ui/side-panels.md, features/ui/window-frame.md, features/ui/settings-dialog.md, features/ui/stage-tabs.md, features/ui/split-and-windows.md, features/ui/quick-switch.md]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 단축키
@@ -21,7 +21,7 @@ updated: 2026-12-04
 | Alt+← / Alt+→ | 뒤로 / 앞으로(위쪽 막대 ← → 와 같아요) | 입력칸·편집기·터미널 밖, 대화상자가 없을 때 | 동작 |
 | Ctrl+J | 다음 확인할 일을 고정 탭으로 열기. 지금 보는 에이전트의 항목 다음 것, 끝이면 처음으로 돌아요 | 같음 | 동작 |
 | Ctrl+Shift+↑ / ↓ | 사이드바 순서로 이전 / 다음 에이전트를 미리보기 탭으로 열기. 워크트리가 아니라 에이전트를 한 걸음씩 가요: 한 워크트리의 에이전트를 첫 에이전트부터 차례로, 그다음 그 아래 워크트리. 접힌 프로젝트, 접힌 워크트리 아래, 목록에 없는 에이전트(닫힌 도우미)는 건너뛰고 끝에서 멈춰요 | 같음 | 동작 |
-| Ctrl+1…9 | 포커스된 묶음의 위 탭 줄 N번째 탭(위 줄에 보이는 순서, 프로젝트 탭이 1번). 워크트리 탭이면 그 워크트리가 마지막에 보여 준 안쪽 탭. 탭이 그보다 적으면 아무 일도 없어요 | 같음 | 동작 |
+| Ctrl+1…9 | 포커스된 묶음의 탭 줄 N번째(프로젝트 탭이 1번, 그 뒤는 워크트리 단위로 세요. 탭 줄이 한 줄이 되기 전 세는 법이라 줄의 N번째 탭과 어긋날 수 있어요 → 가운데 화면 탭 "제약"). 워크트리 칸이면 그 워크트리가 마지막에 보여 준 탭. 탭이 그보다 적으면 아무 일도 없어요 | 같음 | 동작 |
 | F2 | 에이전트 설정(이름 칸) | 사이드바 목록에 포커스가 있을 때(에이전트가 붙은 세션 행과 에이전트 줄에서만). 에이전트 줄에서는 그 에이전트, 에이전트가 여럿인 워크트리 카드의 머리에서는 그 폴더의 첫 에이전트 | 동작 |
 | Ctrl+K | 빠른 이동 열기(열려 있으면 닫기) | 입력칸 안(채팅 입력창 등)에서도. 터미널·코드 편집기 안은 빼고(편집기의 Ctrl+K 묶음 키), 대화상자가 없을 때 | 동작 → [빠른 이동](quick-switch.md) |
 

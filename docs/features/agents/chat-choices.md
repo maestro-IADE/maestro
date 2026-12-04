@@ -4,7 +4,7 @@ area: agents
 status: in-progress
 files: [src/nodes/ChoiceCard.tsx, src/agents.tsx, src/chatAsks.ts, src/asked.ts, src/nodes/ApprovalCards.tsx, src/ipc.ts, src/styles.css, src-tauri/src/control.rs, src-tauri/src/main.rs, src-tauri/src/dev.rs, src-tauri/src/agent.rs, src-tauri/seed/playbooks/default.md]
 related: [features/agents/auto-toggle.md, features/agents/info-level.md, features/canvas/question-block.md, features/agents/approvals.md, features/agents/chat-view.md, features/orchestration/maestro-cli.md, features/orchestration/library-and-personas.md, features/canvas/canvas-controls.md, features/ui/os-notifications.md]
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 # 채팅 선택지
@@ -17,7 +17,7 @@ updated: 2026-12-01
 
 **선택 카드**
 
-- 에이전트가 `maestro ask --in chat --suggest true --title "어떻게 진행할까요?" --choices "그대로 진행|런북 '설계 먼저'로|캔버스에 그리며 설명"`을 부르면, 그 에이전트의 채팅에 카드가 떠요. 채팅이 보이는 곳 어디든 같아요: 캔버스 아래 입력창, 캔버스의 에이전트 블록, 전체 화면 채팅(승인 카드가 뜨는 자리).
+- 에이전트가 `maestro ask --in chat --suggest true --title "어떻게 진행할까요?" --choices "그대로 진행|런북 '설계 먼저'로|캔버스에 그리며 설명"`을 부르면, 그 에이전트의 채팅에 카드가 떠요. 채팅이 보이는 곳 어디든 같아요: 캔버스 아래 입력창(워크트리의 한 에이전트에게 말해요. 그 에이전트가 이 에이전트일 때), 캔버스의 에이전트 블록, 에이전트의 탭의 채팅(승인 카드가 뜨는 자리).
 - 카드에는 "선택" 표시(`--suggest true`면 "추천"), 질문, 설명(`--body`, 있으면), 보기들이 있어요. 보기마다 번호가 붙어요: `1 그대로 진행`, `2 런북 '설계 먼저'로`, `3 캔버스에 그리며 설명`, 그리고 마지막 번호로 `4 직접 입력`.
 - **하나 고르기**(기본): 보기를 누르면 바로 답이 가요.
 - **직접 입력**: 누르면 글칸이 열려요. 적고 Enter(또는 "보내기")로 보내요. Shift+Enter는 줄바꿈이에요. "직접 입력"은 에이전트가 `--other`를 주지 않아도 늘 있어요.

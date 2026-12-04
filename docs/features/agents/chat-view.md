@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs]
 related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 채팅 뷰
@@ -34,7 +34,7 @@ updated: 2026-12-04
 - **중단**: 작업 중일 때만 보여요(`Square` + "중단"). 입력창 아래 중단 버튼도 그대로 있어요.
 - **보기 전환 아이콘**(24×24): 지금 채팅이면 `SquareTerminal` "이 에이전트만 터미널로 보기", 이 에이전트만 터미널로 보고 있으면 `MessageSquare` "채팅으로 돌아가기"예요. 에이전트 보기가 터미널이면 반대로 "이 에이전트만 채팅으로 보기" / "터미널로 돌아가기". 아래 "보기"를 보세요.
 - **⋯ 메뉴**: 그 에이전트의 메뉴에서 열기 · 고정 탭으로 열기를 뺀 것이에요(사이드바, 카드, 탭과 같은 표에서 만들어요). 에이전트가 하나인 워크트리: 분할로 열기 · 새 창으로 열기 · 터미널 열기 · 탐색기에서 열기 · (찾은 편집기마다) …로 열기 · ─ · 에이전트 설정… · 에이전트 추가 · 워커 추가 · 터미널로 보기 / 채팅으로 돌아가기 · 슬립 · 병합·PR 요청 · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(빨강, Lead는 "Lead 없애기…"). 에이전트가 여럿인 워크트리: 에이전트 설정… · 워커 추가 · 보기 전환 · 슬립 · 읽음 표시, 폴더의 첫 에이전트가 아니면 끝에 ─ · 에이전트 버리기…(빨강). 헤더의 휴지통 버튼은 없앴어요. 폐기는 어느 메뉴에서 눌러도 같은 흐름이에요. → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md) "메뉴를 쓰는 곳", [워크트리 폐기](../worktrees/discard-worktree.md)
-- 전체 화면 ↔ 캔버스 버튼은 헤더가 아니라 탭 줄 오른쪽에 있어요. → [가운데 화면 탭](../ui/stage-tabs.md)
+- 전체 화면 ↔ 캔버스 버튼은 없어요(2026-12-05에 뺐어요). 에이전트의 탭이 이 전체 화면 채팅이고, 캔버스는 워크트리의 탭이에요. 캔버스 아래 입력창의 ⤢는 그 입력창이 말하는 에이전트의 채팅을 탭으로 열어요. → [가운데 화면 탭](../ui/stage-tabs.md)
 
 - **준비 전:** CLI가 입력을 받을 수 있을 때까지 "Claude Code 준비 중…" 로딩이 보여요. 처음 여는 프로젝트면 "이 프로젝트를 신뢰할까요?" 카드가 떠요. 아래 회색 줄은 "<에이전트>이(가) 이 프로젝트를 처음 열어서, 안의 파일과 설정을 믿어도 되는지 물어요."이고 버튼은 [신뢰하고 시작] [터미널에서 보기]예요. 한 번의 "예"는 프로젝트 전체의 것이라, 같은 프로젝트의 다른 에이전트는 다시 묻지 않아요. 확인할 일의 [신뢰]나 같은 프로젝트의 다른 에이전트에서 먼저 답하면 이 카드는 준비를 다시 보고 입력창으로 넘어가요. 캔버스 아래 입력창과 워커 카드에는 "처음 여는 프로젝트라 신뢰 확인이 필요해요"와 [신뢰하고 시작]이 떠요(워커 카드는 아래 확인할 일 줄에 [신뢰]가 있는 동안 자기 버튼을 숨겨요). → [채팅 런타임](chat-runtime.md)
 - **메시지:** 사용자 입력, 답변, 도구 호출(접을 수 있는 줄)로 보여요.
@@ -73,7 +73,7 @@ updated: 2026-12-04
 - **이 에이전트만 잠시**(스토어 `viewOverride`): 헤더 아이콘, 헤더·사이드바 행 ⋯의 "터미널로 보기 / 채팅으로 돌아가기", "터미널에서 답하기"(승인 카드, 터미널 질문 띠, 확인할 일 팝오버)가 그 에이전트 하나만 바꿔요. 메모리에만 있어서 앱을 다시 켜면 없어지고, 다른 에이전트로 새지 않아요. 앱의 창(메인, 분리 창)끼리는 같이 써요(`view://override`, 새로 뜬 창은 `view://hello`로 받아 와요). 에이전트 보기와 같은 쪽으로 돌아가면 예외가 지워져요.
 - 예외로 터미널을 보는 동안(에이전트 보기는 채팅) 터미널 위에 28px 띠 "이 에이전트를 잠시 터미널로 보고 있어요 · 채팅으로 돌아가기"가 떠요.
 - **헤더 아이콘으로 바꾸기:** 채팅 런타임이 있는 에이전트(Claude Code)가 돌고 있으면(ACP든 터미널이든) 먼저 대화를 옮기고(`switch_runtime`) 보기가 바뀌어요("전환 중…", 턴 중이면 "턴이 끝나면 전환돼요 · 지금 중단하고 전환"). 에이전트가 꺼져 있을 때만 보기가 바로 바뀌고, 새 보기가 뜨면서 에이전트를 그 보기의 런타임으로 띄워요(시작 오류는 그 보기의 "다시 시도"로). 전환을 기다리는 사이 그 패널이 닫히면(다른 워크트리를 전체 화면으로 열었을 때 등) 늦게 끝난 전환은 보기를 바꾸지도, 무엇을 묻지도 않아요(대화는 옮겨졌어요). → [채팅 런타임](chat-runtime.md)
-- **메뉴와 "터미널에서 답하기"로 바꾸기:** 대화를 옮기지 않고 예외만 둔 뒤 그 에이전트를 고정 탭으로 열어요. 터미널이면 전체 화면으로 열어요(캔버스에는 그 에이전트 자신의 터미널이 없어요). 채팅이 대화를 쥐고 있으면 터미널 위 띠의 "터미널로 넘기기"로 옮겨요. 터미널 질문과 터미널에 넘긴 승인은 이미 터미널에서 돌고 있어서 띠가 없어요.
+- **메뉴와 "터미널에서 답하기"로 바꾸기:** 대화를 옮기지 않고 예외만 둔 뒤 그 에이전트의 탭을 고정 탭으로 열어요(에이전트의 탭은 늘 채팅·터미널 화면이에요. 캔버스에는 그 에이전트 자신의 터미널이 없어요). 채팅이 대화를 쥐고 있으면 터미널 위 띠의 "터미널로 넘기기"로 옮겨요. 터미널 질문과 터미널에 넘긴 승인은 이미 터미널에서 돌고 있어서 띠가 없어요.
 - 백엔드는 보기를 에이전트마다 기억하지 않아요. 화면 없이 시작하는 에이전트(Lead의 위임, 자리 비움 뒤 재개, 빠른 프롬프트 등)는 에이전트 보기를 따라요. → [채팅 런타임](chat-runtime.md)
 
 **채팅 런타임(ACP, Claude Code):**
