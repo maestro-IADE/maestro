@@ -1646,21 +1646,23 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         )}
         {/* this agent's own usage (its CLI's rate limits): a ring filled as far as it is used, before stop and send */}
         {wt?.adapterId && <AgentUsage agent={wt.adapterId} running={running} />}
-        {running && (
-          <button className="composer-btn" title={acp ? "중단 · 지금 작업을 멈춰요" : "중단 · 지금 작업을 멈춰요 (터미널의 Esc)"} aria-label="중단" onClick={() => ipc.stop(path).catch(setError)}>
+        {/* one button in one place: 중단 while it works and nothing is typed, else 보내기 */}
+        {running && !text.trim() ? (
+          <button className="composer-btn send" data-stop title={acp ? "중단 · 지금 작업을 멈춰요" : "중단 · 지금 작업을 멈춰요 (터미널의 Esc)"} aria-label="중단" onClick={() => ipc.stop(path).catch(setError)}>
             <Square size={11} fill="currentColor" />
           </button>
+        ) : (
+          <button
+            className="composer-btn send"
+            disabled={!text.trim() || tui || sending}
+            title={tui ? "터미널의 질문에 먼저 답해 주세요" : sending ? "보내는 중…" : "보내기 (Enter)"}
+            aria-label="보내기"
+            aria-busy={sending || undefined}
+            onClick={() => send()}
+          >
+            <ArrowUp size={16} />
+          </button>
         )}
-        <button
-          className="composer-btn send"
-          disabled={!text.trim() || tui || sending}
-          title={tui ? "터미널의 질문에 먼저 답해 주세요" : sending ? "보내는 중…" : "보내기 (Enter)"}
-          aria-label="보내기"
-          aria-busy={sending || undefined}
-          onClick={() => send()}
-        >
-          <ArrowUp size={16} />
-        </button>
       </div>
       </div>
     </div>
