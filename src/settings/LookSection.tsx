@@ -2,7 +2,7 @@ import { useState } from "react";
 import { EASINGS, PANEL_STYLES, SPEEDS, useSettings } from "../settings";
 import { Group, Row, Seg, Switch } from "./parts";
 import { ThemePicker } from "./ThemePicker";
-import { BubbleColor } from "./ChatSection";
+import { BubbleColor, SharedMark } from "./ChatSection";
 
 /**
  * 모양: the look the whole app shares. The theme (theme cards and 내 팔레트, ThemePicker.tsx), how the panels sit in
@@ -21,8 +21,8 @@ export function LookSection() {
         <Row label="색상 반전">
           <Switch label="색상 반전" on={!!s.invert} onChange={(v) => s.set({ invert: v })} />
         </Row>
-        <Row label="말풍선 색">
-          <BubbleColor other="채팅" />
+        <Row label={<>말풍선 색<SharedMark other="채팅" what="말풍선 색" /></>}>
+          <BubbleColor />
         </Row>
       </Group>
 

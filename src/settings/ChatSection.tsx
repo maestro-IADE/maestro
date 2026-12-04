@@ -6,13 +6,21 @@ import { CircleAlert } from "../icons";
 /** A Seg's options from one of the settings' step tables (id → { label }). */
 const opts = <K extends string>(table: Record<K, { label: string }>) => (Object.keys(table) as K[]).map((id) => [id, table[id].label] as const);
 
+/** A ! right after a label shown in two sections: the other section, in its tooltip. */
+export function SharedMark({ other, what }: { other: string; what: string }) {
+  return (
+    <span className="set-shared" title={`${other}의 ${what}과 같은 값이에요`} aria-label={`${other}의 ${what}과 같은 값`}>
+      <CircleAlert size={13} />
+    </span>
+  );
+}
+
 /**
  * 말풍선 색: the colour of your own message's bubble in the theme in use. 자동 (pressed) while the theme decides it:
  * the picker then shows what that comes to. Picking a colour gives it to this theme alone; 자동 gives it back.
- * The same row is in 채팅 and in 모양 (one value, `bubbleColors`); `other`: the section it is shared with, named by
- * the ! after it.
+ * The same row is in 채팅 and in 모양 (one value, `bubbleColors`), its label marked by `SharedMark`.
  */
-export function BubbleColor({ other }: { other: string }) {
+export function BubbleColor() {
   const s = useSettings();
   const set = s.bubbleColors?.[s.theme];
   // (what the theme's own comes to now, read from the page: the selected surface, also when the colours are turned over)
@@ -27,9 +35,6 @@ export function BubbleColor({ other }: { other: string }) {
     <span className="theme-color">
       <input type="color" aria-label="말풍선 색" value={isHex(set) ? set : isHex(own) ? own : "#333333"} onChange={(e) => put(e.target.value.toLowerCase())} />
       <button type="button" aria-pressed={!set} onClick={() => put(undefined)}>자동</button>
-      <span className="set-shared" title={`${other}의 말풍선 색과 같은 값이에요`} aria-label={`${other}의 말풍선 색과 같은 값`}>
-        <CircleAlert size={14} />
-      </span>
     </span>
   );
 }
@@ -58,8 +63,8 @@ export function ChatSection() {
       <Row label="말풍선 폭">
         <Seg value={s.chatBubble ?? "normal"} options={opts(BUBBLE_WIDTHS)} onChange={(v) => s.set({ chatBubble: v })} />
       </Row>
-      <Row label="말풍선 색">
-        <BubbleColor other="모양" />
+      <Row label={<>말풍선 색<SharedMark other="모양" what="말풍선 색" /></>}>
+        <BubbleColor />
       </Row>
       <div className="chat-preview" aria-label="채팅 미리보기">
         <div className="msg-user"><div className="bubble">로그인 화면에서 비밀번호를 틀리면 어떻게 돼?</div></div>

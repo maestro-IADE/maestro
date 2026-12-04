@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "../ime";
 import { useStore, type SettingsTarget } from "../store";
-import { ArrowLeft, Bot, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, Settings2, X } from "../icons";
+import { ArrowLeft, Bot, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, RotateCcw, Settings2, X } from "../icons";
+import { DEFAULT_PREFS, useSettings } from "../settings";
+import { ask } from "../ui/Confirm";
 import { dragWindow, WindowControls } from "../Workspace";
 import { sectionOf, type SectionId } from "./agentState";
 import { GeneralSection } from "./GeneralSection";
@@ -115,6 +117,12 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
     } catch {}
   };
 
+  const resetAll = async () => {
+    if (!(await ask({ title: "설정을 기본값으로 되돌릴까요?", body: "모든 설정이 처음 값으로 돌아가요. 내 팔레트는 남아요", confirm: "되돌리기", danger: true }))) return;
+    const s = useSettings.getState();
+    s.set({ ...DEFAULT_PREFS, customThemes: s.customThemes });
+  };
+
   const cur = SECTIONS[sec];
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -151,6 +159,11 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
               ))}
             </div>
           ))}
+          {/* every setting back to a fresh install's (내 팔레트 stays), after asking */}
+          <button className="set-reset" onClick={() => void resetAll()}>
+            <RotateCcw size={14} />
+            기본값으로 되돌리기
+          </button>
         </nav>
 
         <div className="set-body" ref={body}>
