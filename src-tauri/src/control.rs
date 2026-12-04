@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const ROUTES: &[(&str, &str)] = &[
     ("whoami", "내 워크트리, 상위 블록, 내 에이전트들, 같은 폴더의 다른 에이전트(same_folder: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, 닫히지 않은 --here 에이전트 가운데 나를 뺀 것), 나에게 연결된 참조 문서"),
     ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
-    ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. Antigravity는 안 돼요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
+    ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 Lead 기준 브랜치"),
     ("library list", "Maestro 문서 (페르소나, 지침, 문서 등 분류별 마크다운): 참조로 걸 수 있는 문서"),
     ("ref list", "[--to 워크트리]  (그 에이전트가 참조하는 문서, 기본은 나)"),

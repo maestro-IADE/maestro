@@ -84,7 +84,7 @@ updated: 2026-12-05
 - 여는 곳: 워크트리 메뉴의 "에이전트 추가"(사이드바 행과 카드 머리, 캔버스·지도 카드, 탭 우클릭, 에이전트가 하나인 워크트리의 에이전트 헤더 ⋯), 탭 줄 끝의 "+"(화면에 있는 워크트리에 더해요).
 - 작은 팝업에서 에이전트, 모델, 권한, 이름을 골라요. [추가]를 누르면 만들어 고정 탭으로 열어요. → [에이전트 만들기](create-worktree.md) "에이전트 추가"
 - 이름을 비우면 종류 이름이에요("Codex"). 그 폴더에 이미 있으면 "Codex 2", "Codex 3"…이에요. 이름은 `@이름`과 `maestro send --to 이름`으로 부르는 그 이름이에요.
-- Antigravity는 더할 수 없어요(폴더마다 대화가 하나라서예요). 첫 에이전트가 Antigravity인 워크트리에 Claude Code나 Codex를 더할 수는 있어요.
+- Antigravity도 더할 수 있어요(2026-12-04부터). Antigravity는 시작하기 전에 짧은 print 턴(plan 모드, 채팅에는 안 보임)으로 자기 대화를 먼저 만들어요(10초쯤). agy는 폴더마다 대화를 하나만 기록해서, 그렇게 하지 않으면 같은 폴더의 두 에이전트가 한 대화를 나눠 가져요 → [에이전트 어댑터](../agents/agent-adapters.md) "같은 폴더의 Antigravity".
 - 에이전트가 없는 워크트리는 "에이전트 연결…"이 먼저예요. 메뉴에 "에이전트 추가"가 없어요. → [외부 워크트리](external-worktrees.md)
 
 **화면**
@@ -129,7 +129,7 @@ updated: 2026-12-05
 - **종류**: `HereKind { Helper { keep_open }, Peer }`(`main.rs`). `create_here(…, kind)`가 둘 다 만들어요.
 - **목록**: `worktree_infos`와 `agent_files`가 메타 파일로 찾아요. `agent_file_names`가 프로젝트의 `agents/` 폴더를 한 번 읽고, `here_slugs(stem, names)`가 첫 에이전트의 메타 이름 옆의 `<이름>~<슬러그>.json`을 골라, `here_agents`가 키 `<폴더>|<슬러그>`로 만들어요. 순서는 첫 에이전트들(Lead, 그다음 `git worktree list` 순서), 그 뒤에 폴더마다 나머지를 슬러그 순으로예요.
 - **더하기**: tauri 명령 `add_agent`(`ipc.addAgent`).
-  - 거절: `check_here_agent`(Antigravity: "Antigravity는 폴더마다 대화가 하나라 이 워크트리에 더할 수 없어요"), 이 프로젝트의 워크트리가 아닌 폴더("이 프로젝트에 없는 워크트리예요". Lead가 없는 프로젝트 폴더도 여기예요), 에이전트가 없는 워크트리("이 워크트리에는 아직 에이전트가 없어요").
+  - 거절: 이 프로젝트의 워크트리가 아닌 폴더("이 프로젝트에 없는 워크트리예요". Lead가 없는 프로젝트 폴더도 여기예요), 에이전트가 없는 워크트리("이 워크트리에는 아직 에이전트가 없어요").
   - 이름: `peer_name(typed, kind, taken)`. 친 이름이 그 폴더에 있으면 "이 워크트리에 '<이름>' 에이전트가 이미 있어요", 60자를 넘으면 거절이에요. 비우면 종류 이름, 그다음 "<종류> 2"…예요. 쓰인 이름은 그 폴더 에이전트의 이름(대소문자 무시)과 같은 슬러그의 메타 파일이에요.
   - `create_here(…, HereKind::Peer)` 뒤 `maestro://worktrees`를 보내요. `link`도 첫 지시도 없어요.
   - 화면: `AddAgentPopup.tsx` → `addAgentNow(root, folder, adapterId, { name, model, permissionMode })`(`agentActions.ts`) → `ipc.addAgent` → 스토어 `upsert` → `select(…, true)`.

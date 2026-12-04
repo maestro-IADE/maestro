@@ -1037,7 +1037,6 @@ fn peer_name(typed: &str, kind: &str, taken: &dyn Fn(&str) -> bool) -> Result<St
 #[tauri::command]
 async fn add_agent(app: AppHandle, state: State<'_, AppState>, req: AddAgentReq) -> Result<WorktreeInfo, String> {
     check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
-    check_here_agent(&req.adapter_id, &HereKind::Peer)?;
     let all = worktree_infos(&app, &state, &req.project_root)?;
     let folder = util::path_key(&req.folder);
     let host = all.iter().find(|w| !w.here && util::path_key(&w.path) == folder).ok_or("이 프로젝트에 없는 워크트리예요")?;
@@ -1478,18 +1477,6 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_is_never_a_second_agent_of_a_folder() {
-        for kind in [HereKind::Helper { keep_open: false }, HereKind::Helper { keep_open: true }, HereKind::Peer] {
-            assert!(check_here_agent("antigravity", &kind).is_err());
-            assert!(check_here_agent("claude-code", &kind).is_ok());
-            assert!(check_here_agent("codex", &kind).is_ok());
-        }
-        // each kind hears what to do instead in its own words
-        assert!(check_here_agent("antigravity", &HereKind::Helper { keep_open: false }).unwrap_err().contains("--here 없이"));
-        assert!(!check_here_agent("antigravity", &HereKind::Peer).unwrap_err().contains("--here"));
-    }
-
-    #[test]
     fn a_taken_here_name_says_whose_it_is() {
         let helper = HereKind::Helper { keep_open: false };
         assert!(here_taken(&helper, false, "리뷰").contains("maestro send --to 리뷰"));
@@ -1773,19 +1760,6 @@ pub(crate) enum HereKind {
     Peer,
 }
 
-/// Antigravity keeps one conversation per folder: never a second agent of one (it would take over the folder
-/// agent's).
-fn check_here_agent(adapter_id: &str, kind: &HereKind) -> Result<(), String> {
-    if adapter_id != antigravity::ID {
-        return Ok(());
-    }
-    Err(match kind {
-        HereKind::Helper { .. } => "같은 폴더 에이전트는 Antigravity로 만들 수 없어요 (폴더마다 대화가 하나예요). --here 없이 새 워크트리로 만드세요",
-        HereKind::Peer => "Antigravity는 폴더마다 대화가 하나라 이 워크트리에 더할 수 없어요",
-    }
-    .into())
-}
-
 /// What `create_here` answers when `<folder>|<slug of name>` exists already (`peer`: the one there is a person's).
 /// A helper's maker is not sent to a person's agent of that name: that one never reports back.
 fn here_taken(kind: &HereKind, peer: bool, name: &str) -> String {
@@ -1802,7 +1776,6 @@ fn here_taken(kind: &HereKind, peer: bool, name: &str) -> String {
 /// row. Its first prompt goes as with `create_worktree`.
 pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq, folder: &str, branch: String, kind: HereKind) -> Result<WorktreeInfo, String> {
     check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
-    check_here_agent(&req.adapter_id, &kind)?;
     let suggest = agent::suggest_level(&req.suggest)?;
     let info_level = agent::info_level(&req.info_level)?;
     let name = req.name.trim().to_string();

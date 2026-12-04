@@ -23,7 +23,7 @@ updated: 2026-12-05
 - 부른 에이전트의 폴더에서 바로 시작해요. Lead가 부르면 프로젝트 폴더예요. 에이전트가 부르면 그 에이전트의 워크트리예요.
 - 아무 에이전트나 부를 수 있고, 부른 쪽이 부모예요(캔버스의 연결, 완료 메모가 가는 곳). 사이드바에서는 부모와 같은 워크트리 카드에 있어요.
 - 권한, auto, 정보량은 보통 에이전트처럼 부모 것을 물려받아요. 첫 지시(`--prompt`)도 보통 에이전트처럼 보내요.
-- `--branch`, `--base`, `--checkout`과는 함께 못 써요. Antigravity는 안 돼요(폴더마다 대화가 하나라서예요). Claude Code와 Codex는 돼요: `--here true --agent codex`로 "Claude가 짜고 Codex가 리뷰"를 해요. → [Codex](../agents/codex.md)
+- `--branch`, `--base`, `--checkout`과는 함께 못 써요. Antigravity도 돼요(시작 전에 자기 대화를 먼저 만들어서 10초쯤 더 걸려요 → [에이전트 어댑터](../agents/agent-adapters.md) "같은 폴더의 Antigravity"). Codex로는 `--here true --agent codex`로 "Claude가 짜고 Codex가 리뷰"를 해요. → [Codex](../agents/codex.md)
 - 같은 폴더에 같은 이름이 이미 있으면 거절하고 `maestro send --to <이름>`을 쓰라고 알려요. 그 이름이 사용자가 더한 에이전트면 "이 폴더에 사용자가 더한 '<이름>' 에이전트가 있어요. 다른 --name 을 쓰세요"로 답해요(그 에이전트는 보고하지 않아서 맡길 수 없어요).
 
 **일하는 동안**
@@ -96,7 +96,7 @@ updated: 2026-12-05
 - **만들기**: `main.rs` `create_here(…, kind: HereKind)`가 둘 다 만들어요(메타 쓰기, 첫 지시 보관, `Agent::spawn`).
   - `HereKind::Helper { keep_open }`: `control.rs` `worktree/create`의 `--here`. 그 뒤 `link`와 `flush_kept`는 보통 에이전트와 같아요.
   - `HereKind::Peer`: tauri 명령 `add_agent`(`ipc.addAgent`). 메타에 `peer: true`. `link`도 첫 지시도 없어요. 끝나면 `maestro://worktrees`를 보내요.
-  - `check_here_agent`가 Antigravity를 두 경우 모두 거절해요. 같은 슬러그의 메타가 이미 있으면 `here_taken`이 종류에 맞는 말로 거절해요.
+  - 같은 슬러그의 메타가 이미 있으면 `here_taken`이 종류에 맞는 말로 거절해요.
   - `add_agent`: 폴더가 이 프로젝트의 워크트리가 아니면 "이 프로젝트에 없는 워크트리예요", 그 폴더에 에이전트가 없으면 "이 워크트리에는 아직 에이전트가 없어요". 이름은 `peer_name`이 정해요(같은 폴더의 이름과 대소문자 무시로 겹치거나 같은 슬러그의 메타가 있으면 쓰인 이름).
 - **닫기**: `control::worker_done`이 `after_turn(here, peer, 부모 있음)`으로 정해요: 부모가 있고 `peer`가 아니면 메모, 그중 `here`면 `close_here`. `close_here`는 `keep_open`이나 `peer`면 닫지 않아요. 아니면 `closed = true`, 프로세스 `kill`, `maestro://worktrees`. `ensure_with`가 닫힌 에이전트를 켤 때 `closed`를 지워요.
 - **막는 곳**: `new_merge_request_in`(`maestro merge-request --to <같은 폴더 에이전트>`)이 거절해요. `owns_folder`는 `|`가 든 키에게 늘 거짓이라 폴더를 지우지 않아요. `unlink_worktrees`가 거절해요. `link`는 `peer`를 에이전트로 두는 연결을 거절해요("워크트리에 더한 에이전트는 에이전트가 될 수 없어요").

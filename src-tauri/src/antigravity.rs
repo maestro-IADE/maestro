@@ -4,6 +4,12 @@
 //! is the IDE app's):
 //! - transcript: `brain/<conversation id>/.system_generated/logs/transcript.jsonl`
 //! - `cache/last_conversations.json`: working folder → its latest conversation id
+//!
+//! That map holds one conversation per folder, and agy can't be told an id up front. So one more agent in a folder
+//! that has one (`<folder>|<slug>`: added by the user, or a `--here` helper) gets its conversation before it starts:
+//! a short print-mode turn (`seed`) answers with its id, and the agent starts on it with `--conversation`. That turn
+//! is never shown (`SEED` in its prompt), and the folder's own agent never takes a seeded conversation for its own
+//! (`conversation_for`).
 
 use crate::agent::{system_brief, AgentMeta, Files};
 use crate::catalog::AgentDef;
@@ -25,10 +31,48 @@ pub fn transcript(home: &Path, conversation: &str) -> PathBuf {
 }
 
 /// The conversation agy is keeping for a working folder. agy can't be told an id up front, but it records
-/// this map as soon as a conversation starts, so a new agent's conversation is found by its worktree.
+/// this map as soon as a conversation starts, so a new agent's conversation is found by its worktree. One seeded
+/// for another agent of the folder is that agent's, never the folder's own agent's.
 pub fn conversation_for(home: &Path, cwd: &str) -> Option<String> {
     let map: Value = serde_json::from_str(&std::fs::read_to_string(data_dir(home).join("cache").join("last_conversations.json")).ok()?).ok()?;
-    lookup(&map, cwd)
+    lookup(&map, cwd).filter(|id| !seeded(home, id))
+}
+
+/// In the prompt of the turn that makes a same-folder agent's conversation (`seed`): that turn is not shown, and
+/// the conversation is not the folder's own agent's.
+pub const SEED: &str = "[maestro:start]";
+
+/// Was conversation `id` made by `seed`: its first step is the seed's prompt.
+fn seeded(home: &Path, id: &str) -> bool {
+    use std::io::BufRead;
+    let Ok(f) = std::fs::File::open(transcript(home, id)) else { return false };
+    let mut first = String::new();
+    std::io::BufReader::new(f).read_line(&mut first).is_ok() && first.contains(SEED)
+}
+
+/// A conversation of its own for one more agent in folder `cwd`: one print-mode turn there (plan mode, nothing
+/// done), which answers with the id it was given. `rules`: the brief, as in `argv`.
+fn seed(exe: Vec<String>, cwd: &str, model: Option<&str>, rules: &Path) -> Result<String, String> {
+    let mut cmd = std::process::Command::new(&exe[0]);
+    let prompt = format!("{SEED} Maestro가 이 폴더에 더한 에이전트로 시작해요. 지금은 아무것도 하지 말고 준비됐어요 라고만 답하세요.");
+    cmd.args(&exe[1..])
+        .args(["--add-dir", &rules.to_string_lossy(), "-p", &prompt, "--output-format", "json", "--mode", "plan", "--print-timeout", "120s"])
+        .current_dir(cwd);
+    if let Some(m) = model.filter(|m| !m.is_empty()) {
+        cmd.args(["--model", m]);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().map_err(|e| format!("agy 실행 실패: {e}"))?;
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    v["conversation_id"].as_str().filter(|id| !id.is_empty()).map(String::from).ok_or_else(|| {
+        let why = String::from_utf8_lossy(&out.stderr);
+        let why = why.trim();
+        if why.is_empty() { "Antigravity 대화를 만들지 못했어요".to_string() } else { format!("Antigravity 대화를 만들지 못했어요: {}", why.chars().take(200).collect::<String>()) }
+    })
 }
 
 /// Keys are Windows paths with backslashes; ours use forward slashes. Compared case-insensitively.
@@ -93,18 +137,24 @@ impl PtyAgent for AgyAgent {
     }
 
     fn launch(&self, ctx: &LaunchCtx, meta: &mut AgentMeta, files: &Files, exe: Vec<String>) -> Result<Launch, String> {
-        // agy may already keep a conversation for this worktree (e.g. one started before we tracked it)
+        // the same brief Claude gets, as rules agy reads from a folder outside the worktree (nothing to commit by mistake)
+        let rules = files.meta.with_extension("brief");
+        std::fs::create_dir_all(&rules).map_err(|e| e.to_string())?;
+        std::fs::write(rules.join("AGENTS.md"), system_brief(ctx.home, meta, ctx.worktree)).map_err(|e| e.to_string())?;
         if meta.cli_session_id.is_none() {
-            if let Some(id) = conversation_for(ctx.home, ctx.worktree) {
+            let found = if crate::util::here_slug(ctx.worktree).is_some() {
+                // one more agent in a folder that has one: a conversation of its own, made now (agy's map has one per folder)
+                Some(seed(exe.clone(), crate::util::folder_of(ctx.worktree), meta.model.as_deref(), &rules)?)
+            } else {
+                // agy may already keep a conversation for this worktree (e.g. one started before we tracked it)
+                conversation_for(ctx.home, ctx.worktree)
+            };
+            if let Some(id) = found {
                 meta.cli_session_id = Some(id);
                 crate::agent::remember_conversation(files, meta)?;
             }
         }
         let id = meta.cli_session_id.clone();
-        // the same brief Claude gets, as rules agy reads from a folder outside the worktree (nothing to commit by mistake)
-        let rules = files.meta.with_extension("brief");
-        std::fs::create_dir_all(&rules).map_err(|e| e.to_string())?;
-        std::fs::write(rules.join("AGENTS.md"), system_brief(ctx.home, meta, ctx.worktree)).map_err(|e| e.to_string())?;
         let argv = argv(exe, &meta.permission_mode, id.as_deref(), meta.model.as_deref(), &rules);
         Ok(Launch { argv, transcript: id.as_ref().map(|id| transcript(ctx.home, id)), resumed: id.is_some() })
     }
@@ -140,6 +190,8 @@ impl PtyAgent for AgyAgent {
 pub struct AgyNormalizer {
     t: TurnTracker,
     pending: VecDeque<String>,
+    /// inside the turn `seed` made (its prompt carries `SEED`): nothing of it is shown
+    seed: bool,
 }
 
 impl Normalize for AgyNormalizer {
@@ -151,6 +203,10 @@ impl Normalize for AgyNormalizer {
                 let c = e["content"].as_str().unwrap_or("");
                 let text = between(c, "<USER_REQUEST>", "</USER_REQUEST>").unwrap_or(c).trim();
                 self.pending.clear();
+                self.seed = text.contains(SEED);
+                if self.seed {
+                    return;
+                }
                 if !text.is_empty() {
                     let turn_id = self.t.open_user(format!("agy-t{step}"), out);
                     out.push(RuntimeEvent::UserMessage { turn_id, item_id: msg, kind: UserKind::Prompt, text: text.into(), files: vec![] });
@@ -159,6 +215,11 @@ impl Normalize for AgyNormalizer {
             Some("PLANNER_RESPONSE") => {
                 let nonblank = |k: &str| e[k].as_str().filter(|t| !t.trim().is_empty());
                 let calls: &[Value] = e["tool_calls"].as_array().map_or(&[], |a| a.as_slice());
+                if self.seed {
+                    // the seed's answer ends it
+                    self.seed = !(calls.is_empty() && nonblank("content").is_some());
+                    return;
+                }
                 let thinking = |turn_id: String| RuntimeEvent::Thinking { turn_id, item_id: format!("{msg}#thinking"), message_id: Some(msg.clone()), text: nonblank("thinking").unwrap_or("").into() };
                 if nonblank("content").is_none() && calls.is_empty() {
                     // thinking only: kept, but it neither opens nor ends a turn
@@ -186,6 +247,7 @@ impl Normalize for AgyNormalizer {
                     self.t.end(TurnOutcome::Done { stop_reason: "end_turn".into() }, None, out);
                 }
             }
+            Some("GENERIC") if self.seed => {}
             Some("GENERIC") => match self.pending.pop_front() {
                 Some(tool_call_id) => {
                     let turn_id = self.t.tool_finished(&tool_call_id);
@@ -245,6 +307,35 @@ mod tests {
         // tool output with no call waiting for it is kept raw, not dropped
         let orphan = run(&[json!({"step_index": 10, "type": "GENERIC", "content": "late"})]);
         assert!(matches!(&orphan[..], [RuntimeEvent::Unknown { source, .. }] if source == "antigravity"));
+    }
+
+    #[test]
+    fn hides_the_seed_turn() {
+        let seed = json!({"step_index": 0, "type": "USER_INPUT", "content": format!("<USER_REQUEST>\n/plan {SEED} 준비\n</USER_REQUEST>")});
+        let tool = json!({"step_index": 1, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "list_dir", "args": {}}]});
+        let out = json!({"step_index": 2, "type": "GENERIC", "content": "a.txt"});
+        let ready = json!({"step_index": 3, "type": "PLANNER_RESPONSE", "content": "준비됐어요"});
+        let user = json!({"step_index": 4, "type": "USER_INPUT", "content": "<USER_REQUEST>\n고쳐 줘\n</USER_REQUEST>"});
+        let evs = run(&[seed, tool, out, ready, user]);
+        // only the user's own prompt after it
+        assert_eq!(evs[0], RuntimeEvent::TurnStarted { turn_id: "agy-t4".into(), initiator: Initiator::User });
+        assert!(matches!(&evs[1..], [RuntimeEvent::UserMessage { text, .. }] if text == "고쳐 줘"));
+    }
+
+    #[test]
+    fn a_seeded_conversation_is_not_the_folders() {
+        let home = std::env::temp_dir().join(format!("agy-seed-{}", std::process::id()));
+        let write = |id: &str, first: String| {
+            let t = transcript(&home, id);
+            std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+            std::fs::write(t, first + "\n").unwrap();
+        };
+        write("s1", json!({ "content": format!("{SEED} 준비") }).to_string());
+        write("o1", json!({ "content": "안녕" }).to_string());
+        assert!(seeded(&home, "s1"));
+        assert!(!seeded(&home, "o1"));
+        assert!(!seeded(&home, "none"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

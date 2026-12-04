@@ -30,9 +30,6 @@ export const chatEngine = (id?: string) => (id === "codex" ? "Codex app-server" 
 
 export const agentLabel = (id?: string) => agentDef(id)?.name ?? id ?? "";
 
-/** Antigravity keeps one conversation per folder: never a second agent of one. */
-export const sharesFolder = (id: string) => id !== "antigravity";
-
 /**
  * An agent's mark. By default it sits on a dark rounded tile with a hairline border (styles.css `.agent-logo-tile`),
  * the same on every theme and background; `bare` gives the mark alone, cut out (inside the chat box's round button).

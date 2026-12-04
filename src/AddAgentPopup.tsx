@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AGENTS, AgentLogo, agentLabel, agentUsable, defaultAgentOf, permissionFor, permissionsFor, sharesFolder, useModels } from "./agents";
+import { AGENTS, AgentLogo, agentLabel, agentUsable, defaultAgentOf, permissionFor, permissionsFor, useModels } from "./agents";
 import { addAgentNow } from "./agentActions";
 import { Check } from "./icons";
 import { isImeComposing } from "./ime";
@@ -13,15 +13,15 @@ import { place } from "./ui/Menu";
  * the model, the permission mode and a name, then 추가. Not the new agent dialog: that one is built around a new
  * worktree (할 일, a branch, its base), and none of it applies to a folder that is already there.
  *
- * Only the kinds that can share a folder and can be used now are offered (Antigravity keeps one conversation per
- * folder). An empty name is the backend's to give: the kind's name, numbered when taken. Closes like a menu: Esc, a
+ * Every kind that can be used now is offered (an Antigravity one gets its own conversation: antigravity.rs `seed`).
+ * An empty name is the backend's to give: the kind's name, numbered when taken. Closes like a menu: Esc, a
  * press or the wheel outside, the window losing the focus or resizing; a refused add (a name taken) stays open and
  * says why in a toast.
  */
 export function AddAgentPopup({ target, onClose }: { target: AddAgentTarget; onClose: () => void }) {
   const cli = useStore((s) => s.cli);
   const { defaultAgent, defaultPermission, disabledAgents } = useSettings();
-  const kinds = AGENTS.filter((a) => sharesFolder(a.id) && agentUsable(a.id, cli, disabledAgents));
+  const kinds = AGENTS.filter((a) => agentUsable(a.id, cli, disabledAgents));
   // the kind: the one picked here or by the "+", else the one new agents start with when it can share a folder, else
   // the first. Worked out on every render: which kinds can be used is known only once the CLIs were looked up
   const [picked, setPicked] = useState(target.adapterId ?? "");

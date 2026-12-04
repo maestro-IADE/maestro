@@ -101,7 +101,17 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - `maestro worktree create`의 도움말(`control.rs` `ROUTES`)에는 `--agent claude-code|antigravity`가 글자로 적혀 있어요. 기본값은 `catalog::default_id()`를 써요.
 - `features.image_input`은 모두 `false`예요. 채팅에 이미지 입력이 아직 없어요.
 
+## 같은 폴더의 Antigravity
+
+- agy는 대화를 폴더마다 하나만 기록하고(`cache/last_conversations.json`: 폴더 → 마지막 대화 id), 시작할 때 대화 id를 정해 줄 수 없어요. 그래서 같은 폴더에 Antigravity 에이전트가 둘이면 누가 어느 대화인지 알 수 없었고, 2026-12-04 전에는 에이전트 추가와 `--here`에서 Antigravity를 막았어요.
+- 이제 한 폴더에 더하는 Antigravity 에이전트(키가 `<폴더>|<슬러그>`: 사용자가 더한 에이전트, `--here` 도우미)는 처음 시작할 때 `seed`(antigravity.rs)가 그 폴더에서 `agy -p "[maestro:start] …" --output-format json --mode plan --add-dir <브리프>`를 한 번 돌려 답의 `conversation_id`를 받아요. 그 id를 메타(`cli_session_id`)에 적고 `--conversation <id>`로 띄워요. 10초쯤 걸리고(모델 호출 한 번), 실패하면 시작이 그 이유로 실패해요.
+- 그 턴은 채팅에 보이지 않아요: `AgyNormalizer`가 프롬프트에 `SEED`(`[maestro:start]`)가 든 사용자 단계부터 도구 없는 답이 올 때까지 건너뛰어요.
+- 폴더의 첫 에이전트는 seed로 만든 대화를 자기 것으로 잡지 않아요: `conversation_for`가 첫 줄에 `SEED`가 든 대화는 빼요(시작할 때 집어 오기, 새 대화 따라가기 모두).
+- 남은 한계: 더한 에이전트가 agy 안에서 `/clear`로 새 대화를 열면 Maestro는 따라가지 않아요(그 에이전트의 키는 agy 기록의 폴더와 맞지 않아요). 그 새 대화는 표시가 없어서 폴더의 첫 에이전트가 따라갈 수도 있어요.
+
 ## 결정 기록
+
+- 2026-12-04 (사용자: "에이전트 추가를 할 때 왜 안티그래비티는 없는 거지 불가능 한 건가?" → "응, 해 봐"): 같은 폴더의 Antigravity를 허용했어요. 대화 폴더(`brain/`)에 새로 생긴 것을 잡는 길은 같은 폴더의 두 에이전트가 거의 같이 첫 메시지를 받으면 누구 것인지 갈리지 않아서 버렸어요. print 턴으로 id를 먼저 받는 길은 모델 호출 한 번이 들지만 늘 맞아요.
 
 - 2026-11-14 (다시): 타일 테두리가 안쪽 반투명 흰 선 + 바깥 테마 테두리 두 겹이라 굵고 겹쳐 보였어요. 얇은 불투명 선 한 줄로 줄였어요.
 - 2026-11-14 (같은 날): 로고 모양을 통일했어요. 파일은 마크만 두고, 보일 때는 모든 에이전트가 같은 어두운 타일 + 테두리에 들어가요. Claude·OpenAI 마크는 색이 있어 검은 타일 위에서도 보여요.

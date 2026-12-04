@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AGENTS, AgentLogo, agentLabel, agentUsable, sharesFolder } from "./agents";
+import { AGENTS, AgentLogo, agentLabel, agentUsable } from "./agents";
 import { agentItems, worktreeItems } from "./agentMenu";
 import type { MenuId } from "./menuModel";
 import { waitsAt } from "./attention";
@@ -226,14 +226,14 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
     );
     openMenu(at, items, { owner, minWidth: about.length ? 220 : undefined });
   };
-  // "+": one more agent in the worktree on screen (each kind that can share one and is installed; picking one opens the
+  // "+": one more agent in the worktree on screen (each kind that is installed; picking one opens the
   // 에이전트 추가 popup with that kind picked, under the "+"), a terminal there
   const addMenu = (owner: Element, folder: string) => {
     const s = useStore.getState();
     const first = mine.find((w) => samePath(w.path, w.folder) && w.folder.toLowerCase().replace(/\\/g, "/") === folder) ?? mine.find((w) => w.folder.toLowerCase().replace(/\\/g, "/") === folder);
     const path = first?.folder;
     if (!root || !path) return;
-    const kinds = AGENTS.filter((a) => sharesFolder(a.id) && agentUsable(a.id, s.cli, useSettings.getState().disabledAgents));
+    const kinds = AGENTS.filter((a) => agentUsable(a.id, s.cli, useSettings.getState().disabledAgents));
     // a folder whose first agent isn't connected yet can't take a second one: connecting it comes first
     const agents: MenuItem[] =
       first && !first.adapterId
