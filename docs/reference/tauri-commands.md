@@ -173,7 +173,7 @@ updated: 2026-12-04
 |---|---|---|---|---|
 | `list_dir` | `listDir` | `path` | `{ name, isDir, ignored, mtime }[]` | 폴더 목록(`.git` 제외, 순서 없음: 프런트가 정렬). `ignored`는 git이 무시하는 것(filefind.rs) |
 | `list_files` | `listFiles` | `base`, `hidden`, `ignored` | `{ files: string[], truncated }` | 파일 찾기(Ctrl+P): 폴더 아래 파일 전부(`/` 경로, 50,000개까지) |
-| `search_text` | `searchText` | `base`, `query`, `case`, `hidden`, `ignored` | `{ files: [{ path, hits: [{ line, col, end, text, from, to }] }], truncated }` | 파일 탭의 검색: 글자 그대로 찾기. 열은 UTF-16 1부터 |
+| `search_text` | `searchText` | `base`, `query`, `opts: { caseSensitive, wholeWord, useRegex, include, exclude, hidden, ignored }` | `{ files: [{ path, hits: [{ line, col, end, text, from, to }] }], truncated }`, 잘못된 정규식·패턴이면 오류 | 파일 탭의 검색: 글자 그대로나 정규식, 단어 단위, 포함·제외 glob(쉼표로 여러 개). 열은 UTF-16 1부터 |
 | `git_status` | `gitStatus` | `worktreePath` | `{ code, path }[]` | 변경된 파일 목록 |
 | `create_entry` | `createEntry` | `base`, `dir`, `name`, `isDir` | `string` | 파일 트리의 새 파일·새 폴더(이름 하나, 폴더 밖·`.git` 거절), 만든 것의 상대 경로 → [오른쪽 패널](../features/editor/file-explorer.md) |
 | `rename_entry` | `renameEntry` | `base`, `rel`, `name` | `string` | 같은 폴더 안 이름 바꾸기(같은 이름이 있으면 거절, 대소문자만은 됨), 새 상대 경로 |

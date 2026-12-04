@@ -19,6 +19,9 @@ base64 = "0.22"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 # the file tree, 파일 찾기 and 검색 read .gitignore as git does (filefind.rs; ripgrep's walker)
 ignore = "0.4"
+# 검색's 정규식 / 단어 단위 and its 포함·제외 patterns (filefind.rs); both already in the lock through `ignore`
+regex = "1"
+globset = "0.4"
 
 # the file tree's 휴지통으로 이동 (fileops.rs): the Recycle Bin through the shell, no extra download (in the lock already)
 [target.'cfg(windows)'.dependencies]

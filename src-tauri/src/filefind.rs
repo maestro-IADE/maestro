@@ -2,8 +2,10 @@
 //! `.gitignore` (with `.git/info/exclude` and the global excludes) is read as git reads it, by the `ignore` crate
 //! (ripgrep's). `.git` itself is never listed. Docs: docs/features/editor/file-explorer.md "파일 찾기", "검색".
 
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
-use serde::Serialize;
+use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -122,32 +124,65 @@ const MAX_TIME: Duration = Duration::from_secs(5);
 const LEAD: usize = 40;
 const SHOWN: usize = 200;
 
-fn fold(c: char) -> char {
-    // one char for one char, so a position in the folded line is the same in the line
-    let mut l = c.to_lowercase();
-    match (l.next(), l.next()) {
-        (Some(x), None) => x,
-        _ => c,
-    }
+/// How 검색 matches: case, whole words, the text as a regular expression, and which files (comma-separated globs,
+/// VS Code's 포함할 파일 / 제외할 파일: `*.ts` anywhere, `src/**` from the root, a folder name for all under it).
+#[derive(Deserialize, Debug, Default, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchOpts {
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub use_regex: bool,
+    pub include: String,
+    pub exclude: String,
+    pub hidden: bool,
+    pub ignored: bool,
 }
 
-/// Where `needle` is in `line`, as char positions (all of them, not overlapping).
-fn find_all(line: &[char], needle: &[char], case: bool) -> Vec<usize> {
-    let mut at = vec![];
-    if needle.is_empty() || needle.len() > line.len() {
-        return at;
+/// The query as a regular expression: escaped unless `use_regex`, bounded by word edges with `whole_word`.
+fn matcher(query: &str, o: &SearchOpts) -> Result<Regex, String> {
+    let pat = if o.use_regex { query.to_string() } else { regex::escape(query) };
+    let pat = if o.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
+    RegexBuilder::new(&pat).case_insensitive(!o.case_sensitive).size_limit(1 << 22).build().map_err(|e| match e {
+        regex::Error::Syntax(m) => format!("정규식 오류: {}", m.lines().last().unwrap_or("").trim_start_matches("error: ")),
+        e => e.to_string(),
+    })
+}
+
+/// The patterns of one 포함/제외 box, split at commas outside `{}` (so `*.{ts,tsx}` stays one).
+fn split_globs(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (vec![], String::new(), 0i32);
+    for c in s.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = (depth - 1).max(0),
+            ',' if depth == 0 => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
     }
-    let mut i = 0;
-    while i + needle.len() <= line.len() {
-        let same = line[i..i + needle.len()].iter().zip(needle).all(|(a, b)| if case { a == b } else { fold(*a) == fold(*b) });
-        if same {
-            at.push(i);
-            i += needle.len();
-        } else {
-            i += 1;
+    out.push(cur);
+    out.into_iter().map(|p| p.trim().trim_start_matches("./").trim_matches('/').to_string()).filter(|p| !p.is_empty()).collect()
+}
+
+/// One box's patterns as a set over paths from the root: a pattern without `/` matches at any depth, and each
+/// also takes everything under what it names (`dist` → `dist/**`). `None` when the box is empty.
+fn globs(s: &str) -> Result<Option<GlobSet>, String> {
+    let pats = split_globs(s);
+    if pats.is_empty() {
+        return Ok(None);
+    }
+    let mut set = GlobSetBuilder::new();
+    for p in pats {
+        let p = if p.contains('/') { p } else { format!("**/{p}") };
+        for g in [p.clone(), format!("{p}/**")] {
+            let glob = GlobBuilder::new(&g).literal_separator(true).case_insensitive(cfg!(windows)).build().map_err(|e| format!("패턴 오류: {e}"))?;
+            set.add(glob);
         }
     }
-    at
+    set.build().map(Some).map_err(|e| e.to_string())
 }
 
 fn utf16(chars: &[char]) -> u32 {
@@ -176,18 +211,19 @@ fn hit(chars: &[char], at: usize, n: usize, line: u32) -> Hit {
     Hit { line, col: utf16(&chars[..at]) + 1, end: utf16(&chars[..at + n]) + 1, text, from, to: from + n as u32 }
 }
 
-/// The lines of the files under `root` with `query` in them (case ignored unless `case`), file by file in path
-/// order. Binary files (a NUL in the first 8KB) and files over 1MB are skipped.
-pub fn search(root: &Path, query: &str, case: bool, hidden: bool, ignored: bool) -> SearchResult {
-    let needle: Vec<char> = query.chars().collect();
+/// The lines of the files under `root` that `query` matches (as `o` says), file by file in path order. Binary files
+/// (a NUL in the first 8KB) and files over 1MB are skipped. A match never spans lines. Err: a bad regex or pattern.
+pub fn search(root: &Path, query: &str, o: &SearchOpts) -> Result<SearchResult, String> {
     let mut files = vec![];
     let mut total = 0;
     let mut truncated = false;
-    if needle.is_empty() {
-        return SearchResult { files, truncated };
+    if query.is_empty() {
+        return Ok(SearchResult { files, truncated });
     }
+    let re = matcher(query, o)?;
+    let (include, exclude) = (globs(&o.include)?, globs(&o.exclude)?);
     let began = Instant::now();
-    let mut walk = walker(root, hidden, ignored);
+    let mut walk = walker(root, o.hidden, o.ignored);
     walk.sort_by_file_path(|a, b| a.cmp(b));
     for e in walk.build().flatten() {
         if began.elapsed() > MAX_TIME || total >= MAX_HITS {
@@ -197,6 +233,10 @@ pub fn search(root: &Path, query: &str, case: bool, hidden: bool, ignored: bool)
         if !e.file_type().is_some_and(|t| t.is_file()) || e.metadata().map_or(true, |m| m.len() > MAX_FILE) {
             continue;
         }
+        let Some(path) = rel_of(root, e.path()) else { continue };
+        if include.as_ref().is_some_and(|g| !g.is_match(&path)) || exclude.as_ref().is_some_and(|g| g.is_match(&path)) {
+            continue;
+        }
         let Ok(bytes) = std::fs::read(e.path()) else { continue };
         if bytes[..bytes.len().min(8192)].contains(&0) {
             continue;
@@ -204,23 +244,27 @@ pub fn search(root: &Path, query: &str, case: bool, hidden: bool, ignored: bool)
         let text = String::from_utf8_lossy(&bytes);
         let mut hits = vec![];
         'lines: for (i, line) in text.lines().enumerate() {
-            let chars: Vec<char> = line.chars().collect();
-            for at in find_all(&chars, &needle, case) {
+            let mut chars: Option<Vec<char>> = None;
+            for m in re.find_iter(line) {
+                // an empty match (`a*`, `^`) marks nothing
+                if m.start() == m.end() {
+                    continue;
+                }
                 if hits.len() >= MAX_PER_FILE || total >= MAX_HITS {
                     truncated = true;
                     break 'lines;
                 }
-                hits.push(hit(&chars, at, needle.len(), i as u32 + 1));
+                let chars = chars.get_or_insert_with(|| line.chars().collect());
+                let at = line[..m.start()].chars().count();
+                hits.push(hit(chars, at, m.as_str().chars().count(), i as u32 + 1));
                 total += 1;
             }
         }
         if !hits.is_empty() {
-            if let Some(path) = rel_of(root, e.path()) {
-                files.push(FileHits { path, hits });
-            }
+            files.push(FileHits { path, hits });
         }
     }
-    SearchResult { files, truncated }
+    Ok(SearchResult { files, truncated })
 }
 
 #[cfg(test)]
@@ -273,7 +317,8 @@ mod tests {
     #[test]
     fn searches_text_skipping_ignored_and_binary_files() {
         let root = tree();
-        let r = search(&root, "hello", false, true, false);
+        let o = SearchOpts { hidden: true, ..Default::default() };
+        let r = search(&root, "hello", &o).unwrap();
         let paths: Vec<_> = r.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["src/app.ts"]);
         let hits = &r.files[0].hits;
@@ -282,17 +327,37 @@ mod tests {
         assert_eq!(hits[1].text, "// say Hello twice: hello");
         assert_eq!(&hits[1].text[hits[1].from as usize..hits[1].to as usize], "Hello");
         // case kept: only the lowercase ones
-        assert_eq!(search(&root, "Hello", true, true, false).files[0].hits.len(), 1);
+        assert_eq!(search(&root, "Hello", &SearchOpts { case_sensitive: true, ..o.clone() }).unwrap().files[0].hits.len(), 1);
         // with the ignored files: the log too (the binary never)
-        let all: Vec<_> = search(&root, "hello", false, true, true).files.into_iter().map(|f| f.path).collect();
+        let all: Vec<_> = search(&root, "hello", &SearchOpts { ignored: true, ..o.clone() }).unwrap().files.into_iter().map(|f| f.path).collect();
         assert_eq!(all, vec!["debug.log", "node_modules/pkg/index.js", "src/app.ts"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn searches_by_word_regex_and_file_patterns() {
+        let root = tree();
+        std::fs::write(root.join("src/words.md"), "hellothere hello_x hello\n").unwrap();
+        let o = SearchOpts { hidden: true, ignored: true, ..Default::default() };
+        let cols = |r: SearchResult, file: &str| r.files.into_iter().find(|f| f.path == file).map(|f| f.hits.iter().map(|h| (h.line, h.col, h.end)).collect::<Vec<_>>()).unwrap_or_default();
+        // whole words: not inside hellothere or hello_x
+        assert_eq!(cols(search(&root, "hello", &SearchOpts { whole_word: true, ..o.clone() }).unwrap(), "src/words.md"), vec![(1, 20, 25)]);
+        // a regex, its matched length marked; without use_regex the same text is literal
+        assert_eq!(cols(search(&root, r"hel+o\w+", &SearchOpts { use_regex: true, ..o.clone() }).unwrap(), "src/words.md"), vec![(1, 1, 11), (1, 12, 19)]);
+        assert!(search(&root, r"hel+o\w+", &o).unwrap().files.is_empty());
+        assert!(search(&root, "(", &SearchOpts { use_regex: true, ..o.clone() }).unwrap_err().starts_with("정규식 오류"));
+        let paths = |inc: &str, exc: &str| search(&root, "hello", &SearchOpts { include: inc.into(), exclude: exc.into(), ..o.clone() }).unwrap().files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        assert_eq!(paths("*.ts, *.md", ""), vec!["src/app.ts", "src/words.md"]);
+        assert_eq!(paths("src", ""), vec!["src/app.ts", "src/words.md"]);
+        assert_eq!(paths("", "node_modules, *.log"), vec!["src/app.ts", "src/words.md"]);
+        assert_eq!(paths("*.{ts,js}", "src/**"), vec!["node_modules/pkg/index.js"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_hit_in_a_long_line_is_cut_around_it_in_utf16_columns() {
         let line: Vec<char> = format!("{}한글 target{}", "x".repeat(100), "y".repeat(300)).chars().collect();
-        let at = find_all(&line, &"target".chars().collect::<Vec<_>>(), true)[0];
+        let at = line.iter().collect::<String>().split("target").next().unwrap().chars().count();
         let h = hit(&line, at, 6, 3);
         assert_eq!((h.col, h.end), (104, 110));
         assert!(h.text.starts_with('…') && h.text.ends_with('…'));

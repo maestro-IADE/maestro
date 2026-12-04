@@ -2659,10 +2659,10 @@ async fn list_files(base: String, hidden: bool, ignored: bool) -> Result<filefin
     tauri::async_runtime::spawn_blocking(move || filefind::list_files(Path::new(&base), hidden, ignored, 50_000)).await.map_err(|e| e.to_string())
 }
 
-/// 검색: the lines with `query` in the files under `base`.
+/// 검색: the lines `query` matches in the files under `base` (case, whole word, regex, 포함/제외 in `opts`).
 #[tauri::command]
-async fn search_text(base: String, query: String, case: bool, hidden: bool, ignored: bool) -> Result<filefind::SearchResult, String> {
-    tauri::async_runtime::spawn_blocking(move || filefind::search(Path::new(&base), &query, case, hidden, ignored)).await.map_err(|e| e.to_string())
+async fn search_text(base: String, query: String, opts: filefind::SearchOpts) -> Result<filefind::SearchResult, String> {
+    tauri::async_runtime::spawn_blocking(move || filefind::search(Path::new(&base), &query, &opts)).await.map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]

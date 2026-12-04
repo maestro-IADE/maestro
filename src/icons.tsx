@@ -66,6 +66,9 @@ import {
   Focus as LFocus,
   Search as LSearch,
   CaseSensitive as LCaseSensitive,
+  WholeWord as LWholeWord,
+  Regex as LRegex,
+  ListFilter as LListFilter,
   Settings as LSettings,
   Gauge as LGauge,
   Keyboard as LKeyboard,
@@ -212,7 +215,11 @@ export const Pencil = icon(LPencil);
 export const CornerDownRight = icon(LCornerDownRight);
 /** 빠른 이동's input (QuickSwitch.tsx) */
 export const Search = icon(LSearch);
+// the files tab's 검색 options (SearchPanel.tsx): 대소문자 구분, 단어 단위, 정규식, 포함·제외 파일
 export const CaseSensitive = icon(LCaseSensitive);
+export const WholeWord = icon(LWholeWord);
+export const Regex = icon(LRegex);
+export const ListFilter = icon(LListFilter);
 // the developer tests' controls (DevTools.tsx): run to the end, stop, one step, start over
 export const Play = icon(LPlay);
 export const Pause = icon(LPause);

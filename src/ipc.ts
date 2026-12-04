@@ -256,14 +256,17 @@ export const ipc = {
   listDir: (path: string) => invoke<Array<{ name: string; isDir: boolean; ignored: boolean; mtime: number }>>("list_dir", { path }),
   /** 파일 찾기 (Ctrl+P): every file under `base`, paths from it with `/` */
   listFiles: (base: string, hidden: boolean, ignored: boolean) => invoke<{ files: string[]; truncated: boolean }>("list_files", { base, hidden, ignored }),
-  /** 검색: the lines with `query` in the files under `base` (columns are Monaco's: UTF-16, from 1) */
-  searchText: (base: string, query: string, opts: { caseSensitive: boolean; hidden: boolean; ignored: boolean }) =>
+  /** 검색: the lines `query` matches in the files under `base` (columns are Monaco's: UTF-16, from 1). `include` /
+   * `exclude`: comma-separated globs. Rejects with "정규식 오류: …" / "패턴 오류: …" */
+  searchText: (
+    base: string,
+    query: string,
+    opts: { caseSensitive: boolean; wholeWord: boolean; useRegex: boolean; include: string; exclude: string; hidden: boolean; ignored: boolean },
+  ) =>
     invoke<{ files: Array<{ path: string; hits: Array<{ line: number; col: number; end: number; text: string; from: number; to: number }> }>; truncated: boolean }>("search_text", {
       base,
       query,
-      case: opts.caseSensitive,
-      hidden: opts.hidden,
-      ignored: opts.ignored,
+      opts,
     }),
   /** where an agent's branch stands: what a commit or a push would do */
   gitState: (projectRoot: string, path: string) => invoke<GitState>("git_state", { projectRoot, path }),

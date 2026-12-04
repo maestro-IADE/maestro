@@ -2182,8 +2182,10 @@ name = "maestro"
 version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
+ "globset",
  "ignore",
  "portable-pty",
+ "regex",
  "serde",
  "serde_json",
  "sysinfo",
