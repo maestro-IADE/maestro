@@ -40,7 +40,7 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
         maestro.model ?? "",
         `기준 ${maestro.baseBranch ?? repo.defaultBranch}`,
       ].filter(Boolean).join(" · ")
-    : "프로젝트 폴더에서 일하며 워커에게 일을 나눠 맡기는 에이전트예요";
+    : "프로젝트 폴더에서 일하며 에이전트에게 일을 나눠 맡기는 에이전트예요";
   return (
     <section className="set-group set-project" data-target={target || undefined}>
       <div className="set-card">

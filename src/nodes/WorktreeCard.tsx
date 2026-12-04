@@ -143,7 +143,7 @@ export function WorktreeCard({ id, data, height }: NodeProps<WorktreeCardNode>) 
       <header>
         <AgentGlyph w={wt} />
         <b className="ellipsis" title={`${wt.name}\n${wt.isMaestro ? `프로젝트 폴더 · ${wt.branch}` : `브랜치 ${wt.branch}`}`}>{wt.name}</b>
-        {wt.isMaestro && <span className="muted small">워커 {wt.workers.length}</span>}
+        {wt.isMaestro && <span className="muted small">에이전트 {wt.workers.length}</span>}
         {/* folded, the rows are away: a dot per agent beside the first one (the head's glyph is the first agent's) */}
         {data.compact && rows.length > 1 && <WorkerDots paths={rows.slice(1).map((a) => a.path)} max={4} label="에이전트" />}
         <span className="spacer" />

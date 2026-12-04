@@ -846,7 +846,7 @@ fn changed_files(dir: &Path, from: &str, to: &str) -> Result<Vec<ChangedFile>, S
 
 /// A further request from a branch whose last PR went in as one new commit (squash).
 pub fn squash_refusal(n: u64) -> String {
-    format!("PR #{n}이 squash로 합쳐진 브랜치예요. 워커가 원격 기준을 받아 합치거나(git merge) 새 워커로 시작한 뒤 다시 요청하세요.")
+    format!("PR #{n}이 squash로 합쳐진 브랜치예요. 에이전트가 원격 기준을 받아 합치거나(git merge) 새 에이전트로 시작한 뒤 다시 요청하세요.")
 }
 
 /// Checks a merge request when the conductor asks: the project folder on a local `base`, the worker on a branch of
@@ -875,13 +875,13 @@ pub fn plan_merge_with(root: &str, base: &str, worker_path: &str, opts: &PlanOpt
             return Err(format!("프로젝트 폴더가 기준 브랜치({base})가 아니라 {cur}에 있어요"));
         }
     }
-    let branch = head_branch(worker_path).ok_or("워커가 브랜치에 있지 않아요 (detached)")?;
+    let branch = head_branch(worker_path).ok_or("에이전트가 브랜치에 있지 않아요 (detached)")?;
     if branch == base {
-        return Err(format!("워커가 기준 브랜치({base})에 있어요: 합칠 워커 브랜치가 없어요"));
+        return Err(format!("에이전트가 기준 브랜치({base})에 있어요: 합칠 에이전트 브랜치가 없어요"));
     }
     let dirty = if pr { tracked_paths(Path::new(worker_path))? } else { tracked_changes(Path::new(worker_path))? };
     if !dirty.is_empty() && !pr {
-        return Err(format!("워커에 커밋하지 않은 변경이 {}개 있어요 ({}): 커밋한 뒤 다시 요청하세요", dirty.len(), short_list(&dirty)));
+        return Err(format!("에이전트에 커밋하지 않은 변경이 {}개 있어요 ({}): 커밋한 뒤 다시 요청하세요", dirty.len(), short_list(&dirty)));
     }
     let worker_untracked = status(worker_path)?.iter().filter(|(c, _)| c == "??").count();
     let tip_sha = git(dir, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}^{{commit}}")]).map_err(|_| format!("브랜치 '{branch}'를 찾지 못했어요"))?;
@@ -912,7 +912,7 @@ pub fn plan_merge_with(root: &str, base: &str, worker_path: &str, opts: &PlanOpt
     files.truncate(MAX_FILES);
     let conflicts = conflict_precheck(dir, &[], &base_sha, &tip_sha);
     if let Some(c) = conflicts.as_ref().filter(|c| !c.is_empty()) {
-        return Err(format!("{base}와 충돌이 예상돼요: {}. 워커 워크트리에서 {base}를 합쳐 충돌을 푼 뒤 다시 요청하세요", short_list(c)));
+        return Err(format!("{base}와 충돌이 예상돼요: {}. 에이전트 워크트리에서 {base}를 합쳐 충돌을 푼 뒤 다시 요청하세요", short_list(c)));
     }
     let project_dirty = if pr { vec![] } else { tracked_changes(dir)? };
     Ok(MergePlan {
@@ -1004,7 +1004,7 @@ fn merge_into_base_env(root: &str, req: &crate::merge::MergeRequest, env: &[(&st
     }
     let menv: Vec<(&str, &OsStr)> = MERGE_ENV.iter().map(|(k, v)| (*k, OsStr::new(*v))).chain(env.iter().copied()).collect();
     let m1 = format!("Merge branch '{}' into {}", p.branch, p.base);
-    let m2 = format!("Maestro merge-request #{} (워커 {}): 사용자 승인", req.id, req.worker_name);
+    let m2 = format!("Maestro merge-request #{} (에이전트 {}): 사용자 승인", req.id, req.worker_name);
     let mut args: Vec<&str> = identity_args(dir, env);
     args.extend(["merge", "--no-ff", "--no-edit", "--no-overwrite-ignore", "-m", &m1, "-m", &m2, &p.tip_sha]);
     // the checks above take a few git calls: someone may have committed or switched branches meanwhile

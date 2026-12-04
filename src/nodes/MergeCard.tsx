@@ -123,7 +123,7 @@ export function MergeCard({ m }: { m: MergeRequest }) {
       {((!isPr && m.projectDirty.length > 0) || m.workerUntracked > 0 || !m.conflictsChecked) && (
         <div className="merge-warn small">
           {!isPr && m.projectDirty.length > 0 && <div>요청 시점에 프로젝트 폴더에 커밋하지 않은 변경 {m.projectDirty.length}개: 병합 전에 정리해야 해요</div>}
-          {m.workerUntracked > 0 && <div>워커에 커밋하지 않은 새 파일 {m.workerUntracked}개: 병합에 들어가지 않아요</div>}
+          {m.workerUntracked > 0 && <div>에이전트에 커밋하지 않은 새 파일 {m.workerUntracked}개: 병합에 들어가지 않아요</div>}
           {!m.conflictsChecked && <div>충돌 사전 점검 못 함 (git 2.38 미만)</div>}
         </div>
       )}
@@ -159,7 +159,7 @@ export function MergeCard({ m }: { m: MergeRequest }) {
 
       {isPr && dirty.length > 0 && !m.pr?.appCommit && (
         <div className="merge-section">
-          <div className="small merge-warn">워커에 커밋하지 않은 변경 {dirty.length}개</div>
+          <div className="small merge-warn">에이전트에 커밋하지 않은 변경 {dirty.length}개</div>
           <ul className="discard-list nowheel">
             {dirty.slice(0, 8).map((f) => <li key={f} className="ellipsis" title={f}>{f}</li>)}
             {dirty.length > 8 && <li className="muted">… 외 {dirty.length - 8}개</li>}
@@ -236,7 +236,7 @@ export function MergeCard({ m }: { m: MergeRequest }) {
                   : mismatch
                     ? mismatch
                   : needsCommit
-                    ? "워커에 커밋하지 않은 변경이 있어요: '커밋하고 진행'을 고르고 메시지를 적거나, 워커가 커밋한 뒤 다시 요청하게 하세요"
+                    ? "에이전트에 커밋하지 않은 변경이 있어요: '커밋하고 진행'을 고르고 메시지를 적거나, 에이전트가 커밋한 뒤 다시 요청하게 하세요"
                     : "승인한 커밋을 원격 브랜치에 푸시해요 (강제 푸시는 하지 않아요). 만들기 직전에 한 번 더 확인하고, 이미 열린 PR이 있으면 그 PR을 써요"
               }
               onClick={() => answer(true)}

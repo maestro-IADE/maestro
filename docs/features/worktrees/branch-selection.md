@@ -35,8 +35,8 @@ updated: 2026-11-27
 - 이미 있는 브랜치 이름(로컬이든 원격에만 있든)을 입력하면 그 칸 아래에 12px 빨간 글 "이미 있는 브랜치예요 · 다른 이름을 쓰거나 기존 브랜치를 골라요"가 나오고 입력칸 테두리가 빨개지며 "만들고 열기"가 꺼져요. 고급을 접어도 그 아래에 "이미 있는 브랜치 이름이에요 · 고급에서 바꿔요"가 남아요.
 - 기존 브랜치: `체크아웃할 브랜치`를 골라요. 이 브랜치에서 이어서 작업하고, 워크트리를 폐기해도 브랜치는 남는다고 안내해요. 쓸 수 있는 브랜치가 하나도 없으면 `기존 브랜치` 버튼이 비활성이에요.
 - 드롭다운 항목은 `<이름> · 원격 · 사용 중`처럼 표시돼요. 체크아웃용 목록에서는 `사용 중` 항목이 비활성이에요. 목록을 읽는 동안은 `브랜치 읽는 중…`이에요.
-- Lead를 만들 때는 `워커 기준 브랜치`만 골라요(고급 줄 없음). 새 에이전트 창의 기준 브랜치 기본값이 이 값이에요.
-- Lead의 기준 브랜치는 만든 뒤에도 에이전트 설정 창의 `워커 기준 브랜치`에서 바꿔요(`update_agent`의 `baseBranch`, 있는 로컬 브랜치만). 켜져 있는 Lead는 다시 시작해야 브리프에 새 값이 들어가요 → [에이전트 설정](../agents/agent-settings.md).
+- Lead를 만들 때는 `에이전트 기준 브랜치`만 골라요(고급 줄 없음). 새 에이전트 창의 기준 브랜치 기본값이 이 값이에요.
+- Lead의 기준 브랜치는 만든 뒤에도 에이전트 설정 창의 `에이전트 기준 브랜치`에서 바꿔요(`update_agent`의 `baseBranch`, 있는 로컬 브랜치만). 켜져 있는 Lead는 다시 시작해야 브리프에 새 값이 들어가요 → [에이전트 설정](../agents/agent-settings.md).
 
 ## 구현
 
@@ -53,7 +53,7 @@ updated: 2026-11-27
   - `base_branch(app, root)`: Lead 메타 값 → `worktree::default_branch(root)`(`origin/HEAD` → 현재 브랜치 → `HEAD`).
   - 프론트 기본값: `maestroBase ?? repo.defaultBranch`.
   - `WorktreeInfo.base_branch` / `baseBranch`로 나가고 프로젝트 캔버스 Lead 카드에 `기준 …`으로 보여요.
-  - Lead 브리프에 "Base branch: …. 새 워커는 여기서 갈라지고, 끝난 작업은 보통 `maestro merge-request`로 여기에 들어간다"가 들어가요(Claude Code와 Antigravity 둘 다). → [병합 요청](../orchestration/merge-request.md)
+  - Lead 브리프에 "Base branch: …. 새 에이전트는 여기서 갈라지고, 끝난 작업은 보통 `maestro merge-request`로 여기에 들어간다"가 들어가요(Claude Code와 Antigravity 둘 다). → [병합 요청](../orchestration/merge-request.md)
 - CLI: `maestro worktree create --branch <새> --base <기준>` 또는 `--checkout <기존>`. `maestro branch list`는 `{ base, branches }`.
 
 ## 제약과 알려진 문제

@@ -216,9 +216,9 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         {permNow?.hint && <p className="field-hint" data-warn={permNow.warn || undefined}>{permNow.hint}</p>}
         {maestro && (
           <label className="field">
-            <span className="field-label">워커 기준 브랜치</span>
+            <span className="field-label">워크트리 기준 브랜치</span>
             <BranchSelect branches={branches} value={base} onChange={setBase} disabled={locked} />
-            <span className="field-hint">새 워커가 여기서 갈라지고, 끝난 작업은 여기에 합쳐요</span>
+            <span className="field-hint">새 워크트리가 여기서 갈라지고, 끝난 작업은 여기에 합쳐요</span>
           </label>
         )}
         <dl className="facts">
@@ -242,7 +242,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         </dl>
         <p className="field-hint">
           {maestro && patch.permissionMode !== undefined
-            ? "새로 만드는 워커부터 이 권한을 물려받아요"
+            ? "새로 만드는 에이전트부터 이 권한을 물려받아요"
             : "다시 시작하면 적용돼요"}
         </p>
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}

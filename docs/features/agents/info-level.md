@@ -29,7 +29,7 @@ updated: 2026-12-01
 
 **auto와 함께**
 
-- auto는 Maestro 방식(런북, 워커로 나누기, 캔버스에 묻기, 채팅 선택지)을 먼저 권하는지만 정해요. 얼마나 그릴지는 정보량이 정해요.
+- auto는 Maestro 방식(런북, 에이전트로 나누기, 캔버스에 묻기, 채팅 선택지)을 먼저 권하는지만 정해요. 얼마나 그릴지는 정보량이 정해요.
 - auto가 꺼져 있으면 큰 단계에서 권해요. 켜져 있으면 권하지 않고, 정보량이 그리라는 것을 바로 그려요.
 - 텍스트는 auto와 상관없이 스스로 그리지 않아요. auto가 켜져 있어도 사용자가 청한 것만 그려요.
 
@@ -37,10 +37,10 @@ updated: 2026-12-01
 
 - **입력창 칩**: 권한 칩을 누르면 두 칸 팝업 **권한 | 정보량**이 떠요. 정보량 목록 아래 구분선 밑에 auto 스위치가 있어요. 권한 칸을 누르거나 스위치를 바꾸면 팝업은 남고, 정보량 칸을 누르면 닫혀요. 고른 것은 닫힐 때 한 번에 저장돼요(셋을 다 바꿔도 한 번만 다시 시작). 칩의 흐린 글은 "<정보량>"이고, auto가 켜져 있으면 " · auto"가 붙어요(예: "수정 자동 시각 · auto"). → [채팅 뷰](chat-view.md) "입력창"
 - **터미널 보기의 헤더**: 권한 칩을 누르면 같은 팝업이 떠요.
-- **새 에이전트 창**: 에이전트 · 권한 · 정보량 · auto · 모델 한 줄. 처음 값은 시각이고, 워커로 여는 창은 부모의 정보량이에요. → [에이전트 만들기](../worktrees/create-worktree.md)
+- **새 에이전트 창**: 에이전트 · 권한 · 정보량 · auto · 모델 한 줄. 처음 값은 시각이고, 에이전트로 여는 창은 부모의 정보량이에요. → [에이전트 만들기](../worktrees/create-worktree.md)
 - **에이전트 설정 창**: 권한 · 정보량 · auto · 모델 · 추론 수준 한 줄. → [에이전트 설정](agent-settings.md)
 - **바꾸면**: 켜져 있는 에이전트는 같은 대화로 다시 시작해요(쉬는 중이면 바로, 일하는 중이면 턴이 끝난 뒤). 꺼져 있으면 다음 시작부터예요.
-- **워커**: `maestro worktree create`로 만든 워커는 만든 에이전트의 정보량을 물려받아요(권한, auto처럼). 에이전트 붙이기와 프로젝트 가져오기로 붙인 에이전트는 고른 적이 없는 상태로 시작해요.
+- **에이전트**: `maestro worktree create`로 만든 에이전트는 만든 에이전트의 정보량을 물려받아요(권한, auto처럼). 에이전트 붙이기와 프로젝트 가져오기로 붙인 에이전트는 고른 적이 없는 상태로 시작해요.
 
 **예전 에이전트**
 
@@ -53,7 +53,7 @@ updated: 2026-12-01
 - 바꾸기: `update_agent` 패치의 `infoLevel`(`AgentPatch.info_level`). `AgentMeta::patched`는 `suggest`가 바뀌는데 `info_level`이 없으면 바꾸기 전의 `info_of`를 저장한 뒤 패치의 `info_level`을 적용해요(같은 패치에 둘 다 있으면 고른 정보량이 이겨요). `agent::applied`의 시작 값에 `info_of`가 들어 있어서 켜진 에이전트면 `restart`예요.
 - 브리프: `system_brief`가 `MAESTRO_HINT` 바로 뒤에 `info_hint(info_of(meta))`를 붙이고, 그 뒤에 auto 절(`auto_hint`)을 붙여요. `INFO_TEXT` / `INFO_BOTH` / `INFO_MAX`가 `## 정보량: 텍스트` / `텍스트+시각` / `시각 max` 절이에요. 시각은 아무것도 붙이지 않아요(`MAESTRO_HINT`가 시각 기준으로 쓰여 있어요). `INFO_TEXT`는 그리기와 함께 Maestro 방식 권하기, 캔버스에 묻기, 채팅 선택지도 스스로 하지 말라고 하고, 위의 지침보다 앞선다고 말해요.
 - 만들기: `create_agent`·`create_maestro`·`attach_agent` 요청의 `infoLevel`(선택, `""` = 고른 적 없음)을 `info_level`로 확인해 meta에 써요.
-- 워커: control.rs `worktree/create`가 호출자의 `info_of`를 `CreateAgentReq.info_level`로 넘겨요.
+- 에이전트: control.rs `worktree/create`가 호출자의 `info_of`를 `CreateAgentReq.info_level`로 넘겨요.
 - 목록: `WorktreeInfo.infoLevel`(늘 있음, `info_of`) → 스토어 `Worktree.infoLevel` → `infoOf(id)`(agents.tsx: 없거나 모르는 값은 `"visual"`). 화면 이름은 `INFO_NAMES`, 순서는 `INFO_LEVELS`.
 - 팝업: `RunPanel`(nodes/RunPicker.tsx)이 칸 목록 `cols`를 받아요. `perm` 팝업은 권한, 정보량 두 칸과 정보량 아래 auto 스위치(`toggle`)이고, 닫힐 때 `closed("perm", [mode, info, on])`가 바뀐 것만 `changeAgent(wt, { permissionMode?, infoLevel?, suggest? })`로 저장해요. `.menu.run-panel`의 최대 폭은 560px이에요.
 - 칩: `Composer`의 `.composer-chip[data-kind="perm"]` 흐린 글이 `INFO_NAMES[infoNow]`이고, `autoNow`면 " · auto"가 붙어요.
@@ -64,7 +64,7 @@ updated: 2026-12-01
 
 - 화면은 확인 안 됨(2026-12-01).
 - 정보량은 브리프의 지침이에요. 앱이 그리기를 막지 않아서, 텍스트여도 에이전트가 `maestro draw`를 부르면 그려져요.
-- 새 에이전트의 기본값을 정하는 앱 설정은 없어요(늘 시각, 워커만 부모의 정보량).
+- 새 에이전트의 기본값을 정하는 앱 설정은 없어요(늘 시각, 에이전트만 부모의 정보량).
 
 ## 결정 기록
 

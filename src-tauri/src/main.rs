@@ -1177,10 +1177,10 @@ fn agent_files(app: &AppHandle, project_root: &str) -> Result<Vec<(String, Files
 /// agent a person added to a worktree (a peer: nobody's worker, so it has no half state that reports to someone).
 pub(crate) fn link(app: &AppHandle, project_root: &str, parent: &str, child: &str) -> Result<(), String> {
     if is_root(project_root, child) {
-        return Err("Lead는 다른 블록의 워커가 될 수 없어요".into());
+        return Err("Lead는 다른 블록의 에이전트가 될 수 없어요".into());
     }
     if util::here_slug(child).is_some() && files(app, project_root, child)?.read_meta().is_some_and(|m| m.peer) {
-        return Err("워크트리에 더한 에이전트는 워커가 될 수 없어요".into());
+        return Err("워크트리에 더한 에이전트는 에이전트가 될 수 없어요".into());
     }
     let agents = agent_files(app, project_root)?;
     let metas: Vec<(String, &Files, AgentMeta)> = agents.iter().filter_map(|(p, f)| f.read_meta().map(|m| (p.clone(), f, m))).collect();
@@ -1596,7 +1596,7 @@ fn unlink_worktrees(app: AppHandle, project_root: String, parent: String, child:
     // a same-folder worker reports to its parent and closes after: unlinked it would stay listed (it is found by
     // its meta file) but never report or close
     if util::here_slug(&child).is_some() {
-        return Err("같은 폴더 워커는 연결을 끊을 수 없어요 (지우려면 그 워커를 버려요)".into());
+        return Err("같은 폴더 에이전트는 연결을 끊을 수 없어요 (지우려면 그 에이전트를 버려요)".into());
     }
     let f = files(&app, &project_root, &parent)?;
     f.update_meta(|m| {
@@ -1780,7 +1780,7 @@ fn check_here_agent(adapter_id: &str, kind: &HereKind) -> Result<(), String> {
         return Ok(());
     }
     Err(match kind {
-        HereKind::Helper { .. } => "같은 폴더 워커는 Antigravity로 만들 수 없어요 (폴더마다 대화가 하나예요). --here 없이 새 워크트리로 만드세요",
+        HereKind::Helper { .. } => "같은 폴더 에이전트는 Antigravity로 만들 수 없어요 (폴더마다 대화가 하나예요). --here 없이 새 워크트리로 만드세요",
         HereKind::Peer => "Antigravity는 폴더마다 대화가 하나라 이 워크트리에 더할 수 없어요",
     }
     .into())
@@ -1791,7 +1791,7 @@ fn check_here_agent(adapter_id: &str, kind: &HereKind) -> Result<(), String> {
 fn here_taken(kind: &HereKind, peer: bool, name: &str) -> String {
     match (kind, peer) {
         (HereKind::Peer, _) => format!("이 워크트리에 '{name}' 에이전트가 이미 있어요"),
-        (HereKind::Helper { .. }, false) => format!("이 폴더에 '{name}' 워커가 이미 있어요. 다시 맡기려면 maestro send --to {name} 를 쓰세요"),
+        (HereKind::Helper { .. }, false) => format!("이 폴더에 '{name}' 에이전트가 이미 있어요. 다시 맡기려면 maestro send --to {name} 를 쓰세요"),
         (HereKind::Helper { .. }, true) => format!("이 폴더에 사용자가 더한 '{name}' 에이전트가 있어요. 다른 --name 을 쓰세요"),
     }
 }

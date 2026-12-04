@@ -127,7 +127,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         });
         s.upsert(repo.root, info);
         if (parentPath) {
-          // made as a worker (its menu, the canvas's + 워커, a line dragged out of a card): linked under its parent
+          // made as a worker (its menu, the canvas's + 에이전트, a line dragged out of a card): linked under its parent
           await ipc.linkWorktrees(repo.root, parentPath, info.path);
           await s.refreshWorktrees(repo.root);
         }
@@ -159,7 +159,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   useBodyKeys(onKey);
 
   const permNow = perms.find((p) => p.id === perm) ?? permissionOf(perm);
-  const title = maestro ? `Lead 만들기 · ${repo.name}` : parentPath ? `새 워커 · ${parentName ?? repo.name}` : `새 에이전트 · ${repo.name}`;
+  const title = maestro ? `Lead 만들기 · ${repo.name}` : parentPath ? `새 워크트리 · ${parentName ?? repo.name} 아래` : `새 워크트리 · ${repo.name}`;
   const settingsLink = blocker === "꺼 둠" ? "설정에서 켜기" : blocker === "준비 중" ? "" : "설정에서 설치";
 
   return (
@@ -174,7 +174,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         </h3>
         {maestro && (
           <p className="dialog-lead">
-            프로젝트 폴더에서 바로 일하는 지휘 에이전트예요. 일을 나눠 워커에게 맡기고, 끝난 결과를 기준 브랜치에 합쳐 달라고 요청해요
+            프로젝트 폴더에서 바로 일하는 지휘 에이전트예요. 일을 나눠 에이전트에게 맡기고, 끝난 결과를 기준 브랜치에 합쳐 달라고 요청해요
           </p>
         )}
         {existingMaestro ? (
@@ -235,11 +235,11 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
               </label>
             </div>
             <p className="field-hint" data-warn={permNow.warn || undefined}>{permNow.hint}</p>
-            {maestro && perm === "bypassPermissions" && <p className="field-hint" data-warn>Lead가 만드는 워커도 이 권한을 물려받아요</p>}
+            {maestro && perm === "bypassPermissions" && <p className="field-hint" data-warn>Lead가 만드는 에이전트도 이 권한을 물려받아요</p>}
             {maestro ? (
               <div className="field-row">
                 <label className="field">
-                  <span className="field-label">워커 기준 브랜치</span>
+                  <span className="field-label">워크트리 기준 브랜치</span>
                   <BranchSelect branches={branches} value={base} onChange={setBase} disabled={busy} />
                 </label>
                 <div className="field">

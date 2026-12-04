@@ -18,7 +18,7 @@ deepStrictEqual(menuIds("agent", { ...worker, agents: 0 }), UNION);
 deepStrictEqual(menuIds("agent", lead), UNION.filter((id) => id !== "merge"));
 deepStrictEqual(menuIds("worktree", lead), UNION.filter((id) => id !== "merge"));
 
-// the menu as it was before 에이전트 추가: 열기, 고정 탭으로 열기, 분할로 열기, 새 창으로 열기, 터미널 열기, …로 열기, ─, 에이전트 설정…, 워커 추가,
+// the menu as it was before 에이전트 추가: 열기, 고정 탭으로 열기, 분할로 열기, 새 창으로 열기, 터미널 열기, …로 열기, ─, 에이전트 설정…, 에이전트 추가,
 // 보기 전환, 슬립, 병합·PR 요청, 읽음 표시, 브랜치 이름 복사, 폴더 경로 복사, ─, 폐기…
 const TODAY: MenuId[] = ["open", "openPinned", "split", "window", "terminal", "openIn", "sep", "settings", "addWorker", "view", "sleep", "merge", "unread", "copyBranch", "copyFolder", "sep", "discard"];
 deepStrictEqual(without(menuIds("agent", worker), ["addAgent"]), TODAY);

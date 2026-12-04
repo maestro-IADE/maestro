@@ -1,4 +1,4 @@
-// `@이름` in the chat box (docs/features/orchestration/same-folder-workers.md "워커 목록과 @멘션"): a message that
+// `@이름` in the chat box (docs/features/orchestration/same-folder-workers.md "에이전트 목록과 @멘션"): a message that
 // starts with a worker's name goes to that worker instead of the agent whose box it is, and so does one that starts
 // with the name of another agent of the worktree. Names may hold spaces, so a name is matched whole against the ones
 // `@` can name (the longest that fits), never cut at the first space.

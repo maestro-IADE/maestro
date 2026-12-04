@@ -65,7 +65,7 @@ function StructureCard({ data }: NodeProps<StructNode>) {
         <span title={agentLabel(wt.adapterId)}><AgentLogo id={wt.adapterId} size={14} /></span>
       </header>
       <div className="struct-desc small">
-        {wt.description || <span className="muted">{wt.isMaestro ? "워커에게 일을 나누는 Lead" : "설명 없음"}</span>}
+        {wt.description || <span className="muted">{wt.isMaestro ? "에이전트에게 일을 나누는 Lead" : "설명 없음"}</span>}
       </div>
       <div className="struct-refs">
         {chips.slice(0, SHOWN).map((c) => (
@@ -88,7 +88,7 @@ function StructureCard({ data }: NodeProps<StructNode>) {
       <div className="struct-foot muted small">
         <span className="ellipsis" title={wt.isMaestro ? undefined : wt.branch}>
           {wt.isMaestro ? `기준 ${wt.baseBranch ?? repoDefault}${wt.mergeMode === "pr" ? " · PR" : ""}` : wt.branch}
-          {wt.workers.length ? ` · 워커 ${wt.workers.length}` : ""}
+          {wt.workers.length ? ` · 에이전트 ${wt.workers.length}` : ""}
         </span>
         {/* the Maestro's workers at a glance: their rows aren't on the map */}
         {wt.isMaestro && wt.workers.length > 0 && <WorkerDots paths={wt.workers} />}
@@ -293,11 +293,11 @@ export function ProjectMap({ root, onNewAgent, onNewMaestro }: {
           </button>
           {maestro ? (
             // its own first view (the canvas by default: settings → 일반 → 열 때 화면)
-            <button className="ct-icon" title="Lead 열기 · 워커들이 보이는 캔버스" aria-label="Lead 열기" onClick={() => select(maestro.path, true)}>
+            <button className="ct-icon" title="Lead 열기 · 에이전트들이 보이는 캔버스" aria-label="Lead 열기" onClick={() => select(maestro.path, true)}>
               <Network size={16} />
             </button>
           ) : (
-            <button className="ct-icon" title="Lead 만들기 · 프로젝트 폴더에서 일하며 워커에게 일을 나눠요" aria-label="Lead 만들기" onClick={onNewMaestro}>
+            <button className="ct-icon" title="Lead 만들기 · 프로젝트 폴더에서 일하며 에이전트에게 일을 나눠요" aria-label="Lead 만들기" onClick={onNewMaestro}>
               <Network size={16} />
             </button>
           )}

@@ -290,7 +290,7 @@ async function addFolder(dir: string) {
     const ok = await ask(
       state === "none"
         ? { title: "Git 저장소가 아니에요", body: "git init을 하고 지금 있는 파일로 첫 커밋을 만들어 프로젝트로 추가해요", list: [dir], confirm: "Git 저장소로 만들고 추가" }
-        : { title: "아직 커밋이 없어요", body: "워커가 갈라져 나올 첫 커밋이 필요해요. 지금 있는 파일로 첫 커밋을 만들어 프로젝트로 추가해요.", list: [dir], confirm: "첫 커밋 만들고 추가" },
+        : { title: "아직 커밋이 없어요", body: "에이전트가 갈라져 나올 첫 커밋이 필요해요. 지금 있는 파일로 첫 커밋을 만들어 프로젝트로 추가해요.", list: [dir], confirm: "첫 커밋 만들고 추가" },
     );
     if (!ok) return;
     await ipc.initRepo(dir);
@@ -364,7 +364,7 @@ export function Sidebar() {
     openMenu(
       at,
       [
-        { label: "새 에이전트", icon: <Plus size={14} />, onSelect: () => newAgent(r.root) },
+        { label: "새 워크트리", icon: <Plus size={14} />, onSelect: () => newAgent(r.root) },
         maestro
           ? { label: "Lead 열기", onSelect: () => useStore.getState().select(maestro.path, true) }
           : { label: "Lead 만들기", onSelect: () => newAgent(r.root, "maestro") },
@@ -412,7 +412,7 @@ export function Sidebar() {
       {/* what every project shares, above the projects (as Linear keeps Inbox and My issues above its teams) */}
       <nav className="sb-top">
         {navRow("docs", "문서", <FileText />, "모든 프로젝트가 같이 쓰는 문서 (페르소나, 지침, PRD, 디자인, RAG)")}
-        {navRow("playbooks", "런북", <BookOpen />, "Lead가 워커들을 부리는 절차")}
+        {navRow("playbooks", "런북", <BookOpen />, "Lead가 에이전트들을 부리는 절차")}
       </nav>
       <div className="sb-head">
         <span className="sb-title">프로젝트</span>
@@ -641,44 +641,20 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
         </button>
         <span className="repo-name ellipsis">{r.name}</span>
         {summary}
+        {/* only a new worktree here; a worktree's terminal, its agents and its menu are on its card (the project's menu:
+            a right click) */}
         <span className="repo-actions">
-          {/* the user's own shell in the project folder, a tab of this project (TermView.tsx) */}
           <button
             type="button"
             className="icon"
-            title="터미널 열기"
-            aria-label="터미널 열기"
-            onClick={(e) => {
-              e.stopPropagation();
-              useStore.getState().openTerminal(r.root);
-            }}
-          >
-            <SquareTerminal size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon"
-            title="새 에이전트"
-            aria-label="새 에이전트"
+            title="새 워크트리"
+            aria-label="새 워크트리"
             onClick={(e) => {
               e.stopPropagation();
               newAgent(r.root);
             }}
           >
             <Plus size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon"
-            title="프로젝트 메뉴"
-            aria-label="프로젝트 메뉴"
-            aria-haspopup="menu"
-            onClick={(e) => {
-              e.stopPropagation();
-              onMenu(e.currentTarget, e.currentTarget.closest(".repo-head")!);
-            }}
-          >
-            <Ellipsis size={14} />
           </button>
         </span>
       </div>
@@ -739,7 +715,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
           {!rows.length && (
             <button type="button" className="wt-empty" onClick={() => newAgent(r.root)}>
               <Plus size={14} />
-              새 에이전트
+              새 워크트리
             </button>
           )}
         </div>
@@ -821,8 +797,8 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
   const line2Text = reason ?? [where, pr?.text].filter(Boolean).join(" · ");
   const fold = () => toggleAgentFold(row.folder);
   const unread = multi ? agg.unread : w.unread && !noAgent;
-  const chipTitle = [`워커 ${kids}`, hiddenWaiting > 0 ? `승인 대기 ${hiddenWaiting}` : null, folded ? "펴기" : "접기"].filter(Boolean).join(" · ");
-  const deep = row.depth > row.shown ? `${row.depth}단계 아래 워커` : null;
+  const chipTitle = [`워크트리 ${kids}`, hiddenWaiting > 0 ? `승인 대기 ${hiddenWaiting}` : null, folded ? "펴기" : "접기"].filter(Boolean).join(" · ");
+  const deep = row.depth > row.shown ? `${row.depth}단계 아래 워크트리` : null;
   const head = compact ? `${w.name}\n${line2Text}` : w.here ? `${w.name}\n같은 폴더 · 브랜치 ${w.branch}` : w.name !== w.branch ? `${w.name}\n브랜치 ${w.branch}` : w.name;
   const title = [head, deep, w.folder].filter(Boolean).join("\n");
 
@@ -936,6 +912,37 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
         )}
       </span>
       <span className="sess-more">
+        {/* the user's own shell in this worktree's folder, a tab of its project (TermView.tsx) */}
+        <button
+          type="button"
+          className="icon"
+          title="터미널 열기"
+          aria-label="터미널 열기"
+          onClick={(e) => {
+            e.stopPropagation();
+            useStore.getState().openTerminal(w.folder);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <SquareTerminal size={14} />
+        </button>
+        {/* one more agent in this worktree (AddAgentPopup.tsx), under the button */}
+        {!noAgent && (
+          <button
+            type="button"
+            className="icon"
+            title="에이전트 추가"
+            aria-label="에이전트 추가"
+            onClick={(e) => {
+              e.stopPropagation();
+              const b = e.currentTarget.getBoundingClientRect();
+              useStore.getState().openAddAgent({ root: w.root, folder: w.folder, at: { x: b.left, y: b.bottom + 4 } });
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <Plus size={14} />
+          </button>
+        )}
         <button
           type="button"
           className="icon"

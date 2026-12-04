@@ -86,7 +86,7 @@ export function AgentGlyph({ w, size, onToggleRead }: { w: Worktree; size?: numb
  * map's Maestro card (its worker rows aren't on screen there), and a folded worktree card on the Lead's canvas, for
  * the agents beside its first one (`label`: what the dots count, for a screen reader).
  */
-export function WorkerDots({ paths, max = 8, label = "워커" }: { paths: string[]; max?: number; label?: string }) {
+export function WorkerDots({ paths, max = 8, label = "에이전트" }: { paths: string[]; max?: number; label?: string }) {
   // one string per change of what the dots show, so a status update elsewhere doesn't redraw them
   const key = useStore((s) => {
     const items = selectAttention(s);

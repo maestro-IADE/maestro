@@ -74,7 +74,7 @@ function itemsOf(ids: MenuId[], p: Worktree, w: Worktree, at: Point, show: () =>
     settings: () => [{ label: "에이전트 설정…", icon: <Settings2 size={14} />, shortcut: keysOf("rename"), onSelect: () => s.openAgentSettings({ path: w.path }) }],
     // one more agent in this folder (AddAgentPopup.tsx), where the menu was opened
     addAgent: () => [{ label: "에이전트 추가", icon: <Plus size={14} />, onSelect: () => s.openAddAgent({ root: p.root, folder, at }) }],
-    addWorker: () => [{ label: "워커 추가", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) }],
+    addWorker: () => [{ label: "아래에 새 워크트리", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) }],
     view: () => [
       {
         label: flip.menu,

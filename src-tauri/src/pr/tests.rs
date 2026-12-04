@@ -279,7 +279,7 @@ fn approve_pushes_the_recorded_tip_and_creates_the_pr() {
     assert_eq!(rec.slug(), "gh.test/o/r");
     assert!(fx.merges.get(id).is_none(), "the request is done");
     let notes = fx.host.notes();
-    assert!(notes.iter().any(|(k, n)| k.starts_with("merge:") && n.starts_with("[maestro] PR 생성: 워커 'api' (wt → main) PR #7")), "{notes:?}");
+    assert!(notes.iter().any(|(k, n)| k.starts_with("merge:") && n.starts_with("[maestro] PR 생성: 에이전트 'api' (wt → main) PR #7")), "{notes:?}");
     assert_eq!(fx.host.events("maestro://merge-done")[0]["outcome"], "pr");
     let body = std::fs::read_to_string(fx.dir.join("bodies.log")).unwrap();
     assert!(body.contains("## Maestro 요약") && body.contains("cargo test 통과"), "{body}");
@@ -346,7 +346,7 @@ fn changed_dirty_files_refuse_the_commit() {
     g(&fx.wt, &["checkout", "--", "b.txt"]);
     fx.host.busy.store(true, Ordering::SeqCst);
     let e = fx.approve(id, PrOptions { commit_message: Some("m".into()), title: "t".into(), ..Default::default() }).unwrap_err();
-    assert!(e.contains("워커가 작업 중"), "{e}");
+    assert!(e.contains("에이전트가 작업 중"), "{e}");
     assert_eq!(fx.calls("pr create"), 0);
 }
 
@@ -680,7 +680,7 @@ fn merge_checks_the_head_then_squashes_and_fast_forwards() {
     assert_eq!(g(&fx.root, &["rev-parse", "HEAD"]), squashed);
     assert_eq!(rec.after_merge.as_ref().unwrap().base_updated.as_deref(), Some(squashed.as_str()));
     let note = fx.host.notes().into_iter().find(|(k, _)| k.starts_with("pr:")).unwrap().1;
-    assert!(note.contains("PR #3 병합 완료 (squash") && note.contains("빨리감기 했어요") && note.contains("새 워커로 시작"), "{note}");
+    assert!(note.contains("PR #3 병합 완료 (squash") && note.contains("빨리감기 했어요") && note.contains("새 에이전트로 시작"), "{note}");
     // discard: the squash leaves nothing `git cherry` sees, the recorded head says merged
     let heads = fx.prs.merged_heads(&fx.wt, "wt");
     let c = worktree::check_discard(&fx.root, &fx.wt, "wt", "main", false, &heads).unwrap();
@@ -1365,7 +1365,7 @@ fn job_log_trim_cuts_after_the_failed_step() {
 #[test]
 fn notes_and_urls() {
     let mut r = PrRecord { worker_name: "api".into(), branch: "wt".into(), base: "main".into(), number: 7, url: "https://github.com/o/r/pull/7".into(), host: "github.com".into(), owner: "o".into(), repo: "r".into(), ..Default::default() };
-    assert!(note_opened(&r, 2, "pr").starts_with("[maestro] PR 생성: 워커 'api' (wt → main) PR #7 https://github.com/o/r/pull/7. 커밋 2개."));
+    assert!(note_opened(&r, 2, "pr").starts_with("[maestro] PR 생성: 에이전트 'api' (wt → main) PR #7 https://github.com/o/r/pull/7. 커밋 2개."));
     r.is_draft = true;
     assert!(note_opened(&r, 1, "recovered").starts_with("[maestro] 기존 PR #7을 찾아 이어 썼어요:") && note_opened(&r, 1, "pr").contains(", 초안."));
     assert!(note_merged(&r, "merge", Some("abcdef1234"), "빨리감기 했어요", true).contains("(merge, 커밋 abcdef1)") && !note_merged(&r, "merge", None, "x", true).contains("squash라"));

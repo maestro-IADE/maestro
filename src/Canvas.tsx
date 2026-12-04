@@ -1183,7 +1183,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     if (links.length) {
       // (the worker the line names: on a shared card that isn't the card's own agent)
       const names = links.map((e) => (byKey(e.data?.child) ?? cardOf(e.target))?.name).filter(Boolean) as string[];
-      const ok = await ask({ title: links.length > 1 ? `워커 연결 ${links.length}개 끊기` : `워커 연결 끊기 · ${names[0] ?? ""}`, body: "워커는 그대로 남고 Lead와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요.", list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
+      const ok = await ask({ title: links.length > 1 ? `에이전트 연결 ${links.length}개 끊기` : `에이전트 연결 끊기 · ${names[0] ?? ""}`, body: "에이전트는 그대로 남고 Lead와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요.", list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
       if (!ok) return false;
     }
     const kept = new Set(del.filter((n) => !n.selected && n.parentId).map((n) => n.id));
@@ -1972,7 +1972,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         const child = worktrees.find((w) => same(w.path, l.child));
         const parent = worktrees.find((w) => same(w.path, l.parent));
         if (!before) return link();
-        void ask({ title: `워커 옮기기 · ${child?.name ?? ""}`, body: `${before.name} 아래에서 ${parent?.name ?? ""} 아래로 옮겨요.`, confirm: "옮기기" }).then((ok) => void (ok && link()));
+        void ask({ title: `에이전트 옮기기 · ${child?.name ?? ""}`, body: `${before.name} 아래에서 ${parent?.name ?? ""} 아래로 옮겨요.`, confirm: "옮기기" }).then((ok) => void (ok && link()));
         return;
       }
       if (l?.kind === "ref") {
@@ -2254,7 +2254,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       { label: "영역 추가", icon: <Frame size={14} />, onSelect: () => addStruct("zone", at) },
       { label: "프롬프트 블록 추가", icon: <MessageSquarePlus size={14} />, onSelect: () => addPrompt(at) },
       { label: "질문 블록 추가", icon: <MessageCircleQuestion size={14} />, onSelect: () => addQuestion(at) },
-      ...(hub ? [{ label: "새 워커…", icon: <Bot size={14} />, onSelect: () => onNewAgent({ parentPath: scope }) }] : []),
+      ...(hub ? [{ label: "새 에이전트…", icon: <Bot size={14} />, onSelect: () => onNewAgent({ parentPath: scope }) }] : []),
       "sep",
       { label: "전체 보기", icon: <Scan size={14} />, onSelect: () => fitView({ padding: 0.15, maxZoom: 1, duration: motionMs(useSettings.getState()) }) },
       { label: "연결점 자동 정리", icon: <Waypoints size={14} />, onSelect: tidy },
@@ -2369,7 +2369,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       items.push("sep");
     }
     // a Lead → worker line is a link: cutting it is asked first (onBeforeDelete)
-    items.push(del(count, x.data?.kind === "orchestrates" ? "워커 연결 끊기…" : "선 지우기"));
+    items.push(del(count, x.data?.kind === "orchestrates" ? "에이전트 연결 끊기…" : "선 지우기"));
     openMenu(pointOf(e), items);
   };
   const lineCtx = useMemo(() => ({ rels, editLine: openLine, extract }), [rels, edges, into]);
@@ -2809,15 +2809,15 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       )}
       <Panel position="top-left" className="canvas-dock">
         {/* a vertical strip of icons on the left (Illustrator-like), each named by its tooltip; what it opens drops to
-            its right. The Maestro's canvas: 워커 · 프롬프트 · 질문 │ 블록 · 관계 │ 문서 · 런북 │ ?; any other agent's has no
-            워커 or 런북 (no name here: the tab above already says which canvas this is) */}
+            its right. The Maestro's canvas: 에이전트 · 프롬프트 · 질문 │ 블록 · 관계 │ 문서 · 런북 │ ?; any other agent's has no
+            에이전트 or 런북 (no name here: the tab above already says which canvas this is) */}
         <ToolStrip>
           {hub && (
-            <button className="ct-icon" title="새 워커 · 이 Lead 아래에 에이전트를 만들어요" aria-label="새 워커" onClick={() => onNewAgent({ parentPath: scope })}>
+            <button className="ct-icon" title="새 에이전트 · 이 Lead 아래에 만들어요" aria-label="새 에이전트" onClick={() => onNewAgent({ parentPath: scope })}>
               <Bot size={16} />
             </button>
           )}
-          <button className="ct-icon" title="프롬프트 블록 · 선으로 이은 에이전트(워커 카드 포함)에게 같은 지시를 보내요" aria-label="프롬프트 블록" onClick={() => addPrompt()}>
+          <button className="ct-icon" title="프롬프트 블록 · 선으로 이은 에이전트에게 같은 지시를 보내요" aria-label="프롬프트 블록" onClick={() => addPrompt()}>
             <MessageSquarePlus size={16} />
           </button>
           <button className="ct-icon" title="질문 블록 · 에이전트가 묻는 질문과 같은 블록을 직접 놓아요. 에이전트가 알아서 읽지는 않아요 (블록을 고르고 입력창으로 말하면 읽어요)" aria-label="질문 블록" onClick={() => addQuestion()}>
@@ -2859,8 +2859,8 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
             key={canvasKey}
             lines={[
               "블록의 점을 다른 블록으로 끌어 이어요 · 선택한 선의 끝을 끌면 연결점을 옮겨요",
-              hub ? "에이전트 → 워커, 마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트" : "마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트",
-              "에이전트에서 끈 선을 빈 곳에 놓으면 새 워커를 만들어요",
+              hub ? "Lead → 에이전트, 마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트" : "마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트",
+              "에이전트에서 끈 선을 빈 곳에 놓으면 새 에이전트를 만들어요",
               "선을 누르고 ×나 Delete로 끊어요",
               "에이전트 블록은 오른쪽 아래 모서리, 구조 블록과 영역은 선택한 뒤 테두리를 끌어 크기를 바꿔요",
               "구조 블록은 더블클릭해서 이름과 메모를 고쳐요 · 영역은 머리의 ⋯(또는 우클릭 → 영역 편집…)로 이름, Step·State, 안에 있는 블록을 봐요 · 고른 영역의 이름을 누르면 그 자리에서 고쳐요",
@@ -2873,9 +2873,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
               "구조 블록과 영역은 우클릭 → 테두리 색으로 색을 줘요 (여럿을 고르고 하면 한 번에) · 같은 색으로 묶음을 나타내요",
               "선은 관계의 하나예요: 누르면 관계를 바꾸고, 더블클릭하면 라벨과 본문을 적어요 · 관계 도구에서 선의 종류를 선언하고 펜을 골라요",
               "이 에이전트의 머리를 더블클릭하면 전체 화면 · 접힌 블록을 누르면 아래 입력창이 열려요",
-              ...(hub ? ["워커 카드를 더블클릭하면 그 에이전트로 들어가요 · 빈 곳 우클릭 → 트리로 다시 배치"] : []),
+              ...(hub ? ["에이전트 카드를 더블클릭하면 그 에이전트로 들어가요 · 빈 곳 우클릭 → 트리로 다시 배치"] : []),
               ...(hub ? ["카드 안의 에이전트 줄을 누르면 그 에이전트가 열려요"] : []),
-              ...(hub ? ["Lead와 워커는 '에이전트' 영역에 들어 있어요: 영역을 접으면 팀이 칩 하나로 줄고, 대화와 승인은 아래 입력창에서 해요"] : []),
+              ...(hub ? ["Lead와 에이전트는 '에이전트' 영역에 들어 있어요: 영역을 접으면 팀이 칩 하나로 줄고, 대화와 승인은 아래 입력창에서 해요"] : []),
               "빈 곳을 우클릭하면 그 자리에 블록을 더하고, 블록이나 선을 우클릭하면 편집·지우기 메뉴가 나와요",
               "에이전트가 묻는 질문은 노란 테두리의 질문 블록으로 와요: 보기를 고르거나 답을 적어 보내요 · 답하기 전에는 더블클릭으로 고쳐요",
               ...MENU_LINES,

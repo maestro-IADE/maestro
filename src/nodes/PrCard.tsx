@@ -206,7 +206,7 @@ export function PrCard({ p }: { p: PullRequest }) {
         <>
           <div className="muted small ellipsis">{p.branch} → {p.base} · {p.owner}/{p.repo}</div>
           {p.checks.failedJobs.length > 0 && <div className="merge-warn small">실패한 작업: {p.checks.failedJobs.map((j) => j.name).join(", ")}</div>}
-          {p.mergeable === "CONFLICTING" && <div className="merge-warn small">기준 브랜치와 충돌해요: 워커가 기준을 합쳐 충돌을 푼 뒤 다시 요청하게 하세요</div>}
+          {p.mergeable === "CONFLICTING" && <div className="merge-warn small">기준 브랜치와 충돌해요: 에이전트가 기준을 합쳐 충돌을 푼 뒤 다시 요청하게 하세요</div>}
           {p.error && <div className="merge-warn small">{p.error}</div>}
           {blocked && p.state === "OPEN" && <div className="merge-warn small">리뷰나 보호 규칙 때문에 지금은 병합할 수 없어요</div>}
           {paused && <div className="muted small">{paused.message} ({new Date(paused.pausedUntil).toLocaleTimeString()}까지)</div>}

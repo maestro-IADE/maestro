@@ -725,7 +725,7 @@ function HeadChips({ wt, run }: { wt: Worktree; run: boolean }) {
       {wt.isMaestro && (
         <button
           className="head-chip nodrag"
-          title={`${pr ? "병합 방식 · PR\n워커마다 브랜치를 올리고 PR을 만들어 합쳐요" : "병합 방식 · 로컬\n워커의 브랜치를 이 컴퓨터에서 기준 브랜치에 합쳐요"}\n누르면 프로젝트 설정을 열어요`}
+          title={`${pr ? "병합 방식 · PR\n에이전트마다 브랜치를 올리고 PR을 만들어 합쳐요" : "병합 방식 · 로컬\n에이전트의 브랜치를 이 컴퓨터에서 기준 브랜치에 합쳐요"}\n누르면 프로젝트 설정을 열어요`}
           onClick={() => s.openSettings({ section: "projects", root: wt.root })}
         >
           병합 · {pr ? "PR" : "로컬"}
@@ -1251,7 +1251,7 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
 }
 
 /** What the `@` menu shows on the right of a worker's row (mention.ts). Shown only: a row is told apart by its `kind`. */
-const WORKER = "워커";
+const WORKER = "에이전트";
 /** And of another agent of the worktree (the same word commands.rs gives a command only the runtime reports). */
 const MATE = "에이전트";
 /** An agent as `@` names it. */
@@ -1528,7 +1528,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         className="nodrag nowheel"
         rows={1}
         value={text}
-        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : mates.length ? "메시지 입력 · /로 명령어 · @로 에이전트" : named.length ? "메시지 입력 · /로 명령어 · @로 워커" : "메시지 입력 · /로 명령어"}
+        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : mates.length ? "메시지 입력 · /로 명령어 · @로 에이전트" : named.length ? "메시지 입력 · /로 명령어 · @로 에이전트" : "메시지 입력 · /로 명령어"}
         onChange={(e) => {
           setText(e.target.value);
           setAt(null); // an edited recalled prompt is the draft now

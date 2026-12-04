@@ -44,7 +44,7 @@ updated: 2026-12-04
   - 화면: 설정과 대화상자의 모델 선택(`useModels`)은 `listed`만, 입력창의 모델 칩(`modelsOnce`, 앱이 켜진 동안 에이전트마다 한 번)은 전부를 받아 이름을 찾고 메뉴에는 `listed`만 내요. 채팅의 `/model` 목록도 `listed`만이에요.
 - `Composer`(AgentNode.tsx): 워크트리의 `adapterId`로 두 목록을 받고, `agentDef(adapterId).features.modelCommand`일 때만 `/model ` 목록을 띄워요.
 - `matchCommands`(slashCommands.ts): 이름 앞부분이 맞는 것 먼저, 그다음 이름·설명에 들어 있는 것
-- 메뉴 줄은 `MenuRow = SlashCmd & { kind }`예요(slashCommands.ts). `kind`는 `"command"`(백엔드가 준 명령) · `"model"` · `"book"`(런북) · `"worker"` · `"mate"`(`@` 메뉴, → [같은 폴더 워커](../orchestration/same-folder-workers.md))이고 `rowsOf(kind, list)`가 붙여요. 줄을 어떻게 그리고 고르면 무엇을 하는지는 `kind`만 봐요: `rowLabel(row)`(`/이름`, 모델은 이름만, `@이름`), `isMention(row)`, `enterCompletes(row, text)`(다 친 `/명령`의 Enter는 보내기, 그 밖에는 완성). `source`는 줄 오른쪽에 보여 주는 글일 뿐이에요.
+- 메뉴 줄은 `MenuRow = SlashCmd & { kind }`예요(slashCommands.ts). `kind`는 `"command"`(백엔드가 준 명령) · `"model"` · `"book"`(런북) · `"worker"` · `"mate"`(`@` 메뉴, → [같은 폴더 에이전트](../orchestration/same-folder-workers.md))이고 `rowsOf(kind, list)`가 붙여요. 줄을 어떻게 그리고 고르면 무엇을 하는지는 `kind`만 봐요: `rowLabel(row)`(`/이름`, 모델은 이름만, `@이름`), `isMention(row)`, `enterCompletes(row, text)`(다 친 `/명령`의 Enter는 보내기, 그 밖에는 완성). `source`는 줄 오른쪽에 보여 주는 글일 뿐이에요.
 - 보낼 때의 처리는 `Agent::send`가 해요.
   - `/명령`만 있으면 뒤에 공백을 붙여요. TUI 자동완성 때문에 `/model/model`이 되던 문제를 막아요.
   - `!`는 먼저 키로 입력해요. 붙여넣은 `!`로는 bash 모드가 켜지지 않아요.

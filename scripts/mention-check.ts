@@ -62,7 +62,7 @@ equal(mentionChoices("@Codex 봐", targets), null);
 // carries the source "에이전트" (commands.rs `with_runtime`), the word an agent of the worktree is listed under too
 const runtime = rowsOf("command", [{ name: "review", description: "From MCP", source: "에이전트" }])[0];
 const mate = { name: "review", description: "", source: "에이전트", kind: "mate" as const };
-const worker = { name: "리뷰", description: "", source: "워커", kind: "worker" as const };
+const worker = { name: "리뷰", description: "", source: "에이전트", kind: "worker" as const };
 equal(isMention(runtime), false);
 equal(rowLabel(runtime), "/review");
 // (typed in full, Enter sends the command; until then it completes it)
@@ -81,6 +81,6 @@ const book = rowsOf("book", [{ name: "배포", description: "", source: "런북"
 equal(rowLabel(book), "/배포");
 equal(isMention(book), false);
 // (and a command that happens to be called like the other labels is still a command)
-for (const source of ["워커", "모델", "런북"]) equal(rowLabel(rowsOf("command", [{ name: "x", description: "", source }])[0]), "/x");
+for (const source of ["에이전트", "모델", "런북"]) equal(rowLabel(rowsOf("command", [{ name: "x", description: "", source }])[0]), "/x");
 
 console.log("mention-check ok");

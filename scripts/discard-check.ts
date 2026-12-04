@@ -55,12 +55,12 @@ deepStrictEqual(externalText("legacy", NONE), {
 // the Lead, with and without PRs it asked for
 deepStrictEqual(leadText("Lead", false, NONE), {
   title: "Lead 없애기 · Lead",
-  body: "프로젝트 폴더와 브랜치는 그대로 두고, 에이전트와 워커 연결만 지워요.",
+  body: "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.",
   confirm: "Lead 없애기",
 });
 deepStrictEqual(leadText("Lead", true, NONE), {
   title: "Lead 없애기 · Lead",
-  body: "프로젝트 폴더와 브랜치는 그대로 두고, 에이전트와 워커 연결만 지워요.\n워커들의 PR 카드는 각 워커 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요.",
+  body: "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요.",
   confirm: "Lead 없애기",
 });
 equal(mergeMethod("github"), "GitHub에서 합침");
@@ -117,12 +117,12 @@ deepStrictEqual(externalText("legacy", two), {
 // the Lead: the others of the project folder are counted without it, and the PR sentence stays last
 deepStrictEqual(leadText("Lead", false, two), {
   title: "Lead 없애기 · Lead",
-  body: "프로젝트 폴더와 브랜치는 그대로 두고, 에이전트와 워커 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.",
+  body: "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.",
   list: two,
   confirm: "Lead 없애기",
 });
 const leadPr = leadText("Lead", true, two);
-equal(leadPr.body, "프로젝트 폴더와 브랜치는 그대로 두고, 에이전트와 워커 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.\n워커들의 PR 카드는 각 워커 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요.");
+equal(leadPr.body, "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요.");
 ok(leadPr.body.endsWith(leadText("Lead", true, NONE).body.split("\n")[1]));
 deepStrictEqual(leadPr.list, two);
 
@@ -151,7 +151,7 @@ equal(running.confirm, "버리기");
     a(`${F}|deep`, "깊이"),
     a(`${F}|done`, "끝난 것", [`${F}|under`], true),
     a(`${F}|under`, "그 아래"),
-    a(`${F}|own`, "첫 에이전트의 워커"),
+    a(`${F}|own`, "첫 에이전트의 에이전트"),
     a("C:/p/far", "다른 워크트리", [`${F}|own`]),
     a("C:/p/other", "other"),
   ];
@@ -160,7 +160,7 @@ equal(running.confirm, "버리기");
   // named (it goes without a word, as with its worktree)
   deepStrictEqual(names(`${F}|Codex`), ["검토", "깊이", "그 아래"]);
   // (a worker in another folder is not a helper: it stays; nor is what the folder's first agent made)
-  ok(!names(`${F}|Codex`).includes("다른 워크트리") && !names(`${F}|Codex`).includes("첫 에이전트의 워커"));
+  ok(!names(`${F}|Codex`).includes("다른 워크트리") && !names(`${F}|Codex`).includes("첫 에이전트의 에이전트"));
   // a helper that made its own helper
   deepStrictEqual(names(`${F}|review`), ["깊이"]);
   // nobody under it; an agent that is not listed; any case and slashes
@@ -173,12 +173,12 @@ equal(running.confirm, "버리기");
 
   deepStrictEqual(dropAgentText("Codex", false, ["검토", "깊이"]), {
     title: "에이전트 버리기 · Codex",
-    body: "폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 워커 2개, 그 대화 기록을 지워요.",
+    body: "폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 에이전트 2개, 그 대화 기록을 지워요.",
     list: ["검토", "깊이"],
     confirm: "버리기",
   });
   // one of them at work (or the agent itself): that stops, said first
-  equal(dropAgentText("Codex", true, ["검토"]).body, "지금 하는 일이 멈춰요.\n폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 워커 1개, 그 대화 기록을 지워요.");
+  equal(dropAgentText("Codex", true, ["검토"]).body, "지금 하는 일이 멈춰요.\n폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 에이전트 1개, 그 대화 기록을 지워요.");
   // nobody goes with it: the text as it was
   deepStrictEqual(dropAgentText("Codex", false, []), dropAgentText("Codex", false));
   ok(!("list" in dropAgentText("Codex", false)));
