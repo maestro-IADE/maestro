@@ -799,6 +799,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .wt-card .sess-lane[data-warn] { color: var(--mae-warn, var(--mae-accent)); }
 .sess-home { flex: none; color: var(--mae-muted); }
 .wt-card .sess-guide { display: none; }
+/* the tree between worktree cards: through the gap above and the card's border, to the card's bottom */
+.wt-guide { position: absolute; top: -3px; bottom: -1px; width: 1px; background: var(--mae-line); pointer-events: none; }
 .wt-agents-head { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .wt-agents-head:hover { background: var(--mae-hover); color: var(--mae-text-2); }
 .wt-card .sess-agent { padding-left: 14px; }

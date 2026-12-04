@@ -691,6 +691,11 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
             const lit = screen.root === r.root && screen.space === card.key;
             return (
               <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined} data-on={lit || undefined} data-canvas={(lit && !screen.chat) || undefined}>
+                {/* the tree between worktrees: one line per level, left of the card, coming out of the bottom of the card
+                    it hangs from (its `CARD_GUIDE`) */}
+                {Array.from({ length: card.shown }, (_, k) => (
+                  <span key={k} className="wt-guide" style={{ left: CARD_GUIDE + (k - card.shown) * INDENT }} aria-hidden />
+                ))}
                 <SessionRow
                   row={card}
                   compact={compact}
@@ -774,6 +779,8 @@ function prBadge(p: PullRequest | undefined): PrBadge | null {
  * (8 padding + half the 16px lane): a child's box starts 4px right of its parent's lane, where the guide runs. */
 const INDENT = 20;
 const LANE_CENTER = 16;
+/** Where a card's line to the worktrees under it runs, from the card's left (inside its border): clear of its rows. */
+const CARD_GUIDE = 8;
 
 function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }: { row: CardRow; compact: boolean; selectedPath: string | null } & RowKids) {
   // the folder's first agent (its name is the worktree's); while that one is off the list, the first that is on it
