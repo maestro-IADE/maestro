@@ -493,7 +493,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .stage-tab.home:hover { color: var(--mae-text); background: var(--mae-hover); }
 .stage-tab.home[data-on] { color: var(--mae-text); background: var(--mae-canvas); }
 .stage-tab.home .tab-icon { color: inherit; }
-/* preview tab (reused by the next single click): a quieter name (Pretendard has no italic) */
+/* preview tab (reused by the next single click): a slanted name, on the open tab too (as VS Code), and quieter while
+ * not open. Slanted by a skew: Pretendard has no italic and `font-style: italic` left Hangul upright. */
+.stage-tab[data-preview] .tab-label { transform: skewX(-10deg); }
 .stage-tab[data-preview]:not([data-on]):not(:hover) .tab-label { color: var(--mae-text-2); }
 /* × on hover / on the open tab; a file with unsaved edits shows ● there instead until hovered */
 .stage-tab-x { flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--mae-r-badge); background: none; color: inherit; opacity: 0; display: grid; place-items: center; }
