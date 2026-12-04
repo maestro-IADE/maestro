@@ -55,7 +55,8 @@ function itemsOf(ids: MenuId[], p: Worktree, w: Worktree, at: Point, show: () =>
   const flip = viewSwitch(effectiveView(w.path, s.viewOverride, global), global);
   const busy = useDiscardState.getState().busy;
   const one = opensAgent(factsOf(w));
-  const openIt = (pin?: boolean) => (one ? s.select(w.path, pin) : s.openFolder(folderKey(folder), pin));
+  // 열기 is the worktree's: its tab, the worktree's one canvas (an agent's chat opens from its own row)
+  const openIt = (pin?: boolean) => s.openFolder(folderKey(folder), pin);
   const table: Record<MenuId, () => MenuItem[]> = {
     sep: () => ["sep"],
     // one agent in the folder: that agent, as a click on its row (never the file or terminal tab the folder showed

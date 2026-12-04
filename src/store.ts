@@ -10,7 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
-import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, type Folders, type Shows, type TopEntry } from "./tabModel";
+import { activeTab, folderEnd, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, WHOLE, type Folders, type Shows, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -152,6 +152,12 @@ type Store = {
   newAgent: NewAgentTarget | null;
   openNewAgent: (target: NewAgentTarget) => void;
   closeNewAgent: () => void;
+  /**
+   * Who a worktree's canvas talks to in its chat box, by folder (lower case, `/`): an agent of that folder picked by
+   * its name in the box (or a right click). None picked, or that one gone or closed: the folder's first agent.
+   */
+  barAgent: Record<string, string>;
+  setBarAgent: (folder: string, path: string) => void;
   /** the 에이전트 추가 popup of this window: open (for that folder) or not */
   addAgent: AddAgentTarget | null;
   openAddAgent: (target: AddAgentTarget) => void;
@@ -755,6 +761,8 @@ export const useStore = create<Store>((set, get) => ({
   newAgent: null,
   openNewAgent: (target) => set({ newAgent: target }),
   closeNewAgent: () => set({ newAgent: null }),
+  barAgent: {},
+  setBarAgent: (folder, path) => set((s) => ({ barAgent: { ...s.barAgent, [folder.toLowerCase().replace(/\\/g, "/")]: path } })),
   addAgent: null,
   openAddAgent: (target) => set({ addAgent: target }),
   closeAddAgent: () => set({ addAgent: null }),
@@ -996,11 +1004,21 @@ export const useStore = create<Store>((set, get) => ({
   select: (path, pin = false) => {
     set((s) => ({ worktrees: s.worktrees.map((w) => (w.path === path ? { ...w, unread: false } : w)) }));
     const root = path ? rootOf(get(), path) : get().activeRoot;
-    // a new tab opens on its role's first screen (settings maestroLayout / agentLayout); an open one keeps its own
-    const newLayout = roleLayout(!!path && !!get().worktrees.find((w) => same(w.path, path))?.isMaestro);
-    apply((ws) =>
-      onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, term: null, zone: null, tabs: path ? withTab(g.tabs, { kind: "wt", path, layout: newLayout }, pin) : g.tabs })),
-    );
+    // an agent's tab is its chat (its worktree's canvas is the worktree's own tab: `openFolder`). A new one goes right
+    // after its worktree's tabs, so a worktree's canvas and its agents' chats sit side by side
+    const known = knownFolders(get().worktrees, root);
+    const placed = (tabs: StageTab[]): StageTab[] => {
+      if (!path) return tabs;
+      const tab: StageTab = { kind: "wt", path, layout: "full" };
+      const fresh = !tabs.some((t) => sameTab(t, tab));
+      const next = withTab(tabs, tab, pin);
+      if (!fresh) return next;
+      const i = next.findIndex((t) => sameTab(t, tab));
+      const rest = next.filter((_, j) => j !== i);
+      const at = folderTabs(rest, folderOfTab(tab, known) ?? "", known).length ? folderEnd(rest, folderOfTab(tab, known)!, known) : rest.length;
+      return [...rest.slice(0, at), next[i], ...rest.slice(at)];
+    };
+    apply((ws) => onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, term: null, zone: null, tabs: placed(g.tabs) })));
   },
   openArea: (path, zone, zoneName, pin = true) => {
     const root = rootOf(get(), path);
@@ -1152,17 +1170,8 @@ export const useStore = create<Store>((set, get) => ({
     // (in its real spelling: the key is lower case)
     const first = s.worktrees.find((w) => isPrimaryKey(w.path) && folderKey(w.path) === folder) ?? s.worktrees.find((w) => folderKey(w.path) === folder);
     if (!first) return;
-    // the tabs the project's group will have, as `routeTo` picks it: the focused group, another of this window
-    // showing the project, else the project's remembered tabs coming back into the focused group
-    const w = mine(s.ws);
-    const f = focused(s.ws);
-    const g = f?.root === first.root ? f : w ? leaves(w.layout).map((id) => s.ws.groups[id]).find((x) => x?.root === first.root) : undefined;
-    const tabs = g ? g.tabs : (s.ws.parked[first.root]?.tabs ?? []);
-    const known = knownFolders(s.worktrees, first.root);
-    // (a remembered or first tab the bar hides is never the answer: showing it would start a closed helper again)
-    const t = innerToShow(folderTabs(tabs, folder, known, tabShows(s)), g ? rememberedInner(g.id, folder) : undefined);
-    if (t) openTab(pin ? { ...t, preview: false } : t);
-    else s.select(first.path, pin);
+    // a worktree's tab: its whole canvas, an area tab of its folder (the first agent's key) with the area `WHOLE`
+    s.openArea(first.path.split("|")[0], WHOLE, first.name, pin);
   },
   closeFolder: (groupId, folder) => {
     const g = get().groups[groupId];

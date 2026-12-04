@@ -301,7 +301,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(out)
         }
         "selection" => {
-            let picked = state.selection.lock().unwrap().get(&me.path.to_lowercase()).cloned();
+            // (the selection is the worktree's canvas's: every agent of the folder reads the same one)
+            let picked = state.selection.lock().unwrap().get(&me.folder.to_lowercase()).cloned();
             Ok(json!({ "selected": picked.unwrap_or_else(|| json!([])) }))
         }
         "relation/list" => Ok(crate::relations::listing(&crate::relations::load(&home(app)?, &root))),
@@ -311,11 +312,11 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(json!({ "removed": id, "relations": crate::relations::listing(&f) }))
         }
         "erase" => {
-            let canvas = std::fs::read_to_string(crate::canvas_path(app, &root, &canvas_key(&me))?).ok();
+            let canvas = std::fs::read_to_string(crate::canvas_path(app, &root, &canvas_key(&me, &root))?).ok();
             // relative paths are the caller's folder's: an agent beside another one has a key, not a folder
             let spec = erasing(&me.folder, input, canvas.as_deref())?;
             let counts = erased(&spec, canvas.as_deref());
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "erase": spec }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "erase": spec }));
             Ok(json!({ "erased": counts }))
         }
         "relation/define" => {
@@ -338,7 +339,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let counts = json!({ "areas": spec["areas"].as_array().map_or(0, |a| a.len()), "blocks": spec["blocks"].as_array().map_or(0, |a| a.len()), "arrows": spec["arrows"].as_array().map_or(0, |a| a.len()) });
             // (the line said with it: `--say`, or "say" in the file)
             let said = if say.is_some() { say } else { crate::canvas::check_say(raw["say"].as_str().unwrap_or(""))? };
-            enqueue(app, &state, &me.path, &said, &tag, spec); // my canvas, if it's open, takes it now; otherwise when it opens
+            enqueue(app, &state, &me.folder, &said, &tag, spec); // my canvas, if it's open, takes it now; otherwise when it opens
             Ok(json!({ "drawn": counts, "lint": crate::canvas::lint_json(&lint) }))
         }
         // an area of mine with steps or states goes to another one (zones.md): queued like a drawing, so the open
@@ -347,7 +348,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let saved = saved_canvas(app, &root, &me);
             let nodes = crate::canvas::nodes_of(&saved, &|_| None);
             let (told, answer) = crate::canvas::phase_move(route, &arg("area"), &arg("to"), &nodes)?;
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "phase": told }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "phase": told }));
             Ok(answer)
         }
         // several questions at once (`--file`): one set on the canvas, gone through a question at a time, answered
@@ -357,7 +358,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let stamp = crate::merge::now_ms();
             let view = showing(&me.folder, &arg("file"), &arg("title"), &format!("view_{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
             let out = json!({ "shown": view["path"], "kind": view["kind"], "note": "캔버스에 보기 블록을 놓았어요. 파일을 다시 쓰면 블록이 스스로 다시 읽어요(다시 show 할 필요 없어요). 같은 파일을 다시 show 하면 블록은 하나로 남고 제목만 바뀌어요. 치울 때는 `maestro erase --view <파일>`" });
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "show": view }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "show": view }));
             Ok(out)
         }
         "ask" if !arg("file").is_empty() => {
@@ -372,7 +373,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let set = question_set(&spec, &mut || format!("{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
             let ids: Vec<Value> = set["questions"].as_array().into_iter().flatten().map(|q| q["id"].clone()).collect();
             let out = json!({ "asked": ids, "set": set["id"], "kind": "묶음", "note": format!("캔버스에 질문 {}개를 한 묶음으로 놓았어요. 사용자가 하나씩 답하고 마지막에 보내면 [maestro] 질문 {}개에 … 답 메모 하나로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <set의 id>`로 묶음을 치우세요", ids.len(), ids.len()) });
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "ask_set": set }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "ask_set": set }));
             Ok(out)
         }
         "ask" => {
@@ -399,7 +400,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 let _ = app.emit("maestro://asks", &me.path);
                 return Ok(json!({ "asked": id, "kind": kind, "in": "chat", "note": "채팅에 선택지를 띄웠어요. 사용자가 하나를 고르거나 직접 적으면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 채팅에 선택지를 올렸다고 답에 말하세요. 답하면 선택지는 저절로 사라져요(지울 필요 없어요)." }));
             }
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "ask": q })); // my canvas, if it's open, shows it now; otherwise when it opens
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "ask": q })); // my canvas, if it's open, shows it now; otherwise when it opens
             Ok(json!({ "asked": id, "kind": kind, "note": "캔버스에 질문 블록을 놓았어요. 사용자가 답하면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <이 id>`로 질문 블록을 치우세요" }))
         }
         // a line on its own (canvas-controls.md "안내"): what the user is looking at, said on the canvas
@@ -409,7 +410,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         }
         "say" => {
             let text = crate::canvas::check_say(&arg("text"))?.ok_or("--text 로 한 줄 설명을 주세요 (`maestro say --text \"…\"`)")?;
-            enqueue(app, &state, &me.path, &None, &tag, json!({ "say": text }));
+            enqueue(app, &state, &me.folder, &None, &tag, json!({ "say": text }));
             Ok(json!({ "said": text }))
         }
         // the view of my canvas goes to something on it. The name is looked up when the canvas gets to it (what was
@@ -421,7 +422,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             }
             let nodes = crate::canvas::nodes_of(&saved_canvas(app, &root, &me), &|_| None);
             let found = crate::canvas::has_named(&nodes, &title, &["block", "area", "question", "view"]);
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "focus": { "title": title } }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "focus": { "title": title } }));
             let mut out = json!({ "focus": title });
             if !found {
                 out["note"] = json!("저장된 캔버스에 그 이름이 아직 없어요. 방금 그린 것이면 그것이 놓인 뒤에 화면이 그리로 가요. 이름이 틀렸으면 아무 일도 일어나지 않아요 (`maestro canvas`로 이름을 확인하세요)");
@@ -434,7 +435,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let area = arg("area");
             let nodes = crate::canvas::nodes_of(&saved_canvas(app, &root, &me), &|_| None);
             let found = area.is_empty() || crate::canvas::has_named(&nodes, &area, &["area"]);
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "tidy": { "area": if area.is_empty() { Value::Null } else { json!(area) } } }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "tidy": { "area": if area.is_empty() { Value::Null } else { json!(area) } } }));
             let mut out = json!({ "tidied": if area.is_empty() { json!("canvas") } else { json!(area) } });
             if !found {
                 out["note"] = json!("저장된 캔버스에 그 영역이 아직 없어요. 방금 그린 것이면 그것이 놓인 뒤에 맞춰요. 이름이 틀렸으면 아무 일도 일어나지 않아요");
@@ -1119,7 +1120,7 @@ fn drawing_text(text: &str) -> Result<(Value, Value), String> {
 
 /// The caller's own canvas as last saved (`{}` when it was never saved or can't be read).
 fn saved_canvas(app: &AppHandle, root: &str, me: &WorktreeInfo) -> Value {
-    crate::canvas_path(app, root, &canvas_key(me)).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
+    crate::canvas_path(app, root, &canvas_key(me, root)).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
 }
 
 /// A worker as `maestro canvas` shows it: what it's doing now, derived from the runtime (never from what anyone drew
@@ -1154,8 +1155,11 @@ fn worker_phase(st: &crate::agent::AgentState, asking: bool, failed: bool, merge
 }
 
 /// The canvas file an agent's own canvas is saved as (Canvas.tsx `canvasKey`): the Lead's is the project canvas.
-fn canvas_key(me: &WorktreeInfo) -> String {
-    if me.is_maestro { "overview".into() } else { Path::new(&me.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
+/// The canvas an agent draws on and reads: its worktree's, one per folder (the first agent's file). The project
+/// folder's is the Lead's ("overview"), for the Lead and for every agent added beside it.
+fn canvas_key(me: &WorktreeInfo, root: &str) -> String {
+    let lead_folder = crate::worktree::norm(Path::new(&me.folder)).eq_ignore_ascii_case(&crate::worktree::norm(Path::new(root)));
+    if me.is_maestro || lead_folder { "overview".into() } else { Path::new(&me.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
 }
 
 /// What `erase` takes away: names checked against the canvas as last saved (a typo comes back to the agent instead of
@@ -1905,20 +1909,20 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_beside_the_lead_keeps_a_canvas_of_its_own() {
+    fn every_agent_of_a_worktree_draws_on_its_one_canvas() {
         let dir = crate::util::unique_temp_dir("maestro-canvas-key");
         let lead = wi(&dir, "C:/p", "main", crate::agent::AgentMeta { role: Some("maestro".into()), ..named("Lead") });
         let peer = wi(&dir, "C:/p|Codex", "main", crate::agent::AgentMeta { peer: true, ..named("Codex") });
         let helper = wi(&dir, "C:/p|리뷰", "main", named("리뷰"));
         let own = wi(&dir, "C:/p/wt", "feat", named("wt"));
         let beside = wi(&dir, "C:/p/wt|Codex", "feat", crate::agent::AgentMeta { peer: true, ..named("Codex") });
-        // the Lead's canvas (the hub) draws the agents of the project folder as rows of the Lead's block, but each of
-        // them draws on, and reads, its own canvas: never the Lead's
-        assert_eq!(canvas_key(&lead), "overview");
-        assert_eq!(canvas_key(&peer), "p|Codex");
-        assert_eq!(canvas_key(&helper), "p|리뷰");
-        assert_eq!(canvas_key(&own), "wt");
-        assert_eq!(canvas_key(&beside), "wt|Codex");
+        // a canvas is the worktree's: the project folder's is the Lead's (the hub), for the agents beside it too, and
+        // an agent added to a worktree draws on, and reads, that worktree's canvas
+        assert_eq!(canvas_key(&lead, "C:/p"), "overview");
+        assert_eq!(canvas_key(&peer, "C:/p"), "overview");
+        assert_eq!(canvas_key(&helper, "c:/p/"), "overview");
+        assert_eq!(canvas_key(&own, "C:/p"), "wt");
+        assert_eq!(canvas_key(&beside, "C:/p"), "wt");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

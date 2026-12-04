@@ -27,7 +27,8 @@ import { SystemDashboard } from "./LibraryPanel";
 import { LogoLoading, Spinner } from "./LogoMotion";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
-import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useTabLayout, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
+import { WHOLE } from "./tabModel";
+import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
 import { TermView } from "./TermView";
 import { AttentionButton } from "./nodes/Attention";
 import { ipc } from "./ipc";
@@ -350,8 +351,9 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
   const root = group.root;
   const scope = useStore((s) => s.worktrees.find((w) => w.path === group.path && w.root === root)?.path);
   const loading = useStore((s) => !s.ready || (!!root && !s.scanned.includes(root)));
-  // this tab's own full screen / canvas (the tab bar's toggle); a tab from before it had one: its role's first screen
-  const agentLayout = useTabLayout(group);
+  // a worktree's tab (an area tab, the whole canvas being `WHOLE`) shows its worktree's one canvas; an agent's tab
+  // shows that agent's chat
+  const folder = scope?.split("|")[0];
   const [zone, setZone] = useState<Side | "center" | null>(null);
   const fileTabs = group.tabs.filter((t): t is Extract<StageTab, { kind: "file" }> => t.kind === "file");
   const termTabs = group.tabs.filter((t): t is TermTab => t.kind === "term");
@@ -394,17 +396,17 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
             <div className="empty">
               {!root && !loading ? <p className="muted">왼쪽에서 프로젝트를 고르세요</p> : <LogoLoading text="프로젝트와 에이전트를 읽는 중…" />}
             </div>
-          ) : scope && agentLayout === "full" && !group.zone ? (
+          ) : scope && !group.zone ? (
             <AgentFull key={scope} path={scope} />
-          ) : scope ? (
+          ) : scope && folder ? (
             <Canvas
-              key={`${root}|${scope}|${group.zone ?? ""}`}
+              key={`${root}|${folder}|${group.zone ?? ""}`}
               root={root}
-              scope={scope}
-              area={group.zone ?? undefined}
+              scope={folder}
+              area={group.zone && group.zone !== WHOLE ? group.zone : undefined}
               onNewAgent={(o) => openNewAgent(o?.parentPath ? { root, mode: "worker", parentPath: o.parentPath } : { root, mode: "agent" })}
-              // this tab only: the settings' first screens stay as they are
-              onFull={() => useStore.getState().setTabLayout(group.id, scope, "full")}
+              // an agent's chat opens as a tab of its own next to the worktree's
+              onFull={(agent) => useStore.getState().select(agent ?? folder, true)}
             />
           ) : (
             <ProjectMap

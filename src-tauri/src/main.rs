@@ -1250,6 +1250,38 @@ fn relink(tree: &[(String, Vec<String>)], parent: &str, child: &str) -> Result<V
 #[cfg(test)]
 mod tests {
     #[test]
+    fn an_old_agent_canvas_is_folded_onto_its_worktrees() {
+        use serde_json::json;
+        let base = json!({ "version": "1.0.0", "nodes": [
+            { "id": "term_C:/p/wt", "type": "pty_terminal_node", "position": { "x": 0, "y": 0 }, "width": 336 },
+            { "id": "a", "type": "struct_block", "position": { "x": 400, "y": 0 }, "width": 200 }
+        ], "edges": [] });
+        let side = json!({ "nodes": [
+            { "id": "term_C:/p/wt|Codex", "type": "pty_terminal_node", "position": { "x": 0, "y": 0 } },
+            { "id": "z", "type": "zone", "position": { "x": 0, "y": 0 }, "width": 300 },
+            { "id": "b", "type": "struct_block", "parentId": "z", "position": { "x": 10, "y": 10 } },
+            { "id": "a", "type": "struct_block", "position": { "x": 0, "y": 0 } }
+        ], "edges": [
+            { "id": "e1", "source": "b", "target": "a" },
+            { "id": "e2", "source": "b", "target": "term_C:/p/wt|Codex" }
+        ] });
+        let all = super::folded(Some(base.clone()), &[side.clone()]).expect("something added");
+        let ids: Vec<&str> = all["nodes"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+        // its drawings come over, not its own agent block and not an id the worktree's canvas has already
+        assert_eq!(ids, ["term_C:/p/wt", "a", "z", "b"]);
+        // put to the right of what was there (600 + 240), a block inside an area keeps its place in it
+        let at = |id: &str| all["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()["position"]["x"].as_f64().unwrap();
+        assert_eq!(at("z"), 840.0);
+        assert_eq!(at("b"), 10.0);
+        // a line comes along when both its ends are there; one to the old agent block does not
+        let edges: Vec<&str> = all["edges"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
+        assert_eq!(edges, ["e1"]);
+        // nothing of its own drawn: nothing to write; no worktree canvas yet: it is started from the old one
+        assert!(super::folded(Some(base), &[json!({ "nodes": [{ "id": "term_x", "type": "pty_terminal_node" }] })]).is_none());
+        assert_eq!(super::folded(None, &[side]).unwrap()["nodes"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
     fn same_folder_workers_get_canvases_of_their_own() {
         let (a, b) = (super::canvas_file_key("agent-1|리뷰"), super::canvas_file_key("agent-1|검토"));
         assert_ne!(a, b);
@@ -3033,6 +3065,84 @@ fn canvas_file_key(key: &str) -> String {
     }
 }
 
+/// The canvases of the agents added beside a worktree's first one (`<folder>|<slug>`, files `<folder>~7c<slug>.json`
+/// next to `main`), from before a worktree had one canvas: their drawings are moved onto `main` (`folded`) and the
+/// files removed. Nothing to do when there are none.
+fn fold_side_canvases(main: &Path, folder: &str) -> Result<(), String> {
+    let Some(dir) = main.parent() else { return Ok(()) };
+    let prefix = canvas_file_key(&format!("{folder}{}", util::HERE_SEP));
+    let sides: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().is_some_and(|n| {
+            let n = n.to_string_lossy();
+            n.starts_with(&prefix) && n.ends_with(".json")
+        }))
+        .collect();
+    if sides.is_empty() {
+        return Ok(());
+    }
+    let read = |p: &Path| durable::read_text(p, CANVAS_VERSION).ok().flatten().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let base = read(main);
+    let others: Vec<serde_json::Value> = sides.iter().filter_map(|p| read(p)).collect();
+    if let Some(all) = folded(base, &others) {
+        durable::replace_text(main, &all.to_string(), CANVAS_VERSION)?;
+    }
+    for p in &sides {
+        let _ = std::fs::remove_file(p);
+        let _ = std::fs::remove_file(p.with_extension("json.bak"));
+    }
+    Ok(())
+}
+
+/// `base` (a canvas file's JSON, or none yet) with the drawings of `others` put to its right: their blocks, areas and
+/// lines, not their agent's own block (`pty_terminal_node`: the worktree's canvas has its first agent's). Ids already
+/// on `base` are left out, and so is a line whose end is not there. None: nothing to add.
+fn folded(base: Option<serde_json::Value>, others: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use serde_json::{json, Value};
+    let mut all = base.unwrap_or_else(|| json!({ "version": "1.0.0", "nodes": [], "edges": [] }));
+    let mut nodes: Vec<Value> = all["nodes"].as_array().cloned().unwrap_or_default();
+    let mut edges: Vec<Value> = all["edges"].as_array().cloned().unwrap_or_default();
+    let ids = |ns: &[Value]| ns.iter().filter_map(|n| n["id"].as_str().map(String::from)).collect::<std::collections::HashSet<String>>();
+    let mut have = ids(&nodes);
+    let mut added = false;
+    for o in others {
+        let mine: Vec<Value> = o["nodes"].as_array().cloned().unwrap_or_default().into_iter().filter(|n| n["type"] != "pty_terminal_node" && n["id"].as_str().is_some_and(|i| !have.contains(i))).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        // to the right of what is there: past the rightmost top-level node, a gap of 240
+        let right = nodes.iter().filter(|n| n["parentId"].is_null()).map(|n| n["position"]["x"].as_f64().unwrap_or(0.0) + n["width"].as_f64().unwrap_or(400.0)).fold(0.0_f64, f64::max);
+        let left = mine.iter().filter(|n| n["parentId"].is_null()).map(|n| n["position"]["x"].as_f64().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
+        let shift = if nodes.is_empty() || !left.is_finite() { 0.0 } else { right + 240.0 - left };
+        let new_ids = ids(&mine);
+        for mut n in mine {
+            if n["parentId"].is_null() {
+                let x = n["position"]["x"].as_f64().unwrap_or(0.0);
+                n["position"]["x"] = json!(x + shift);
+            }
+            nodes.push(n);
+        }
+        have.extend(new_ids);
+        for e in o["edges"].as_array().cloned().unwrap_or_default() {
+            let ends = [e["source"].as_str(), e["target"].as_str()];
+            let id_free = e["id"].as_str().is_some_and(|i| !edges.iter().any(|x| x["id"] == i));
+            if id_free && ends.iter().all(|x| x.is_some_and(|x| have.contains(x))) {
+                edges.push(e);
+            }
+        }
+        added = true;
+    }
+    if !added {
+        return None;
+    }
+    all["nodes"] = Value::Array(nodes);
+    all["edges"] = Value::Array(edges);
+    Some(all)
+}
+
 /// The canvas's own format version ("1.0.0" in the file, written by the frontend): its major is checked here.
 const CANVAS_VERSION: u64 = 1;
 
@@ -3041,6 +3151,14 @@ const CANVAS_VERSION: u64 = 1;
 #[tauri::command]
 fn load_canvas_state(app: AppHandle, project_root: String, key: String) -> Result<Option<String>, String> {
     let path = canvas_path(&app, &project_root, &key)?;
+    // a worktree has one canvas: what the agents added beside its first one drew on canvases of their own (before
+    // canvases were the worktree's) is brought onto it once, and those files go
+    if !key.contains(util::HERE_SEP) {
+        let folder = if key == "overview" { Path::new(&project_root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { key.clone() };
+        if let Err(e) = fold_side_canvases(&path, &folder) {
+            eprintln!("[maestro] canvas {key}: {e}");
+        }
+    }
     match durable::read_text(&path, CANVAS_VERSION) {
         // a corrupt one (and no good .bak) opens as an empty canvas with a notice; its next save moves it aside.
         // A newer Maestro's stays an Err, so this build never saves over it

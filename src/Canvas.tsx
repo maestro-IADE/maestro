@@ -31,7 +31,7 @@ import { listen } from "@tauri-apps/api/event";
 import { applyAsk, applyAskSet, applyDrawing, applyErase, applyPhaseMove, applyShow, tidyCanvas, type Drawing } from "./drawing";
 import { VIEW_MIME, VIEW_SIZE, ViewBlock, viewKind } from "./nodes/ViewBlock";
 import { QUESTION_WIDTH, QuestionBlock, QuestionEditor } from "./nodes/QuestionBlock";
-import { useStore, type Worktree } from "./store";
+import { samePath, useStore, type Worktree } from "./store";
 import { cardKeyOf, cardsOf, cardTree, folderKey, foldersAbove, repoint } from "./worktreeModel";
 import { ViewMap } from "./ViewMap";
 import { isLightTheme, motionMs, useSettings, GUIDE_SECONDS } from "./settings";
@@ -325,7 +325,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   /** an area's own tab (zones.md "새 탭에서 열기"): the canvas opens gone into this area, and can't go out of it */
   area?: string;
   onNewAgent: (opts?: { parentPath?: string }) => void;
-  onFull?: () => void; // this agent in full screen instead of its canvas
+  onFull?: (agent?: string) => void; // an agent's chat (the one talked to, else the worktree's first) as a tab of its own
   /** a canvas with no agent behind it (the developer tests' blank one, DevTools.tsx): no chat box at the bottom */
   bare?: boolean;
 }) {
@@ -851,6 +851,11 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
 
   const barKey = `${root}|${scope}`;
   const [barOpen, setBarOpenState] = useState(() => openBars.get(barKey) ?? false);
+  // who the chat box talks to: the agent of this worktree picked in it (its name, or a right click), else the first
+  const talk = useStore((s) => {
+    const k = s.barAgent[scope.toLowerCase().replace(/\\/g, "/")];
+    return (k && s.worktrees.find((w) => samePath(w.path, k) && !w.closed && samePath(w.folder, scope))?.path) || scope;
+  });
   const setBarOpen = (v: boolean) => {
     openBars.set(barKey, v);
     setBarOpenState(v);
@@ -2798,8 +2803,8 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       {/* this canvas's own agent, spoken to from the bottom: the logo button (or its folded block) opens and closes it */}
       {!bare && (
         <Panel position="bottom-center" className="agent-bar-panel">
-          {barOpen && <AgentBar key={scope} cards={!selfShown()} path={scope} picked={picked} onUnpick={() => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)))} onClose={() => setBarOpen(false)} onFull={onFull} />}
-          <BarButton path={scope} open={barOpen} onClick={() => setBarOpen(!barOpen)} />
+          {barOpen && <AgentBar key={talk} cards={!selfShown()} path={talk} picked={picked} onUnpick={() => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)))} onClose={() => setBarOpen(false)} onFull={onFull && (() => onFull(talk))} />}
+          <BarButton path={talk} open={barOpen} onClick={() => setBarOpen(!barOpen)} />
         </Panel>
       )}
       <Panel position="top-left" className="canvas-dock">

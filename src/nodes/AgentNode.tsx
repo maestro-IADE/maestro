@@ -3,7 +3,7 @@ import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
 import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
-import { openMenu } from "../ui/Menu";
+import { openMenu, type MenuItem } from "../ui/Menu";
 import { copyText } from "../agentActions";
 import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
@@ -230,18 +230,36 @@ const pickedLine = (p: Picked) =>
               : `프롬프트 블록 ${p.name}`;
 const pickedName = (p: Picked) => (p.kind === "line" ? `${p.from} → ${p.to}` : "title" in p ? p.title : p.name);
 
+/** The agents a worktree's chat box can talk to (agent `path`'s folder's open ones) as menu items, `path` ticked. None
+ * when it has only the one. */
+function barChoices(path: string): MenuItem[] {
+  const s = useStore.getState();
+  const folder = path.split("|")[0].toLowerCase().replace(/\\/g, "/");
+  const mates = s.worktrees.filter((w) => !!w.adapterId && !w.closed && w.folder.toLowerCase().replace(/\\/g, "/") === folder);
+  if (mates.length < 2) return [];
+  return mates.map((w) => ({
+    label: w.name,
+    icon: samePath(w.path, path) ? <Check size={14} /> : <AgentLogo id={w.adapterId} size={14} />,
+    onSelect: () => s.setBarAgent(folder, w.path),
+  }));
+}
+
 /**
  * The chat box's right-click menu (its head, the button under it): the 설정 → 캔버스 "아래 입력창" choices a click
  * sets — its place back, 레이아웃, 표시 — and the settings for the rest (투명도, 블러, 배경 분리 are sliders there).
  */
-export function openBarMenu(e: React.MouseEvent) {
+export function openBarMenu(e: React.MouseEvent, path?: string) {
   e.preventDefault();
   const s = useSettings.getState();
+  // who the box talks to, when its worktree has more than one agent: each of them, the one it talks to now ticked
+  const talks = path ? barChoices(path) : [];
   const set = (p: Parameters<typeof s.set>[0]) => useSettings.getState().set(p);
   const layout = s.barLayout ?? "default";
   const hide = s.barHide ?? [];
   const on = (yes: boolean) => (yes ? <Check size={14} /> : undefined);
   openMenu({ x: e.clientX, y: e.clientY }, [
+    ...talks,
+    ...(talks.length ? (["sep"] as const) : []),
     { label: "처음 자리로", disabled: !s.barAt, onSelect: () => set({ barAt: null }) },
     "sep",
     ...(Object.keys(BAR_LAYOUTS) as BarLayout[]).map((l) => ({ label: BAR_LAYOUTS[l].label, icon: on(layout === l), onSelect: () => set({ barLayout: l }) })),
@@ -270,7 +288,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
   if (!open) {
     const label = `${wt?.isMaestro ? "Lead" : (wt?.name ?? "에이전트")}에게 지시`;
     return (
-      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={openBarMenu}>
+      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={(e) => openBarMenu(e, path)}>
         <AgentLogo id={wt?.adapterId} size={16} />
         <span className="ellipsis">{label}</span>
       </button>
@@ -284,7 +302,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
       aria-label="입력창 닫기"
       aria-expanded
       onClick={onClick}
-      onContextMenu={openBarMenu}
+      onContextMenu={(e) => openBarMenu(e, path)}
     >
       <AgentLogo id={wt?.adapterId} size={20} bare />
     </button>
@@ -383,7 +401,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       { once: true },
     );
   };
-  const barMenu = (e: React.MouseEvent) => !inControl(e.target) && openBarMenu(e);
+  const barMenu = (e: React.MouseEvent) => !inControl(e.target) && openBarMenu(e, path);
   // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the input box's empty part instead
   // (its tool row, or the box itself when it is one line)
   const noHead = layout === "simple" || (layout === "island" && hide.includes("name") && hide.includes("buttons"));
@@ -438,7 +456,21 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
         {/* two groups, so 아일랜드 can draw them as a pill on each side: who it is, and its buttons */}
         <span className="agent-bar-who">
           <AgentGlyph w={wt} />
-          <b className="ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
+          {/* its name picks who the box talks to, when the worktree has more agents than this one */}
+          <b
+            className="ellipsis"
+            data-pick={barChoices(path).length > 0 || undefined}
+            title={`${wt.name}\n브랜치 ${wt.branch}`}
+            onPointerDown={(e) => barChoices(path).length > 0 && e.stopPropagation()}
+            onClick={(e) => {
+              const items = barChoices(path);
+              if (!items.length) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              openMenu({ x: r.left, y: r.top - 4 }, items);
+            }}
+          >
+            {wt.name}
+          </b>
           <AgentTag wt={wt} />
           <PrChip path={wt.path} />
         </span>

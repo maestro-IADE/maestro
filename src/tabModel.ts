@@ -68,6 +68,13 @@ export const folderTabs = (tabs: StageTab[], folder: string, known: Folders, vis
 
 /** An agent's own tab (not one of its canvas's areas). */
 export const isAgentTab = (t: StageTab): boolean => t.kind === "wt" && !t.zone;
+/**
+ * The area of a worktree's own tab: its whole canvas. A worktree's tab is an area tab of its folder's first agent
+ * (`path`) with this area, so it is told apart from that agent's chat tab (no area) by the same rule as an area's tab.
+ */
+export const WHOLE = "*";
+/** A worktree's tab: its whole canvas. */
+export const isCanvasTab = (t: StageTab): boolean => t.kind === "wt" && t.zone === WHOLE;
 /** The inner row is hidden: exactly one tab and it is an agent tab (a lone zone/file/terminal tab keeps the row). */
 export const innerHidden = (tabs: StageTab[]): boolean => tabs.length === 1 && isAgentTab(tabs[0]);
 /**
