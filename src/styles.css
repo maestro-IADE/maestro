@@ -1701,12 +1701,11 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 [data-flash] { outline: 1px solid var(--mae-line-strong); outline-offset: 2px; border-radius: var(--mae-r-menu); }
 .agent-row[data-flash] { outline-offset: -1px; }
 /* settings → 프로젝트: one card per project */
-/* 프로젝트: one card, one 44px row per project (caret · name · folder, from the left), its settings under it when
-   opened, a line between all of them */
-.set-projects > .set-project > * + * { border-top: 1px solid var(--mae-line); }
-.set-projects > .set-project:first-child > .set-project-head { border-radius: var(--mae-r-menu) var(--mae-r-menu) 0 0; }
-.set-projects > .set-project:last-child:not([data-open]) > .set-project-head { border-radius: 0 0 var(--mae-r-menu) var(--mae-r-menu); }
-.set-projects > .set-project:only-child:not([data-open]) > .set-project-head { border-radius: var(--mae-r-menu); }
+/* 프로젝트: a card per project, 8 apart: a 44px row (caret · image · name · folder, from the left), its settings under
+   it when opened */
+.set-projects { display: flex; flex-direction: column; gap: 8px; }
+.set-project { overflow: hidden; border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); background: var(--mae-bg); }
+.set-project > * + * { border-top: 1px solid var(--mae-line); }
 .set-project-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 0 16px; min-width: 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .set-project-head:hover:not(:disabled) { background: var(--mae-hover); }
 .set-project[data-open] > .set-project-head { background: var(--mae-panel-2); }

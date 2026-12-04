@@ -23,8 +23,8 @@ export function ProjectsSection({ target }: { target: SettingsTarget }) {
   if (!repos.length) return <p className="muted small">프로젝트가 없어요. 사이드바의 프로젝트 추가로 폴더를 더해요</p>;
   return (
     <>
-      {/* one card, a row per project (its name and folder), a line between them; an opened project's rows under it */}
-      <div className="set-card set-projects">
+      {/* a card per project, 8 apart: its row (name and folder); an opened project's settings under it */}
+      <div className="set-projects">
         {repos.map((r) => <ProjectCard key={r.root} repo={r} target={!!target.root && samePath(target.root, r.root)} />)}
       </div>
       <p className="set-note">
@@ -100,7 +100,7 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
 }
 
 /**
- * A project's image (ProjectIcon.tsx): 자동 (its own favicon, else its own colour), an image file, or a colour. The
+ * A project's image (ProjectIcon.tsx): 자동 (its organization's GitHub image, else its own colour), an image file, or a colour. The
  * one in use is pressed; the colour input shows the colour the tile has now.
  */
 function IconPick({ root }: { root: string }) {

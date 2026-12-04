@@ -1,7 +1,6 @@
 // A project's image: a small rounded tile beside its name (the sidebar's project head, settings → 프로젝트). The image
-// the user picked, else the project's own favicon or logo (project_icon.rs finds it), else a colour: the one picked,
-// else one of the project's own (from its folder, so it stays the same). Docs: docs/features/ui/side-panels.md
-// "프로젝트 이미지".
+// the user picked, else the GitHub profile image of the organization that owns it, else a colour: the one picked,
+// else one of the project's own (from its folder, so it stays the same). Docs: docs/features/ui/side-panels.md "프로젝트 이미지".
 import { useEffect, useState } from "react";
 import { ipc } from "./ipc";
 import { useSettings, type ProjectIconPick } from "./settings";
@@ -21,13 +20,41 @@ function hslHex(h: number, s: number, l: number): string {
   return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
-// asked once per project and picked file in a run of the app (a new pick asks again)
+/** An organization's profile image on GitHub; null for a person's account (or when GitHub can't be asked). */
+const ORG_DAYS = 7;
+async function orgAvatar(owner: string): Promise<string | null> {
+  const key = `maestro.ghOwner.${owner.toLowerCase()}`;
+  try {
+    const kept = JSON.parse(localStorage.getItem(key) ?? "null") as { org: boolean; avatar: string | null; at: number } | null;
+    if (kept && Date.now() - kept.at < ORG_DAYS * 864e5) return kept.org ? kept.avatar : null;
+  } catch {}
+  try {
+    const r = await fetch(`https://api.github.com/users/${encodeURIComponent(owner)}`, { headers: { Accept: "application/vnd.github+json" } });
+    if (!r.ok) return null; // (not remembered: a rate limit or no network is asked again next run)
+    const u = (await r.json()) as { type?: string; avatar_url?: string };
+    const avatar = u.type === "Organization" && u.avatar_url ? `${u.avatar_url}${u.avatar_url.includes("?") ? "&" : "?"}s=64` : null;
+    try {
+      localStorage.setItem(key, JSON.stringify({ org: !!avatar, avatar, at: Date.now() }));
+    } catch {}
+    return avatar;
+  } catch {
+    return null;
+  }
+}
+
+// asked once per project and picked file in a run of the app (a new pick asks again): the picked file, else the
+// owning organization's image
 const urls = new Map<string, Promise<string | null>>();
 const ask = (root: string, image?: string) => {
   const key = `${root}\n${image ?? ""}`;
   let p = urls.get(key);
   if (!p) {
-    p = ipc.projectIcon(root, image).catch(() => null);
+    p = image
+      ? ipc.projectIcon(image).catch(() => null)
+      : ipc
+          .projectOwner(root)
+          .catch(() => null)
+          .then((owner) => (owner ? orgAvatar(owner) : null));
     urls.set(key, p);
   }
   return p;

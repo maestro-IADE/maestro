@@ -2899,18 +2899,18 @@ struct ViewFile {
     mtime: u64,
 }
 
-/// A project's image as a data URL (project_icon.rs): the image file the user picked (`path`), else the favicon or
-/// logo found in the project folder. None: draw the colour tile.
+/// The GitHub account owning a project's origin (project_icon.rs `github_owner`), for an organization's profile image.
 #[tauri::command]
-async fn project_icon(root: String, path: Option<String>) -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || match path.filter(|p| !p.is_empty()) {
-        Some(p) => project_icon::data_url(Path::new(&p)),
-        None => project_icon::find(Path::new(&root)).and_then(|p| project_icon::data_url(&p)),
-    })
-    .await
-    .ok()
-    .flatten()
+async fn project_owner(root: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || project_icon::github_owner(Path::new(&root))).await.ok().flatten()
 }
+
+/// The image file picked for a project (`path`) as a data URL (project_icon.rs). None: draw the colour tile.
+#[tauri::command]
+async fn project_icon(path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || project_icon::data_url(Path::new(&path))).await.ok().flatten()
+}
+
 #[tauri::command]
 async fn view_file(path: String) -> Result<ViewFile, String> {
     use base64::Engine;
@@ -3320,6 +3320,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_repos,
             project_icon,
+            project_owner,
             add_repo,
             repo_state,
             init_repo,

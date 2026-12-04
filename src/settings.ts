@@ -197,7 +197,7 @@ type Prefs = {
   disabledAgents: string[];
   /** default --model per agent for new worktrees; missing = the CLI's own default */
   agentModels: Record<string, string>;
-  /** each project's image by its folder (ProjectIcon.tsx): missing = its own favicon if it has one, else a colour of its own */
+  /** each project's image by its folder (ProjectIcon.tsx): missing = its GitHub organization's image, else a colour of its own */
   projectIcons: Record<string, ProjectIconPick>;
   /** the assistant model for light background work (project-canvas summaries): an agent CLI + model, or "off" */
   assistantAgent: string;

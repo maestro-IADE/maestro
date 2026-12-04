@@ -142,8 +142,10 @@ export const ipc = {
   /** the Claude and Codex rate-limit windows, read now (sidebar usage button) */
   usageReport: () => invoke<UsageReport>("usage_report"),
   agentModels: (id: string) => invoke<ModelChoice[]>("agent_models", { id }),
-  /** a project's image as a data URL: `path` (an image file picked), else its own favicon or logo; null = none */
-  projectIcon: (root: string, path?: string) => invoke<string | null>("project_icon", { root, path: path ?? null }),
+  /** the image file picked for a project, as a data URL; null = not an image it can show */
+  projectIcon: (path: string) => invoke<string | null>("project_icon", { path }),
+  /** the GitHub account owning the project's origin; null = none on github.com */
+  projectOwner: (root: string) => invoke<string | null>("project_owner", { root }),
   launchPreview: (id: string, permissionMode: string, model: string) => invoke<string>("launch_preview", { id, permissionMode, model }),
   setupStart: (id: string) => invoke<string>("setup_start", { id }),
   /** a terminal tab's shell in `cwd` (started, or the one running); its pty key (`term:<id>`) */
