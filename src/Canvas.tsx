@@ -25,7 +25,7 @@ import { AgentBar, AgentNode, BarButton, CanvasBackground, barOpen as openBars, 
 import { CARD_COMPACT, CARD_SIZE, WorktreeCard } from "./nodes/WorktreeCard";
 import { MD_SIZE, MarkdownBlock } from "./nodes/MarkdownBlock";
 import { ArrowEdge, BLOCK_SIZE, STACK_GAP, StructBlock, StructEditor, ZONE_CHIP, ZONE_METRICS, ZONE_SIZE, ZONE_Z, ZoneFrame, useDropHost, useZoneFold, ZONE_EDIT } from "./nodes/StructNodes";
-import { addPhase, boxOf, centreOf, commonPhased, currentOf, dropInto, fitZone, foldedInto, goPhase, growZones, hiddenByPhase, hostAt, isStack, layStacks, lineEnds, lineHiddenByPhase, phaseLabel, phasesOf, removePhase, renamePhase, seatIn, setPhaseMode, settleZones, setWhen, stackOnto, stackedInto, toggleWhen, wrapZone, type Held } from "./zones";
+import { addPhase, apartFromRows, boxOf, centreOf, commonPhased, currentOf, dropInto, fitZone, foldedInto, goPhase, growZones, hiddenByPhase, hostAt, isStack, layStacks, lineEnds, lineHiddenByPhase, phaseLabel, phasesOf, removePhase, renamePhase, seatIn, setPhaseMode, settleZones, setWhen, stackOnto, stackedInto, toggleWhen, wrapZone, type Held } from "./zones";
 import { LibraryPanel, MD_MIME, PlaybookPanel } from "./LibraryPanel";
 import { listen } from "@tauri-apps/api/event";
 import { applyAsk, applyAskSet, applyDrawing, applyErase, applyPhaseMove, applyShow, tidyCanvas, type Drawing } from "./drawing";
@@ -606,25 +606,33 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       }
       // each settled state is an undo step (selection, viewport and connection points alone don't count; the Lead's
       // lines aren't undone either, they come from the backend)
-      const key = JSON.stringify([
-        // (a card's height follows its agent rows: a card growing by a row is not a step)
-        state.nodes.map((n) => (n.type === "worktree_card" ? { ...n, height: undefined } : n)),
+      const lines = [
         state.edges.filter((e) => e.data?.kind !== "orchestrates").map(({ sourceHandle: _s, targetHandle: _t, ...e }) => e),
         // a Lead → worker line comes from the backend, but its relation, label and body are this canvas's
         state.edges.filter((e) => e.data?.kind === "orchestrates").map((e) => [e.id, noteOf(e)]),
+      ];
+      const key = JSON.stringify([
+        // (a card's height follows its agent rows: a card growing by a row is not a step)
+        state.nodes.map((n) => (n.type === "worktree_card" ? { ...n, height: undefined } : n)),
+        ...lines,
       ]);
+      // the same without anything a card's rows move (zones.ts `apartFromRows`): what somebody did
+      const own = JSON.stringify([apartFromRows(state.nodes), ...lines]);
       // The key leaves a card's height out, but the area the card is in is fitted to it again (zones.ts
       // `settleZones`), and the area's size is in the key. That is no step either: nobody did it, and Ctrl+Z could
       // never get past it (back at the smaller area the card takes its rows' height again, the area grows with it,
-      // and the step is back). So what settled along with a change of a card's rows joins the step it happened in
+      // and the step is back). So what settled along with a change of a card's rows joins the step it happened in.
+      // Only that: when something else changed too (`own`: an area unfolded and its cards took their rows' height,
+      // a block dragged while a helper appeared), it is a step of its own, or one Ctrl+Z would undo it together with
+      // the step before it
       const tall = openCardHeights(nodes);
       const rowsChanged = [...tall].some(([id, height]) => cardTall.current.has(id) && cardTall.current.get(id) !== height);
       cardTall.current = tall;
       const h = history.current;
       if (h.at < 0 || h.steps[h.at].key !== key) {
-        if (rowsChanged && h.at >= 0) h.steps[h.at] = { key, nodes, edges };
+        if (rowsChanged && h.at >= 0 && h.steps[h.at].own === own) h.steps[h.at] = { key, own, nodes, edges };
         else {
-          h.steps = [...h.steps.slice(0, h.at + 1), { key, nodes, edges }].slice(-100);
+          h.steps = [...h.steps.slice(0, h.at + 1), { key, own, nodes, edges }].slice(-100);
           h.at = h.steps.length - 1;
         }
       }
@@ -662,7 +670,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y): steps back and forth through this canvas's blocks and lines.
   // Links kept by the backend (workers, references) are drawn from it, so they aren't undone here; nor are the
   // connection points lines are attached to (saved, but outside the undo steps).
-  const history = useRef<{ steps: { key: string; nodes: CanvasNode[]; edges: CanvasEdge[] }[]; at: number }>({ steps: [], at: -1 });
+  const history = useRef<{ steps: { key: string; own: string; nodes: CanvasNode[]; edges: CanvasEdge[] }[]; at: number }>({ steps: [], at: -1 });
   // the open cards' heights when the steps were last looked at (`openCardHeights`): a card that is another height by
   // then changed its agent rows, which is not a step
   const cardTall = useRef(new Map<string, number | undefined>());

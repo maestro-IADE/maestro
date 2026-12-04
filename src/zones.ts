@@ -200,6 +200,33 @@ export function settleZones<N extends ZNode>(ns: readonly N[], m: Metrics, seen:
   return { nodes: next, seen: out };
 }
 
+/**
+ * The canvas's nodes with everything left out that changes on its own when a worker card's agent rows change, for
+ * telling whether anything else changed in the same moment (Canvas.tsx, the undo steps). A card growing by a row
+ * changes its height; the areas around it are fitted to it again (`settleZones`), which changes their position and
+ * size and, when their left or top side moves, the positions of what they hold relative to them; a stack lays its
+ * column out again (`layStacks`). So: no height for a card, no position or size for an area, a block's place on the
+ * canvas rather than in its area, and for a block in a stack only its place in the column's order. Everything else
+ * (which blocks, what is in them, an area folded or on another step, a block moved) is as it is.
+ */
+export function apartFromRows(ns: readonly ZNode[]): unknown[] {
+  const byId = new Map(ns.map((n) => [n.id, n]));
+  const onCanvas = (n: ZNode) => {
+    let x = 0, y = 0;
+    for (let c: ZNode | undefined = n, k = 0; c && k < 50; c = c.parentId ? byId.get(c.parentId) : undefined, k++) {
+      x += c.position.x;
+      y += c.position.y;
+    }
+    return { x, y };
+  };
+  const inColumn = (n: ZNode) => ns.filter((k) => k.parentId === n.parentId && k.position.y < n.position.y).length;
+  return ns.map((n) => {
+    if (isZone(n)) return { ...n, position: undefined, width: undefined, height: undefined };
+    const position = isStack(n.parentId ? byId.get(n.parentId) : undefined) ? inColumn(n) : onCanvas(n);
+    return n.type === "worktree_card" ? { ...n, position, height: undefined } : { ...n, position };
+  });
+}
+
 /** The middle of a node on the canvas: its position plus every area's around it, then half its size. */
 export function centreOf(ns: readonly ZNode[], id: string, m: Metrics): { x: number; y: number } | null {
   const byId = new Map(ns.map((n) => [n.id, n]));

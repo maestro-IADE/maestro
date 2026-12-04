@@ -2,6 +2,7 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import {
   addPhase,
+  apartFromRows,
   boxOf,
   commonPhased,
   contentBox,
@@ -491,6 +492,48 @@ equal(stackedInto(loose).size, 0);
   const stk = [{ ...zone("z", 0, 0, 900, 600), data: { title: "z", stack: true } }, block("a", "z", 30, 60)];
   equal(tidyArea(stk, "z", m, 24, can), stk);
   equal(tidyArea(ragged, "nope", m, 24, can), ragged);
+}
+
+// ---- apartFromRows: what a worker card's agent rows move is not what somebody did (the canvas's undo steps)
+{
+  const card = (id: string, parentId: string | undefined, x: number, y: number, height = 216): ZNode => ({ id, type: "worktree_card", parentId, position: { x, y }, width: 312, height, data: { worktreePath: id } });
+  const own = (ns: ZNode[]) => JSON.stringify(apartFromRows(ns));
+  const taller = (ns: ZNode[], id: string, height: number) => ns.map((n) => (n.id === id ? { ...n, height } : n));
+  // an area stretched by hand around a card and a block, inside another area
+  const was = [zone("out", 0, 0, 1200, 960), zone("z", 48, 96, 900, 600, "out"), card("c", "z", 120, 96), block("b", "z", 480, 96)];
+  // the card takes a row: its area is fitted tight again (`settleZones`), so the area's left and top sides move and
+  // what it holds makes up for it; nothing moved on the canvas
+  const fitted = fitZone(taller(was, "c", 240), "z", m, m.min);
+  ok(get(fitted, "z").position.x !== 48 && get(fitted, "z").height !== 600, "(the area was fitted)");
+  ok(get(fitted, "b").position.x !== 480, "(and its contents' own positions changed)");
+  deepStrictEqual(abs(fitted, "b"), abs(was, "b"));
+  equal(own(fitted), own(was), "a row change and the fitting it causes: nothing else changed");
+  // an area that only grows for the taller card (and pushes the one around it) is the same
+  const tight = [zone("out", 0, 0, 432, 384), zone("z", 24, 48, 360, 312, "out"), card("c", "z", 24, 48)];
+  const pushed = growZones(taller(tight, "c", 288), m);
+  ok(get(pushed, "z").height > 312 && get(pushed, "out").height > 384, "(both areas grew)");
+  equal(own(pushed), own(tight));
+  // something else changed in the same moment: it shows, whatever the rows did
+  const moved = fitted.map((n) => (n.id === "b" ? { ...n, position: { x: n.position.x + 24, y: n.position.y } } : n));
+  ok(own(moved) !== own(was), "a block moved");
+  const unfolded = [{ ...was[0] }, { ...was[1], data: { ...was[1].data, folded: true, full: { width: 900, height: 600 } } }, ...was.slice(2)];
+  ok(own(unfolded) !== own(fitted), "an area folded or unfolded");
+  ok(own(fitted.map((n) => (n.id === "z" ? phased(n, [P("p1"), P("p2")], "p2") : n))) !== own(was), "an area on another step");
+  ok(own(fitted.filter((n) => n.id !== "b")) !== own(was), "a block gone");
+  ok(own(fitted.map((n) => (n.id === "b" ? { ...n, data: { ...n.data, title: "다른 이름" } } : n))) !== own(was), "a block edited");
+  ok(own(fitted.map((n) => (n.id === "b" ? { ...n, width: 264 } : n))) !== own(was), "a block resized");
+  ok(own(fitted.map((n) => (n.id === "b" ? { ...n, parentId: "out" } : n))) !== own(was), "a block in another area");
+  // the area dragged with what it holds: the blocks are elsewhere on the canvas
+  ok(own(was.map((n) => (n.id === "z" ? { ...n, position: { x: 96, y: 96 } } : n))) !== own(was), "an area moved with its blocks");
+  // a stack lays its column out again under the taller card: the blocks under it move down, the order is the same
+  const stack = layStacks([{ ...zone("s", 0, 0, 360, 400), data: { title: "s", stack: true } }, card("c", "s", 24, 48), block("b", "s", 24, 300), block("d", "s", 24, 400)], m, 24);
+  const relaid = layStacks(taller(stack, "c", 240), m, 24);
+  ok(get(relaid, "b").position.y > get(stack, "b").position.y, "(the block under the card moved down)");
+  equal(own(relaid), own(stack));
+  // (a block put elsewhere in the column is somebody's doing)
+  const swapped = layStacks(relaid.map((n) => (n.id === "d" ? { ...n, position: { x: 24, y: get(relaid, "b").position.y - 12 } } : n)), m, 24);
+  ok(get(swapped, "d").position.y < get(swapped, "b").position.y, "(d is above b now)");
+  ok(own(swapped) !== own(stack));
 }
 
 console.log("zones-check: ok");
