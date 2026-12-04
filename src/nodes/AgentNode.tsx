@@ -1027,7 +1027,7 @@ function Messages({ chat, running, agent }: { chat: ChatState; running: boolean;
             <>
               <AgentLogo id={agent} size={56} />
               <p>{agentLabel(agent)}와 어떤 작업을 해볼까요?</p>
-              <span className="empty-chat-hint muted small">코드 설명 · 버그 수정 · 새 기능 · 시각으로 정리</span>
+              <span className="empty-chat-hint muted small">코드 설명 · 버그 수정 · 새 기능 · 논리 시각화</span>
             </>
           ) : (
             <LogoMotion height={64} className="logo" />
