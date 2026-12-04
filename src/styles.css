@@ -700,8 +700,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .repo { transition: background-color var(--mae-color) var(--mae-color-ease); }
 .repo[data-active] { margin: -4px -8px; padding: 4px 8px; background: color-mix(in srgb, #000 14%, transparent); }
 .rgroup-body .repo[data-active] { margin-left: -20px; padding-left: 20px; }
-/* on the band the head has no rounded fill of its own, selected or hovered (the band already marks it) */
-.repo[data-active] > .repo-head { background: none; }
+/* on the band the head has no rounded fill of its own, selected or hovered (the band already marks it), and with no
+   shape around it no inner left padding either: the chevron sits on the band's own edge padding */
+.repo[data-active] > .repo-head { padding-left: 0; background: none; }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
 .repo-sum[data-warn] { color: var(--mae-warn); }
 /* the hover actions sit over the row's right end with no background of their own (a second translucent hover
