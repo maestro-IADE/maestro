@@ -18,7 +18,8 @@ export function SharedMark({ other, what }: { other: string; what: string }) {
 /**
  * 말풍선 색: the colour of your own message's bubble in the theme in use. 자동 (pressed) while the theme decides it:
  * the picker then shows what that comes to. Picking a colour gives it to this theme alone; 자동 gives it back.
- * The same row is in 채팅 and in 모양 (one value, `bubbleColors`), its label marked by `SharedMark`.
+ * For a palette of your own the same value is set in its editor too (모양 → 팔레트 편집 → 말풍선), so the label
+ * carries `SharedMark`.
  */
 export function BubbleColor() {
   const s = useSettings();
@@ -63,7 +64,7 @@ export function ChatSection() {
       <Row label="말풍선 폭">
         <Seg value={s.chatBubble ?? "normal"} options={opts(BUBBLE_WIDTHS)} onChange={(v) => s.set({ chatBubble: v })} />
       </Row>
-      <Row label={<>말풍선 색<SharedMark other="모양" what="말풍선 색" /></>}>
+      <Row label={<>말풍선 색<SharedMark other="모양 → 팔레트 편집" what="말풍선" /></>}>
         <BubbleColor />
       </Row>
       <div className="chat-preview" aria-label="채팅 미리보기">

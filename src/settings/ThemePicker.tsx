@@ -8,6 +8,7 @@ import { DEFAULT_THEME, previewTheme, THEMES, useSettings } from "../settings";
 import { ask } from "../ui/Confirm";
 import { openMenu, pointOf, type MenuItem } from "../ui/Menu";
 import { Group } from "./parts";
+import { SharedMark } from "./ChatSection";
 
 // 설정 → 모양 → 테마 (docs/features/ui/themes-and-motion.md "테마 카드", "내 팔레트"): one card per theme, each a small
 // window drawn in that theme's real tokens; a click switches to it (hovering changes nothing). After the built-ins
@@ -30,7 +31,8 @@ export function ThemeMini({ theme, big }: { theme: string | CustomTheme; big?: b
   );
 }
 
-type Draft = { id: string | null; name: string; base: string; accent: string; contrast: number };
+/** `bubble`: your own message's bubble in this palette (`bubbleColors` under its key), none = the palette's own. */
+type Draft = { id: string | null; name: string; base: string; accent: string; contrast: number; bubble?: string };
 
 const newId = () => Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
 
@@ -60,10 +62,10 @@ export function ThemePicker() {
   const startNew = (seed = BUILTIN_SEEDS[DEFAULT_THEME]) =>
     setDraft({ id: null, name: freeName(customs.map((c) => c.name)), ...seed });
 
-  const edit = (c: CustomTheme) => setDraft({ ...c });
+  const edit = (c: CustomTheme) => setDraft({ ...c, bubble: useSettings.getState().bubbleColors?.[CUSTOM_PREFIX + c.id] });
 
   const duplicate = (c: CustomTheme) =>
-    setDraft({ id: null, name: freeName(customs.map((x) => x.name), `${c.name} 복사본`), base: c.base, accent: c.accent, contrast: c.contrast });
+    setDraft({ id: null, name: freeName(customs.map((x) => x.name), `${c.name} 복사본`), base: c.base, accent: c.accent, contrast: c.contrast, bubble: useSettings.getState().bubbleColors?.[CUSTOM_PREFIX + c.id] });
 
   const remove = async (c: CustomTheme) => {
     const ok = await ask({
@@ -94,11 +96,18 @@ export function ThemePicker() {
     const list = s.customThemes ?? [];
     const name = d.name.trim().slice(0, 40) || freeName(list.filter((c) => c.id !== d.id).map((c) => c.name));
     const value = { name, base: d.base, accent: d.accent, contrast: d.contrast };
+    // the bubble goes where 채팅 → 말풍선 색 keeps it for this palette (one value, set from either place)
+    const bubbled = (id: string) => {
+      const next = { ...(s.bubbleColors ?? {}) };
+      if (d.bubble) next[CUSTOM_PREFIX + id] = d.bubble;
+      else delete next[CUSTOM_PREFIX + id];
+      return next;
+    };
     if (d.id) {
-      s.set({ customThemes: list.map((c) => (c.id === d.id ? { ...c, ...value } : c)) });
+      s.set({ customThemes: list.map((c) => (c.id === d.id ? { ...c, ...value } : c)), bubbleColors: bubbled(d.id) });
     } else {
       const id = newId();
-      s.set({ customThemes: [...list, { id, ...value }], theme: CUSTOM_PREFIX + id });
+      s.set({ customThemes: [...list, { id, ...value }], theme: CUSTOM_PREFIX + id, bubbleColors: bubbled(id) });
     }
     close();
   };
@@ -224,6 +233,17 @@ function PaletteEditor({ draft, onChange, onSave, onCancel }: {
           </label>
           <ColorField label="바탕" value={draft.base} onChange={(base) => up({ base })} />
           <ColorField label="강조" value={draft.accent} onChange={(accent) => up({ accent })} />
+          {/* the same value as 채팅 → 말풍선 색 while this palette is in use; 자동: the palette's own */}
+          <div className="theme-field">
+            <span>
+              말풍선
+              <SharedMark other="채팅" what="말풍선 색" />
+            </span>
+            <span className="theme-color">
+              <input type="color" aria-label="말풍선 색" value={isHex(draft.bubble) ? draft.bubble : isHex(derivePalette(draft).vars["--mae-selected"]) ? derivePalette(draft).vars["--mae-selected"] : "#333333"} onChange={(e) => up({ bubble: e.target.value.toLowerCase() })} />
+              <button type="button" aria-pressed={!draft.bubble} onClick={() => up({ bubble: undefined })}>자동</button>
+            </span>
+          </div>
           <div className="theme-field">
             <span>대비</span>
             <span className="set-range">
