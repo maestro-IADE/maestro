@@ -660,7 +660,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sidebar { width: var(--mae-sidebar-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; }
 /* 8 over and under the two rows, so they sit in the middle above the 프로젝트 head's line */
 .sb-top { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-.sb-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 0 8px 0 16px; border-top: 1px solid var(--mae-border); }
+.sb-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 0 13px 0 16px; border-top: 1px solid var(--mae-border); }
 .sb-title { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 500; color: var(--mae-text-2); }
 .sb-head-btn.icon { flex: none; display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
 .sb-head-btn.icon:disabled { opacity: .4; background: none; }
@@ -702,14 +702,16 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rgroup-body .repo { margin-left: -20px; padding-left: 20px; }
 /* a project head is a square row from edge to edge of the list, like the band: its hover is a square band too, and
    its content sits 8 from the list's edge (the list's padding given back). On the band it lays no fill of its own */
-.repo-head, .rgroup-head { margin-inline: -8px; padding-inline: 8px; border-radius: 0; }
+/* (the right column: every right-side icon and count in the project list ends 18 from the list's edge, where the
+   worktree cards' buttons end: the section head's buttons, a project's +, its folded summary, a group's count) */
+.repo-head, .rgroup-head { margin-inline: -8px; padding: 0 18px 0 8px; border-radius: 0; }
 .rgroup-body .repo-head { margin-left: -20px; padding-left: 20px; }
 .repo[data-active] > .repo-head { background: none; }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
 .repo-sum[data-warn] { color: var(--mae-warn); }
 /* the hover actions sit over the row's right end with no background of their own (a second translucent hover
    layer read as a darker box around +): what they would cover, the folded summary or a group's count, hides */
-.repo-actions { position: absolute; top: 0; bottom: 0; right: 4px; display: flex; align-items: center; gap: 2px; padding-left: 4px; opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
+.repo-actions { position: absolute; top: 0; bottom: 0; right: 15px; display: flex; align-items: center; gap: 2px; padding-left: 4px; opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
 .repo-head:is(:hover, :focus-within, [data-menu-open]) .repo-actions { opacity: 1; pointer-events: auto; }
 :is(.repo-head, .rgroup-head):is(:hover, :focus-within, [data-menu-open]) :is(.repo-sum, .rgroup-count) { visibility: hidden; }
 :is(.repo-head, .rgroup-head):is(:hover, :focus-within, [data-menu-open]) :is(.repo-name, .rgroup-name) { margin-right: 20px; }
