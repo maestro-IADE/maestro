@@ -5,6 +5,7 @@ import { folderKey } from "../src/worktreeModel.ts";
 
 // parseRightTab: only "changes" is kept, anything else is the files tab
 equal(parseRightTab("changes"), "changes");
+equal(parseRightTab("search"), "files", "the 검색 tab of a build that had one: its search is in the files tab now");
 equal(parseRightTab("files"), "files");
 equal(parseRightTab(null), "files", "nothing stored yet");
 equal(parseRightTab("system"), "files", "an unknown value");

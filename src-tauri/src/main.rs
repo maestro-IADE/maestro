@@ -19,6 +19,7 @@ mod durable;
 mod events;
 mod exec;
 mod fileops;
+mod filefind;
 mod github;
 mod helper;
 mod library;
@@ -2646,23 +2647,22 @@ fn forget_agent(app: &AppHandle, project_root: &str, worktree_path: &str) -> Res
 
 // ---------- right panel: files & changes ----------
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DirEntry {
-    name: String,
-    is_dir: bool,
+/// A folder's entries for the file tree, each marked whether git ignores it (filefind.rs); the tree sorts and hides.
+#[tauri::command]
+async fn list_dir(path: String) -> Result<Vec<filefind::DirEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || filefind::list_dir(Path::new(&path))).await.map_err(|e| e.to_string())?
 }
 
+/// 파일 찾기 (Ctrl+P): every file under `base` as git sees it (dotfiles and ignored ones as the tree shows them).
 #[tauri::command]
-async fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
-    let mut out: Vec<DirEntry> = std::fs::read_dir(&path)
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_name() != ".git")
-        .map(|e| DirEntry { name: e.file_name().to_string_lossy().into(), is_dir: e.file_type().map(|t| t.is_dir()).unwrap_or(false) })
-        .collect();
-    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    Ok(out)
+async fn list_files(base: String, hidden: bool, ignored: bool) -> Result<filefind::FileList, String> {
+    tauri::async_runtime::spawn_blocking(move || filefind::list_files(Path::new(&base), hidden, ignored, 50_000)).await.map_err(|e| e.to_string())
+}
+
+/// 검색: the lines `query` matches in the files under `base` (case, whole word, regex, 포함/제외 in `opts`).
+#[tauri::command]
+async fn search_text(base: String, query: String, opts: filefind::SearchOpts) -> Result<filefind::SearchResult, String> {
+    tauri::async_runtime::spawn_blocking(move || filefind::search(Path::new(&base), &query, &opts)).await.map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
@@ -3432,6 +3432,8 @@ fn main() {
             check_discard,
             discard_worktree,
             list_dir,
+            list_files,
+            search_text,
             git_status,
             git_state,
             branch_changes,

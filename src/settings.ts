@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AgentView } from "./types";
 import type { OsNotify } from "./osNotify";
+import type { FileSort } from "./fileFindModel";
+import type { FileIconTheme } from "./fileIcons";
 import { migrateSettings, SETTINGS_VERSION } from "./settingsMigrate";
 import { CUSTOM_PREFIX, derivePalette, inkOn, invertRamp, isHex, luminance, PALETTE_KEYS, RAMP_KEYS, type CustomTheme } from "./palette";
 
@@ -220,6 +222,24 @@ type Prefs = {
   awayMinutes: number;
   /** the code editor saves a second after typing stops */
   autoSave: boolean;
+  /** 편집기: long lines wrap at the editor's width (Alt+Z in the editor flips it) */
+  editorWrap: boolean;
+  /** 편집기: text size in px (EDITOR_SIZES) */
+  editorFontSize: number;
+  /** 편집기: line numbers in the gutter */
+  editorLineNumbers: boolean;
+  /** 편집기: the minimap on the right */
+  editorMinimap: boolean;
+  /** the file tree's order (its ⋯ menu): by name with folders first (default), by type, newest first, or folders mixed in */
+  fileSort: FileSort;
+  /** the file tree, 파일 찾기 and 검색 show dotfiles (`.env`, `.github`) */
+  showHidden: boolean;
+  /** …and what `.gitignore` leaves out (`node_modules`, build output), dimmed in the tree */
+  showIgnored: boolean;
+  /** 편집기 → 파일 아이콘: the file-type icon theme (fileIcons.tsx FILE_ICON_THEMES) of the tree, changes, tabs, 파일 찾기 and 검색, or off (line icons) */
+  fileIcons: FileIconTheme;
+  /** 편집기: spaces and tabs drawn as dots and arrows: only in a selection (default), always, or never */
+  editorWhitespace: "selection" | "all" | "none";
   /** sidebar session rows: two lines (44px: name, then branch · PR or what waits) or one compact line (28px) */
   sidebarDensity: "two" | "one";
   /** the sidebar lists worktrees with no Maestro agent (made outside the app: other tools, other sessions); off by default */
@@ -234,6 +254,9 @@ type Prefs = {
   chatBubble: keyof typeof BUBBLE_WIDTHS;
 };
 
+/** 편집기 → 글자 크기 */
+export const EDITOR_SIZES = [11, 12, 13, 14, 15, 16, 18] as const;
+
 export const AWAY_CHOICES = [
   { minutes: 5, label: "5분" },
   { minutes: 15, label: "15분" },
@@ -245,7 +268,7 @@ export const AWAY_CHOICES = [
 /** A project's image chosen in settings: an image file (`image`, its path) or a colour (`color`, #rrggbb). */
 export type ProjectIconPick = { image?: string; color?: string };
 
-export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
+export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, editorWrap: true, editorFontSize: 13, editorLineNumbers: true, editorMinimap: false, editorWhitespace: "selection", fileIcons: "material", fileSort: "name", showHidden: true, showIgnored: true, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
   persist((set) => ({ ...DEFAULT_PREFS, set }), {

@@ -2,7 +2,7 @@
 title: 설정 창
 area: ui
 status: done
-files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/ChatSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
+files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/ChatSection.tsx, src/settings/EditorSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
 updated: 2026-12-05
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-05
 
 ## 요약
 
-설정은 팝업 창으로 열려요. 왼쪽 목록은 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(모양 / 캔버스 / 채팅). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 프로젝트 섹션은 프로젝트마다 카드 하나(8 간격)이고, 카드는 44px 줄(펼침 화살표 · 프로젝트 이미지 · 이름 · 경로, 왼쪽부터)로 시작해요. 처음에는 모두 접혀 있어요. 누르면 그 아래에 이미지 · 병합 방식 · 워크트리 준비 · Lead · 목록에서 제거가 펼쳐져요. 펼친 카드의 이름 줄은 한 단계 다른 바탕이에요. (사용자: "살짝의 구분감이 부족하달까?" → 들여쓰기·옅은 바탕·진한 선을 해 봤다가 "아니야 이건 더 별로다.." → 카드 하나의 줄들을 프로젝트마다 카드로 나누고 사이를 8만 띄웠어요. 처음의 24 간격은 휑했어요.) 딥 링크로 온 프로젝트는 펼친 채로 열려요. 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
+설정은 팝업 창으로 열려요. 왼쪽 목록은 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(모양 / 캔버스 / 채팅 / 편집기). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 프로젝트 섹션은 프로젝트마다 카드 하나(8 간격)이고, 카드는 44px 줄(펼침 화살표 · 프로젝트 이미지 · 이름 · 경로, 왼쪽부터)로 시작해요. 처음에는 모두 접혀 있어요. 누르면 그 아래에 이미지 · 병합 방식 · 워크트리 준비 · Lead · 목록에서 제거가 펼쳐져요. 펼친 카드의 이름 줄은 한 단계 다른 바탕이에요. (사용자: "살짝의 구분감이 부족하달까?" → 들여쓰기·옅은 바탕·진한 선을 해 봤다가 "아니야 이건 더 별로다.." → 카드 하나의 줄들을 프로젝트마다 카드로 나누고 사이를 8만 띄웠어요. 처음의 24 간격은 휑했어요.) 딥 링크로 온 프로젝트는 펼친 채로 열려요. 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
 
 ## 동작
 
@@ -30,7 +30,7 @@ updated: 2026-12-05
 - 닫기: 위쪽 막대 오른쪽 X(28×28), 바깥(어두운 바탕) 누르기, Esc. Esc는 포커스가 창 어디에 있든 닫아요(설정 창 밖이어도). 설치 터미널 안에 포커스가 있으면 Esc는 터미널이 가져요. 확인 창이나 메뉴가 위에 떠 있으면 Esc는 그것부터 닫아요.
 
 **모양**
-- 960×680 모달. 왼쪽 탐색 200px: 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Palette`, `Frame`, `MessageSquare`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
+- 960×680 모달. 왼쪽 탐색 200px: 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Palette`, `Frame`, `MessageSquare`, `CodeXml`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
 - 본문: 안쪽 24 32 40, 최대 폭 680. 제목 20/600과 설명 12 muted. 묶음 제목은 카드 밖(13/600), 카드까지 8, 묶음 사이 24.
 - 카드: 반경 10, 1px 테두리, 행 사이 1px 선. 행은 왼쪽 라벨(13) + 설명(12 muted, 최대 2줄), 오른쪽 컨트롤(높이 28, 스위치 20×34). 설명이 있으면 최소 56px, 없으면 44px.
 
@@ -41,7 +41,6 @@ updated: 2026-12-05
   - 에이전트 없는 워크트리 [숨기기 | 보이기], 기본 숨기기 (`showBareWorktrees`): 앱 밖에서 만든 워크트리 중 에이전트가 없는 것을 사이드바에 보일지. → [사이드바](side-panels.md)
 - (제목 없는 카드) "OS 알림" [모두 | 기다릴 때만 | 끔], 기본 모두 (`osNotify`). Maestro 창에 포커스가 없을 때 에이전트가 기다리기 시작하거나 물으면(모두면 정말 끝나도) 운영체제 알림을 띄워요. 설명 줄은 없어요. → [OS 알림](os-notifications.md)
 - 자리 비움: "자리 비운 프로젝트 정리"(5분 / 15분 / 1시간 / 끄지 않음, 기본 끄지 않음, `awayMinutes`). → [자리 비움](../agents/away-stop.md)
-- 파일 편집: 자동 저장 켜기/끄기(`autoSave`, 기본 끔). → [코드 편집기](../editor/code-editor.md)
 
 **에이전트**
 - 에이전트 CLI가 하나도 없으면 맨 위에 경고 상자 "에이전트 CLI가 하나도 설치돼 있지 않아요. 아래 목록에서 하나를 설치해야 에이전트를 만들 수 있어요".
@@ -74,6 +73,12 @@ updated: 2026-12-05
 
 **모양**
 - 테마 카드(테마마다 그 색으로 그린 작은 창, 올려 두면 앱 전체 미리보기)와 내 팔레트(새 팔레트, 편집, 복제, 문자열 복사·불러오기, 지우기), 패널 구분(분리 / 통합 / 와이드), (캔버스와 채팅에만 있는 설정은 2026-11-18에 "캔버스"·"채팅" 목록으로 옮겼어요. 아래 "목록 나누기") 캔버스(연결선 꺾은선(기본) / 직선 / 곡선, 화면 따라가기 켬/끔, 추천 그림 바로 / 눌러서, 안내 시간 2 · 4 · 6 · 10초, 무늬 점 / 격자 / 십자 / 없음, 간격, 진하기), 모션(사용, 이징, 속도, 미리보기). → [테마와 모션](themes-and-motion.md)
+
+**편집기**
+- 제목 없는 카드: 줄 바꿈 켬/끔(`editorWrap`, 기본 켬, 설명 "Alt+Z"), 글자 크기 11 · 12 · 13 · 14 · 15 · 16 · 18(`editorFontSize`, 기본 13), 줄 번호 켬/끔(`editorLineNumbers`, 기본 켬), 미니맵 켬/끔(`editorMinimap`, 기본 끔), 공백 표시 [선택할 때 | 늘 | 끔](`editorWhitespace`, 기본 선택할 때).
+- 파일 목록: 파일 정렬(드롭다운 이름 / 종류 / 수정 시각 / 폴더 섞어서, `fileSort`), 숨긴 파일 보기(`showHidden`, 기본 켬), gitignore 파일 보기(`showIgnored`, 기본 켬), 파일 아이콘(드롭다운 Material / Material · 기본 폴더 / VSCode Icons / VSCode Icons · 기본 폴더 / 끔, `fileIcons`, 기본 Material). 앞의 셋은 파일 탭 머리의 ⋯와 같은 값이에요. → [오른쪽 패널](../editor/file-explorer.md) "정렬과 보기", "파일 아이콘"
+- 저장: 자동 저장 켬/끔(`autoSave`, 기본 끔. 2026-12-04에 일반 → 파일 편집에서 옮겼어요).
+- 바꾸면 열려 있는 편집기에 바로 적용돼요. 파일 탭과 병합 요청의 비교 창이 같이 따라요. → [코드 편집기](../editor/code-editor.md)
 
 **정보**
 - "Maestro v0.3.2"처럼 설치된 버전(`getVersion()`)과 `업데이트 확인` 버튼.
@@ -124,6 +129,7 @@ updated: 2026-12-05
 
 ## 결정 기록
 
+- 2026-12-04 (사용자: "가로 넘치면 줄바꿈 하는 거 설정 할 수 없나? 약간 기본적인 편집기 설정 같은 것들도 있어야 할 거 같아서..."): 설정의 화면 묶음에 "편집기"를 더했어요. 줄 바꿈, 글자 크기, 줄 번호, 미니맵, 공백 표시, 자동 저장(일반 → 파일 편집에서 옮김)이에요. 줄 바꿈은 VS Code처럼 편집기 안에서 Alt+Z로도 바꿔요. 들여쓰기 크기는 넣지 않았어요: Monaco가 파일 내용에서 알아내서(`detectIndentation`) 설정 값이 거의 쓰이지 않아요.
 - 2026-12-04 (사용자: 프로젝트 목록 화면과 함께 "좌측 정렬 좀 해라...", "ui 좀 신경써봐라...;;"): 접은 프로젝트 카드의 이름 줄이 가운데로 몰렸어요(버튼 안의 flex 줄이 왼쪽에서 시작하지 않았어요). 왼쪽부터 놓고(경로가 남은 폭을 채워요), 카드마다 24px씩 떨어져 휑하던 목록을 카드 하나의 줄들로 바꿨어요.
 
 - 2026-12-04 (사용자: "설정 사이드 바가 일반 사이드바 초기 크기와 같아야 할 거 같고. 설정 기본 값으로 돌리는 버튼도 있어야 할 거 같아"): 탐색 폭을 사이드바의 처음 폭(280)과 맞췄어요(창 최대 폭 960 → 1040, 내용 폭은 그대로). 탐색 맨 아래에 `RotateCcw` "기본값으로 되돌리기"를 두었어요: 묻고("설정을 기본값으로 되돌릴까요?", 되돌리기는 위험 색) 모든 설정을 `DEFAULT_PREFS`(settings.ts)로 돌려요. 내 팔레트(`customThemes`)는 사용자가 만든 것이라 남겨요. 사이드바·패널 폭처럼 설정 저장소 밖의 값은 그대로예요.

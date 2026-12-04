@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "../ime";
 import { useStore, type SettingsTarget } from "../store";
-import { ArrowLeft, Bot, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, RotateCcw, Settings2, X } from "../icons";
+import { ArrowLeft, Bot, CodeXml, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, RotateCcw, Settings2, X } from "../icons";
 import { DEFAULT_PREFS, useSettings } from "../settings";
 import { ask } from "../ui/Confirm";
 import { dragWindow, WindowControls } from "../Workspace";
@@ -11,6 +11,7 @@ import { AgentsSection } from "./AgentsSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { CanvasSection } from "./CanvasSection";
 import { ChatSection } from "./ChatSection";
+import { EditorSection } from "./EditorSection";
 import { LookSection } from "./LookSection";
 import { AboutSection, ShortcutsSection } from "./AboutSection";
 
@@ -26,13 +27,14 @@ const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
   look: { label: "모양", icon: <Palette /> },
   canvas: { label: "캔버스", icon: <Frame /> },
   chat: { label: "채팅", icon: <MessageSquare /> },
+  editor: { label: "편집기", icon: <CodeXml /> },
 };
 
 /** The nav's groups: a title that isn't a button, then its sections (`SECTION_IDS` keeps the same order). */
 const NAV: { title: string; ids: SectionId[] }[] = [
   { title: "앱", ids: ["general", "keys", "about"] },
   { title: "작업", ids: ["agents", "projects"] },
-  { title: "화면", ids: ["look", "canvas", "chat"] },
+  { title: "화면", ids: ["look", "canvas", "chat", "editor"] },
 ];
 
 /** how long a deep link's row stays outlined */
@@ -40,7 +42,7 @@ const FLASH_MS = 1500;
 
 /**
  * Settings popup: the sections on the left in three titled groups (앱: 일반 / 단축키 / 정보, 작업: 에이전트 / 프로젝트,
- * 화면: 모양 / 캔버스 / 채팅), the chosen one on the right.
+ * 화면: 모양 / 캔버스 / 채팅 / 편집기), the chosen one on the right.
  * Opened from anywhere through the store (`openSettings`, the top bar, Ctrl+,). `target` is a deep link: its section,
  * and an agent's row (opened at 관리) or a project's card, scrolled to and outlined for 1.5s. A new link while it's
  * open goes there too. Esc closes it from anywhere in the window, except inside a setup terminal.
@@ -176,6 +178,7 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
               : sec === "projects" ? <ProjectsSection target={target} />
               : sec === "canvas" ? <CanvasSection />
               : sec === "chat" ? <ChatSection />
+              : sec === "editor" ? <EditorSection />
               : sec === "look" ? <LookSection />
               : sec === "keys" ? <ShortcutsSection />
               : <AboutSection />}

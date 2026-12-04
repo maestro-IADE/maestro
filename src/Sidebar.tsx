@@ -689,7 +689,12 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
                   folded={folded}
                   hiddenWaiting={below.reduce((n, b) => n + b.agents.filter((a) => waitingKeys.includes(agentKey(a.path))).length, 0)}
                 />
-                {card.agents.length > 0 &&
+                {card.agents.length === 1 ? (
+                  // one agent: its row as it is, no list to fold
+                  <div className="wt-agents" data-single data-chosen={(!!screen.chat && samePath(card.agents[0].path, screen.chat)) || undefined}>
+                    <AgentRow w={card.agents[0]} shown={0} selected={!!screen.chat && samePath(card.agents[0].path, screen.chat)} hang={hang} />
+                  </div>
+                ) : card.agents.length > 1 &&
                   (shut ? (
                     <button type="button" className="wt-agents-shut" title={`에이전트 ${card.agents.length}개`} onClick={() => toggleCardFold(card.folder)}>
                       <span className="wt-agents-logos">

@@ -2,9 +2,9 @@
 title: 코드 편집기와 diff 뷰 (Monaco)
 area: editor
 status: done
-files: [src/CodeView.tsx, src/sharedDocs.ts, src/ui/Confirm.tsx, src/monaco.ts, src/App.tsx, src/store.ts, src/RightPanel.tsx, src/settings/GeneralSection.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css]
+files: [src/CodeView.tsx, src/sharedDocs.ts, src/ui/Confirm.tsx, src/monaco.ts, src/App.tsx, src/store.ts, src/RightPanel.tsx, src/settings/EditorSection.tsx, src/settings.ts, src/MergeDiffDialog.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css]
 related: [features/editor/file-explorer.md, features/editor/drag-attach.md, features/ui/stage-tabs.md, features/orchestration/merge-request.md]
-updated: 2026-11-25
+updated: 2026-12-04
 ---
 
 # 코드 편집기와 diff 뷰
@@ -26,7 +26,7 @@ updated: 2026-11-25
   - 새 파일은 왼쪽이 비어 보여요.
   - 지워진 파일은 오른쪽이 비고 읽기 전용이에요.
 - **저장:** Ctrl+S로 해요(저장 버튼은 없어요). 저장 안 했으면 파일 이름 옆에 ●가 떠요.
-- **자동 저장:** 설정 → 일반 → 파일 편집에서 켜면 입력을 멈추고 1초 뒤에 저장해요. 그 사이 에이전트가 파일을 바꿨으면 덮어쓰지 않고 배너로 알려 줘요. 켜는 순간 저장 안 한 편집이 있으면 바로 저장해요.
+- **자동 저장:** 설정 → 편집기 → 저장에서 켜면 입력을 멈추고 1초 뒤에 저장해요. 그 사이 에이전트가 파일을 바꿨으면 덮어쓰지 않고 배너로 알려 줘요. 켜는 순간 저장 안 한 편집이 있으면 바로 저장해요.
 - **에이전트와 같은 파일을 고칠 때**
   - 2초마다 디스크의 수정 시각을 확인해요.
   - 내 편집이 없으면 자동으로 다시 불러와요.
@@ -34,7 +34,9 @@ updated: 2026-11-25
   - 저장할 때 그 사이에 파일이 바뀌었으면 덮어쓰지 않고 같은 배너를 띄워요.
 - **탭:** 연 파일마다 가운데 화면 위에 탭이 생겨요. 여러 파일을 열어 두고 오갈 수 있고, 다른 탭에 갔다 와도 저장 안 한 편집이 남아요. → [가운데 화면 탭](../ui/stage-tabs.md)
 - **닫기:** 편집기의 ×나 탭의 ×로 닫아요(탭도 함께 닫혀요). 저장 안 한 편집이 있으면 확인 창("저장하지 않은 변경이 있어요", 그 파일 경로, 빨간 [저장하지 않고 닫기])으로 물어요. → [메뉴와 확인 창](../ui/menus-and-dialogs.md) 다른 워크트리나 프로젝트로 옮기면 편집기는 화면에서 내려가고 탭은 남아요.
-- **보기:** 테마는 앱의 밝음/어두움을 따라요. 미니맵은 껐어요. 스크롤할 때 위에 고정되는 범위 줄(sticky scroll)은 불투명한 배경이에요.
+- **보기:** 테마는 앱의 밝음/어두움을 따라요. 스크롤할 때 위에 고정되는 범위 줄(sticky scroll)은 불투명한 배경이에요.
+- **편집기 설정:** 설정 → 편집기에서 줄 바꿈(기본 켬), 글자 크기(기본 13), 줄 번호(기본 켬), 미니맵(기본 끔), 공백 표시(기본 선택할 때만)를 바꿔요. 바꾸면 열린 편집기와 병합 요청의 비교 창에 바로 적용돼요. → [설정 창](../ui/settings-dialog.md)
+- **Alt+Z:** 편집기 안에서 줄 바꿈을 켜고 꺼요(VS Code와 같은 키). 설정의 줄 바꿈 값을 바꾸는 것이라 다른 편집기도 같이 바뀌어요.
 - **언어 지원:** TS/JS/JSON/CSS/HTML은 자동완성이 돼요. TS/JS는 문법 오류만 표시해요. 나머지 언어는 색 입히기만 돼요.
 
 ## 구현
@@ -48,6 +50,7 @@ updated: 2026-11-25
   - `loader.config({ monaco })`로 CDN 대신 번들의 Monaco를 써요. 오프라인에서도 열려요.
   - 언어 에이전트는 Vite `?worker`로 불러와요(`self.MonacoEnvironment.getWorker`).
   - `monaco.typescript.{typescript,javascript}Defaults.setDiagnosticsOptions({ noSemanticValidation: true })`
+  - 편집기 옵션: 고정 값 `OPTIONS`(글꼴, 스크롤 등)에 설정 → 편집기 값을 얹은 것이 `useEditorOptions()`예요(`wordWrap`, `fontSize`, `lineNumbers`, `minimap`, `renderWhitespace`). CodeView와 MergeDiffDialog가 써요. `@monaco-editor/react`가 `options`가 바뀌면 `updateOptions`로 넘겨서 다시 열지 않아도 돼요. Alt+Z는 `addWrapToggle(editor)`(편집기의 `addCommand`)로 `editorWrap`을 뒤집어요.
   - 테마 `maestro-dark` / `maestro-light`: 편집기와 여백 배경을 투명하게 해서 패널 배경이 보이게 해요.
 - diff 편집기는 `language`를 직접 넘겨야 해요(`languageOf(rel)`, 확장자로 찾아요. 편집기 옵션 `OPTIONS`와 함께 `monaco.ts`에 있어요). 안 넘기면 `@monaco-editor/react`가 plain text로 열어서 색이 안 나와요.
 - 열린 파일 상태: `useStore().editor`(`{ base, rel, diff } | null`), `openEditor()`
@@ -77,6 +80,8 @@ updated: 2026-11-25
 
 ## 결정 기록
 
+- 2026-12-04 (사용자: "줄바꿈 ON, material파일 아이콘 을 기본으로"): 줄 바꿈의 기본을 켬으로 바꿨어요. 첫 빌드에서 꺼진 채 저장된 값(`editorWrap: false`)은 설정 v9에서 한 번 켬으로 옮겨요. 파일 아이콘은 처음부터 Material이 기본이에요.
+- 2026-12-04 (사용자: "가로 넘치면 줄바꿈 하는 거 설정 할 수 없나? 약간 기본적인 편집기 설정 같은 것들도 있어야 할 거 같아서..."): 설정의 화면 묶음에 "편집기"를 더했어요. 줄 바꿈, 글자 크기, 줄 번호, 미니맵, 공백 표시, 자동 저장(일반 → 파일 편집에서 옮김)이에요. 줄 바꿈은 VS Code처럼 편집기 안에서 Alt+Z로도 바꿔요. 들여쓰기 크기는 넣지 않았어요: Monaco가 파일 내용에서 알아내서(`detectIndentation`) 설정 값이 거의 쓰이지 않아요.
 - 2026-11-25: 비교 기준(`against`)과 줄 코멘트를 더했어요. 범위를 바꾸면 왼쪽만 다시 읽어 저장 안 한 편집이 남아요.
 - **VS Code 전체 대신 Monaco:** Orca도 `monaco-editor`와 `@monaco-editor/react`를 써요. code-server 같은 VS Code 전체는 수백 MB에 Node 서버까지 필요해서 버렸어요.
 - **CodeMirror 6 대신 Monaco:** 더 가볍지만, 에이전트 작업 검토에 핵심인 diff 뷰가 기본으로 들어 있어서 Monaco를 골랐어요.

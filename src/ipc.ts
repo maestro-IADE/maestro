@@ -252,7 +252,22 @@ export const ipc = {
   /** "clean": refused if anything would be lost · "keep": the work stays on the branch · "discard": a backup ref stays. Returns the kept branch or backup ref */
   discardWorktree: (projectRoot: string, worktreePath: string, branch: string, choice: DiscardChoice) =>
     invoke<string | null>("discard_worktree", { projectRoot, worktreePath, branch, choice }),
-  listDir: (path: string) => invoke<Array<{ name: string; isDir: boolean }>>("list_dir", { path }),
+  /** a folder's entries, each marked whether git ignores it (unsorted: fileFindModel.ts `arrange` orders them) */
+  listDir: (path: string) => invoke<Array<{ name: string; isDir: boolean; ignored: boolean; mtime: number }>>("list_dir", { path }),
+  /** 파일 찾기 (Ctrl+P): every file under `base`, paths from it with `/` */
+  listFiles: (base: string, hidden: boolean, ignored: boolean) => invoke<{ files: string[]; truncated: boolean }>("list_files", { base, hidden, ignored }),
+  /** 검색: the lines `query` matches in the files under `base` (columns are Monaco's: UTF-16, from 1). `include` /
+   * `exclude`: comma-separated globs. Rejects with "정규식 오류: …" / "패턴 오류: …" */
+  searchText: (
+    base: string,
+    query: string,
+    opts: { caseSensitive: boolean; wholeWord: boolean; useRegex: boolean; include: string; exclude: string; hidden: boolean; ignored: boolean },
+  ) =>
+    invoke<{ files: Array<{ path: string; hits: Array<{ line: number; col: number; end: number; text: string; from: number; to: number }> }>; truncated: boolean }>("search_text", {
+      base,
+      query,
+      opts,
+    }),
   /** where an agent's branch stands: what a commit or a push would do */
   gitState: (projectRoot: string, path: string) => invoke<GitState>("git_state", { projectRoot, path }),
   /** every file the branch changes against the base (its commits and what isn't committed); mergeBase null on the base */

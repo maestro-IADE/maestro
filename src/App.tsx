@@ -14,6 +14,7 @@ import { dragWindow, NavButtons, SettingsButton, TabSlot, useAgentEvents, useAwa
 import { AttentionButton } from "./nodes/Attention";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
+import { FIND_IN_FILES } from "./fileFindModel";
 
 // Per-viewer panel visibility; storage may be unavailable, so default to shown.
 function usePanelPref(key: string) {
@@ -87,6 +88,12 @@ export default function App() {
   const { repos, loadRepos, setError } = useStore();
   const [showLeft, setShowLeft] = usePanelPref("maestro.showLeft");
   const [showRight, setShowRight] = usePanelPref("maestro.showRight");
+  // 파일에서 검색 (Ctrl+Shift+F) shows the right panel; the panel itself goes to its 검색 tab
+  useEffect(() => {
+    const show = () => setShowRight(true);
+    window.addEventListener(FIND_IN_FILES, show);
+    return () => window.removeEventListener(FIND_IN_FILES, show);
+  }, []);
   const [leftW, setLeftW, leftDef] = usePanelWidth("maestro.leftWidth", 280, 220, 480);
   const [rightW, setRightW, rightDef] = usePanelWidth("maestro.rightWidth", 320, 220, 560);
   const [resizing, setResizing] = useState(false);

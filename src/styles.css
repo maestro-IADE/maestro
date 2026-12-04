@@ -493,7 +493,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .stage-tab.home:hover { color: var(--mae-text); background: var(--mae-hover); }
 .stage-tab.home[data-on] { color: var(--mae-text); background: var(--mae-canvas); }
 .stage-tab.home .tab-icon { color: inherit; }
-/* preview tab (reused by the next single click): a quieter name (Pretendard has no italic) */
+/* preview tab (reused by the next single click): a slanted name, on the open tab too (as VS Code), and quieter while
+ * not open. Slanted by a skew: Pretendard has no italic and `font-style: italic` left Hangul upright. */
+.stage-tab[data-preview] .tab-label { transform: skewX(-10deg); }
 .stage-tab[data-preview]:not([data-on]):not(:hover) .tab-label { color: var(--mae-text-2); }
 /* × on hover / on the open tab; a file with unsaved edits shows ● there instead until hovered */
 .stage-tab-x { flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--mae-r-badge); background: none; color: inherit; opacity: 0; display: grid; place-items: center; }
@@ -895,8 +897,12 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .rp-head > .spacer { flex: 1; }
 .rp-act.icon { align-self: center; flex: none; display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
 /* where the list comes from: the agent's branch, or the project folder itself */
-.rp-source { flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-row); padding: 0 12px; min-width: 0; font: var(--fs-meta) var(--mae-mono); color: var(--mae-muted); }
-.rp-source > svg { flex: none; }
+/* the source line: where the list is from on the left, the tab's buttons on the right (20px, on the same right
+   column as the change headers' and rows' buttons: centres 20px in from the panel's edge) */
+.rp-source { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 10px 0 12px; min-width: 0; }
+.rp-source-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font: var(--fs-meta) var(--mae-mono); color: var(--mae-muted); }
+.rp-source-name > svg { flex: none; }
+.rp-source > .rp-act.icon { width: 20px; height: 20px; border-radius: var(--mae-r-badge); }
 .rp-body { overflow: auto; flex: 1; padding: 4px 0; min-height: 0; }
 .rp-body[hidden] { display: none; }
 .rp-empty { flex: 1; display: grid; place-items: center; padding: 24px 16px; text-align: center; font-size: var(--fs-body); color: var(--mae-muted); }
@@ -935,11 +941,54 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .git-pr-acts { display: flex; gap: 6px; }
 .git-pr-acts > .primary { flex: 1; justify-content: center; height: var(--h-control-lg); }
 .git-acts > button { display: inline-flex; align-items: center; gap: 4px; }
-.change-row { gap: 6px; padding: 0 8px 0 12px; }
+.change-row { gap: 6px; padding: 0 8px; }
 /* 스테이징됨 / 변경: a quiet heading with its count, its all-file actions at the end */
-.chg-head { display: flex; align-items: center; gap: 6px; height: var(--h-row); padding: 0 8px 0 12px; margin-top: 4px; font-size: var(--fs-meta); color: var(--mae-muted); }
+.chg-head { display: flex; align-items: center; gap: 2px; height: var(--h-row); padding: 0 10px 0 12px; margin-top: 4px; font-size: var(--fs-meta); color: var(--mae-muted); }
+.changes > .chg-head:first-child { margin-top: 0; }
+.chg-head > .chg-count { margin-left: 4px; }
+/* the same 20px buttons as the rows' (`.row-acts`), on the same right column */
+.chg-head > button.icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); }
 .chg-head > .spacer { flex: 1; }
 .chg-count { font: var(--fs-micro) var(--mae-mono); }
+.chg-icon { flex: none; color: var(--mae-muted); }
+/* what git ignores (node_modules, build output): there, but quieter */
+.tree-row[data-ignored] > :not(.tree-caret) { opacity: 0.55; }
+/* a menu item's empty check place (the files tab's ⋯), so the labels line up */
+.menu-blank { display: inline-block; width: 14px; height: 14px; }
+/* 파일 찾기: the typed letters in a path */
+.find-hit { color: var(--mae-strong); font-weight: 600; }
+/* the files tab's search: the box over the tree, and what shows in its place */
+.search-area { flex: none; display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0 10px 4px 12px; }
+.search-box { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 2px 0 6px; height: 28px; border: 1px solid var(--mae-line); border-radius: var(--mae-r-control); background: var(--mae-bg); }
+/* 포함·제외 파일: their text starts where the query's does (after the glass) */
+.search-filter { padding-left: 22px; }
+/* the result ↑↓ reached from the box */
+.search-results .tree-row[data-hot] { background: var(--mae-selected); }
+/* results scroll up and down only: a long line or path ends in … instead of widening the list */
+.search-results { overflow-x: hidden; }
+/* 파일 / 내용: press to fold the section (the caret turns, nothing moves) */
+.search-head[role="button"] { cursor: pointer; user-select: none; }
+.search-head[role="button"]:hover { color: var(--mae-text-2); }
+.search-head > .caret { align-self: center; margin-right: -4px; }
+.search-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-glass { flex: none; color: var(--mae-muted); }
+.search-box:focus-within { border-color: var(--mae-accent); }
+.search-box input { flex: 1; min-width: 0; width: 0; padding: 0 4px; border: 0; outline: none; background: none; color: var(--mae-text); font-size: var(--fs-body); }
+.search-opt.icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); color: var(--mae-muted); }
+.search-opt[aria-pressed="true"] { background: var(--mae-selected); color: var(--mae-strong); }
+.search-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px 2px; color: var(--mae-muted); font-size: var(--fs-meta); font-weight: 500; }
+.search-sum { font-weight: 400; }
+.search-file-row { gap: 0; padding: 0 8px; }
+.search-name { flex: 0 1 auto; min-width: 0; }
+/* a hit's line: shrinks and ends in … rather than running past the panel's edge */
+.search-hit > .ellipsis { flex: 1; min-width: 0; }
+.search-dir { flex: 1; min-width: 0; margin-left: 6px; color: var(--mae-muted); font-size: var(--fs-meta); }
+.search-count { flex: none; margin-left: 6px; color: var(--mae-muted); font: var(--fs-micro) var(--mae-mono); }
+.search-hit { padding: 0 8px 0 36px; color: var(--mae-text-2); font: var(--fs-meta) var(--mae-mono); }
+.search-hit mark { background: color-mix(in srgb, var(--mae-accent) 30%, transparent); color: var(--mae-strong); border-radius: 2px; }
+
+/* a file type's icon (fileIcons.tsx) is an image: never dragged off on its own, never faded like the line icons */
+img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .chg-code { flex: none; width: 16px; text-align: center; font: 600 var(--fs-micro) var(--mae-mono); color: var(--mae-warn); }
 .chg-code[data-kind="add"] { color: var(--mae-add); }
 .chg-code[data-kind="del"] { color: var(--mae-del); }
@@ -947,7 +996,7 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .chg-name { flex: 0 1 auto; min-width: 0; color: var(--mae-text); }
 .chg-dir { flex: 1 1 0; min-width: 0; font-size: var(--fs-meta); color: var(--mae-muted); }
 /* hover actions cover the row's end on the row's own face; the text keeps its width */
-.row-acts { position: absolute; top: 2px; right: 4px; display: flex; align-items: center; gap: 2px; height: 20px; padding-left: 4px; background: inherit; border-radius: var(--mae-r-badge); opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
+.row-acts { position: absolute; top: 2px; right: 6px; display: flex; align-items: center; gap: 2px; height: 20px; padding-left: 4px; background: inherit; border-radius: var(--mae-r-badge); opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
 .change-row:not([data-selected]):is(:hover, :focus-within) .row-acts { background: var(--mae-hover); }
 .change-row[data-selected] .row-acts { background: var(--mae-selected); }
 .change-row:is(:hover, :focus-within) .row-acts { opacity: 1; pointer-events: auto; }

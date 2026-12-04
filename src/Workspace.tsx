@@ -19,6 +19,7 @@ import { useShortcuts } from "./ui/useShortcuts";
 import { useOsNotify } from "./ui/useOsNotify";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { QuickSwitch, type PanelToggles } from "./QuickSwitch";
+import { FileFinder } from "./FileFinder";
 import { DevBadge, DevScreen } from "./DevTools";
 import { ArrowLeft, ArrowRight, Settings } from "./icons";
 import { tip } from "./shortcuts";
@@ -284,6 +285,7 @@ export function WindowLayers({ panels }: { panels?: PanelToggles }) {
       {/* a developer test (dev builds) takes the window under the top bar until it is ended */}
       <DevScreen />
       <QuickSwitch panels={panels} />
+      <FileFinder />
       <MenuHost />
       <ProjectFormHost />
       <ConfirmHost />

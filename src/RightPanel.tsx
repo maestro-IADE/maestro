@@ -1,9 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ipc } from "./ipc";
+import { FileIcon } from "./fileIcons";
+import { arrange, FILE_SORTS, FIND_IN_FILES, type DirItem } from "./fileFindModel";
+import { NO_SEARCH_OPTS, SearchBox, SearchResults, type SearchBoxHandle, type SearchOpts, type SearchResultsHandle } from "./SearchPanel";
+import { useSettings } from "./settings";
 import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, Ellipsis, FilePlus, Files, FileText, Folder, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
@@ -69,6 +73,21 @@ export function RightPanel({ visible }: { visible: boolean }) {
   const [tick, bump] = useTreeTick(repo ? base : null, status, visible, tab === "files");
   const [naming, setNaming] = useState<Naming>(null);
   useEffect(() => setNaming(null), [base]);
+  // 파일에서 검색 (Ctrl+Shift+F): the 검색 tab, its box focused (with the editor's selected text, if any)
+  const search = useRef<SearchBoxHandle>(null);
+  const [q, setQ] = useState("");
+  const results = useRef<SearchResultsHandle>(null);
+  const [searchOpts, setSearchOpts] = useState<SearchOpts>(NO_SEARCH_OPTS);
+  const [again, setAgain] = useState(0);
+  const searching = !!q.trim();
+  useEffect(() => {
+    const go = (e: Event) => {
+      setTab("files");
+      search.current?.focus((e as CustomEvent<{ query?: string }>).detail?.query);
+    };
+    window.addEventListener(FIND_IN_FILES, go);
+    return () => window.removeEventListener(FIND_IN_FILES, go);
+  }, []);
 
   if (activeRoot === SYSTEM_ROOT)
     return (
@@ -96,7 +115,13 @@ export function RightPanel({ visible }: { visible: boolean }) {
           <GitCompare size={16} />
           {count > 0 && <span className="rp-count">{count > 99 ? "99+" : count}</span>}
         </button>
-        <span className="spacer" />
+      </div>
+      {/* where the list is from, and the tab's own buttons on the same line (below the tabs) */}
+      <div className="rp-source">
+        <span className="rp-source-name" title={base}>
+          {wt ? <GitBranch size={12} /> : <Folder size={12} />}
+          <span className="ellipsis">{wt ? wt.branch : `${repo.name} · 원본`}</span>
+        </span>
         {tab === "files" ? (
           <>
             <button className="icon rp-act" title="새 파일" aria-label="새 파일" onClick={() => setNaming({ make: "file", dir: "" })}>
@@ -111,6 +136,9 @@ export function RightPanel({ visible }: { visible: boolean }) {
             <button className="icon rp-act" title="모두 접기" aria-label="모두 접기" onClick={() => setTreeKey((k) => k + 1)}>
               <ListCollapse size={14} />
             </button>
+            <button className="icon rp-act" title="보기" aria-label="파일 보기 옵션" onClick={(e) => openMenu(e.currentTarget, viewItems())}>
+              <Ellipsis size={14} />
+            </button>
           </>
         ) : (
           <button className="icon rp-act" title="새로고침" aria-label="새로고침" onClick={() => changes.refresh(true)}>
@@ -118,14 +146,11 @@ export function RightPanel({ visible }: { visible: boolean }) {
           </button>
         )}
       </div>
-      <div className="rp-source" title={base}>
-        {wt ? <GitBranch size={12} /> : <Folder size={12} />}
-        <span className="ellipsis">{wt ? wt.branch : `${repo.name} · 원본`}</span>
-      </div>
-      {/* both stay mounted, so the open folders survive a look at the changes */}
+      {tab === "files" && <SearchBox ref={search} q={q} setQ={setQ} opts={searchOpts} setOpts={setSearchOpts} onAgain={() => setAgain((n) => n + 1)} results={results} />}
+      {/* both stay mounted, so the open folders survive a look at the changes or a search */}
       <div
         className="rp-body"
-        hidden={tab !== "files"}
+        hidden={tab !== "files" || searching}
         // the empty space under the tree: making things at the top, reading again, folding
         onContextMenu={(e) => {
           if ((e.target as Element).closest(".tree-row, input")) return;
@@ -151,6 +176,7 @@ export function RightPanel({ visible }: { visible: boolean }) {
           </div>
         </div>
       )}
+      <SearchResults ref={results} base={base} q={q} opts={searchOpts} again={again} visible={tab === "files" && searching} />
       <div className="rp-body" hidden={tab !== "changes"}>
         {range === "branch" && git.state?.mergeBase ? (
           <Changes path={base} files={whole.files} err={whole.err} against={whole.mergeBase ?? undefined} />
@@ -274,13 +300,30 @@ function useTreeTick(path: string | null, status: AgentStatus | undefined, visib
   return [tick, bump];
 }
 
-type Entry = { name: string; isDir: boolean };
-const sameList = (a: Entry[] | null, b: Entry[]) => !!a && a.length === b.length && a.every((x, i) => x.name === b[i].name && x.isDir === b[i].isDir);
+type Entry = DirItem;
+const sameList = (a: Entry[] | null, b: Entry[]) =>
+  !!a && a.length === b.length && a.every((x, i) => x.name === b[i].name && x.isDir === b[i].isDir && x.ignored === b[i].ignored && x.mtime === b[i].mtime);
 
-function Tree({ base, rel, depth }: { base: string; rel: string; depth: number }) {
+/** The files tab's ⋯: the tree's order, and whether dotfiles and what git ignores show (settings, every window). */
+function viewItems(): MenuItem[] {
+  const s = useSettings.getState();
+  const mark = (on: boolean) => (on ? <Check size={14} /> : <span className="menu-blank" />);
+  return [
+    ...FILE_SORTS.map(([id, label]): MenuItem => ({ label: `${label} 순`, icon: mark(s.fileSort === id), onSelect: () => s.set({ fileSort: id }) })),
+    "sep",
+    { label: "숨긴 파일 보기", icon: mark(s.showHidden), onSelect: () => s.set({ showHidden: !s.showHidden }) },
+    { label: "gitignore 파일 보기", icon: mark(s.showIgnored), onSelect: () => s.set({ showIgnored: !s.showIgnored }) },
+  ];
+}
+
+// `dim`: inside a folder git ignores, so is everything under it
+function Tree({ base, rel, depth, dim }: { base: string; rel: string; depth: number; dim?: boolean }) {
   const [items, setItems] = useState<Entry[] | null>(null);
   const [err, setErr] = useState("");
   const { tick, naming } = useContext(TreeCtx);
+  const sort = useSettings((s) => s.fileSort);
+  const hidden = useSettings((s) => s.showHidden);
+  const ignored = useSettings((s) => s.showIgnored);
   const making = naming && "make" in naming && naming.dir === rel ? naming.make : null;
   useEffect(() => {
     let live = true;
@@ -300,14 +343,14 @@ function Tree({ base, rel, depth }: { base: string; rel: string; depth: number }
   return (
     <>
       {making && <NewEntryRow dir={rel} kind={making} depth={depth} />}
-      {items.map((it) => (
-        <TreeItem key={it.name} base={base} rel={rel ? `${rel}/${it.name}` : it.name} name={it.name} isDir={it.isDir} depth={depth} />
+      {arrange(items, sort, hidden, ignored).map((it) => (
+        <TreeItem key={it.name} base={base} rel={rel ? `${rel}/${it.name}` : it.name} name={it.name} isDir={it.isDir} ignored={dim || it.ignored} depth={depth} />
       ))}
     </>
   );
 }
 
-function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string; name: string; isDir: boolean; depth: number }) {
+function TreeItem({ base, rel, name, isDir, ignored, depth }: { base: string; rel: string; name: string; isDir: boolean; ignored?: boolean; depth: number }) {
   const [open, setOpen] = useState(false);
   const editor = useStore((s) => s.editor);
   const openEditor = useStore((s) => s.openEditor);
@@ -352,6 +395,7 @@ function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string
           e.stopPropagation();
         }}
         data-selected={(!isDir && editor?.base === base && editor.rel === rel) || undefined}
+        data-ignored={ignored || undefined}
         title={rel}
         // while a file is dragged, the places that take it light up (styles.css: data-dragging)
         onDragEnd={() => delete document.documentElement.dataset.dragging}
@@ -382,10 +426,10 @@ function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string
         onDoubleClick={() => !isDir && openEditor({ base, rel, diff: false }, true)}
       >
         <span className="tree-caret caret" data-open={open || undefined}>{isDir && <CaretIcon size={12} />}</span>
-        <TreeIcon kind={!isDir ? "file" : open ? "open" : "folder"} />
+        <TreeIcon kind={!isDir ? "file" : open ? "open" : "folder"} path={name} />
         {renaming ? <RenameBox rel={rel} name={name} isDir={isDir} /> : <span className={isDir ? "tree-dir" : ""}>{name}</span>}
       </div>
-      {isDir && open && <Tree base={base} rel={rel} depth={depth + 1} />}
+      {isDir && open && <Tree base={base} rel={rel} depth={depth + 1} dim={ignored} />}
     </>
   );
 }
@@ -466,7 +510,7 @@ function NewEntryRow({ dir, kind, depth }: { dir: string; kind: "file" | "folder
   return (
     <div className="tree-row" data-naming style={{ paddingLeft: 8 + depth * 12 }}>
       <span className="tree-caret caret" />
-      <TreeIcon kind={kind === "file" ? "file" : "folder"} />
+      <TreeIcon kind={kind === "file" ? "file" : "folder"} path="" />
       <NameBox initial="" onDone={done} />
     </div>
   );
@@ -551,12 +595,9 @@ async function trashEntry(base: string, rel: string, name: string, isDir: boolea
   }
 }
 
-// the file tree's 14px Lucide icons, like the panel head and the source line
-const TREE_ICONS = { file: File, folder: Folder, open: FolderOpen };
-
-function TreeIcon({ kind }: { kind: keyof typeof TREE_ICONS }) {
-  const I = TREE_ICONS[kind];
-  return <I className="tree-icon" data-kind={kind} size={14} />;
+// the file tree's 14px icons: the file type's (fileIcons.tsx), or Lucide's line icons with 파일 아이콘 off
+function TreeIcon({ kind, path }: { kind: "file" | "folder" | "open"; path: string }) {
+  return <FileIcon className="tree-icon" path={path} kind={kind} />;
 }
 
 /**
@@ -862,6 +903,7 @@ function Changes({ path, files, err, against, onChanged }: { path: string; files
         onDoubleClick={() => diff(true)}
       >
         <span className="chg-code" data-kind={c.kind} title={c.label}>{c.letter}</span>
+        <FileIcon className="chg-icon" path={name} />
         <span className="chg-name ellipsis">{name}</span>
         {dir && <span className="chg-dir ellipsis">{dir}</span>}
         <span className="row-acts" onDoubleClick={(e) => e.stopPropagation()}>

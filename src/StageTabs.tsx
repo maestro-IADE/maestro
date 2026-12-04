@@ -3,10 +3,11 @@ import { AGENTS, AgentLogo, agentLabel, agentUsable } from "./agents";
 import { agentItems, worktreeItems } from "./agentMenu";
 import type { MenuId } from "./menuModel";
 import { waitsAt } from "./attention";
+import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, File, FileText, Folder, Frame, GitBranch, GitCompare, Plus, Settings2, SquareTerminal, X } from "./icons";
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Plus, Settings2, SquareTerminal, X } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
 import { folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf } from "./tabModel";
 import { agentsIn, primaryOf, visibleIn } from "./worktreeModel";
@@ -337,7 +338,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           </span>
         ) : (
           <span className="tab-icon" aria-hidden>
-            <File size={14} />
+            <FileIcon path={t.kind === "file" ? t.rel : name} />
           </span>
         )}
         <span className="tab-label ellipsis">{name}</span>

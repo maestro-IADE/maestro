@@ -7,7 +7,7 @@
 /** The parts of a KeyboardEvent a shortcut looks at. */
 export type KeyLike = { key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean };
 
-export type ShortcutId = "settings" | "back" | "forward" | "nextAttention" | "prevAgent" | "nextAgent" | "tabN" | "rename" | "quickSwitch";
+export type ShortcutId = "settings" | "back" | "forward" | "nextAttention" | "prevAgent" | "nextAgent" | "tabN" | "rename" | "quickSwitch" | "findFile" | "findInFiles";
 
 export type Shortcut = {
   id: ShortcutId;
@@ -39,6 +39,9 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "tabN", label: "N번째 탭", keys: "Ctrl+1…9", scope: "outside-fields", match: (e) => ctrl(e) && !e.shiftKey && /^Digit[1-9]$/.test(e.code) },
   { id: "rename", label: "에이전트 설정", keys: "F2", scope: "sidebar", match: (e) => plain(e) && e.key === "F2" },
   { id: "quickSwitch", label: "빠른 이동", keys: "Ctrl+K", scope: "outside-code", match: (e) => ctrl(e) && !e.shiftKey && e.code === "KeyK" },
+  // (in the editor Monaco keeps its keys: CodeView adds these two itself)
+  { id: "findFile", label: "파일 찾기", keys: "Ctrl+P", scope: "outside-code", match: (e) => ctrl(e) && !e.shiftKey && e.code === "KeyP" },
+  { id: "findInFiles", label: "파일에서 검색", keys: "Ctrl+Shift+F", scope: "outside-code", match: (e) => ctrl(e) && e.shiftKey && e.code === "KeyF" },
 ];
 
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));

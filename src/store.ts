@@ -125,6 +125,14 @@ export type AgentSettingsTarget = { path: string; focus?: "name" | "permission" 
 const pathKey = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 let toastSeq = 0;
 export const fileKey = (base: string, rel: string) => `${base}|${rel}`;
+
+/** The folder the right panel shows, and 파일 찾기 and 검색 look in: the worktree of the agent on screen, else the
+ * project's own folder; none for the docs and runbooks. */
+export function panelBase(s: { repos: { root: string }[]; activeRoot: string | null; worktrees: { path: string; root: string; folder: string }[]; selectedPath: string | null }): string | null {
+  if (!s.activeRoot || s.activeRoot === SYSTEM_ROOT) return null;
+  const wt = s.worktrees.find((w) => w.path === s.selectedPath && w.root === s.activeRoot);
+  return wt?.folder ?? s.repos.find((r) => r.root === s.activeRoot)?.root ?? null;
+}
 export const newGroupId = () => Math.random().toString(36).slice(2, 10);
 
 /** This webview is a pop-out window (`?ws=1`, from the backend's pool), not the main window. */
@@ -174,6 +182,14 @@ type Store = {
   /** 빠른 이동 (Ctrl+K, QuickSwitch.tsx) of this window: open or not */
   quickOpen: boolean;
   setQuickOpen: (open: boolean) => void;
+  /** 파일 찾기 (Ctrl+P, FileFinder.tsx) of this window: open or not */
+  findOpen: boolean;
+  setFindOpen: (open: boolean) => void;
+  /** a place in a file to show once its editor is up (검색's hits, fileKey + line and UTF-16 columns from 1); `n` tells
+   * two asks for the same place apart */
+  reveal: { key: string; line: number; col: number; end: number; n: number } | null;
+  /** open `rel` of `base` in the editor (a preview tab, as a click) at that line, the text from `col` to `end` selected */
+  openAt: (base: string, rel: string, line: number, col: number, end: number, pin?: boolean) => void;
   /** the top bar's 확인할 일 popover of this window (nodes/Attention.tsx): open or not; 빠른 이동 opens it too */
   attentionOpen: boolean;
   setAttentionOpen: (open: boolean) => void;
@@ -780,6 +796,13 @@ export const useStore = create<Store>((set, get) => ({
   closeAgentSettings: () => set({ agentSettings: null }),
   quickOpen: false,
   setQuickOpen: (open) => set({ quickOpen: open }),
+  findOpen: false,
+  setFindOpen: (open) => set({ findOpen: open }),
+  reveal: null,
+  openAt: (base, rel, line, col, end, pin = false) => {
+    get().openEditor({ base, rel, diff: false }, pin);
+    set((s) => ({ reveal: { key: fileKey(base, rel), line, col, end, n: (s.reveal?.n ?? 0) + 1 } }));
+  },
   attentionOpen: false,
   setAttentionOpen: (open) => set({ attentionOpen: open }),
   composerSeed: {},
