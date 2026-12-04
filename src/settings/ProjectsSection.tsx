@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { agentLabel, permissionOf } from "../agents";
+import { ChevronRight } from "../icons";
 import { samePath } from "../attention";
 import { ipc } from "../ipc";
 import { MergeModeRow } from "../MergeModeRow";
@@ -10,8 +11,9 @@ import { Group, Row } from "./parts";
 import { copyFilesChanged, copyFilesText, parseCopyFiles } from "./prepText";
 
 /**
- * 프로젝트: one card per project in the list, in the sidebar's order: its merge mode (R6), 워크트리 준비, its Maestro (a
- * summary and Lead 설정…, or Lead 만들기) and 목록에서 제거…. `target.root` marks that project's card for the deep link.
+ * 프로젝트: one card per project in the list, in the sidebar's order, folded to its name: opened, its merge mode (R6),
+ * 워크트리 준비, its Maestro (a summary and Lead 설정…, or Lead 만들기) and 목록에서 제거…. `target.root` marks that
+ * project's card for the deep link, and opens it.
  */
 export function ProjectsSection({ target }: { target: SettingsTarget }) {
   const repos = useStore((s) => s.repos);
@@ -33,6 +35,11 @@ export function ProjectsSection({ target }: { target: SettingsTarget }) {
 function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
   const maestro = useStore((s) => s.worktrees.find((w) => w.isMaestro && w.root === repo.root));
   const s = useStore.getState;
+  // folded by default; the project a deep link points at opens
+  const [open, setOpen] = useState(target);
+  useEffect(() => {
+    if (target) setOpen(true);
+  }, [target]);
   const summary = maestro
     ? [
         agentLabel(maestro.adapterId),
@@ -44,36 +51,41 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
   return (
     <section className="set-group set-project" data-target={target || undefined}>
       <div className="set-card">
-        <div className="set-project-head">
+        <button type="button" className="set-project-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <ChevronRight size={14} className="set-project-caret" />
           <b>{repo.name}</b>
           <code title={repo.root}>{repo.root}</code>
-        </div>
-        <MergeModeRow repo={repo} label="병합 방식" />
-        <PrepRows root={repo.root} />
-        <Row label="Lead" desc={summary}>
-          {maestro ? (
-            <button
-              onClick={() => {
-                s().closeSettings();
-                s().openAgentSettings({ path: maestro.path });
-              }}
-            >
-              Lead 설정…
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                s().closeSettings();
-                s().openNewAgent({ root: repo.root, mode: "maestro" });
-              }}
-            >
-              Lead 만들기
-            </button>
-          )}
-        </Row>
-        <Row label="목록에서 제거" desc="디스크의 파일은 그대로예요">
-          <button className="set-danger" onClick={() => void removeFromList(repo)}>목록에서 제거…</button>
-        </Row>
+        </button>
+        {open && (
+          <>
+            <MergeModeRow repo={repo} label="병합 방식" />
+            <PrepRows root={repo.root} />
+            <Row label="Lead" desc={summary}>
+              {maestro ? (
+                <button
+                  onClick={() => {
+                    s().closeSettings();
+                    s().openAgentSettings({ path: maestro.path });
+                  }}
+                >
+                  Lead 설정…
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    s().closeSettings();
+                    s().openNewAgent({ root: repo.root, mode: "maestro" });
+                  }}
+                >
+                  Lead 만들기
+                </button>
+              )}
+            </Row>
+            <Row label="목록에서 제거" desc="디스크의 파일은 그대로예요">
+              <button className="set-danger" onClick={() => void removeFromList(repo)}>목록에서 제거…</button>
+            </Row>
+          </>
+        )}
       </div>
     </section>
   );
