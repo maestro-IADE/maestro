@@ -370,7 +370,7 @@ impl PtyAgent for CodexAgent {
             run.model = default_model(&exe);
         }
         let argv = tui_argv(exe, &run, id.as_deref(), &brief, &env, &trust_roots(folder));
-        Ok(Launch { transcript: id.as_ref().and_then(|id| find_rollout(&codex, id)), argv, resumed: id.is_some() })
+        Ok(Launch { transcript: id.as_ref().and_then(|id| find_rollout(&codex, id)), argv, resumed: id.is_some(), env: vec![] })
     }
 
     /// The thread the folder's TUI started (`launch`): the newest rollout written for this folder since then.

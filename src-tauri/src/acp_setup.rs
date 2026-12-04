@@ -129,6 +129,8 @@ pub struct AcpPlan {
     pub adapter_version: String,
     /// the `MAESTRO_ACP_CLAUDE_DIR` install, not the managed one
     pub dev: bool,
+    /// a CLI that is its own ACP server (`agy acp`, `opencode acp`): the whole command line, run instead of node
+    pub native: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,11 +149,13 @@ pub struct Probe {
     pub cli_version: Option<String>,
     pub logged_in: Option<bool>,
     pub adapter: Adapter,
+    /// a CLI that is its own ACP server: its command line with the ACP arguments (`cli::command` + `Acp::args`)
+    pub native: Option<Vec<String>>,
 }
 
 impl Default for Probe {
     fn default() -> Probe {
-        Probe { node: None, cli: Err(FallbackReason::CliNotExecutable), cli_version: None, logged_in: None, adapter: Adapter::Missing }
+        Probe { node: None, cli: Err(FallbackReason::CliNotExecutable), cli_version: None, logged_in: None, adapter: Adapter::Missing, native: None }
     }
 }
 
@@ -182,6 +186,18 @@ pub fn plan(i: &PlanInput) -> Result<AcpPlan, FallbackReason> {
             return Err(CliTooOld { found: v.clone(), need: acp.min_version.into() });
         }
     }
+    // its own ACP server: no node, no adapter, and its own transcript's place (or Maestro's log)
+    if acp.package.is_none() {
+        let argv = i.probe.native.clone().ok_or(CliNotExecutable)?;
+        if i.probe.logged_in == Some(false) {
+            return Err(LoggedOut);
+        }
+        if let Some(h) = i.health {
+            return Err(h.clone());
+        }
+        let version = i.probe.cli_version.clone().unwrap_or_default();
+        return Ok(AcpPlan { node: PathBuf::new(), entry: PathBuf::new(), cli_exe, adapter_version: version, dev: false, native: Some(argv) });
+    }
     if crate::claude::slug_hashed(i.cwd) {
         return Err(TranscriptUnreachable);
     }
@@ -200,7 +216,7 @@ pub fn plan(i: &PlanInput) -> Result<AcpPlan, FallbackReason> {
     if let Some(h) = i.health {
         return Err(h.clone());
     }
-    Ok(AcpPlan { node: node.clone(), entry, cli_exe, adapter_version, dev })
+    Ok(AcpPlan { node: node.clone(), entry, cli_exe, adapter_version, dev, native: None })
 }
 
 // ---------- app data, preference ----------
@@ -385,6 +401,19 @@ pub fn probe(def: &'static AgentDef) -> Probe {
         }
     }
     let Some(acp) = def.acp_adapter() else { return Probe::default() };
+    if acp.package.is_none() {
+        // the CLI serves ACP itself: found and its version is all there is to check
+        let argv = cli::command(def).ok();
+        let cli_version = argv.as_ref().and_then(|a| cli::probe_version(a, def.version_args));
+        let native = argv.map(|mut a| {
+            a.extend(acp.args.iter().map(|s| s.to_string()));
+            a
+        });
+        let cli = native.as_ref().map(|a| PathBuf::from(&a[0])).ok_or(FallbackReason::CliNotExecutable);
+        let p = Probe { node: None, cli, cli_version, logged_in: cli::logged_in(def.login), adapter: Adapter::Missing, native };
+        PROBE.lock().unwrap().insert(def.id, (Instant::now(), p.clone()));
+        return p;
+    }
     let adapter = locate_adapter(acp, app_data(), dev_dir(acp));
     let cli = cli_executable(def);
     // a `--version` run of the CLI only when ACP could start at all
@@ -392,7 +421,7 @@ pub fn probe(def: &'static AgentDef) -> Probe {
         (Adapter::Found { .. }, Ok(_)) => cli::command(def).ok().and_then(|argv| cli::probe_version(&argv, def.version_args)),
         _ => None,
     };
-    let p = Probe { node: find_node(), cli, cli_version, logged_in: cli::logged_in(def.login), adapter };
+    let p = Probe { node: find_node(), cli, cli_version, logged_in: cli::logged_in(def.login), adapter, native: None };
     PROBE.lock().unwrap().insert(def.id, (Instant::now(), p.clone()));
     p
 }
@@ -452,7 +481,15 @@ pub fn status(def: &'static AgentDef) -> Option<AcpStatus> {
         Adapter::Found { version, dev, .. } => (Some(version.clone()), *dev),
         _ => (None, false),
     };
-    let reason = match (&p.node, &p.adapter) {
+    let native_reason = || match &p.native {
+        None => Some(FallbackReason::CliNotExecutable),
+        Some(_) => match &p.cli_version {
+            Some(v) if cli::older(v, acp.min_version) => Some(FallbackReason::CliTooOld { found: v.clone(), need: acp.min_version.into() }),
+            _ if p.logged_in == Some(false) => Some(FallbackReason::LoggedOut),
+            _ => health(def.id),
+        },
+    };
+    let reason = if acp.package.is_none() { native_reason() } else { match (&p.node, &p.adapter) {
         (None, _) => Some(FallbackReason::NodeMissing { need: acp.node_min.into() }),
         (Some((_, v)), _) if cli::older(v, acp.node_min) => Some(FallbackReason::NodeTooOld { found: v.clone(), need: acp.node_min.into() }),
         (_, Adapter::Missing) => Some(FallbackReason::AdapterMissing),
@@ -465,7 +502,7 @@ pub fn status(def: &'static AgentDef) -> Option<AcpStatus> {
                 _ => health(def.id),
             },
         },
-    };
+    } };
     let state = match &reason {
         None => "ready",
         Some(FallbackReason::NodeMissing { .. }) => "nodeMissing",
@@ -521,6 +558,21 @@ pub fn acp_env(vars: impl Iterator<Item = String>, exe: &Path, maestro: &[(Strin
         set.push(("CLAUDE_AGENT_LOGS".into(), l.to_string_lossy().into()));
     }
     (remove, set)
+}
+
+/// What runs the plan's ACP server: the CLI itself (`native`; Claude's own variables left out), else node with the
+/// adapter.
+pub fn plan_command(plan: &AcpPlan, cwd: &Path, env: &(Vec<String>, Vec<(String, String)>)) -> Command {
+    let Some(argv) = &plan.native else { return adapter_command(&plan.node, &plan.entry, cwd, env) };
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]).current_dir(cwd);
+    for k in &env.0 {
+        cmd.env_remove(k);
+    }
+    for (k, v) in env.1.iter().filter(|(k, _)| !k.starts_with("CLAUDE_")) {
+        cmd.env(k, v);
+    }
+    cmd
 }
 
 /// The adapter's command line, with its environment and working folder.
@@ -790,7 +842,30 @@ mod tests {
             cli_version: Some("2.1.302".into()),
             logged_in: Some(true),
             adapter: Adapter::Found { dir: "C:/a".into(), entry: "C:/a/index.js".into(), version: "0.102.0".into(), dev: false },
+            native: None,
         }
+    }
+
+    #[test]
+    fn a_cli_that_serves_acp_itself_needs_no_node_or_adapter() {
+        let agy = catalog::get("antigravity").unwrap().acp_adapter().unwrap();
+        let probe = Probe { native: Some(vec!["C:/agy.exe".into(), "acp".into()]), cli: Ok("C:/agy.exe".into()), cli_version: Some("1.5.24".into()), logged_in: Some(true), ..Probe::default() };
+        let i = |p| PlanInput { acp: Some(agy), want: Want::Auto, pref: Pref::Auto, probe: p, cwd: "C:/w", health: None };
+        let plan = plan(&i(&probe)).unwrap();
+        assert_eq!(plan.native.as_deref(), Some(&["C:/agy.exe".to_string(), "acp".to_string()][..]));
+        // too old, logged out, not found
+        let old = Probe { cli_version: Some("1.5.0".into()), ..probe.clone() };
+        assert!(matches!(super::plan(&i(&old)), Err(FallbackReason::CliTooOld { .. })));
+        let out = Probe { logged_in: Some(false), ..probe.clone() };
+        assert_eq!(super::plan(&i(&out)).unwrap_err(), FallbackReason::LoggedOut);
+        let none = Probe { native: None, ..probe.clone() };
+        assert_eq!(super::plan(&i(&none)).unwrap_err(), FallbackReason::CliNotExecutable);
+        // its command: the CLI, without Claude's variables
+        let env = (vec!["X".to_string()], vec![("CLAUDE_CODE_EXECUTABLE".to_string(), "c".to_string()), ("MAESTRO_TOKEN".to_string(), "t".to_string())]);
+        let cmd = plan_command(&plan, Path::new("."), &env);
+        assert_eq!(cmd.get_program(), "C:/agy.exe");
+        let set: Vec<_> = cmd.get_envs().filter_map(|(k, v)| v.map(|_| k.to_string_lossy().to_string())).collect();
+        assert_eq!(set, ["MAESTRO_TOKEN"]);
     }
 
     fn input<'a>(probe: &'a Probe, health: Option<&'a FallbackReason>) -> PlanInput<'a> {

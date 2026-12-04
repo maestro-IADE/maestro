@@ -260,7 +260,7 @@ impl PtyAgent for ClaudeAgent {
         let brief = files.meta.with_extension("brief.md");
         std::fs::write(&brief, system_brief(ctx.home, meta, ctx.worktree)).map_err(|e| e.to_string())?;
         let resumed = session.is_file();
-        Ok(Launch { argv: argv(exe, meta, &session_id, resumed, &settings, &brief), transcript: Some(session), resumed })
+        Ok(Launch { argv: argv(exe, meta, &session_id, resumed, &settings, &brief), transcript: Some(session), resumed, env: vec![] })
     }
 
     fn transcript(&self, home: &Path, cwd: &str, id: &str) -> PathBuf {

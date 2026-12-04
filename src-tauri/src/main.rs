@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod acp;
+mod acp_log;
 mod acp_runtime;
 mod acp_setup;
 mod agent;
@@ -27,6 +28,8 @@ mod memory;
 mod merge;
 mod newproject;
 mod openin;
+mod opencode;
+mod pi;
 mod pr;
 mod project_icon;
 mod prep;

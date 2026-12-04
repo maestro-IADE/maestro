@@ -199,6 +199,36 @@ fn codex_logged_in(home: &Path, env: &dyn Fn(&str) -> bool) -> Option<bool> {
     if keyring { None } else { Some(false) }
 }
 
+/// The environment variables pi takes a provider's key from (its docs/providers.md table).
+const PI_KEYS: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "AZURE_OPENAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "GEMINI_API_KEY",
+    "MISTRAL_API_KEY",
+    "GROQ_API_KEY",
+    "CEREBRAS_API_KEY",
+    "XAI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "AI_GATEWAY_API_KEY",
+    "ZAI_API_KEY",
+    "OPENCODE_API_KEY",
+    "FIREWORKS_API_KEY",
+    "KIMI_API_KEY",
+    "MINIMAX_API_KEY",
+];
+
+/// pi: a provider's key in the environment, or a provider stored by `/login` in `~/.pi/agent/auth.json` (an object
+/// keyed by provider). Only whether there is one is read, never a value.
+fn pi_logged_in(home: &Path, env: &dyn Fn(&str) -> bool) -> Option<bool> {
+    if PI_KEYS.iter().any(|k| env(k)) {
+        return Some(true);
+    }
+    let dir = std::env::var_os("PI_CODING_AGENT_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".pi").join("agent"));
+    Some(read_json(&dir.join("auth.json")).is_some_and(|a| a.as_object().is_some_and(|o| !o.is_empty())))
+}
+
 /// Antigravity keeps its Google token in the Windows Credential Manager (`gemini:antigravity`), elsewhere in
 /// the keyring or `antigravity-oauth-token` (where Orca's antigravity-host-acp.ts looks).
 fn antigravity_logged_in(home: &Path) -> Option<bool> {
@@ -242,6 +272,8 @@ pub fn logged_in(login: Login) -> Option<bool> {
         Login::Claude => claude_logged_in(&home, &crate::claude::config_dir(&home), &env_set),
         Login::Codex => codex_logged_in(&home, &env_set),
         Login::Antigravity => antigravity_logged_in(&home),
+        Login::None => Some(true),
+        Login::Pi => pi_logged_in(&home, &env_set),
     }
 }
 
@@ -426,8 +458,10 @@ fn codex_models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
 
 /// One tab-separated `id<TAB>label` per line (`agy models`); other lines are progress text.
 fn parse_models(s: &str) -> Vec<ModelChoice> {
+    // `id<TAB>label` (agy), or just the id (`opencode models`: `provider/model`); a line of words without a tab is
+    // a status line ("Fetching available models...")
     s.lines()
-        .filter_map(|l| l.split_once('\t'))
+        .filter_map(|l| l.split_once('\t').or_else(|| Some((l.trim(), l.trim())).filter(|(id, _)| !id.is_empty() && !id.contains(char::is_whitespace))))
         .map(|(id, label)| ModelChoice { id: id.trim().into(), label: label.trim().into(), listed: true, default: false, effort: None })
         .collect()
 }
@@ -472,7 +506,7 @@ mod tests {
     #[test]
     fn status_lists_catalog_agents() {
         let s = status(false);
-        assert_eq!(s.agents.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "antigravity", "codex"]);
+        assert_eq!(s.agents.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "antigravity", "codex", "opencode", "pi"]);
         assert_eq!(s.agents[0].install_cmd, "npm install -g @anthropic-ai/claude-code");
         assert_eq!(s.agents[1].install_cmd, "");
         assert!(s.agents.iter().all(|a| (a.status == Status::Missing) != a.installed));
@@ -491,6 +525,9 @@ mod tests {
     fn lists_models_per_agent() {
         let got = parse_models("Fetching available models...\ngemini-4-argon-high\tGemini 4 Argon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n");
         assert_eq!(got.iter().map(|m| (m.id.as_str(), m.label.as_str())).collect::<Vec<_>>(), [("gemini-4-argon-high", "Gemini 4 Argon (High)"), ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)")]);
+        // `opencode models`: an id a line, its own label
+        let ids = parse_models("opencode/big-pickle\nanthropic/claude-sonnet-5-5\n\n");
+        assert_eq!(ids.iter().map(|m| (m.id.as_str(), m.label.as_str())).collect::<Vec<_>>(), [("opencode/big-pickle", "opencode/big-pickle"), ("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-5")]);
         // agy's own setting is its default: by name or id; one it doesn't list is added, not offered
         let by_name = with_default(got.clone(), "Claude Opus 5.5 (Low)");
         assert_eq!(by_name.iter().map(|m| m.default).collect::<Vec<_>>(), [false, true]);
@@ -655,6 +692,17 @@ mod tests {
         assert_eq!(codex_logged_in(&home, &none), None);
         std::fs::write(home.join(".codex/auth.json"), r#"{"tokens":{"id_token":"t"}}"#).unwrap();
         assert_eq!(codex_logged_in(&home, &none), Some(true));
+
+        // pi: a stored provider, or a provider's key in the environment
+        if std::env::var_os("PI_CODING_AGENT_DIR").is_none() {
+            assert_eq!(pi_logged_in(&home, &none), Some(false));
+            std::fs::create_dir_all(home.join(".pi/agent")).unwrap();
+            std::fs::write(home.join(".pi/agent/auth.json"), "{}").unwrap();
+            assert_eq!(pi_logged_in(&home, &none), Some(false));
+            std::fs::write(home.join(".pi/agent/auth.json"), r#"{"anthropic":{"type":"api_key","key":"k"}}"#).unwrap();
+            assert_eq!(pi_logged_in(&home, &none), Some(true));
+        }
+        assert_eq!(pi_logged_in(Path::new("Z:/nowhere"), &|k: &str| k == "OPENROUTER_API_KEY"), Some(true));
         let _ = std::fs::remove_dir_all(home);
     }
 }
