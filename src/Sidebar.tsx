@@ -17,6 +17,7 @@ import { knownFolders, spaceOf } from "./tabModel";
 import { sidebarDrag } from "./Workspace";
 import { useSettings } from "./settings";
 import { UsageButton } from "./UsageButton";
+import { ProjectIcon } from "./ProjectIcon";
 import { AttentionButton } from "./nodes/Attention";
 import { MemoryNotice } from "./MemoryNotice";
 import { useAgentMenu } from "./agentMenu";
@@ -639,6 +640,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
         >
           <ChevronRight size={12} />
         </button>
+        <ProjectIcon root={r.root} name={r.name} size={16} />
         <span className="repo-name ellipsis">{r.name}</span>
         {summary}
         {/* only a new worktree here; a worktree's terminal, its agents and its menu are on its card (the project's menu:

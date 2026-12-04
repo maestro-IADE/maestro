@@ -118,9 +118,9 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
   };
 
   const resetAll = async () => {
-    if (!(await ask({ title: "설정을 기본값으로 되돌릴까요?", body: "모든 설정이 처음 값으로 돌아가요. 내 팔레트는 남아요", confirm: "되돌리기", danger: true }))) return;
+    if (!(await ask({ title: "설정을 기본값으로 되돌릴까요?", body: "모든 설정이 처음 값으로 돌아가요. 내 팔레트와 프로젝트 이미지는 남아요", confirm: "되돌리기", danger: true }))) return;
     const s = useSettings.getState();
-    s.set({ ...DEFAULT_PREFS, customThemes: s.customThemes });
+    s.set({ ...DEFAULT_PREFS, customThemes: s.customThemes, projectIcons: s.projectIcons });
   };
 
   const cur = SECTIONS[sec];
