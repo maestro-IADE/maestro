@@ -1628,6 +1628,8 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-head h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .set-head p { margin: 4px 0 0; font-size: var(--fs-body); color: var(--mae-muted); }
 .set-close { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+/* a setting shown in two sections: a ! after its control, the other section in its tooltip */
+.set-shared { display: grid; place-items: center; width: 20px; height: 20px; color: var(--mae-muted); cursor: help; }
 /* 확대: over the whole window under its top bar, square, no frame */
 /* (it has its own window bar, `.set-winbar`: back to the app, the window buttons) */
 .modal-backdrop:has(> .modal.settings[data-full]) { place-items: stretch; }

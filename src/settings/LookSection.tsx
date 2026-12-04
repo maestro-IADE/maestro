@@ -2,11 +2,12 @@ import { useState } from "react";
 import { EASINGS, PANEL_STYLES, SPEEDS, useSettings } from "../settings";
 import { Group, Row, Seg, Switch } from "./parts";
 import { ThemePicker } from "./ThemePicker";
+import { BubbleColor } from "./ChatSection";
 
 /**
  * 모양: the look the whole app shares. The theme (theme cards and 내 팔레트, ThemePicker.tsx), how the panels sit in
- * the window, and the motion. What only the canvases or only the chat have (the bubble's colour too) is in 캔버스
- * (CanvasSection.tsx) and 채팅 (ChatSection.tsx).
+ * the window, and the motion. What only the canvases or only the chat have is in 캔버스 (CanvasSection.tsx) and 채팅
+ * (ChatSection.tsx); the bubble's colour is in both 채팅 and here, one value (a theme's colour).
  */
 
 export function LookSection() {
@@ -19,6 +20,9 @@ export function LookSection() {
       <Group title="색">
         <Row label="색상 반전">
           <Switch label="색상 반전" on={!!s.invert} onChange={(v) => s.set({ invert: v })} />
+        </Row>
+        <Row label="말풍선 색">
+          <BubbleColor other="채팅" />
         </Row>
       </Group>
 
