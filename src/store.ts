@@ -10,7 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
-import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
+import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, type Folders, type Shows, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -375,10 +375,15 @@ export type { TopEntry };
  * unless that tab is the one on screen (`isOn`): otherwise one opened `--here` helper would keep its worktree's inner
  * row for good. File and terminal tabs always.
  */
-export const tabShows = (s: Pick<Store, "worktrees">, isOn?: (t: StageTab) => boolean) => (t: StageTab): boolean => {
-  if (t.kind !== "wt") return true;
-  const w = s.worktrees.find((x) => same(x.path, t.path));
-  return !!w && (!w.closed || !!isOn?.(t));
+export const tabShows = (s: Pick<Store, "worktrees">, isOn?: (t: StageTab) => boolean): Shows => {
+  const agent = (path: string) => s.worktrees.find((x) => same(x.path, path));
+  const shows = (t: StageTab): boolean => {
+    if (t.kind !== "wt") return true;
+    const w = agent(t.path);
+    return !!w && (!w.closed || !!isOn?.(t));
+  };
+  // (and what may go under a file or a terminal: never an agent that is off, the stage would start it)
+  return withUnder(shows, (path) => agent(path)?.status === "TERMINATED");
 };
 
 /**
@@ -557,7 +562,7 @@ function leaveWith(ws: WS, from: string, change: (g: Group) => Group, spare: str
  * Group `from` without `tab` (closed, or moved elsewhere), and without its worktree's hidden tabs when `tab` was the
  * last one of it the bar drew (`withoutTab`); emptied, it closes.
  */
-const leaveTab = (ws: WS, from: string, tab: StageTab, spare: string, known: Folders = NO_FOLDERS, visible?: (t: StageTab) => boolean): WS =>
+const leaveTab = (ws: WS, from: string, tab: StageTab, spare: string, known: Folders = NO_FOLDERS, visible?: Shows): WS =>
   leaveWith(ws, from, (g) => withoutTab(g, tab, known, visible), spare);
 
 /** `tab` dropped on `target`: joins it in the centre (same project), else a new group `id` beside it. */
@@ -569,7 +574,7 @@ const placeAt = (list: StageTab[], tab: StageTab, index: number): StageTab[] => 
   return [...rest.slice(0, at), { ...(i >= 0 ? list[i] : tab), preview: false }, ...rest.slice(at)];
 };
 
-function dropTabWS(ws: WS, tab: StageTab, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, known: Folders, visible: (t: StageTab) => boolean, index?: number): WS {
+function dropTabWS(ws: WS, tab: StageTab, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, known: Folders, visible: Shows, index?: number): WS {
   const t = ws.groups[target];
   if (!t) return ws;
   // dragged along its own tab bar: just a new place in the row
@@ -592,7 +597,7 @@ function dropTabWS(ws: WS, tab: StageTab, root: string, from: string, target: st
  * `dropTabWS` for all of them together: along their own bar they move as a block, in the centre of a group of the same
  * project they join it, else a new group `id` splits off beside it. What `from` showed of them shows there.
  */
-function dropFolderWS(ws: WS, folder: string, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, known: Folders, visible: (t: StageTab) => boolean, remembered: string | undefined, index?: number): WS {
+function dropFolderWS(ws: WS, folder: string, root: string, from: string, target: string, zone: Side | "center", copy: boolean, id: string, spare: string, known: Folders, visible: Shows, remembered: string | undefined, index?: number): WS {
   const src = ws.groups[from];
   const t = ws.groups[target];
   if (!src || !t) return ws;
@@ -1071,7 +1076,7 @@ export const useStore = create<Store>((set, get) => ({
     const known = knownFolders(get().worktrees, root);
     const visible = tabShows(get());
     const tab: StageTab | null = editor ? { kind: "file", ...editor } : null;
-    // (a file of another worktree than the agent on screen: that worktree's agent goes under it, `showing`)
+    // (a file of another worktree than the agent on screen: that worktree's agent goes under it unless it is off, `showing`)
     apply((ws) => onFocused(tab ? routeTo(ws, root) : ws, (g) => (tab ? showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab, known, visible) : { ...g, editor: null })));
   },
   setSplitSizes: (key, sizes) => apply((ws) => (mine(ws) ? putWin(ws, ME, { ...mine(ws)!, layout: withSizes(mine(ws)!.layout, key, sizes) }) : ws)),

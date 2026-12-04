@@ -23,6 +23,7 @@ import {
   topEntries,
   underFor,
   withBlock,
+  withUnder,
   withoutFolder,
   withoutTab,
   withoutTabs,
@@ -268,6 +269,35 @@ equal(sameTab(wt(A), file(A, "x.ts")), false);
     equal(t.path, B);
     equal(t.term, "tb");
     equal(showing(g, loose, KNOWN).path, A, "a loose file: nothing under it moves");
+  }
+  // but never an agent that is off (asleep, not started yet): under a file or a terminal the stage would start it.
+  // What was under stays, as before worktrees had tabs
+  {
+    const off = withUnder(() => true, (path) => path === B);
+    const g: G = { tabs: [a1, b1, zone(A, "z")], path: A, editor: null, zone: "z", term: null };
+    const f = showing(g, file(B, "y.ts"), KNOWN, off);
+    deepStrictEqual(f.editor, { base: B, rel: "y.ts", diff: false }, "the file opens");
+    equal(f.path, A, "over the agent that was there");
+    equal(f.zone, "z", "and its area");
+    const t = showing(g, term("tb", B), KNOWN, off);
+    equal(t.term, "tb");
+    equal(t.path, A);
+    // (the other way round, A is on: it does go under its own file)
+    equal(showing({ ...g, path: B, zone: null }, a2, KNOWN, off).path, A);
+    // an agent that is off still opens when its own tab is what opens, and a close still lands on its tab
+    equal(showing(g, b1, KNOWN, off).path, B);
+    equal(withoutTabs(group([b1, a1], a1), [a1], KNOWN, off).path, B);
+    // a close that lands on a file of its worktree leaves it off: the file shows over the project
+    const closed = withoutTab(group([a1, file(B, "y.ts"), b1], a1), a1, KNOWN, off);
+    deepStrictEqual(closed.editor, { base: B, rel: "y.ts", diff: false });
+    equal(closed.path, A, "what was under stays (as with a worktree that has no agent tab)");
+    // the rule itself: a tab the bar draws, whose agent is not off; files and terminals are never asked
+    const helper = wt(`${A}|도우미`);
+    const both = withUnder((x) => !sameTab(x, helper), (path) => path === B);
+    deepStrictEqual([a1, b1, helper, a2, tA].map((x) => both(x)), [true, true, false, true, true], "what the bar draws is unchanged");
+    deepStrictEqual([a1, b1, helper, a2, tA].map((x) => both.under!(x)), [true, false, false, true, true]);
+    equal(underFor([a1, b1], "c:/p/b", A, both.under), A, "an agent that is off is never put under");
+    equal(underFor([a1, b1], "c:/p/a", B, both.under), A);
   }
 }
 

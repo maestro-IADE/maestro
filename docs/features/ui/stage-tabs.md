@@ -52,6 +52,7 @@ updated: 2026-12-04
 - **파일 탭:** 파일 아이콘과 이름. 변경 비교면 비교 아이콘이 붙어요. 목록에 있는 워크트리의 파일이면 그 워크트리의 안쪽 탭이에요.
 - **터미널 탭:** 그 폴더(나 그 아래)가 목록에 있는 워크트리면 그 워크트리의 안쪽 탭이에요. → [터미널 탭](terminal-tab.md)
 - 파일이나 터미널 탭을 열면 그 아래 깔리는 에이전트도 그 워크트리의 것으로 바뀌어요(그 워크트리의 에이전트 탭이 열려 있을 때). 그래서 위 줄, 사이드바 선택, 오른쪽 패널이 같은 워크트리를 가리켜요.
+  - 그 워크트리의 에이전트가 꺼져 있으면(슬립, 앱을 켠 뒤 아직 안 켜진 것) 바뀌지 않고 아래에 있던 에이전트가 그대로예요. 파일이나 터미널을 열었다고 꺼 둔 에이전트가 켜지지 않아요. 켜려면 그 에이전트의 탭이나 사이드바 행을 눌러요.
 - 탭은 프로젝트마다 따로예요.
 
 **오른쪽 묶음**(왼쪽 1px 선, 24×24 버튼 셋)
@@ -139,7 +140,7 @@ updated: 2026-12-04
     - `folderOfTab(tab, known)`: 탭의 워크트리(폴더 키). 에이전트·영역 탭은 키의 폴더, 파일은 `base`가 목록에 있을 때, 터미널은 `cwd`가 목록의 폴더이거나 그 아래일 때(가장 깊은 폴더). 아니면 null(주인 없는 탭).
     - `topEntries(tabs, known, visible)`: 위 줄. 폴더 항목 `{ folder, tabs, index }`와 주인 없는 탭 `{ folder: null, tab, index }`가 처음 나온 순서로. `index`는 그 항목 첫 탭의 한 줄 목록 위치예요.
     - `folderTabs`, `isAgentTab`, `innerHidden(tabs)`(탭 하나이고 에이전트 탭이면 안쪽 줄 없음), `innerToShow(tabs, remembered)`(워크트리 탭을 누르면 보일 탭).
-    - `nextAfterClose(tabs, i, known, ok)`: 닫은 뒤 보일 탭. `underFor(tabs, folder, path, ok)`: 파일·터미널 아래 깔 에이전트.
+    - `nextAfterClose(tabs, i, known, ok)`: 닫은 뒤 보일 탭. `underFor(tabs, folder, path, ok)`: 파일·터미널 아래 깔 에이전트. `ok`는 `Shows`의 `under`예요: `withUnder(visible, off)`가 탭 줄이 그리는 탭 가운데 에이전트가 꺼지지(`TERMINATED`) 않은 것으로 만들어요(스토어 `tabShows`가 붙여서 줘요). `showing`만 이것을 읽고, 닫은 뒤 갈 탭(`nextAfterClose`)과 `innerToShow`는 `visible` 그대로라 꺼진 에이전트의 탭으로도 가요.
     - `placeBlockAt`, `folderEnd`(끌어 놓기), `pickUrgent`(워크트리 탭 아이콘), `tabId`, `sameTab`.
     - `placeInFolder(list, tab, index, known)`: 안쪽 줄에서 탭을 옮겨요. 그 워크트리의 탭들이 한 줄 목록에서 차지한 자리 안에서만 순서를 바꿔요.
   - 묶음이 보여 주는 것(예전에 store.ts에 있던 것을 시험하려고 옮겼어요): `activeTab`, `isActiveTab`, `groupView`, `withTab`, `showing(g, tab, known)`, `withoutTabs(g, gone, known, visible)`, `withoutFolder`, `keepFolder`, `withBlock`.
@@ -156,7 +157,7 @@ updated: 2026-12-04
   - `closeOthers(groupId, keep, within?)`: `keep`만 남기고(null이면 다 닫고 프로젝트) 그것을 보여 줘요. `within`(폴더 키)이 있으면 그 워크트리의 다른 탭만 닫아요. 닫는 파일의 초안(`wsDraftSet`)과 `dirtyFiles`도 지워요. 묶음은 탭이 없어도 남아요. 남긴 것이 파일이고 그 아래 에이전트의 탭이 사라졌으면 `path`를 비워 프로젝트를 깔아요.
   - 탭을 닫고 옮기는 액션은 `known`(`knownFolders`)과 `visible`(`tabShows`)을 `apply` 전에 잡아서 순수 함수에 넘겨요(변경 함수는 거절되면 새 상태에 다시 돌아요).
   - `select(path, pin?)`: 에이전트로 가요. 편집기도 함께 내려요(`editor: null`). 프로젝트를 바꾸는 `setActive`, `addRepo`도 편집기를 내려요.
-  - `openEditor(e, pin?)`: 파일을 열어요(`showing`으로: 다른 워크트리의 파일이면 그 워크트리의 에이전트가 아래에 깔려요). `openTerminalTab`도 같아요.
+  - `openEditor(e, pin?)`: 파일을 열어요(`showing`으로: 다른 워크트리의 파일이면 그 워크트리의 에이전트가 아래에 깔려요. 꺼진 에이전트는 깔지 않아요). `openTerminalTab`도 같아요.
   - `openTab(t)`: 탭을 누른 것과 같아요(파일은 `openEditor`, 터미널은 `openTerminalTab`, 영역은 `openArea`, 나머지는 `select`, 미리보기 여부 유지).
 - `pinTab(tab)`: 미리보기를 고정해요. 부르는 곳은 네 군데예요.
   - `CodeView`: 편집이 생겼을 때
@@ -206,6 +207,7 @@ updated: 2026-12-04
   - 에이전트 탭 하나뿐인 워크트리는 안쪽 줄을 숨기고 위 탭을 예전 에이전트 탭 그대로 그려요. 에이전트 하나로 쓰는 사람에게는 달라지는 것이 없어요(달라지는 것은 그 폴더의 파일·터미널 탭이 에이전트 탭 옆이 아니라 안쪽 줄에 놓이는 것).
   - 목록에 있는 워크트리의 폴더만 워크트리 탭이 돼요. 파일의 폴더를 그대로 워크트리로 보면 문서 폴더(`~/.maestro`)나 Lead 없는 프로젝트 폴더도 워크트리 탭이 돼 버려요.
   - 워크트리의 마지막 보이는 탭이 닫히거나 옮겨 가면 숨긴 탭도 같이 빼요. 남겨 두면 `Group.tabs`가 비지 않아 나뉜 묶음이나 분리 창이 프로젝트 탭만 보인 채 열려 있었어요(워크트리 탭의 ×는 처음부터 숨긴 탭까지 닫았어요).
+  - 파일·터미널 아래에 꺼진 에이전트를 깔지 않아요. 화면은 파일·터미널 아래의 에이전트도 그려 두는데, 그리면 에이전트가 켜져요(`agent_ready`). 그래서 다른 워크트리의 터미널을 열기만 해도 슬립해 둔 에이전트가 다시 켜졌어요. 워크트리에 탭이 생기기 전에는 파일·터미널이 아래 에이전트를 바꾸지 않았고, 꺼진 에이전트에 한해 그대로 둬요.
   - 닫힌 도우미의 탭은 화면에 있을 때만 그려요. 닫을 때 다음 탭을 고르는 규칙도 같은 판정을 써서, 숨긴 탭으로 가 닫힌 도우미를 다시 켜는 일이 없어요. 늘 그리면 `--here` 도우미를 한 번 연 워크트리는 안쪽 줄이 영영 남아요.
   - 워크트리가 마지막에 보여 준 안쪽 탭은 창마다 메모리에만 기억해요(`rememberedInner`). 없으면 그 폴더의 첫 에이전트 탭이에요. 저장하려면 그 값이 프로젝트를 닫을 때의 보관, 묶음 옮기기, 새 창까지 따라다녀야 하는데, 화면에 있던 탭 자체는 이미 `path`/`editor`/`term`으로 돌아와서 잃는 것은 "다른 워크트리 탭을 눌렀다 돌아올 때의 자리"뿐이에요.
   - 탭 규칙을 `tabModel.ts`(순수)로 옮겨 `scripts/tabs-check.ts`로 시험해요. 스토어는 스크립트가 불러올 수 없어서, 묶음이 보여 주는 것을 정하는 함수(`showing`, `withoutTabs` 등)도 같이 옮겼어요.

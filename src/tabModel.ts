@@ -97,9 +97,21 @@ export function nextAfterClose(tabs: StageTab[], i: number, known: Folders, ok: 
   return (folder !== null ? nearest((t) => folderOfTab(t, known) === folder) : null) ?? nearest(() => true);
 }
 /**
+ * Which tabs a group's bar draws. `under`, when it has one, is the narrower rule for the agent put under a file or a
+ * terminal (`underFor`): a tab the bar draws whose agent is not off. Only that use reads it: a close may still land
+ * on an agent that is off, and a worktree's tab may still open on it (the user asked for that agent).
+ */
+export type Shows = ((t: StageTab) => boolean) & { under?: (t: StageTab) => boolean };
+/** `visible` with its `under` rule; `off`: the agent with this key has no process (asleep, or not started yet). */
+export const withUnder = (visible: (t: StageTab) => boolean, off: (path: string) => boolean): Shows =>
+  Object.assign((t: StageTab) => visible(t), { under: (t: StageTab) => visible(t) && !(t.kind === "wt" && off(t.path)) });
+
+/**
  * The agent to keep under a file/terminal of `folder`: `path` if it already works there, else the folder's first
- * agent tab's path (primary first), else `path` unchanged. `ok`: the tabs the bar draws (an agent whose tab is hidden
- * is never put under anything: showing it would start it again).
+ * agent tab's path (primary first), else `path` unchanged. `ok`: the agents that may go there. Not one whose tab the
+ * bar hides, and not one that is off: the stage mounts the agent under a file or a terminal, and mounting one starts
+ * it. So a file or a terminal of a worktree whose agent sleeps opens over whatever was there, as it did before
+ * worktrees had tabs.
  */
 export function underFor(tabs: StageTab[], folder: string | null, path: string | null, ok: (t: StageTab) => boolean = () => true): string | null {
   if (folder === null || (path && fkey(fof(path)) === folder)) return path;
@@ -188,11 +200,12 @@ export const withTab = (list: StageTab[], tab: StageTab, pin: boolean): StageTab
 /**
  * What a group shows once `tab` opens in it. An agent's tab: that agent. A file or a terminal goes over the stage, and
  * the agent under it stays inside the tab's worktree (`underFor`): the top row, the sidebar and the right panel then
- * name the same worktree. With no `known` folders nothing moves under it.
+ * name the same worktree. An agent that is off is not moved there (`visible.under`): what was under stays. With no
+ * `known` folders nothing moves under it.
  */
-export function showing<G extends Shown>(g: G, tab: StageTab, known: Folders = NONE, visible?: (t: StageTab) => boolean): G {
+export function showing<G extends Shown>(g: G, tab: StageTab, known: Folders = NONE, visible?: Shows): G {
   if (tab.kind === "wt") return { ...g, path: tab.path, editor: null, term: null, zone: tab.zone ?? null };
-  const path = underFor(g.tabs, folderOfTab(tab, known), g.path, visible);
+  const path = underFor(g.tabs, folderOfTab(tab, known), g.path, visible?.under ?? visible);
   // (the area on screen was the old agent's canvas's)
   const under = path === g.path ? {} : { path, zone: null };
   return tab.kind === "term"
@@ -204,7 +217,7 @@ export function showing<G extends Shown>(g: G, tab: StageTab, known: Folders = N
  * `g` without the tabs in `gone` (hidden ones too). The tab on screen stays: only the list changes. It went: the
  * nearest tab that may show (`nextAfterClose`: `visible` and not in `gone`) is shown instead; none: the project.
  */
-export function withoutTabs<G extends Shown>(g: G, gone: StageTab[], known: Folders = NONE, visible?: (t: StageTab) => boolean): G {
+export function withoutTabs<G extends Shown>(g: G, gone: StageTab[], known: Folders = NONE, visible?: Shows): G {
   const going = (t: StageTab) => gone.some((x) => sameTab(x, t));
   if (!g.tabs.some(going)) return g;
   const tabs = g.tabs.filter((t) => !going(t));
@@ -221,7 +234,7 @@ export function withoutTabs<G extends Shown>(g: G, gone: StageTab[], known: Fold
  * keep a split pane or a pop-out window open with nothing in it. A closed helper's tab that is on screen counts as
  * drawn (`visible` alone does not know what is on screen): closing the tab beside it must not take it away.
  */
-export function withoutTab<G extends Shown>(g: G, tab: StageTab, known: Folders = NONE, visible?: (t: StageTab) => boolean): G {
+export function withoutTab<G extends Shown>(g: G, tab: StageTab, known: Folders = NONE, visible?: Shows): G {
   const folder = folderOfTab(tab, known);
   const drawn = (t: StageTab) => !visible || visible(t) || isActiveTab(t, groupView(g));
   const rest = folder === null ? [] : folderTabs(g.tabs, folder, known).filter((t) => !sameTab(t, tab));
@@ -232,7 +245,7 @@ export function withoutTab<G extends Shown>(g: G, tab: StageTab, known: Folders 
  * A worktree tab closed: `withoutTabs` for every tab of `folder` (hidden ones too); then an agent of that folder no
  * longer stays under what is left (a file of another folder was on screen over it).
  */
-export function withoutFolder<G extends Shown>(g: G, folder: string, known: Folders, visible?: (t: StageTab) => boolean): G {
+export function withoutFolder<G extends Shown>(g: G, folder: string, known: Folders, visible?: Shows): G {
   const left = withoutTabs(g, folderTabs(g.tabs, folder, known), known, visible);
   return left.path && fkey(fof(left.path)) === folder ? { ...left, path: null, zone: null } : left;
 }
@@ -242,7 +255,7 @@ export function withoutFolder<G extends Shown>(g: G, folder: string, known: Fold
  * folder's; else the folder's `innerToShow` (`remembered` first, never a hidden tab). An agent whose tab went is not
  * kept under what is left.
  */
-export function keepFolder<G extends Shown>(g: G, folder: string, known: Folders, remembered?: string, visible?: (t: StageTab) => boolean): G {
+export function keepFolder<G extends Shown>(g: G, folder: string, known: Folders, remembered?: string, visible?: Shows): G {
   const tabs = folderTabs(g.tabs, folder, known);
   const lost = !!g.path && !tabs.some((t) => t.kind === "wt" && lower(t.path, g.path));
   const kept: G = { ...g, tabs, ...(lost ? { path: null, zone: null } : {}) };
@@ -255,7 +268,7 @@ export function keepFolder<G extends Shown>(g: G, folder: string, known: Folders
  * A worktree's tabs joining `g` together (dropped on its bar, a new group, a new window): pinned; at `index` of the
  * list as it was (`placeBlockAt`) or, with none, each where `withTab` puts it; then `shown` is on screen.
  */
-export function withBlock<G extends Shown>(g: G, block: StageTab[], shown: StageTab | null, known: Folders, index?: number, visible?: (t: StageTab) => boolean): G {
+export function withBlock<G extends Shown>(g: G, block: StageTab[], shown: StageTab | null, known: Folders, index?: number, visible?: Shows): G {
   const tabs = index == null ? block.reduce((acc, t) => withTab(acc, t, true), g.tabs) : placeBlockAt(g.tabs, block, index);
   const next: G = { ...g, tabs };
   return shown ? showing(next, shown, known, visible) : next;
