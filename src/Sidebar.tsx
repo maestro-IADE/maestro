@@ -686,8 +686,11 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
             const kids = childCount(rows, at);
             const shut = foldedCards.includes(card.key);
             const hang = kids > 0 && !folded && card.depth < MAX_DEPTH;
+            // lit while its space is on screen, its canvas or one of its agents' chats (that agent's row lit too); the face
+            // only for the canvas, so the agent's row stands out on it
+            const lit = screen.root === r.root && screen.space === card.key;
             return (
-              <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined} data-on={(screen.root === r.root && screen.space === card.key && !(screen.chat && card.agents.some((a) => samePath(a.path, screen.chat!)))) || undefined}>
+              <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined} data-on={lit || undefined} data-canvas={(lit && !screen.chat) || undefined}>
                 <SessionRow
                   row={card}
                   compact={compact}

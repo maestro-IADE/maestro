@@ -788,7 +788,10 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
    "에이전트 N개" and its agents, or folded, one row of their logos */
 .wt-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 12px; }
 /* only what is on screen is lit: the worktree whose space it is (its card), or the agent whose chat it is (its row) */
-.wt-card[data-on] { border-color: var(--mae-line-strong); background: var(--mae-selected); }
+/* the canvas node shares the class: no hover shadow or border here */
+.sidebar .wt-card, .sidebar .wt-card:hover { cursor: default; box-shadow: none; border-color: transparent; }
+.sidebar .wt-card[data-on] { border-color: var(--mae-line-strong); }
+.sidebar .wt-card[data-canvas] { background: var(--mae-selected); }
 .repo-head[data-on] { background: var(--mae-selected); }
 .repo-head[data-on] .repo-name { color: var(--mae-text); }
 .wt-card .sess-row { height: auto; min-height: 32px; align-items: center; }
