@@ -8,7 +8,7 @@ import { effectiveView, viewSwitch } from "./settingsMigrate";
 import { keysOf } from "./shortcuts";
 import { chatOnly } from "./agents";
 import { openInItems } from "./openIn";
-import { menuIds, without, type MenuFacts, type MenuId, type MenuScope } from "./menuModel";
+import { menuIds, opensAgent, without, type MenuFacts, type MenuId, type MenuScope } from "./menuModel";
 import { folderKey, isPrimaryKey, primaryOf, visibleIn } from "./worktreeModel";
 import type { AgentView } from "./types";
 
@@ -54,12 +54,16 @@ function itemsOf(ids: MenuId[], p: Worktree, w: Worktree, at: Point, show: () =>
   const global = useSettings.getState().agentView;
   const flip = viewSwitch(effectiveView(w.path, s.viewOverride, global), global);
   const busy = useDiscardState.getState().busy;
+  const one = opensAgent(factsOf(w));
+  const openIt = (pin?: boolean) => (one ? s.select(w.path, pin) : s.openFolder(folderKey(folder), pin));
   const table: Record<MenuId, () => MenuItem[]> = {
     sep: () => ["sep"],
-    // the worktree's tab: the inner tab it showed last, else its first agent's (with one agent, that agent)
-    open: () => [{ label: "열기", onSelect: () => s.openFolder(folderKey(folder)) }],
-    openPinned: () => [{ label: "고정 탭으로 열기", onSelect: () => s.openFolder(folderKey(folder), true) }],
-    split: () => [{ label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => openInSplit(folderTarget(p)) }],
+    // one agent in the folder: that agent, as a click on its row (never the file or terminal tab the folder showed
+    // last, and never a helper that closed but is still on screen). Several: the worktree's tab, i.e. the inner tab
+    // it showed last, else its first agent's; a split takes the agent on screen there
+    open: () => [{ label: "열기", onSelect: () => openIt() }],
+    openPinned: () => [{ label: "고정 탭으로 열기", onSelect: () => openIt(true) }],
+    split: () => [{ label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => openInSplit(one ? w : folderTarget(p)) }],
     window: () => [{ label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => openInWindow(p) }],
     // the user's own shell in this folder, a tab of its project (TermView.tsx)
     terminal: () => [{ label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(folder) }],

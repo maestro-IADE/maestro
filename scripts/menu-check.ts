@@ -2,7 +2,7 @@
 // list while the folder has one agent (the menu as it was before worktrees held several), split once it has more.
 // Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { isUnion, menuIds, without, type MenuFacts, type MenuId, type MenuScope } from "../src/menuModel.ts";
+import { isUnion, menuIds, opensAgent, without, type MenuFacts, type MenuId, type MenuScope } from "../src/menuModel.ts";
 
 const worker: MenuFacts = { hasAgent: true, chatOnly: false, off: false, primary: true, projectFolder: false, agents: 1 };
 const lead: MenuFacts = { ...worker, projectFolder: true };
@@ -34,6 +34,16 @@ deepStrictEqual(menuIds("worktree", { ...three, projectFolder: true }), wt.filte
 // (a worktree menu is the folder's: the same whichever agent's facts it was asked with)
 deepStrictEqual(menuIds("worktree", { ...three, primary: false }), wt);
 deepStrictEqual(menuIds("worktree", { ...worker, primary: false }), UNION);
+
+// 열기 / 고정 탭으로 열기 / 분할로 열기: the menu's own agent while the folder shows one agent (as before worktrees held
+// several: never the file or terminal tab the folder showed last), the worktree's tab once it has more
+equal(opensAgent(worker), true);
+equal(opensAgent(lead), true);
+equal(opensAgent({ ...worker, agents: 0 }), true);
+equal(opensAgent({ ...worker, hasAgent: false }), true);
+equal(opensAgent(three), false);
+// (every list that holds 열기 for one agent is one where the menu's agent is what opens)
+for (const f of [worker, lead, { ...worker, agents: 0 }]) ok(isUnion(f) && opensAgent(f));
 
 // its first agent's menu: nothing of the folder, and it cannot go alone (its key is the folder's)
 const first = menuIds("agent", three);

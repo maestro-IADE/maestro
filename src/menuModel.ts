@@ -28,6 +28,13 @@ export type MenuFacts = {
 /** One agent in the folder and the menu is its: the worktree's items and the agent's in one list. */
 export const isUnion = (f: MenuFacts) => f.primary && f.agents <= 1;
 
+/**
+ * 열기 / 고정 탭으로 열기 / 분할로 열기 act on the menu's own agent while the folder shows one agent, as they did before
+ * a worktree held several (a file or terminal tab of the folder is not what "열기" on an agent means); on the
+ * worktree's tab, i.e. the inner tab it showed last, only once the folder has more.
+ */
+export const opensAgent = (f: MenuFacts) => f.agents <= 1;
+
 /** The ids of a menu, top to bottom. A worktree-scope menu is for the folder's first agent (`primary` is read as true). */
 export function menuIds(scope: MenuScope, f: MenuFacts): MenuId[] {
   // a worktree nobody works in yet: opening it shows how to attach an agent
