@@ -220,6 +220,16 @@ type Prefs = {
   awayMinutes: number;
   /** the code editor saves a second after typing stops */
   autoSave: boolean;
+  /** 편집기: long lines wrap at the editor's width (Alt+Z in the editor flips it) */
+  editorWrap: boolean;
+  /** 편집기: text size in px (EDITOR_SIZES) */
+  editorFontSize: number;
+  /** 편집기: line numbers in the gutter */
+  editorLineNumbers: boolean;
+  /** 편집기: the minimap on the right */
+  editorMinimap: boolean;
+  /** 편집기: spaces and tabs drawn as dots and arrows: only in a selection (default), always, or never */
+  editorWhitespace: "selection" | "all" | "none";
   /** sidebar session rows: two lines (44px: name, then branch · PR or what waits) or one compact line (28px) */
   sidebarDensity: "two" | "one";
   /** the sidebar lists worktrees with no Maestro agent (made outside the app: other tools, other sessions); off by default */
@@ -234,6 +244,9 @@ type Prefs = {
   chatBubble: keyof typeof BUBBLE_WIDTHS;
 };
 
+/** 편집기 → 글자 크기 */
+export const EDITOR_SIZES = [11, 12, 13, 14, 15, 16, 18] as const;
+
 export const AWAY_CHOICES = [
   { minutes: 5, label: "5분" },
   { minutes: 15, label: "15분" },
@@ -245,7 +258,7 @@ export const AWAY_CHOICES = [
 /** A project's image chosen in settings: an image file (`image`, its path) or a colour (`color`, #rrggbb). */
 export type ProjectIconPick = { image?: string; color?: string };
 
-export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
+export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, editorWrap: false, editorFontSize: 13, editorLineNumbers: true, editorMinimap: false, editorWhitespace: "selection", sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
   persist((set) => ({ ...DEFAULT_PREFS, set }), {

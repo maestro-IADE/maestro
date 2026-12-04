@@ -39,7 +39,12 @@ updated: 2026-12-05
 | `invert` | `boolean` | `false` | 색상 반전(설정 → 모양): 테마의 면 여덟 단계의 순서를 거꾸로(밝은 면 ↔ 어두운 면). 글자·선·강조색은 그대로 |
 | `bubbleColors` | `Record<string, string>` | `{}` | 내 메시지 말풍선의 색, 테마마다(키: 내장 테마 id 또는 `custom:<id>`, 값: `#rrggbb`). 없는 테마는 자동(테마의 선택 면 색). `<html>`의 `--mae-bubble`로 들어가요 |
 | `panelStyle` | `"cards" \| "lines" \| "full"` | `"full"` | 패널 구분: 분리 / 통합 / 와이드(여백 없음, 기본). `<html data-panels>`로 들어가요. 설정 v5까지의 기본값은 `"cards"`였어요(아래 v6) |
-| `autoSave` | `boolean` | `false` | 코드 편집기 자동 저장(입력을 멈추고 1초 뒤). 설정 → 일반 → 파일 편집 |
+| `autoSave` | `boolean` | `false` | 코드 편집기 자동 저장(입력을 멈추고 1초 뒤). 설정 → 편집기 → 저장 |
+| `editorWrap` | `boolean` | `false` | 편집기 줄 바꿈(편집기 폭에서). 설정 → 편집기, 편집기 안의 Alt+Z. 새 키(없으면 기본값) |
+| `editorFontSize` | `number` | `13` | 편집기 글자 크기(px): 11 · 12 · 13 · 14 · 15 · 16 · 18. 설정 → 편집기. 새 키 |
+| `editorLineNumbers` | `boolean` | `true` | 편집기 줄 번호. 설정 → 편집기. 새 키 |
+| `editorMinimap` | `boolean` | `false` | 편집기 미니맵. 설정 → 편집기. 새 키 |
+| `editorWhitespace` | `"selection" \| "all" \| "none"` | `"selection"` | 편집기 공백 표시: 선택할 때 / 늘 / 끔. 설정 → 편집기. 새 키 |
 | `defaultAgent` | `string` | `"auto"` | 새 에이전트의 기본 에이전트 CLI id. `"auto"`는 쓸 수 있는 첫 에이전트. 설정 → 에이전트 → 기본값 카드 한 곳에서만 골라요 |
 | `defaultPermission` | `string` | `"bypassPermissions"` | 새 에이전트가 시작할 권한 모드(설정 → 에이전트 "새 에이전트의 권한"). 기본은 모두 허용(`bypassPermissions`)이에요(Orca와 같아요, 2026-11-30). 설정 v7까지의 기본값은 `"acceptEdits"`였어요(아래 v8). 고른 에이전트가 받지 않는 값이면 새 에이전트 창이 `acceptEdits`(없으면 그 에이전트의 첫 모드)로 바꿔 시작해요(`permissionFor`, agents.tsx). 이미 있는 에이전트는 에이전트 설정 창에서 바꿔요 |
 | `disabledAgents` | `string[]` | `[]` | 설치돼 있지만 꺼 둔 에이전트(설정 → 에이전트 행의 스위치). 새 에이전트 창에서 고를 수 없어요 |

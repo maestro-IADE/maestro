@@ -1,5 +1,7 @@
 import * as monaco from "monaco-editor";
 import { loader } from "@monaco-editor/react";
+import { useMemo } from "react";
+import { useSettings } from "./settings";
 import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import jsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker";
 import cssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
@@ -34,6 +36,27 @@ export const OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
   renderWhitespace: "selection",
   minimap: { enabled: false }, // reviewing an agent's edits, not navigating a codebase
 };
+
+/** OPTIONS with 설정 → 편집기 applied (wrap, text size, line numbers, minimap, whitespace); a change reaches open editors. */
+export function useEditorOptions(): monaco.editor.IStandaloneEditorConstructionOptions {
+  const wrap = useSettings((s) => s.editorWrap);
+  const size = useSettings((s) => s.editorFontSize);
+  const lines = useSettings((s) => s.editorLineNumbers);
+  const minimap = useSettings((s) => s.editorMinimap);
+  const ws = useSettings((s) => s.editorWhitespace);
+  return useMemo(
+    () => ({ ...OPTIONS, wordWrap: wrap ? "on" : "off", fontSize: size, lineNumbers: lines ? "on" : "off", minimap: { enabled: minimap }, renderWhitespace: ws }),
+    [wrap, size, lines, minimap, ws],
+  );
+}
+
+/** Alt+Z in an editor, as in VS Code: long lines wrap or not (설정 → 편집기 → 줄 바꿈, for every editor). */
+export function addWrapToggle(e: monaco.editor.IStandaloneCodeEditor) {
+  e.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.KeyZ, () => {
+    const s = useSettings.getState();
+    s.set({ editorWrap: !s.editorWrap });
+  });
+}
 
 /** Monaco's language for a file name; the diff editor needs it spelled out (it falls back to plain text). */
 export const languageOf = (rel: string) => {

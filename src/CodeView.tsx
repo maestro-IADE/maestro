@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DiffEditor, Editor } from "@monaco-editor/react";
-import { languageOf, monaco, OPTIONS } from "./monaco";
+import { addWrapToggle, languageOf, monaco, useEditorOptions } from "./monaco";
 import { ipc } from "./ipc";
 import { isLightTheme, useSettings } from "./settings";
 import { fileKey, samePath, useStore } from "./store";
@@ -23,6 +23,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   const setFileDirty = useStore((s) => s.setFileDirty);
   const theme = useSettings((s) => (isLightTheme(s.theme) ? "maestro-light" : "maestro-dark"));
   const autoSave = useSettings((s) => s.autoSave);
+  const options = useEditorOptions();
   const key = fileKey(base, rel);
   const loaded = useRef(false);
   const autoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -152,6 +153,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
       if (autoSaveRef.current && v !== saved.current) autoTimer.current = setTimeout(() => saveRef.current(), 1000);
     });
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
+    addWrapToggle(e);
   };
 
   // the tab shows ● and asks before closing; an edit also keeps the tab (no longer a preview)
@@ -238,7 +240,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
             originalModelPath={`inmemory://${against ?? "head"}/${groupId}/${rel}`}
             modifiedModelPath={uri}
             theme={theme}
-            options={{ ...OPTIONS, readOnly: doc.missing, originalEditable: false, glyphMargin: !!owner }}
+            options={{ ...options, readOnly: doc.missing, originalEditable: false, glyphMargin: !!owner }}
             onMount={(d) => {
               mount(d.getModifiedEditor());
               setDiffEd(d.getModifiedEditor());
@@ -248,7 +250,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
           // Monaco has no Markdown viewer: rendered like agent replies, from the unsaved text if there is one
           <RichText className="cv-md" text={draft.current ?? doc.text} />
         ) : (
-          <Editor path={uri} defaultValue={draft.current ?? doc.text} theme={theme} options={OPTIONS} onMount={mount} />
+          <Editor path={uri} defaultValue={draft.current ?? doc.text} theme={theme} options={options} onMount={mount} />
         )}
       </div>
     </div>

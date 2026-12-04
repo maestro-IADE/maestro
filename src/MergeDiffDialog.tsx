@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { DiffEditor } from "@monaco-editor/react";
-import { languageOf, OPTIONS } from "./monaco";
+import { languageOf, useEditorOptions } from "./monaco";
 import { ipc } from "./ipc";
 import { X } from "./icons";
 import { isLightTheme, useSettings } from "./settings";
@@ -18,6 +18,7 @@ const sha7 = (s: string) => s.slice(0, 7);
  */
 export default function MergeDiffDialog({ m, path, onClose }: { m: MergeRequest; path: string; onClose: () => void }) {
   const theme = useSettings((s) => (isLightTheme(s.theme) ? "maestro-light" : "maestro-dark"));
+  const options = useEditorOptions();
   const [at, setAt] = useState(path);
   const [diff, setDiff] = useState<MergeFileDiff | null>(null);
   const [err, setErr] = useState("");
@@ -91,7 +92,7 @@ export default function MergeDiffDialog({ m, path, onClose }: { m: MergeRequest;
               modifiedModelPath={`inmemory://merge/${m.id}/tip/${at}`}
               theme={theme}
               wrapperProps={{ className: "merge-diff-editor" }}
-              options={{ ...OPTIONS, readOnly: true, originalEditable: false }}
+              options={{ ...options, readOnly: true, originalEditable: false }}
             />
           )}
         </div>

@@ -1,9 +1,9 @@
 import { AWAY_CHOICES, useSettings } from "../settings";
-import { Group, Row, Seg, Switch } from "./parts";
+import { Group, Row, Seg } from "./parts";
 
 /**
- * 일반: the sidebar's rows, OS notifications, the away stop and the editor's auto save (how agents show, chat or
- * terminal, is 에이전트's). Every value is `useSettings` (`maestro.settings`), under
+ * 일반: the sidebar's rows, OS notifications and the away stop (how agents show, chat or terminal, is 에이전트's;
+ * the code editor's, auto save included, are 편집기's). Every value is `useSettings` (`maestro.settings`), under
  * its old key.
  */
 export function GeneralSection() {
@@ -34,12 +34,6 @@ export function GeneralSection() {
           <select aria-label="자리 비운 프로젝트 정리" value={s.awayMinutes} onChange={(e) => s.set({ awayMinutes: Number(e.target.value) })}>
             {AWAY_CHOICES.map((c) => <option key={c.minutes} value={c.minutes}>{c.label}</option>)}
           </select>
-        </Row>
-      </Group>
-
-      <Group title="파일 편집">
-        <Row label="자동 저장">
-          <Switch label="자동 저장" on={s.autoSave} onChange={(v) => s.set({ autoSave: v })} />
         </Row>
       </Group>
     </>
