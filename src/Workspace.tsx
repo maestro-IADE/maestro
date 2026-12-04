@@ -1,4 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 import { createPortal } from "react-dom";
 import { ReactFlowProvider } from "@xyflow/react";
 import { listen } from "@tauri-apps/api/event";
@@ -229,6 +230,16 @@ export function Brand({ name }: { name: string }) {
   );
 }
 
+/**
+ * The top bar's place for the tab row (docs/features/ui/stage-tabs.md "창 위쪽 막대의 탭"): in 와이드 with the window
+ * showing one group (no split), that group's tabs go up into the window's bar. `TabSlot` is the place; the group
+ * draws its `StageTabs` there through a portal.
+ */
+const useTabSlot = create<{ el: HTMLElement | null }>(() => ({ el: null }));
+export function TabSlot() {
+  return <div className="tb-tabs" ref={(el) => useTabSlot.setState({ el })} />;
+}
+
 /** Back / forward through the places visited in this window (store `nav`), for the top bar. */
 export function NavButtons() {
   const canBack = useStore((s) => navTarget(s, -1) >= 0);
@@ -347,7 +358,10 @@ export function dropOn(raw: string, target: string, zone: Side | "center", index
  * tab, with its whole group, or a sidebar row) dragged over it shows where it would land: an edge splits that way,
  * the centre joins this group.
  */
-function GroupView({ group, focused, inWindow }: { group: Group; focused: boolean; inWindow: boolean }) {
+function GroupView({ group, focused, inWindow, alone = false }: { group: Group; focused: boolean; inWindow: boolean; alone?: boolean }) {
+  // the window's only group, in 와이드: its tabs up in the window's bar
+  const slot = useTabSlot((s) => s.el);
+  const up = useSettings((s) => s.panelStyle === "full") && alone && slot;
   const root = group.root;
   const scope = useStore((s) => s.worktrees.find((w) => w.path === group.path && w.root === root)?.path);
   const loading = useStore((s) => !s.ready || (!!root && !s.scanned.includes(root)));
@@ -381,7 +395,7 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
         onDragEnterCapture={(e) => e.dataTransfer.types.includes(TAB_MIME) && setZone((z) => z ?? "center")}
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setZone(null)}
       >
-        <StageTabs group={group} focused={focused} inWindow={inWindow} />
+        {up ? createPortal(<StageTabs group={group} focused={focused} inWindow={inWindow} />, up) : <StageTabs group={group} focused={focused} inWindow={inWindow} />}
         {/* a double click anywhere in what a preview tab shows keeps that tab (like double-clicking the tab) */}
         <div
           className="stage-body"
@@ -461,12 +475,12 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
 }
 
 /** The split layout, drawn as nested rows and columns of groups. */
-function LayoutView({ node, focus, inWindow }: { node: Layout; focus: string; inWindow: boolean }) {
+function LayoutView({ node, focus, inWindow, alone = false }: { node: Layout; focus: string; inWindow: boolean; alone?: boolean }) {
   const group = useStore((s) => ("group" in node ? s.groups[node.group] : undefined));
   const box = useRef<HTMLDivElement>(null);
   // while the line between two children is dragged: their shares, live; saved to the workspace on release
   const [live, setLive] = useState<number[] | null>(null);
-  if ("group" in node) return group ? <GroupView group={group} focused={node.group === focus} inWindow={inWindow} /> : null;
+  if ("group" in node) return group ? <GroupView group={group} focused={node.group === focus} inWindow={inWindow} alone={alone} /> : null;
   const sizes = live ?? node.sizes ?? node.children.map(() => 1);
   const row = node.dir === "row";
 
@@ -514,7 +528,7 @@ export function Workspace({ inWindow }: { inWindow: boolean }) {
   if (!layout || !focus) return null;
   return (
     <div className="groups">
-      <LayoutView node={layout} focus={focus} inWindow={inWindow} />
+      <LayoutView node={layout} focus={focus} inWindow={inWindow} alone={"group" in layout} />
     </div>
   );
 }
@@ -556,7 +570,7 @@ export function WorkspaceWindow() {
         {/* a build from `npm run tauri dev` says so, to tell it apart from the installed app open beside it; pressed,
             it lists the developer tests (DevTools.tsx) */}
         <DevBadge />
-        <span className="spacer" />
+        <TabSlot />
         <AttentionButton />
         <SettingsButton />
         <button className="tb-text dock-btn" title="이 창의 탭을 모두 메인 창의 분할 화면으로 돌려보내요" onClick={() => useStore.getState().dockHere()}>

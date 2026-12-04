@@ -353,6 +353,12 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 /* the window's top bar (App.tsx, WorkspaceWindow): brand, left panel, back / forward | drag | attention, update,
    settings, right panel, window buttons. Only the brand and the spacer drag the window. */
 .topbar { flex: none; height: var(--h-chrome); display: flex; align-items: center; gap: 4px; padding-left: 12px; user-select: none; }
+.tb-lead { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* 와이드: the left controls as wide as the sidebar, so the tabs in the bar start over the stage */
+:root[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 12px); }
+/* the tab row's place in the bar (Workspace.tsx TabSlot): fills the middle, the tabs along its bottom */
+.tb-tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
+.tb-tabs > .stage-tabs { flex: 1; min-width: 0; background: none; border-bottom: 0; }
 /* dev builds only (App.tsx, Workspace.tsx): a small amber tag next to the left controls */
 .dev-badge { flex: none; margin-left: 8px; padding: 0 8px; height: 20px; display: inline-flex; align-items: center; border-radius: var(--mae-r-badge); border: 1px solid color-mix(in srgb, var(--mae-warn) 45%, var(--mae-frame-bg, var(--mae-bg))); color: var(--mae-warn); font: 500 11px/1 var(--mae-mono); }
 /* it is a button: pressed, it lists the developer tests (DevTools.tsx) */
@@ -690,6 +696,11 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .repo-actions > button.icon { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); }
 .repo-actions > button.icon:hover:not(:disabled) { background: var(--mae-selected); }
 /* the foot: 사용량 on the left, the settings gear on the right */
+/* 사용량, 확인할 일, the memory warning on the left; the gear on the right */
+.sb-foot-left { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* their popovers open up from the foot, fixed so the sidebar's clipping doesn't cut them */
+.sb-foot .tb-popover { position: fixed; top: auto; right: auto; left: 12px; bottom: 56px; }
+:root[data-panels="full"] .sb-foot .tb-popover { left: 4px; bottom: 44px; }
 .sb-foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 2px; padding: 4px 8px; border-top: 1px solid var(--mae-border); }
 /* the settings gear, alone at the foot's right end */
 .sb-gear { display: grid; place-items: center; width: var(--icon-btn-lg); height: var(--icon-btn-lg); padding: 0; border-radius: var(--mae-r-item); color: var(--mae-muted); }

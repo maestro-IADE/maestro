@@ -10,7 +10,7 @@ import { MemoryNotice } from "./MemoryNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
 import { FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
-import { dragWindow, NavButtons, SettingsButton, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
+import { dragWindow, NavButtons, SettingsButton, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { AttentionButton } from "./nodes/Attention";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
@@ -125,17 +125,22 @@ export default function App() {
           the bar but a control drags the window (dragWindow); a double click there
           maximizes */}
       <header className="topbar" onMouseDown={dragWindow}>
-        <NavButtons />
-        {/* open: the icon's side is filled in */}
-        <button className="icon tb-icon" title="왼쪽 패널" aria-label="왼쪽 패널" aria-pressed={showLeft} onClick={() => setShowLeft(!showLeft)}>
-          {showLeft ? <PanelLeftFilled /> : <PanelLeft />}
-        </button>
-        {/* a build from `npm run tauri dev` says so, to tell it apart from the installed app open beside it; pressed,
-            it lists the developer tests (DevTools.tsx) */}
-        <DevBadge />
-        <span className="spacer" />
-        <AttentionButton />
-        <MemoryNotice />
+        {/* as wide as the sidebar in 와이드, so the tabs that come up into the bar start over the stage */}
+        <div className="tb-lead">
+          <NavButtons />
+          {/* open: the icon's side is filled in */}
+          <button className="icon tb-icon" title="왼쪽 패널" aria-label="왼쪽 패널" aria-pressed={showLeft} onClick={() => setShowLeft(!showLeft)}>
+            {showLeft ? <PanelLeftFilled /> : <PanelLeft />}
+          </button>
+          {/* a build from `npm run tauri dev` says so, to tell it apart from the installed app open beside it; pressed,
+              it lists the developer tests (DevTools.tsx) */}
+          <DevBadge />
+        </div>
+        {/* the tabs, in 와이드 with one group (Workspace.tsx `TabSlot`); else an empty stretch that drags the window */}
+        <TabSlot />
+        {/* 확인할 일 and the memory warning sit at the sidebar's foot by 사용량; up here only while it is hidden */}
+        {!showLeft && <AttentionButton />}
+        {!showLeft && <MemoryNotice />}
         <UpdateNotice />
         {/* the sidebar foot holds settings; with the sidebar hidden the gear comes up here so it is never out of reach */}
         {!showLeft && <SettingsButton />}

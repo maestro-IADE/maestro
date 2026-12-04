@@ -17,6 +17,8 @@ import { knownFolders, spaceOf } from "./tabModel";
 import { sidebarDrag } from "./Workspace";
 import { useSettings } from "./settings";
 import { UsageButton } from "./UsageButton";
+import { AttentionButton } from "./nodes/Attention";
+import { MemoryNotice } from "./MemoryNotice";
 import { useAgentMenu } from "./agentMenu";
 import { openInItems } from "./openIn";
 import { copyText, folderTarget, openInSplit, openInWindow, showAgentAs } from "./agentActions";
@@ -456,8 +458,13 @@ export function Sidebar() {
       </div>
       <nav className="sb-foot">
         {/* settings sit at the sidebar's foot, a gear on its right end; the top bar has its gear only while this
-            sidebar is hidden (App.tsx). 사용량 sits across from it, at the left end (UsageButton.tsx) */}
-        <UsageButton />
+            sidebar is hidden (App.tsx). 사용량 sits across from it, at the left end (UsageButton.tsx), with 확인할 일
+            and the memory warning (in the top bar while the sidebar is hidden) */}
+        <span className="sb-foot-left">
+          <UsageButton />
+          <AttentionButton />
+          <MemoryNotice />
+        </span>
         <button className="icon sb-gear" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>
           <Settings />
         </button>

@@ -70,9 +70,8 @@ export function MemoryNotice() {
 
   return (
     <div className="tb-update" ref={box}>
-      <button className="tb-text tb-warn" title="메모리 부족" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="tb-text tb-warn" title="메모리 부족" aria-label="메모리 부족" aria-expanded={open} onClick={() => setOpen(!open)}>
         <MemoryStick size={14} />
-        메모리
       </button>
       {open && (
         <div className="tb-popover update-pop" role="dialog" aria-label="메모리">
