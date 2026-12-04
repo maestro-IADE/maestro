@@ -3,7 +3,7 @@ title: 가운데 화면 탭 (워크트리 탭과 안쪽 탭 줄, 미리보기 �
 area: ui
 status: done
 files: [src/StageTabs.tsx, src/tabModel.ts, scripts/tabs-check.ts, src/Workspace.tsx, src/agentActions.ts, src/agents.tsx, src/worktreeModel.ts, src/ui/useShortcuts.ts, src/shortcuts.ts, src/ui/Menu.tsx, src/status.tsx, src/ui/Confirm.tsx, src/store.ts, src/App.tsx, src/CodeView.tsx, src/RightPanel.tsx, src/Sidebar.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/styles.css, src/agentMenu.tsx, src/menuModel.ts, src/AddAgentPopup.tsx]
-related: [features/ui/window-frame.md, features/ui/shortcuts.md, features/canvas/two-level-canvas.md, features/editor/code-editor.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/ui/terminal-tab.md, features/orchestration/same-folder-workers.md]
+related: [features/ui/window-frame.md, features/ui/shortcuts.md, features/canvas/two-level-canvas.md, features/editor/code-editor.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/ui/terminal-tab.md, features/orchestration/same-folder-workers.md, features/worktrees/worktree-agents.md]
 updated: 2026-12-04
 ---
 
@@ -35,7 +35,7 @@ updated: 2026-12-04
   - 누르면 그 워크트리가 마지막에 보여 준 안쪽 탭으로 가요. 기억이 없으면(앱을 다시 켠 뒤, 새 창) 첫 에이전트의 탭, 그것도 없으면 첫 탭이에요.
   - 안의 에이전트 중 새 응답이 있으면 굵게 보여요(그 워크트리가 화면에 있을 때는 빼고). 안의 탭이 모두 미리보기면 미리보기 모양이고, 더블클릭하면 안의 미리보기 탭이 고정돼요.
   - 안에 저장하지 않은 파일이 있으면 닫기 자리에 점이 보여요.
-- **"+"**(안쪽 줄 끝, 툴팁 "추가"): 메뉴에 그 폴더에 더할 수 있는 에이전트 종류(Claude Code, Codex 중 설치돼 있고 설정에서 끄지 않은 것. Antigravity는 폴더마다 대화가 하나라 없어요) · ─ · 터미널이 나와요. 종류를 고르면 "+" 아래에 에이전트 추가 팝업이 그 종류를 고른 채로 떠요. 모델, 권한, 이름을 고르고 [추가]를 누르면 만들어 고정 탭으로 열어요(auto와 정보량은 첫 에이전트의 것). → [에이전트 만들기](../worktrees/create-worktree.md) "에이전트 추가" 터미널은 그 폴더에서 셸을 열어요. 첫 에이전트가 아직 없는 워크트리는 종류 대신 "에이전트 연결…" 하나예요. → [같은 폴더 워커](../orchestration/same-folder-workers.md) "사용자가 더한 에이전트"
+- **"+"**(안쪽 줄 끝, 툴팁 "추가"): 메뉴에 그 폴더에 더할 수 있는 에이전트 종류(Claude Code, Codex 중 설치돼 있고 설정에서 끄지 않은 것. Antigravity는 폴더마다 대화가 하나라 없어요) · ─ · 터미널이 나와요. 종류를 고르면 "+" 아래에 에이전트 추가 팝업이 그 종류를 고른 채로 떠요. 모델, 권한, 이름을 고르고 [추가]를 누르면 만들어 고정 탭으로 열어요(auto와 정보량은 첫 에이전트의 것). → [에이전트 만들기](../worktrees/create-worktree.md) "에이전트 추가" 터미널은 그 폴더에서 셸을 열어요. 첫 에이전트가 아직 없는 워크트리는 종류 대신 "에이전트 연결…" 하나예요. → [워크트리의 에이전트](../worktrees/worktree-agents.md) "에이전트 추가"
 - **탭 줄이 숨기는 탭**
   - 워크트리가 폐기됐거나 아직 읽지 못한 에이전트의 탭은 그리지 않아요.
   - 보고하고 닫힌 같은 폴더 워커의 탭은 화면에 있을 때만 보여요(사이드바와 같은 규칙). 그러지 않으면 한 번 열어 본 도우미 때문에 안쪽 줄이 계속 남아요. 탭을 닫거나 워크트리 탭을 누를 때 숨긴 탭으로는 가지 않아요(가면 닫힌 워커가 다시 켜져요).
@@ -204,7 +204,8 @@ updated: 2026-12-04
   - 저장은 그대로 두고 그리기만 바꿨어요. 탭은 여전히 묶음마다 한 줄 목록이고(`workspace.json`에 더한 칸 없음), 탭의 워크트리는 그 탭이 이미 가진 폴더(에이전트 키, 파일 `base`, 터미널 `cwd`)에서 계산해요. 그래서 옮기기(마이그레이션)가 없고, 예전 빌드가 새 빌드의 파일을 그대로 읽어요.
   - 에이전트 탭 하나뿐인 워크트리는 안쪽 줄을 숨기고 위 탭을 예전 에이전트 탭 그대로 그려요. 에이전트 하나로 쓰는 사람에게는 달라지는 것이 없어요(달라지는 것은 그 폴더의 파일·터미널 탭이 에이전트 탭 옆이 아니라 안쪽 줄에 놓이는 것).
   - 목록에 있는 워크트리의 폴더만 워크트리 탭이 돼요. 파일의 폴더를 그대로 워크트리로 보면 문서 폴더(`~/.maestro`)나 Lead 없는 프로젝트 폴더도 워크트리 탭이 돼 버려요.
-  - 닫힌 도우미의 탭은 화면에 있을 때만 그려요. 닫을 때 다음 탭을 고르는 규칙도 같은 판정을 써서, 숨긴 탭으로 가 닫힌 도우미를 다시 켜는 일이 없어요.
+  - 닫힌 도우미의 탭은 화면에 있을 때만 그려요. 닫을 때 다음 탭을 고르는 규칙도 같은 판정을 써서, 숨긴 탭으로 가 닫힌 도우미를 다시 켜는 일이 없어요. 늘 그리면 `--here` 도우미를 한 번 연 워크트리는 안쪽 줄이 영영 남아요.
+  - 워크트리가 마지막에 보여 준 안쪽 탭은 창마다 메모리에만 기억해요(`rememberedInner`). 없으면 그 폴더의 첫 에이전트 탭이에요. 저장하려면 그 값이 프로젝트를 닫을 때의 보관, 묶음 옮기기, 새 창까지 따라다녀야 하는데, 화면에 있던 탭 자체는 이미 `path`/`editor`/`term`으로 돌아와서 잃는 것은 "다른 워크트리 탭을 눌렀다 돌아올 때의 자리"뿐이에요.
   - 탭 규칙을 `tabModel.ts`(순수)로 옮겨 `scripts/tabs-check.ts`로 시험해요. 스토어는 스크립트가 불러올 수 없어서, 묶음이 보여 주는 것을 정하는 함수(`showing`, `withoutTabs` 등)도 같이 옮겼어요.
   - 안쪽 줄의 순서 바꾸기는 그 워크트리의 탭들이 목록에서 차지한 자리 안에서만 해요(`placeInFolder`). 처음에는 탭 하나를 목록에서 옮기는 `placeAt`을 그대로 썼는데, 탭이 연 순서대로 섞여 있으면(에이전트 A, 에이전트 B, A의 파일) A의 첫 탭을 안쪽 줄 끝으로 옮길 때 위 줄에서 A 탭이 B 탭 뒤로 갔어요.
   - `StageTabs`가 따로 갖고 있던 `isSame`은 영역(`zone`)을 보지 않아서 에이전트 탭과 그 영역 탭을 같은 탭으로 봤어요("다른 탭 닫기"의 저장 안 한 파일 계산 등). 안쪽 줄에서는 둘이 나란히 있으니 `sameTab` 하나로 맞췄어요.

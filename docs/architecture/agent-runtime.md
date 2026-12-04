@@ -4,7 +4,7 @@ area: architecture
 status: done
 files: [src-tauri/src/agent.rs, src-tauri/src/runtime.rs, src-tauri/src/pty.rs, src-tauri/src/acp.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/acp_setup.rs, src-tauri/src/proc.rs, src-tauri/src/control.rs, src-tauri/src/project.rs, src-tauri/src/commands.rs, src-tauri/src/transcript.rs, src-tauri/src/stream.rs, src-tauri/src/events.rs, src-tauri/src/claude.rs, src-tauri/src/antigravity.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/main.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/XTerm.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx]
 related: [architecture/runtime-events.md, architecture/acp-runtime-research.md, features/agents/chat-runtime.md, architecture/overview.md, architecture/local-server.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/agent-adapters.md, features/agents/approvals.md, features/agents/cli-install.md, reference/events.md, reference/storage-layout.md]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 에이전트 실행 방식
@@ -87,7 +87,7 @@ main.rs와 control.rs가 부르는 API: `spawn`, `run`(설정의 설치 터미�
 
 **observer**(모든 durable 이벤트, 보내기 전에): `status_after(ev)`가 상태를 주면 `finishes_turn(이전 상태, ev)`를 먼저 보고 `emit_state`, 끝난 턴이면 그 `turnEnded`의 `turn_id`와 결과를 넘겨 `control::worker_done`을 별도 스레드로 띄워요. 예전 tail 루프(상태 먼저, 그다음 이벤트)와 순서가 같아요.
 
-**시작은 워크트리마다 하나씩:** `ensure()`와 `create_worktree`는 워크트리별 잠금(`AppState::start_lock`)을 쥐고, 살아 있는 에이전트를 잠금 안에서 다시 본 뒤 `Agent::spawn` → `agents.insert`까지 해요. 채팅 뷰(`agent_ready`), CLI 뷰(`ensure_agent`), `send_message`, `maestro send`가 동시에 불러도 하나만 떠요. 잠금이 없으면 둘 다 떠서 프로세스 하나가 남고, 두 번째 `Emitter::new`·`reset`이 epoch를 가져가 등록된 쪽의 이벤트·상태·워커 완료가 모두 버려질 수 있어요. 다른 워크트리는 따로 시작해요.
+**시작은 에이전트마다 하나씩:** `ensure()`와 `create_worktree`는 에이전트 키별 잠금(`AppState::start_lock`. 키는 워크트리의 첫 에이전트면 그 경로, 같은 폴더의 다른 에이전트면 `<폴더>|<슬러그>`라서 한 워크트리의 에이전트들은 따로 시작해요)을 쥐고, 살아 있는 에이전트를 잠금 안에서 다시 본 뒤 `Agent::spawn` → `agents.insert`까지 해요. 채팅 뷰(`agent_ready`), CLI 뷰(`ensure_agent`), `send_message`, `maestro send`가 동시에 불러도 하나만 떠요. 잠금이 없으면 둘 다 떠서 프로세스 하나가 남고, 두 번째 `Emitter::new`·`reset`이 epoch를 가져가 등록된 쪽의 이벤트·상태·워커 완료가 모두 버려질 수 있어요. 다른 워크트리는 따로 시작해요.
 
 **`wait_ready`**: 지금 런타임의 `ready()`. 오류가 났는데 그 사이 폴백·전환이 런타임을 바꾸는 중이면(둘 다 `switching`을 쥔 채 옛 런타임을 먼저 멈춰요) `switching`이 풀릴 때까지 기다렸다가, 바뀌었으면 새 런타임을 다시 기다려요. 그래서 ACP→PTY 폴백 중에 `agent_ready`·워커 메모 전달이 옛 런타임의 "에이전트가 꺼졌어요"를 받지 않아요. `switching`이나 `sending`을 쥔 채로는 부르지 않아요(전환이 `switching` → `sending` 순서로 잡아요).
 
@@ -367,7 +367,7 @@ main.rs와 control.rs가 부르는 API: `spawn`, `run`(설정의 설치 터미�
 
 - `agent://event`는 `Envelope { worktreePath, epoch, seq, event }`예요.
 - **seq:** durable 이벤트가 지금 소스의 `history()`에서 몇 번째인지(1부터). 소스는 런타임마다 달라요: PTY는 CLI 트랜스크립트를 처음부터 읽은 것(`Runtime::history()`가 `None`이라 `transcript_history()`), ACP는 epoch 시작 때 트랜스크립트로 채운 기록에 그 뒤 이벤트를 붙인 것(`Runtime::history()`가 `Some`). `get_transcript`, `maestro read`, 카드 요약이 모두 `runtime::history(live, …)`로 같은 소스를 읽어요. 시작할 때 `prime(n)`으로 이미 있던 개수 뒤부터 이어요. live-only 이벤트는 `seq: null`이고 번호를 쓰지 않아요.
-- **epoch:** 워크트리마다 1에서 시작해 늘기만 해요. 스트림을 처음부터 다시 보낼 때 올려요. 올릴 때는 쌓인 델타를 버리고 `seq = 0`으로 하고 `reset { reason }`을 `seq: null`, 새 epoch로 보내요.
+- **epoch:** 에이전트(키)마다 1에서 시작해 늘기만 해요. 스트림을 처음부터 다시 보낼 때 올려요. 올릴 때는 쌓인 델타를 버리고 `seq = 0`으로 하고 `reset { reason }`을 `seq: null`, 새 epoch로 보내요.
   - `restart`: 런타임이 (다시) 시작할 때마다(spawn, 자리 비움 뒤 재개, 다시 시도). PRD의 "재시작"이에요.
   - `source`: 다른 대화를 읽게 됐을 때(agy 대화 채택, `/clear`, 더 최근 agy 대화).
   - `truncated`: 파일이 짧아졌을 때.

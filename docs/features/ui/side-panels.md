@@ -3,7 +3,7 @@ title: 사이드바와 양쪽 패널 (숨기기, 너비 조절, 프로젝트 머
 area: ui
 status: done
 files: [src/App.tsx, src/Sidebar.tsx, src/ui/ImportDialog.tsx, src/ui/ProjectForm.tsx, src-tauri/src/main.rs, src-tauri/src/project.rs, src/ipc.ts, src/types.ts, src/sidebarModel.ts, src/discard.tsx, src/agentActions.ts, src/settingsMigrate.ts, src/RightPanel.tsx, src/rightPanelModel.ts, src/styles.css, src/store.ts, src/settings.ts, src/status.tsx, src/ui/Confirm.tsx, src/ui/Menu.tsx, src/ui/useShortcuts.ts, src/Workspace.tsx, src/attention.ts, src/AgentSettingsDialog.tsx, src/worktreeModel.ts, scripts/sidebar-check.ts, scripts/worktree-model-check.ts, src/agentMenu.tsx, src/menuModel.ts, src/discardText.ts]
-related: [features/orchestration/same-folder-workers.md, features/ui/attention.md, features/ui/add-project.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md, features/ui/split-and-windows.md, features/ui/shortcuts.md, features/orchestration/worker-hierarchy.md, features/worktrees/discard-worktree.md, features/worktrees/external-worktrees.md, features/editor/file-explorer.md, features/canvas/canvas-controls.md]
+related: [features/orchestration/same-folder-workers.md, features/ui/attention.md, features/ui/add-project.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md, features/ui/split-and-windows.md, features/ui/shortcuts.md, features/orchestration/worker-hierarchy.md, features/worktrees/discard-worktree.md, features/worktrees/external-worktrees.md, features/editor/file-explorer.md, features/canvas/canvas-controls.md, features/worktrees/worktree-agents.md]
 updated: 2026-12-04
 ---
 
@@ -225,7 +225,8 @@ updated: 2026-12-04
 - 2026-12-04 (사용자: "생각해보니까 파일 구조도 워크트리 마다 바뀌니까 워크트리가 탭 그룹을 가지는 게 맞는 거 같고"): 목록의 단위를 에이전트에서 워크트리(폴더)로 바꿨어요. 파일·변경·브랜치·병합은 폴더의 것인데 행이 에이전트라, 한 폴더에 에이전트가 둘이면 같은 폴더가 두 행으로 갈려 보였어요. 저장하는 것은 하나도 바꾸지 않고 에이전트를 폴더로 묶어 그리기만 해요. 접기 키도 그대로예요.
   - 에이전트가 하나인 워크트리는 예전 행과 똑같이 그려요. 대부분의 워크트리가 이 경우라서, 묶기 때문에 달라지는 화면을 에이전트가 여럿인 폴더로만 좁혔어요.
   - 같은 폴더 워커는 예전에 만든 에이전트 아래 한 단계 들여쓰기 행이었어요. 이제 같은 카드의 에이전트 줄이에요. 들여쓰기는 워크트리 사이에만 남겨, "들여쓰기 = 다른 폴더"로 뜻이 하나가 됐어요.
-  - 에이전트 줄의 글자는 종류가 아니라 이름이에요. `@이름`과 `--to 이름`으로 부르는 것이 그 이름이라, 부르는 자리에 보여야 해요. 종류는 로고와 툴팁에 있어요.
+  - 에이전트 줄의 글자는 종류가 아니라 이름이에요. `@이름`과 `--to 이름`으로 부르는 것이 그 이름이라, 부르는 자리에 보여야 해요. 종류는 로고와 툴팁에 있어요. 종류를 적으면 기본 이름이 종류인 더한 에이전트("Codex")와 첫 에이전트가 같은 글자로 보여요.
+  - 카드에 "+" 버튼을 두지 않았어요. "에이전트 추가"는 메뉴 항목(행·카드 메뉴, 위 탭 메뉴)과 안쪽 탭 줄의 "+"예요. 행에 올리면 나타나는 "+"는 에이전트가 하나인 행의 모양을 바꿔요.
   - 머리에 "+" 버튼을 두지 않았어요. 마우스를 올렸을 때 버튼이 하나 늘면 에이전트가 하나인 행의 모양이 바뀌어서예요. 에이전트 추가는 메뉴 항목이에요(행 메뉴와 워크트리 메뉴의 "에이전트 추가").
   - 머리의 레인은 읽음을 바꾸지 않아요. 여럿의 읽음을 한 번에 뒤집으면 어느 에이전트의 새 응답을 치웠는지 알 수 없어요.
   - Ctrl+Shift+↑/↓는 워크트리가 아니라 에이전트를 한 걸음씩 가요. 이름이 "이전/다음 에이전트"이고, 워크트리로 걸으면 둘째 에이전트에 키보드로 닿을 수 없어요. 같이, 목록에 없는 닫힌 도우미에 서던 것도 고쳤어요(목록과 같은 `isListed`를 써요).

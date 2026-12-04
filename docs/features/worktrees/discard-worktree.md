@@ -30,6 +30,7 @@ related:
   - features/ui/side-panels.md
   - reference/tauri-commands.md
   - reference/storage-layout.md
+  - features/worktrees/worktree-agents.md
 updated: 2026-12-04
 ---
 

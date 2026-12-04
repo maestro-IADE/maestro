@@ -45,6 +45,7 @@ related:
   - features/orchestration/same-folder-workers.md
   - features/ui/menus-and-dialogs.md
   - features/ui/stage-tabs.md
+  - features/worktrees/worktree-agents.md
 updated: 2026-12-04
 ---
 
@@ -85,7 +86,7 @@ updated: 2026-12-04
   - 이름을 비우면 종류 이름이에요("Codex"). 그 폴더에 이미 있으면 "Codex 2"처럼 번호가 붙어요(이름은 백엔드가 지어요). 이름은 `@이름`과 `--to 이름`으로 부르는 그 이름이에요.
   - auto와 정보량은 팝업에 없고 그 폴더 첫 에이전트의 것을 물려받아요. 만든 뒤 에이전트 설정이나 입력창 칩에서 바꿔요. 할 일 칸도 없어요.
   - [추가](또는 이름 칸에서 Enter)를 누르면 만들어 고정 탭으로 열어요. 거절되면(같은 이름이 이미 있음 등) 토스트로 이유를 알리고 팝업은 그대로예요.
-  - 이렇게 더한 에이전트는 닫히지 않는 정식 에이전트예요(누구의 워커도 아니에요). → [같은 폴더 워커](../orchestration/same-folder-workers.md) "사용자가 더한 에이전트". 팝업의 모양과 닫히는 규칙 → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md) "에이전트 추가 팝업"
+  - 이렇게 더한 에이전트는 닫히지 않는 정식 에이전트예요(누구의 워커도 아니에요). → [워크트리의 에이전트](worktree-agents.md). 팝업의 모양과 닫히는 규칙 → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md) "에이전트 추가 팝업"
 
 ## 구현
 

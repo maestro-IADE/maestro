@@ -3,7 +3,7 @@ title: 캔버스 구성 (프로젝트 캔버스, Lead 캔버스, 워크트리 �
 area: canvas
 status: done
 files: [src/report.ts, src/status.tsx, src/App.tsx, src/Workspace.tsx, src/StageTabs.tsx, src/store.ts, src/settings.ts, src/settingsMigrate.ts, src/settings/CanvasSection.tsx, src/types.ts, src/ProjectMap.tsx, src/Canvas.tsx, src/AgentFull.tsx, src/nodes/WorktreeCard.tsx, src/nodes/AgentRows.tsx, src/nodes/AgentNode.tsx, src/nodes/Attention.tsx, src/attention.ts, src/worktreeModel.ts, scripts/worktree-model-check.ts, src/styles.css, src-tauri/src/main.rs]
-related: [features/canvas/canvas-reading.md, features/canvas/canvas-controls.md, features/ui/attention.md, features/canvas/minimap.md, features/canvas/prompt-blocks.md, features/canvas/markdown-blocks.md, features/orchestration/maestro-agent.md, features/orchestration/worker-hierarchy.md, features/orchestration/same-folder-workers.md, features/agents/answer-summaries.md]
+related: [features/canvas/canvas-reading.md, features/canvas/canvas-controls.md, features/ui/attention.md, features/canvas/minimap.md, features/canvas/prompt-blocks.md, features/canvas/markdown-blocks.md, features/orchestration/maestro-agent.md, features/orchestration/worker-hierarchy.md, features/orchestration/same-folder-workers.md, features/agents/answer-summaries.md, features/worktrees/worktree-agents.md]
 updated: 2026-12-04
 ---
 

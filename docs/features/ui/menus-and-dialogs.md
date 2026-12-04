@@ -3,7 +3,7 @@ title: 메뉴, 확인 창, 토스트
 area: ui
 status: partial
 files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx, src/openIn.tsx, src/agentMenu.tsx, src-tauri/src/openin.rs, src/menuModel.ts, scripts/menu-check.ts, src/discard.tsx, src/discardText.ts, src/AddAgentPopup.tsx, src/nodes/WorktreeCard.tsx, src/ProjectMap.tsx]
-related: [features/ui/terms.md, features/ui/themes-and-motion.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/add-project.md]
+related: [features/ui/terms.md, features/ui/themes-and-motion.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/add-project.md, features/worktrees/worktree-agents.md]
 updated: 2026-12-04
 ---
 

@@ -28,6 +28,8 @@ related:
   - reference/storage-layout.md
   - architecture/runtime-events.md
   - features/canvas/canvas-reading.md
+  - features/orchestration/same-folder-workers.md
+  - features/worktrees/worktree-agents.md
 updated: 2026-12-04
 ---
 
@@ -43,7 +45,7 @@ updated: 2026-12-04
 
 | 명령 | 플래그 | 하는 일 |
 |---|---|---|
-| `maestro whoami` | 없음 | 프로젝트 경로, 내 워크트리, 상위(`parent`), 내 워커들, 같은 폴더의 다른 에이전트(`same_folder`: 나와 닫힌 워커를 뺀 카드들, 혼자면 빈 배열), 나에게 연결된 참조 문서(`references`: path, title) |
+| `maestro whoami` | 없음 | 프로젝트 경로, 내 워크트리, 상위(`parent`), 내 워커들, 같은 폴더의 다른 에이전트(`same_folder`: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, `--here` 워커 가운데 나와 닫힌 워커를 뺀 카드들, 혼자면 빈 배열), 나에게 연결된 참조 문서(`references`: path, title) |
 | `maestro worktree list` | 없음 | 프로젝트의 모든 에이전트 카드. 각 항목에 `role`(`"maestro"` 또는 `""`)과 `parent` 이름. `folder`가 같으면 한 워크트리의 에이전트들이에요. 그 폴더의 첫 에이전트가 아니면 카드에 `here: true`와 `folder`, 사용자가 더한 에이전트면 `peer: true`도 있어요 |
 | `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code|antigravity|codex`\|antigravity` `--model` `--description` `--branch` `--base` `--checkout` `--here true` `--keep-open true` | 새 워크트리와 에이전트를 만들고 나의 워커로 연결. `--here true`면 워크트리 없이 내 폴더에 띄우는 같은 폴더 워커예요: 브랜치·준비·병합이 없고 보고하면 닫혀요(`--keep-open true`면 켜 둠) → [같은 폴더 워커](same-folder-workers.md). `--here`의 이름이 그 폴더에 사용자가 더한 에이전트의 이름과 겹치면 "이 폴더에 사용자가 더한 '<이름>' 에이전트가 있어요. 다른 --name 을 쓰세요"로 거절해요. 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄: 워커가 시작하기 전에 워커의 `.notes.json`에 보관하고, 터미널 방식의 Claude는 그것을 명령줄의 첫 메시지로 받아요(Claude가 자기 시작 창을 다 지난 뒤 보내요). 채팅 런타임이나 Antigravity는 입력창이 뜬 뒤 보내요. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 워커는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 워커의 `.notes.json`에 보관했다가 워커의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(워커가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
 | `maestro branch list` | 없음 | `base`(Lead 기준 브랜치)와 `branches`(name, remote, inUse) |
@@ -51,7 +53,7 @@ updated: 2026-12-04
 | `maestro ref list` | `--to` | 그 에이전트(기본은 나)의 참조 문서. 각 항목에 `persona` 여부 |
 | `maestro ref add` | `--path`(필수) `--to` | 마크다운 참조 연결. 그 에이전트 캔버스에 마크다운 블록이 생김 |
 | `maestro ref remove` | `--path`(필수) `--to` | 참조 해제 |
-| `maestro send` | `--to`(필수) `--text`(필수) | 다른 에이전트에게 지시 보내기. 꺼져 있으면 시작(재개)함. 내가 `stop`으로 멈춘 워커면 멈춤 메모를 지시 앞에 붙여 한 메시지로 보내요 |
+| `maestro send` | `--to`(필수) `--text`(필수) | 다른 에이전트에게 지시 보내기. 꺼져 있으면 시작(재개)함. 같은 워크트리의 다른 에이전트에게도 이것으로 말해요(사용자가 더한 에이전트는 완료 메모를 보내지 않으니 답은 `maestro read`로 읽어요). 내가 `stop`으로 멈춘 워커면 멈춤 메모를 지시 앞에 붙여 한 메시지로 보내요 |
 | `maestro read` | `--to` | 그 에이전트(기본은 나)의 상태와 마지막 답변(`lastAnswer`) |
 | `maestro stop` | `--to <워커>`(필수) | 내 워커의 지금 턴을 멈춰요. 화면의 중단 버튼(`stop_agent`)과 같은 `Agent::interrupt`라서 워커는 켜진 채 남고 워크트리도 그대로예요. 내 워커(`whoami`의 `workers`, 나에게 바로 연결된 것)만 돼요: 나 자신, 상위, 형제, 워커의 워커는 `"'…'은(는) 내 워커가 아니에요 …"` 같은 오류예요. 일하는 중(`RUNNING`)이 아니면(쉼, 꺼짐) 오류 없이 `stopped: false`와 `note: "이미 쉬고 있었어요. 멈출 턴이 없어요"`로 답해요(꺼진 워커를 켜지 않아요). 멈췄으면 턴이 끝나기를 5초까지 기다린 뒤 `{ worker, stopped: true, before, now, note }`로 답해요. `before`·`now`는 `running`·`idle`·`off`이고 `worker.status`는 지금 상태예요. 그 안에 턴이 안 끝나면 `now: "running"`과 확인하라는 `note`예요. 멈춘 워커에게 줄 `[maestro] 상위 에이전트 '…'이(가) 하던 턴을 중단했어요 …` 메모를 보관했다가 내 다음 지시(`maestro send`) 앞에 붙여 한 메시지로 보내요. 보관하지 못하면 `warning`이 붙어요. 지우거나 폐기하는 명령이 아니에요 |
 | `maestro selection` | 없음 | 사용자가 내 캔버스에서 지금 선택한 블록들(`selected`): 에이전트(name, branch, path), 문서(title, path), 프롬프트 블록(name), 구조 블록(kind `block`: title, body, area, to), 영역(kind `area`: title, holds, to), 선(kind `line`: from, to, relation, label, body — "from —관계: 라벨→ to" 명제), 질문 블록(kind `question`: title, body, choices, multi, answer `{picked, text}`, 사용자가 직접 놓은 것은 `by: "user"`). 나 자신의 블록은 빠져요. → [구조 그리기](../canvas/structure-drawing.md) |
@@ -97,7 +99,7 @@ updated: 2026-12-04
   - `MAESTRO_URL`: `127.0.0.1:<port>` (`Approvals::addr()`, 실행마다 포트가 바뀜)
   - `MAESTRO_TOKEN`: 그 워크트리 전용 토큰 (`Approvals::agent_token(worktree)`, 실행마다 새 키로 만든 해시). 서버는 이 토큰이 `MAESTRO_WORKTREE`의 것과 맞을 때만 받아요.
   - `MAESTRO_WORKTREE`: 그 에이전트의 폴더(워크트리 경로)
-  - `MAESTRO_AGENT`: 그 에이전트의 키(호출자 식별). 보통은 폴더와 같고, 같은 폴더 워커는 `<폴더>|<이름>`이에요. 토큰도 이 키로 만들어요 → [같은 폴더 워커](same-folder-workers.md)
+  - `MAESTRO_AGENT`: 그 에이전트의 키(호출자 식별). 폴더의 첫 에이전트는 폴더와 같고, 같은 폴더 워커와 사용자가 더한 에이전트는 `<폴더>|<슬러그>`예요. 토큰도 이 키로 만들어요 → [워크트리의 에이전트](../worktrees/worktree-agents.md)
   - `PATH`: 앞에 `~/.maestro/bin` 추가
 - 설치: `agent::install_cli(home)`이 앱 시작 때(`main()`의 `setup`) 앱 실행 파일 옆의 `maestro-cli(.exe)`를 `~/.maestro/bin/maestro(.exe)`로 복사해요. `.cmd` 대신 복사본을 쓰는 이유는 Git Bash(Windows에서 Claude의 Bash 도구)도 찾게 하려는 것이에요. 실행 중인 에이전트가 이전 복사본을 쓰고 있으면 복사가 조용히 실패하고 다음 시작 때 바뀌어요.
 - 빌드: `Cargo.toml`의 `default-run = "maestro"`, `tauri.conf.json`의 `beforeDevCommand`가 `cargo build --bin maestro-cli`를 먼저 실행해요.
@@ -140,6 +142,13 @@ updated: 2026-12-04
 - 선택: 캔버스가 선택이 바뀔 때마다 `set_canvas_selection(owner, items)`로 알려 `AppState.selection`(워크트리 경로별, 메모리에만)에 두고, `selection` 경로가 호출한 에이전트 것을 돌려줘요. 캔버스가 닫히면 비워요. 에이전트 안내문(`MAESTRO_HINT`)에 "사용자가 '선택한 것', '이것들'이라고 하면 먼저 `maestro selection`을 보라"는 규칙이 있어요.
 
 ## 결정 기록
+
+- 2026-12-04 (워크트리 그릇): 한 워크트리에 에이전트를 여럿 둘 수 있게 되면서 명령 넷이 바뀌었어요. 새로 막은 명령은 없어요.
+  - `whoami`에 `same_folder`가 생겼어요. 같은 폴더에서 누가 일하는지는 `workers`와 `parent`로 알 수 없어요(사용자가 더한 에이전트는 누구의 워커도 아니에요). 혼자인 에이전트는 빈 배열 하나가 늘 뿐이에요.
+  - `--to <이름>`은 같은 이름이 여럿일 때 내 워커, 그다음 내 폴더의 에이전트를 먼저 골라요. 더한 에이전트의 기본 이름이 종류 이름("Codex")이라 워크트리마다 겹쳐요. 워커가 먼저인 것은 Lead의 `merge-request --to Codex`, `stop --to Codex`가 예전에 뜻하던 워커를 그대로 가리키게 하려는 것이고, 입력창의 `@이름`과 같은 순서예요. 브랜치·경로로 찾는 것은 그대로 뒀어요(한 폴더의 에이전트는 브랜치가 같아서, `--to <내 브랜치>`가 내 도우미가 되면 안 돼요).
+  - `merge-request --to <더한 에이전트>`는 거절하지 않고 그 워크트리를 요청해요. 거절 글("같은 폴더 워커라 합칠 브랜치가 없어요")이 더한 에이전트에게는 사실이 아니에요. 도우미를 지정하면 예전처럼 거절해요.
+  - `--here --name X`가 그 폴더에 사용자가 더한 에이전트 X와 겹치면 "`maestro send --to X`를 쓰세요" 대신 다른 이름을 쓰라고 답해요. 그 에이전트는 보고하지 않아서 일을 넘겨받을 수 없어요.
+  - `--help`의 글(`ROUTES`)도 맞췄어요: `whoami`의 `same_folder`가 누구인지, `worktree create --here`의 워커가 목록에 `here: true`로 나온다는 것, `send --to`가 무엇으로 찾고 같은 이름이면 누가 먼저인지.
 
 - 2026-12-01 (사용자: "Orca처럼 첫 지시를 명령줄로 넘기게 바꿀까요?"에 "바꿔줘", 이어서 "이제 철학을 단단히 주입 했으니 orca와 동일하게 맞추는 작업 이어가자"): `worktree create --prompt`의 첫 지시를 워커가 시작하기 전에 보관하고, 터미널 방식의 Claude는 그것을 명령줄로 받게 했어요. Claude가 시작 창을 스스로 지나간 뒤 보내서, 시작 창이 떠도 지시가 그 창에 들어가거나 "다시 시도" 경고가 나지 않아요.
 

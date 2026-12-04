@@ -3,7 +3,7 @@ title: 스테이징·커밋·받기·푸시·PR 버튼, 충돌 카드와 비교 
 area: worktrees
 status: in-progress
 files: [src/RightPanel.tsx, src/rightPanelModel.ts, scripts/right-panel-check.ts, src/icons.tsx, src/CodeView.tsx, src/store.ts, src/agentActions.ts, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/MergeCard.tsx, src/ipc.ts, src/types.ts, src/styles.css, src-tauri/src/worktree.rs, src-tauri/src/main.rs, src-tauri/src/control.rs, src-tauri/src/merge.rs, src/worktreeModel.ts, src/menuModel.ts]
-related: [features/editor/file-explorer.md, features/editor/code-editor.md, features/orchestration/merge-request.md, features/orchestration/pr-mode.md, features/editor/diff-comments.md]
+related: [features/editor/file-explorer.md, features/editor/code-editor.md, features/orchestration/merge-request.md, features/orchestration/pr-mode.md, features/editor/diff-comments.md, features/worktrees/worktree-agents.md]
 updated: 2026-12-04
 ---
 

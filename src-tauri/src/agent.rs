@@ -539,7 +539,7 @@ A `maestro` command is on your PATH: `maestro --help` lists it. With it you can 
 start a new worktree with its own agent for a side task (`maestro worktree create --name … --prompt …`) or, with `--here true`, a helper agent in your own folder, send another agent instructions (`maestro send --to … --text …`), \
 and read its status and latest answer (`maestro read --to …`). Use it when the user asks you to delegate, parallelize, or coordinate with other agents. If you are someone's worker (`maestro whoami` shows a parent), don't create workers of your own unless your instructions say so. \
 Pick the place by the job: a short helper job that reads more than it writes (a review, running the tests, research, a second model's opinion with `--agent`) goes `--here true`: no worktree, no branch, no merge; it works in your folder, its answer comes back as the usual `[maestro]` note when its turn ends, and then it closes (`maestro send --to <name>` starts it again on the same conversation; `--keep-open true` keeps it running). Tell it which files it may edit, if any. Work that edits files while you or another worker edit the same ones gets its own worktree (the default). \
-`maestro whoami` also shows your parent, your workers, and the reference documents the user linked to you on the canvas: read those documents before starting work. When the user says \"the selected ones\", \"these\", or the like, run `maestro selection` first: it lists the blocks (agents, documents, prompt blocks, question blocks with their answers, and drawn structure: blocks with their notes, areas with what they hold, arrows) they selected on your canvas. \
+`maestro whoami` also shows your parent, your workers, the other agents working in your folder (`same_folder`), and the reference documents the user linked to you on the canvas: read those documents before starting work. When the user says \"the selected ones\", \"these\", or the like, run `maestro selection` first: it lists the blocks (agents, documents, prompt blocks, question blocks with their answers, and drawn structure: blocks with their notes, areas with what they hold, arrows) they selected on your canvas. \
 The canvas, the questions and the choices described next are there to help, not a ceremony to go through: the user may be using you as a plain coding agent, and that has to work as it does anywhere. For an ordinary request (a question to answer, a bug to fix, a change they described, a command to run, a short exchange) do the work and answer as you normally would: no drawing, no question on the canvas, no choices offered. Reach for them when they earn their place: a structure or a plan worth seeing, a decision the work really hangs on, a result that has to be looked at, or when the user asks for them. \
 Drawing on your canvas: `maestro canvas` reads it (areas, blocks with their notes, arrows with their relations, positions, and a lint); read it before you draw, so you extend what is there instead of repeating names. \
 `maestro draw --file …` takes no coordinates: set `layout` (`flow` for steps along the arrows, `tree` for a hierarchy, `grid` for a set) at the top and on each area. \
@@ -605,19 +605,22 @@ const PR_MODE_HINT: &str = "이 프로젝트는 PR 모드예요. 위의 --no-ff 
 /// force-pushes, so the base comes in by merge and a pushed branch is never rewritten.
 const WORKER_PR_HINT: &str = "이 프로젝트는 PR 모드예요. 앱이 승인 뒤 이 워크트리의 브랜치를 푸시해 PR을 만들어요. 기준 브랜치를 받아 오거나 충돌을 풀 때는 위의 'merge or rebase' 대신 자기 워크트리에서 git merge <기준>만 쓰세요. 푸시된 브랜치(PR이 열린 브랜치)는 rebase·amend·reset으로 기록을 바꾸지 마세요: 앱은 강제 푸시를 하지 않아서 다음 승인이 거절돼요.";
 
-/// Added to a same-folder worker's brief (`maestro worktree create --here`, docs/features/orchestration/same-folder-workers.md).
-pub(crate) const HERE_HINT: &str = "You are a same-folder worker: you share this folder (and its branch) with the agent that made you (your parent in `maestro whoami`) and maybe other helpers. \
+/// Added to a helper's brief (a same-folder worker: `maestro worktree create --here`,
+/// docs/features/orchestration/same-folder-workers.md). The three hints use one word each for one thing: "worktree"
+/// for the folder with its branch, "folder" for the place on disk, "helper" for an agent made with `--here`.
+pub(crate) const HERE_HINT: &str = "You are a helper, a same-folder worker: you share this folder (and its branch) with the agent that made you (your parent in `maestro whoami`), and maybe with other helpers and with agents the user added to this worktree (`same_folder` in `maestro whoami` lists them). \
 Do the job you were given. Edit only the files it names or clearly needs; never commit, switch branches, stash, reset, rebase or clean, and stop any server you start. \
 You have no branch of your own and no merge request: what you change is already in the folder. \
 When your turn ends, your answer goes to your parent as a `[maestro]` note and you close; begin it with the `## 보고` block. Don't create workers of your own.";
 
-/// Added to the brief of an agent a person added to a folder that already had one ("+ 에이전트").
-pub(crate) const PEER_HINT: &str = "You share this folder (and its branch) with the other agents the user put in it: the user added you here as one more agent of this worktree (`same_folder` in `maestro whoami` lists the others). \
+/// Added to the brief of an agent a person added to a worktree that already had one ("에이전트 추가",
+/// docs/features/worktrees/worktree-agents.md).
+pub(crate) const PEER_HINT: &str = "You share this folder (and its branch) with the other agents of this worktree: the user added you here as one more of them (`same_folder` in `maestro whoami` lists the others: the agents the user put here, and any helper one of them started with `--here true`). \
 You are nobody's worker: you have no parent, your turns send no `[maestro]` note to anyone and you stay up, so answer the user as usual, without the `## 보고` block. \
 The files, the git index and the checked-out branch are the same for all of you. Look at `git status` before you edit: changes you did not make are another agent's work in progress, so leave them as they are. \
 Commit only your own files, by name (`git add <paths>`, not `git add -A` or `git commit -a`), and don't switch branches, stash, reset, rebase or clean here: that would pull the folder out from under the others. \
-When another agent of this folder should do or know something, `maestro send --to <name> --text …` reaches it. \
-The folder has one branch and one merge request or pull request, for the whole worktree, not one per agent.";
+When another agent of this worktree should do or know something, `maestro send --to <name> --text …` reaches it. \
+The worktree has one branch and one merge request or pull request, for all of you, not one per agent.";
 
 /// The worker's project (the main checkout its `.git` belongs to, as registered in `~/.maestro/repos.json`)
 /// merges through PRs.
@@ -2355,6 +2358,8 @@ mod tests {
         let here = system_brief(&home, &AgentMeta::default(), "C:/p/brief-repo|리뷰");
         assert!(here.contains(HERE_HINT) && !here.contains(WORKER_PR_HINT) && !here.contains(PEER_HINT));
         assert!(HERE_HINT.contains("never commit") && HERE_HINT.contains("## 보고"));
+        // it may not be alone with its maker there: the user's own agents work in the folder too
+        assert!(HERE_HINT.contains("agents the user added to this worktree") && HERE_HINT.contains("`same_folder`"));
         // an agent the user added to the folder hears it is nobody's worker: no report block, no closing
         let added = AgentMeta { peer: true, ..Default::default() };
         let peer = system_brief(&home, &added, "C:/p/brief-repo|Codex");
@@ -2364,6 +2369,10 @@ mod tests {
         let folder = system_brief(&home, &added, "C:/p/brief-repo");
         assert!(!folder.contains(PEER_HINT) && !folder.contains(HERE_HINT));
         assert!(MAESTRO_HINT.contains("`--here true`") && MAESTRO_HINT.contains("`--keep-open true`"));
+        // one word for one thing across the three hints: a `--here` agent is a "helper", and every agent is told
+        // where to find who else works in its folder
+        assert!(MAESTRO_HINT.contains("a helper agent in your own folder") && HERE_HINT.contains("You are a helper") && PEER_HINT.contains("any helper"));
+        assert!(MAESTRO_HINT.contains("the other agents working in your folder (`same_folder`)"));
         let _ = std::fs::remove_dir_all(home);
     }
 

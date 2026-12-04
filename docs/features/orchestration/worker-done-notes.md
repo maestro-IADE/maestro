@@ -19,6 +19,8 @@ related:
   - architecture/runtime-events.md
   - features/orchestration/library-and-personas.md
   - features/canvas/canvas-reading.md
+  - features/orchestration/same-folder-workers.md
+  - features/worktrees/worktree-agents.md
 updated: 2026-12-04
 ---
 
@@ -47,8 +49,8 @@ updated: 2026-12-04
 - 보관은 워커마다 마지막 메모 하나예요. 같은 워커가 다시 끝나면 앞 메모를 새 메모로 바꾸고 맨 뒤로 옮겨요. 그래서 어느 워커가 끝났는지는 버리지 않고, 파일은 워커 수만큼만 커져요. 앞 턴의 답변은 `maestro read --to`로 볼 수 있어요.
 - 상위가 입력창을 기다리는 사이에 꺼지거나, 다시 시작하다 바로 종료되면(로그인 만료, `--resume` 실패 등) 붙여 넣지 않고 보관해요.
 - 상위가 없는 워크트리(또는 Lead 자신)는 메모를 보내지 않아요.
-- 사용자가 워크트리에 더한 에이전트는 메모를 보내지 않고 닫히지도 않아요. 누구의 워커도 아니에요. → [같은 폴더 워커](same-folder-workers.md)
-- 같은 폴더 워커(`worktree create --here true`)는 이 메모를 보낸 뒤 스스로 닫혀요(`control::close_here`). → [같은 폴더 워커](same-folder-workers.md)
+- 사용자가 워크트리에 더한 에이전트는 메모를 보내지 않고 닫히지도 않아요. 누구의 워커도 아니에요. 다른 에이전트가 `maestro send`나 `@이름`으로 시킨 턴이 끝나도 같아요: 답은 `maestro read --to <이름>`으로 읽어요. → [워크트리의 에이전트](../worktrees/worktree-agents.md)
+- 같은 폴더 워커(도우미, `worktree create --here true`)는 이 메모를 보낸 뒤 스스로 닫혀요(`control::close_here`). 메모는 누가 시킨 턴이든 만든 에이전트에게 가요. → [같은 폴더 워커](same-folder-workers.md)
 - 답변에 `## 보고` 블록(상태·커밋·검증·미검증·변경·남은 일, 확정 형식은 답의 맨 앞이라 1500자 자르기에도 실려요)이 있으면, 메모는 그대로 가고 앱은 그 블록을 따로 읽어 Lead 캔버스 워커 카드의 `보고` 줄과 `maestro canvas`의 `workers[].report`로 보여 줘요. → [캔버스 읽기와 그림 검사](../canvas/canvas-reading.md)
 
 ### 워커 보고 블록 (`## 보고`)
@@ -87,7 +89,7 @@ updated: 2026-12-04
   - 이미 닫힌 턴의 메시지에서 늦게 온 블록(straggler)은 턴을 다시 닫지 않아서, 다른 tail 묶음에 읽혀도 메모가 두 번 가지 않아요. → [에이전트 실행 방식](../../architecture/agent-runtime.md)
 - `worker_done(app, path, turn_id, outcome)` (`control.rs`):
   1. `locate()`로 프로젝트와 자기 `WorktreeInfo`를 찾아요.
-  2. `worktree_infos()`에서 `parent_of()`로 상위를 찾아요(`workers`에 내 경로가 있는 에이전트).
+  2. `worktree_infos()`에서 `parent_of()`로 상위를 찾아요(`workers`에 내 경로가 있는 에이전트). `after_turn(here, peer, 상위 있음)`이 (메모, 닫기)를 정해요: 상위가 있고 `peer`가 아니면 메모, 그중 `here`(도우미)면 메모 뒤에 닫기예요. 사용자가 더한 에이전트는 둘 다 아니에요(테스트 `only_a_helper_reports_and_closes`).
   3. `history_of()`(`runtime::history()`, 실행 중이면 그 런타임의 기록)로 대화를 공통 이벤트로 읽고 `worker_note(이름, turn_id, outcome, 이벤트)`로 메모를 만들어요.
   4. 상위의 `files()`로 보관 파일 경로(`Files::notes()` = `<meta>.notes.json`)를 정해요.
   5. `state.get(parent)`의 `wait_ready()`가 `Ok(false)`(입력창이 뜸)이고 그 뒤에도 `alive()`면 `pass_notes(file, Some((이름, note)), Some(send))`, 아니면 `pass_notes(file, Some((이름, note)), None)`(보관만). 신뢰 확인 중(`Ok(true)`)이나 시작 실패(`Err`, 로그인 필요·종료·시간 초과)면 보관만 해요.
@@ -122,6 +124,8 @@ updated: 2026-12-04
 - 같은 프로젝트의 다른 에이전트에서 "예"를 한 순간 아직 신뢰 질문으로 오는 중이던 채팅 런타임 에이전트는 `accept_trust` 명령이 모으지 못하고, 질문에 닿은 뒤 0.5초 안에 스스로 지나가요. 그때도 보관 메모가 가요: 채팅 런타임의 신뢰 기다림이 끝나면(`on_trust(false)`) 파사드가 `deliver_kept_notes`를 불러, 세션이 뜨면 보내요(`accept_trust` 명령이 보내는 것과 겹쳐도 메모는 한 번만 가요: `pass_notes`가 잠금 안에서 꺼내요). 이 경우는 실행으로 확인하지 않았어요.
 
 ## 결정 기록
+
+- 2026-12-04 (워크트리 그릇): 사용자가 워크트리에 더한 에이전트는 완료 메모를 보내지 않게 했어요. 메모는 "맡긴 쪽이 기다리지 않고 이어 가게" 하는 것인데, 더한 에이전트는 사람이 직접 쓰는 에이전트라 맡긴 쪽이 없어요. 폴더의 첫 에이전트에게 보내면 그 에이전트가 시키지 않은 일의 메모로 턴을 시작해요. 워커로 연결할 수도 없게 해서(`link`가 거절) "메모는 없는데 누군가의 워커"인 반쯤 상태가 없어요. 도우미(`--here`)의 메모와 닫힘은 그대로예요.
 
 - 2026-12-01 (사용자: "Orca처럼 첫 지시를 명령줄로 넘기게 바꿀까요?"에 "바꿔줘", 이어서 "이제 철학을 단단히 주입 했으니 orca와 동일하게 맞추는 작업 이어가자"): 보관한 메모와 첫 지시를 터미널 방식의 Claude가 시작할 때 명령줄의 첫 메시지로 받게 했어요(Orca와 같아요). 입력창이 뜨기를 기다리지 않고, 시작 창에 붙여 넣어질 일도 없어요. 시작이 실패하면 다시 보관해요. Claude가 받은 뒤 사용자가 시작 창에서 "No, exit"로 끄면 그 메시지는 보내지지 않고 사라져요.
 

@@ -3,8 +3,8 @@ title: Codex 에이전트 (채팅 보기 codex app-server, 터미널 보기 Code
 area: agents
 status: done
 files: [src-tauri/src/codex.rs, src-tauri/src/codex_runtime.rs, src-tauri/src/pty.rs, src-tauri/src/transcript.rs, src-tauri/src/agent.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/runtime.rs, src-tauri/src/acp_runtime.rs, src/agents.tsx, src/store.ts, src/StageTabs.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/assets/agents/codex.svg, src/styles.css]
-related: [features/agents/agent-adapters.md, features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/orchestration/same-folder-workers.md, architecture/runtime-events.md]
-updated: 2026-12-03
+related: [features/agents/agent-adapters.md, features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/orchestration/same-folder-workers.md, features/worktrees/worktree-agents.md, architecture/runtime-events.md]
+updated: 2026-12-04
 ---
 
 # Codex 에이전트
@@ -19,6 +19,7 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
 
 - 새 에이전트 창, 워커 추가, `maestro worktree create --agent codex`에서 고를 수 있어요.
 - `--here true`와 함께 같은 폴더 워커로도 쓸 수 있어요. Codex는 대화를 ID로 따로 두기 때문이에요. → [같은 폴더 워커](../orchestration/same-folder-workers.md)
+- 같은 이유로 사용자가 워크트리에 더하는 에이전트("에이전트 추가")로도 쓸 수 있어요. 한 워크트리에 Codex를 둘 이상 둘 수 있고, 이름은 "Codex", "Codex 2"…예요. → [워크트리의 에이전트](../worktrees/worktree-agents.md)
 - 실행 파일은 PATH에서 먼저 찾아요. 그다음 npm 전역 폴더를 보고, 마지막으로 Codex 데스크톱 앱 안의 `AppData/Local/OpenAI/Codex/bin/<빌드>/codex.exe`를 찾아요(가장 새 빌드 먼저).
 - 최소 버전은 0.136.0이에요.
 
@@ -143,7 +144,10 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
 ## 제약과 알려진 문제
 
 - 터미널 보기의 상태는 훅이 아니라 rollout으로 알아요. 일하는 중·끝은 rollout의 턴 시작·끝, 승인 대기는 화면의 고르는 창이에요. 그래서 승인 대기는 화면을 읽는 만큼만 정확해요.
-- 새 TUI의 대화는 "그 폴더에서 시작한 뒤 쓰인 가장 새 rollout"으로 찾아요. 같은 폴더에서 Codex 둘(같은 폴더 워커)이 거의 같은 때 새 대화를 시작하면 서로 바뀔 수 있어요.
+- 새 TUI의 대화는 "그 폴더에서 시작한 뒤 쓰인 가장 새 rollout"으로 찾아요(`newest_for`). 찾는 열쇠가 폴더라서, 한 폴더의 Codex 둘(폴더의 첫 에이전트, 사용자가 더한 에이전트, 같은 폴더 워커 어느 조합이든)을 터미널 보기로 거의 같은 때 새 대화로 시작하면 서로의 대화를 집을 수 있어요. 그러면 한쪽의 채팅과 `maestro read`가 다른 쪽의 대화를 보여 줘요.
+  - 채팅 보기는 괜찮아요. `codex app-server`가 `thread/start`의 답으로 대화 ID를 바로 줘요.
+  - 이미 대화가 저장된 Codex(`codex resume <id>`)도 괜찮아요. 새 대화를 시작하는 둘 사이의 일이에요.
+  - 피하려면 채팅 보기로 시작해요. 고치지 않았어요: 대화를 에이전트 키로 찾게 하는 것은 다음 일이에요.
 - 사용자의 훅이 검토를 기다리면(플러그인이 바뀐 때 등) 터미널 보기를 켤 때마다 그 화면이 떠요. 터미널 보기에서 "모두 믿고 계속"을 고르면 Codex가 기억해요. "믿지 않고 계속"은 이번만이에요.
 - 터미널 보기에서는 이미지 첨부가 `@경로` 글로 가요. 도는 명령의 카드도 끝나야 생겨요(TUI 화면에는 바로 보여요).
 - 앱 화면을 눈으로 보지는 않았어요. 개발 빌드를 원격 디버깅으로 움직여 확인했어요: 터미널 보기로 시작, 훅 검토 화면 알림, 답한 뒤 보내기, 채팅 보기로 전환해 같은 대화 잇기, 다시 터미널로 전환해 이어 가기(세 번째 메시지라고 답함).
