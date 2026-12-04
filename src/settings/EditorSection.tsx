@@ -3,7 +3,8 @@ import { Group, Row, Seg, Switch } from "./parts";
 
 /**
  * 편집기: the code editor's (Monaco) wrap, text size, line numbers, minimap, whitespace and auto save, for every file
- * tab and the merge request's comparison. A change reaches open editors at once. Docs: docs/features/editor/code-editor.md.
+ * tab and the merge request's comparison, and the file-type icons of the tree, changes and tabs (fileIcons.tsx). A
+ * change reaches open editors at once. Docs: docs/features/editor/code-editor.md.
  */
 export function EditorSection() {
   const s = useSettings();
@@ -26,6 +27,12 @@ export function EditorSection() {
         </Row>
         <Row label="공백 표시">
           <Seg value={s.editorWhitespace} options={[["selection", "선택할 때"], ["all", "늘"], ["none", "끔"]]} onChange={(v) => s.set({ editorWhitespace: v })} />
+        </Row>
+      </Group>
+
+      <Group>
+        <Row label="파일 아이콘">
+          <Seg value={s.fileIcons} options={[["material", "Material"], ["off", "끔"]]} onChange={(v) => s.set({ fileIcons: v })} />
         </Row>
       </Group>
 

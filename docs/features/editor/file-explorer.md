@@ -2,9 +2,9 @@
 title: 오른쪽 패널 (파일, 변경)
 area: editor
 status: done
-files: [src/RightPanel.tsx, src-tauri/src/fileops.rs, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
+files: [src/RightPanel.tsx, src/fileIcons.tsx, vite.config.ts, src-tauri/src/fileops.rs, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
 related: [features/editor/code-editor.md, features/editor/drag-attach.md, features/ui/side-panels.md, features/ui/system-tab.md, reference/settings-keys.md]
-updated: 2026-11-25
+updated: 2026-12-04
 ---
 
 # 오른쪽 패널
@@ -26,7 +26,7 @@ updated: 2026-11-25
 **파일 탭**
 - 행 높이 24, 12px. 들여쓰기 `8 + 깊이×12`, 쉐브론 자리 12 → 4 → 아이콘 14 → 6 → 이름.
 - 폴더를 누르면 펼쳐져요. 파일을 누르면 미리보기 탭으로, 더블클릭하면 고정 탭으로 편집기가 열려요.
-- 아이콘으로 파일, 닫힌 폴더, 열린 폴더를 구분해요.
+- 아이콘은 파일 종류별이에요(아래 "파일 아이콘"). 끄면 파일, 닫힌 폴더, 열린 폴더 세 가지 선 아이콘이에요.
 - 지금 편집기에 열린 파일은 선택 면이 깔려요. 선택·hover 면은 양옆 4px 안쪽, 반경 6이에요.
 - 긴 이름은 "…"로 자르고, 마우스를 올리면 전체 경로가 보여요.
 - `.git`은 숨겨요. 폴더가 먼저 오고, 이름은 대소문자를 무시하고 정렬해요.
@@ -42,7 +42,7 @@ updated: 2026-11-25
 - 줄을 누르면 키보드 포커스가 그 줄에 가서 F2·Delete·메뉴 키가 그 줄에 적용돼요.
 
 **변경 탭**
-- 행 높이 24(안쪽 0 8 0 12): 상태 글자 상자 16(10px 고정폭 600) → 6 → 파일 이름(12px 진한 글자) → 6 → 폴더(11px 흐린 글자, 넘치면 말줄임). 이름과 폴더는 따로 그려서 긴 경로에서도 이름이 먼저 보여요. 마우스를 올리면 전체 경로가 떠요.
+- 행 높이 24(안쪽 0 8 0 12): 상태 글자 상자 16(10px 고정폭 600) → 6 → 파일 아이콘 14 → 6 → 파일 이름(12px 진한 글자) → 6 → 폴더(11px 흐린 글자, 넘치면 말줄임). 이름과 폴더는 따로 그려서 긴 경로에서도 이름이 먼저 보여요. 마우스를 올리면 전체 경로가 떠요.
 - 상태 글자: `M` 수정·`R` 이름 바뀜·`T` 형식 바뀜(경고색), `A` 추가·`C` 복사·`U` 추적 안 됨(초록), `D` 삭제(빨강), `!` 충돌(오류색). 글자 위 툴팁이 그 뜻이에요.
 - 행을 누르면 HEAD와 비교(미리보기 탭), 더블클릭하면 고정 탭이에요.
 - 마우스를 올리거나 행 안에 포커스가 있으면 오른쪽 끝에 20×20 버튼이 행과 같은 면으로 글 끝을 덮어요(글 폭은 그대로). 포커스만 있을 때도 행과 덮개가 함께 hover 면이에요: `GitCompare` "비교", `FileText` "열기"(비교 없이 편집기로. 지운 파일에는 없어요).
@@ -90,7 +90,20 @@ updated: 2026-11-25
 - 창 포커스 읽기는 파일 탭을 보고 있어도 해요(머리 개수 때문). 패널을 숨기면 하지 않아요.
 - 앱 화면은 타입 검사만 했고, 실제 화면은 사용자가 확인해요.
 
+## 파일 아이콘
+
+- 파일 트리, 변경 목록, 가운데 파일 탭의 아이콘이 VS Code의 Material Icon Theme과 같아요. 설정 → 편집기 → 파일 아이콘 [Material | 끔], 기본 Material(`fileIcons`).
+- 고르는 순서(VS Code 아이콘 테마와 같아요): 파일은 이름 전체(`package.json`, `Dockerfile`) → 확장자, 긴 것부터(`d.ts`가 `ts`보다 먼저) → 기본 파일 아이콘. 폴더는 이름(`src`, `docs`, `node_modules`), 열리면 열린 아이콘, 없으면 기본 폴더 아이콘. 대소문자는 가리지 않아요.
+- 밝은 테마에서는 테마가 밝은 바탕용으로 따로 둔 아이콘을 써요(`toml_light` 같은 것).
+- 아이콘 표를 처음 받기 전에는 잠깐 선 아이콘이 보여요.
+
+**구현**
+- `vite.config.ts`의 `fileIcons()` 플러그인: 개발 중에는 `/file-icons/<이름>.svg`와 `/file-icons/map.json`을 `node_modules/material-icon-theme`에서 내주고, 빌드에는 svg 1,261개와 `map.json`, 그 패키지의 `LICENSE`를 `dist/file-icons/`로 복사해요. `map.json`은 테마의 `material-icons.json`에서 확장자·파일 이름·폴더 이름·열린 폴더 이름 표와 밝은 테마 표만 남기고, 아이콘 id를 svg 이름으로 바꾼 것이에요(약 380KB, 한 번만 받아요).
+- `src/fileIcons.tsx`: `FileIcon({ path, kind, size })`가 `<img>`를 그려요. `iconName(map, path, kind, light)`가 고르는 규칙이에요. 설정이 끔이거나 표가 아직 없으면 Lucide `File`/`Folder`/`FolderOpen`이에요.
+
 ## 결정 기록
+
+- 2026-12-04 (사용자: "vscode 익스텐션처럼 파일별 로고 다르게 사용하는 것은 못하나?" → 익스텐션 기능을 먼저 만들지 Material 아이콘만 넣을지 물어서, 아이콘만 넣기로): 파일 종류별 아이콘을 Material Icon Theme(MIT, npm `material-icon-theme`)으로 넣었어요. 익스텐션 기능은 두 번째로 넣을 것이 생길 때 만들어요. 그때 아이콘 테마 자리(`fileIcons` 설정, `/file-icons/`)에 다른 테마를 끼우면 돼요. 아이콘 1,261개를 화면 코드가 하나씩 불러오면 개발 모드가 느려서, Vite 플러그인이 `/file-icons/`로 내주고 빌드에 복사해요.
 
 - 2026-11-25 (같은 날, 검토 반영): 대소문자만 다른 이름이 따로 있는 디스크(Linux 등)에서 그 파일을 덮어쓰던 것(이름 비교 대신 디스크가 같은 파일이라고 하는지로), `\\?\` 앞붙이를 떼면서 끝이 `.`인 이름이 다른 파일을 가리키거나 네트워크 드라이브(`\\?\UNC\…`)가 상대 경로가 되던 것, 다른 창의 저장 안 한 편집을 못 보던 것, 이름 칸 우클릭이 줄 메뉴를 열어 이름을 바꿔 버리던 것, 느린 만들기가 끝나면서 새로 연 칸을 닫던 것을 고쳤어요.
 - 2026-11-25 (사용자: "우측 패널에서 파일과 폴더를 만들거나 지우는 거 정도는 할 수 있어야 할 거 같은데?"): 만들기·이름 바꾸기·휴지통 이동을 더했어요(`fileops.rs`, `create_entry`·`rename_entry`·`trash_entry`). 지우기는 영구 삭제 대신 휴지통이에요(Windows는 `SHFileOperationW`에 되돌리기 플래그, 이미 잠금 파일에 있던 `windows-sys`라 새로 받는 것 없음; macOS Finder, Linux `gio trash`). 링크를 지우면 링크만 지우고 가리키는 곳은 건드리지 않아요. 이름 칸은 문서 패널의 새 문서 칸과 같은 규칙(Enter, Esc, 한글 조합)이에요.

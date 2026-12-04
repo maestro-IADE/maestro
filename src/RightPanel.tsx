@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ipc } from "./ipc";
+import { FileIcon } from "./fileIcons";
 import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, File, FilePlus, Files, FileText, Folder, FolderOpen, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, FilePlus, Files, FileText, Folder, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
@@ -382,7 +383,7 @@ function TreeItem({ base, rel, name, isDir, depth }: { base: string; rel: string
         onDoubleClick={() => !isDir && openEditor({ base, rel, diff: false }, true)}
       >
         <span className="tree-caret caret" data-open={open || undefined}>{isDir && <CaretIcon size={12} />}</span>
-        <TreeIcon kind={!isDir ? "file" : open ? "open" : "folder"} />
+        <TreeIcon kind={!isDir ? "file" : open ? "open" : "folder"} path={name} />
         {renaming ? <RenameBox rel={rel} name={name} isDir={isDir} /> : <span className={isDir ? "tree-dir" : ""}>{name}</span>}
       </div>
       {isDir && open && <Tree base={base} rel={rel} depth={depth + 1} />}
@@ -466,7 +467,7 @@ function NewEntryRow({ dir, kind, depth }: { dir: string; kind: "file" | "folder
   return (
     <div className="tree-row" data-naming style={{ paddingLeft: 8 + depth * 12 }}>
       <span className="tree-caret caret" />
-      <TreeIcon kind={kind === "file" ? "file" : "folder"} />
+      <TreeIcon kind={kind === "file" ? "file" : "folder"} path="" />
       <NameBox initial="" onDone={done} />
     </div>
   );
@@ -551,12 +552,9 @@ async function trashEntry(base: string, rel: string, name: string, isDir: boolea
   }
 }
 
-// the file tree's 14px Lucide icons, like the panel head and the source line
-const TREE_ICONS = { file: File, folder: Folder, open: FolderOpen };
-
-function TreeIcon({ kind }: { kind: keyof typeof TREE_ICONS }) {
-  const I = TREE_ICONS[kind];
-  return <I className="tree-icon" data-kind={kind} size={14} />;
+// the file tree's 14px icons: the file type's (fileIcons.tsx), or Lucide's line icons with 파일 아이콘 off
+function TreeIcon({ kind, path }: { kind: "file" | "folder" | "open"; path: string }) {
+  return <FileIcon className="tree-icon" path={path} kind={kind} />;
 }
 
 /**
@@ -862,6 +860,7 @@ function Changes({ path, files, err, against, onChanged }: { path: string; files
         onDoubleClick={() => diff(true)}
       >
         <span className="chg-code" data-kind={c.kind} title={c.label}>{c.letter}</span>
+        <FileIcon className="chg-icon" path={name} />
         <span className="chg-name ellipsis">{name}</span>
         {dir && <span className="chg-dir ellipsis">{dir}</span>}
         <span className="row-acts" onDoubleClick={(e) => e.stopPropagation()}>

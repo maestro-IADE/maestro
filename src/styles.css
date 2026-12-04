@@ -940,6 +940,9 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .chg-head { display: flex; align-items: center; gap: 6px; height: var(--h-row); padding: 0 8px 0 12px; margin-top: 4px; font-size: var(--fs-meta); color: var(--mae-muted); }
 .chg-head > .spacer { flex: 1; }
 .chg-count { font: var(--fs-micro) var(--mae-mono); }
+.chg-icon { flex: none; color: var(--mae-muted); }
+/* a file type's icon (fileIcons.tsx) is an image: never dragged off on its own, never faded like the line icons */
+img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .chg-code { flex: none; width: 16px; text-align: center; font: 600 var(--fs-micro) var(--mae-mono); color: var(--mae-warn); }
 .chg-code[data-kind="add"] { color: var(--mae-add); }
 .chg-code[data-kind="del"] { color: var(--mae-del); }

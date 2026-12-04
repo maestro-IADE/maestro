@@ -76,6 +76,7 @@ updated: 2026-12-05
 
 **편집기**
 - 제목 없는 카드: 줄 바꿈 켬/끔(`editorWrap`, 기본 끔, 설명 "Alt+Z"), 글자 크기 11 · 12 · 13 · 14 · 15 · 16 · 18(`editorFontSize`, 기본 13), 줄 번호 켬/끔(`editorLineNumbers`, 기본 켬), 미니맵 켬/끔(`editorMinimap`, 기본 끔), 공백 표시 [선택할 때 | 늘 | 끔](`editorWhitespace`, 기본 선택할 때).
+- 제목 없는 카드: 파일 아이콘 [Material | 끔](`fileIcons`, 기본 Material). 파일 트리, 변경 목록, 파일 탭의 아이콘이에요. → [오른쪽 패널](../editor/file-explorer.md) "파일 아이콘"
 - 저장: 자동 저장 켬/끔(`autoSave`, 기본 끔. 2026-12-04에 일반 → 파일 편집에서 옮겼어요).
 - 바꾸면 열려 있는 편집기에 바로 적용돼요. 파일 탭과 병합 요청의 비교 창이 같이 따라요. → [코드 편집기](../editor/code-editor.md)
 
