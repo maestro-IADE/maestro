@@ -2,6 +2,7 @@
 // worktree), which of them a message names, what goes to it, and when the `@` menu shows. Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
 import { mentionChoices, mentionOf, mentionTargets } from "../src/nodes/mention.ts";
+import { enterCompletes, isMention, rowLabel, rowsOf } from "../src/slashCommands.ts";
 
 const ws = [
   { name: "리뷰", path: "C:/p|리뷰" },
@@ -56,5 +57,30 @@ deepStrictEqual(mentionOf("@API 상태?", targets), { to: ws[2], text: "상태?"
 deepStrictEqual(mentionChoices("@", targets), [...ws, mates[0], mates[2]]);
 deepStrictEqual(mentionChoices("@c", targets), [mates[0]]);
 equal(mentionChoices("@Codex 봐", targets), null);
+
+// the menu's rows are told apart by `kind`, never by the word on their right: a command only the runtime reports
+// carries the source "에이전트" (commands.rs `with_runtime`), the word an agent of the worktree is listed under too
+const runtime = rowsOf("command", [{ name: "review", description: "From MCP", source: "에이전트" }])[0];
+const mate = { name: "review", description: "", source: "에이전트", kind: "mate" as const };
+const worker = { name: "리뷰", description: "", source: "워커", kind: "worker" as const };
+equal(isMention(runtime), false);
+equal(rowLabel(runtime), "/review");
+// (typed in full, Enter sends the command; until then it completes it)
+equal(enterCompletes(runtime, "/review"), false);
+equal(enterCompletes(runtime, "/rev"), true);
+equal(isMention(mate), true);
+equal(rowLabel(mate), "@review");
+equal(enterCompletes(mate, "@review"), true);
+equal(rowLabel(worker), "@리뷰");
+equal(enterCompletes(worker, "@"), true);
+// a model is its bare name and always goes on Enter; a runbook is named like a command
+const model = rowsOf("model", [{ name: "opus", description: "", source: "모델" }])[0];
+equal(rowLabel(model), "opus");
+equal(enterCompletes(model, "/model opus"), true);
+const book = rowsOf("book", [{ name: "배포", description: "", source: "런북" }])[0];
+equal(rowLabel(book), "/배포");
+equal(isMention(book), false);
+// (and a command that happens to be called like the other labels is still a command)
+for (const source of ["워커", "모델", "런북"]) equal(rowLabel(rowsOf("command", [{ name: "x", description: "", source }])[0]), "/x");
 
 console.log("mention-check ok");

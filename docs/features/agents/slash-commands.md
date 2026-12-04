@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src-tauri/src/catalog.rs, src-tauri/src/commands.rs, src-tauri/src/cli.rs, src/slashCommands.ts, src/nodes/AgentNode.tsx, src-tauri/src/agent.rs]
 related: [features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/agent-adapters.md, architecture/agent-runtime.md]
-updated: 2026-11-24
+updated: 2026-12-04
 ---
 
 # 슬래시 명령, bash 모드, 모델 선택
@@ -44,11 +44,12 @@ updated: 2026-11-24
   - 화면: 설정과 대화상자의 모델 선택(`useModels`)은 `listed`만, 입력창의 모델 칩(`modelsOnce`, 앱이 켜진 동안 에이전트마다 한 번)은 전부를 받아 이름을 찾고 메뉴에는 `listed`만 내요. 채팅의 `/model` 목록도 `listed`만이에요.
 - `Composer`(AgentNode.tsx): 워크트리의 `adapterId`로 두 목록을 받고, `agentDef(adapterId).features.modelCommand`일 때만 `/model ` 목록을 띄워요.
 - `matchCommands`(slashCommands.ts): 이름 앞부분이 맞는 것 먼저, 그다음 이름·설명에 들어 있는 것
+- 메뉴 줄은 `MenuRow = SlashCmd & { kind }`예요(slashCommands.ts). `kind`는 `"command"`(백엔드가 준 명령) · `"model"` · `"book"`(런북) · `"worker"` · `"mate"`(`@` 메뉴, → [같은 폴더 워커](../orchestration/same-folder-workers.md))이고 `rowsOf(kind, list)`가 붙여요. 줄을 어떻게 그리고 고르면 무엇을 하는지는 `kind`만 봐요: `rowLabel(row)`(`/이름`, 모델은 이름만, `@이름`), `isMention(row)`, `enterCompletes(row, text)`(다 친 `/명령`의 Enter는 보내기, 그 밖에는 완성). `source`는 줄 오른쪽에 보여 주는 글일 뿐이에요.
 - 보낼 때의 처리는 `Agent::send`가 해요.
   - `/명령`만 있으면 뒤에 공백을 붙여요. TUI 자동완성 때문에 `/model/model`이 되던 문제를 막아요.
   - `!`는 먼저 키로 입력해요. 붙여넣은 `!`로는 bash 모드가 켜지지 않아요.
 - 명령 결과(`<local-command-stdout>`)와 bash 입출력(`<bash-input>`, `<bash-stdout>`)은 `to_events()`가 `local_command` 이벤트로 바꿔서 채팅에 보여 줘요.
-- 테스트: `lists_namespaced_commands_and_skills`(Antigravity 목록이 비는지 포함), `slash_lists_are_per_agent`, `lists_models_per_agent`
+- 테스트: `lists_namespaced_commands_and_skills`(Antigravity 목록이 비는지 포함), `slash_lists_are_per_agent`, `lists_models_per_agent`. 메뉴 줄의 `kind`는 `scripts/mention-check.ts`(출처가 "에이전트"인 명령이 `/이름`으로 남는지)
 
 ## 제약과 알려진 문제
 
@@ -56,6 +57,8 @@ updated: 2026-11-24
 - Antigravity 명령 목록은 비어 있어요. agy는 `~/.gemini/antigravity-cli/skills`, `~/.gemini/config/skills`의 스킬과 자체 `/` 명령이 있지만(Orca `antigravity-chat-user-skills.ts`, agy `--disable-slash-commands` 도움말), 어떤 것이 `/`로 불리는지 확인하지 않았어요.
 
 ## 결정 기록
+
+- 2026-12-04: 메뉴 줄을 출처 글이 아니라 `kind`로 갈라요. `@` 메뉴에 같은 워크트리의 에이전트를 "에이전트"라는 글로 넣으면서 그 글로 `@` 줄인지 봤는데, 채팅 런타임만 아는 명령(MCP 프롬프트, 플러그인 스킬)의 출처도 "에이전트"라서 그 명령이 `@이름`으로 보이고 Enter로 보내지지 않았어요.
 
 - 2026-11-24 (백로그, 사용자가 11-24에 "기본 값이 일단 모델이 정해져 있는 거잖아. 이건 처리가 안되는 거야?"라고 물은 것, "4를 해봐"): 모델 "기본"이 실제로 어떤 모델인지 이름을 붙였어요("기본 · Opus 5.5"). 기본은 여전히 모델을 고정하지 않아요(계정이나 CLI가 바뀌면 따라가요). 설치된 Claude Code가 주는 목록의 `default` 항목에 `resolvedModel`(예: `claude-opus-5-5`)과 설명("Opus 5.5 · …")이 있는 것을 2026-11-24에 확인했어요. 질문은 `--setting-sources local`로 해서 사용자의 settings.json이 반영되지 않으니, 그 파일의 `model`과 `ANTHROPIC_MODEL`은 따로 읽어요.
 

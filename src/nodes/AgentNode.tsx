@@ -33,7 +33,7 @@ import { PrChip } from "./PrCard";
 import { useMates, useWorkers, WorkerStrip } from "./WorkerStrip";
 import { AgentRows, useCardAgents } from "./AgentRows";
 import { mentionChoices, mentionOf, mentionTargets } from "./mention";
-import { matchCommands, type SlashCmd } from "../slashCommands";
+import { enterCompletes, isMention, matchCommands, rowLabel, rowsOf, type MenuRow, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
 import type { AgentEventPayload, AgentView, Picked, QueuedPrompt, QueuePayload, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
@@ -1218,9 +1218,9 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
   );
 }
 
-/** What the `/` menu lists a worker under, for `@name` (mention.ts). */
+/** What the `@` menu shows on the right of a worker's row (mention.ts). Shown only: a row is told apart by its `kind`. */
 const WORKER = "워커";
-/** And another agent of the worktree. */
+/** And of another agent of the worktree (the same word commands.rs gives a command only the runtime reports). */
 const MATE = "에이전트";
 /** An agent as `@` names it. */
 const nm = (w: Worktree) => ({ name: w.name, path: w.path });
@@ -1297,12 +1297,12 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
   // `/model ` lists models here, since the TUI's own model picker isn't visible from chat.
   const slash = /^\/(\S*)$/.exec(text);
   const modelArg = modelCommand ? /^\/model\s+(\S*)$/.exec(text) : null;
-  const matches = menuClosed
+  const matches: MenuRow[] = menuClosed
     ? []
     : modelArg
-      ? matchCommands(models, modelArg[1])
+      ? rowsOf("model", matchCommands(models, modelArg[1]))
       : slash
-        ? [...matchCommands(cmds, slash[1]), ...matchCommands(books.map((b) => ({ name: b.title, description: "", source: BOOK })), slash[1])].slice(0, 8)
+        ? [...rowsOf("command", matchCommands(cmds, slash[1])), ...rowsOf("book", matchCommands(books.map((b) => ({ name: b.title, description: "", source: BOOK })), slash[1]))].slice(0, 8)
         : [];
   // `@` at the start: this agent's workers and the other agents of its worktree, and `@name …` goes to that one
   // (mention.ts); a worker's name wins over the same name beside it
@@ -1310,7 +1310,8 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
   const mates = useMates(path);
   const named = useMemo(() => mentionTargets(workers.map(nm), mates.map(nm)), [workers, mates]);
   const ats = menuClosed || matches.length ? null : mentionChoices(text, named);
-  const menu: SlashCmd[] = ats ? ats.map((w) => ({ name: w.name, description: "", source: mates.some((m) => samePath(m.path, w.path)) ? MATE : WORKER })) : matches;
+  const mateRow = (w: { path: string }) => mates.some((m) => samePath(m.path, w.path));
+  const menu: MenuRow[] = ats ? ats.map((w) => ({ name: w.name, description: "", source: mateRow(w) ? MATE : WORKER, kind: mateRow(w) ? "mate" : "worker" })) : matches;
   const [sentTo, setSentTo] = useState<string | null>(null);
   useEffect(() => {
     if (!sentTo) return;
@@ -1323,12 +1324,12 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
     box.current?.focus();
   };
   const bash = text.startsWith("!");
-  const pick = (c: SlashCmd) => {
+  const pick = (c: MenuRow) => {
     setHi(0);
-    if (c.source === WORKER || c.source === MATE) return setText(`@${c.name} `);
-    if (modelArg) return send(`/model ${c.name}`);
+    if (isMention(c)) return setText(`@${c.name} `);
+    if (c.kind === "model") return send(`/model ${c.name}`);
     // a playbook, named like a skill: it is picked (a chip over the message), and the message is written after it
-    if (c.source === BOOK) {
+    if (c.kind === "book") {
       pickBook(path, books.find((b) => b.title === c.name) ?? null);
       return setText("");
     }
@@ -1437,7 +1438,7 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
         <div className="slash-menu nowheel" role="listbox">
           {menu.map((c, i) => (
             <div
-              key={`${c.source}:${c.name}`}
+              key={`${c.kind}:${c.source}:${c.name}`}
               role="option"
               aria-selected={i === hi}
               className="slash-item"
@@ -1447,7 +1448,7 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
                 pick(c);
               }}
             >
-              <b>{c.source === WORKER || c.source === MATE ? `@${c.name}` : modelArg ? c.name : `/${c.name}`}</b>
+              <b>{rowLabel(c)}</b>
               <span className="ellipsis muted">{c.description}</span>
               <span className="spacer" />
               {c.note ? <span className="slash-note">{c.note}</span> : <span className="muted small">{c.source}</span>}
@@ -1540,7 +1541,7 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
             const cur = menu[Math.min(hi, n - 1)];
             // Tab completes; Enter completes (or, for a model, sends), or sends when the command is already fully typed;
             // a worker's or another agent's name is always completed (`@name ` and then the message)
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && (modelArg || cur.source === WORKER || cur.source === MATE || text !== `/${cur.name}`))) {
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && enterCompletes(cur, text))) {
               e.preventDefault();
               return pick(cur);
             }
