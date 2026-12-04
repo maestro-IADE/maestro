@@ -808,6 +808,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sidebar .wt-card, .sidebar .wt-card:hover { cursor: default; box-shadow: none; border-color: transparent; }
 .sidebar .wt-card[data-on] { border-color: var(--mae-line-strong); }
 .sidebar .wt-card[data-canvas] { background: var(--mae-selected); }
+/* the worktree's head under the pointer: a faint face over the whole card, its agents too */
+.sidebar .wt-card { transition: background-color var(--mae-color) var(--mae-color-ease); }
+.sidebar .wt-card:not([data-canvas]):has(> .sess-row:hover) { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
 .repo-head[data-on] { background: var(--mae-selected); }
 .repo-head[data-on] .repo-name { color: var(--mae-text); }
 .wt-card .sess-row { height: auto; min-height: 32px; align-items: center; }
