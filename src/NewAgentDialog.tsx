@@ -7,7 +7,7 @@ import { useStore, type NewAgentTarget } from "./store";
 import { ChevronDown, GitBranch, Plus, X } from "./icons";
 import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, ModelSelect } from "./agents";
 import { Switch } from "./settings/parts";
-import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
+import { branchPrefix, branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
 
 /**
@@ -27,7 +27,6 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   onClose: () => void;
 }) {
   const maestro = mode === "maestro";
-  const count = useStore((s) => s.worktrees.filter((w) => w.root === repo.root && !w.isMaestro).length);
   const parentName = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.name : undefined));
   // a worker starts with its parent's auto and 정보량, as `maestro worktree create` gives them
   const parentSuggest = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.suggest : undefined));
@@ -60,9 +59,9 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [description, setDescription] = useState("");
   const [branches, setBranches] = useState<Branch[] | null>(null);
   useEffect(() => void ipc.listBranches(repo.root).then(setBranches).catch(() => setBranches([])), [repo.root]);
-  // the next free agent-N until the user types their own
+  // the next free <agent>-N ("codex-2") until the user types their own
   const [typedBranch, setTypedBranch] = useState<string | null>(null);
-  const branch = typedBranch ?? nextAgentBranch(branches, count + 1);
+  const branch = typedBranch ?? nextAgentBranch(branches, branchPrefix(agentLabel(agent)));
   const [existing, setExisting] = useState(""); // "" = a new branch
   // workers branch off the Maestro's base branch unless picked otherwise
   const maestroBase = useStore((s) => s.worktrees.find((w) => w.root === repo.root && w.isMaestro)?.baseBranch);

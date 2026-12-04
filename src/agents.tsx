@@ -174,6 +174,21 @@ export function modelPick(names: ModelChoice[] | null, saved: string, base?: str
   };
 }
 
+/**
+ * `saved` effort ("" = none given) in a picker of agent `efforts`, like `modelPick`: no "기본" entry, the effort the
+ * model `model` ("" = the CLI's own) then runs at is shown picked, and choosing it saves "". When that isn't known,
+ * "자동" comes first.
+ */
+export function effortPick(names: ModelChoice[] | null, model: string, efforts: readonly string[], saved: string): ModelPick {
+  const all = names ?? [];
+  const m = model ? all.find((x) => x.id === model) : all.find((x) => x.default);
+  const d = m?.effort && efforts.includes(m.effort) ? m.effort : "";
+  const list = efforts.map((e): [string, string] => [e, effortLabel(e)]);
+  if (saved && !efforts.includes(saved)) list.unshift([saved, effortLabel(saved)]);
+  if (!d) list.unshift(["", "자동"]);
+  return { list, now: saved || d, name: saved ? effortLabel(saved) : d ? effortLabel(d) : "", pick: (v) => (d && v === d ? "" : v) };
+}
+
 /** An agent's models, asked afresh (a dialog: the CLI's own setting may have changed). null while loading. */
 export function useModelChoices(id: string) {
   const [models, setModels] = useState<ModelChoice[] | null>(null);
@@ -187,6 +202,17 @@ export function useModelChoices(id: string) {
     };
   }, [id]);
   return models;
+}
+
+/** The effort select of the agent settings dialog (`effortPick`) for model `model`. */
+export function EffortSelect({ agent, model, value, onChange, disabled }: { agent: string; model: string; value: string; onChange: (effort: string) => void; disabled?: boolean }) {
+  const names = useModelChoices(agent);
+  const p = effortPick(names, model, agentDef(agent)?.efforts ?? [], value);
+  return (
+    <select value={p.now} disabled={disabled || !names} onChange={(e) => onChange(p.pick(e.target.value))}>
+      {p.list.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+    </select>
+  );
 }
 
 /** The model select of the dialogs and settings (`modelPick`): `value` "" = the CLI's own (or `base`). */

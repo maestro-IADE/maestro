@@ -162,10 +162,12 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             if name.is_empty() {
                 return Err("--name 이 필요해요".into());
             }
-            let n = worktree_infos(app, &state, &root)?.len() + 1;
             let or = |v: String, d: String| if v.is_empty() { d } else { v };
             let checkout = arg("checkout");
             let adapter_id = Some(arg("agent")).filter(|s| !s.is_empty()).or(me.adapter_id.clone()).unwrap_or(crate::catalog::default_id().into());
+            // the next free <agent>-N ("codex-2"), as the new agent dialog names it
+            let taken: Vec<String> = crate::worktree::branches(&root).unwrap_or_default().into_iter().map(|b| b.name).collect();
+            let fresh = crate::worktree::next_branch(&taken, &crate::catalog::branch_prefix(&adapter_id));
             let (permission_mode, mapped) = worker_mode(files(app, &root, &me.path)?.try_read_meta(), &adapter_id)?;
             // a worker takes its maker's auto and the 정보량 it works with, as it takes its permission mode
             let maker = files(app, &root, &me.path)?.try_read_meta().ok().flatten();
@@ -185,7 +187,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 adapter_id,
                 permission_mode,
                 existing_branch: !checkout.is_empty(),
-                branch_name: or(checkout, or(arg("branch"), format!("agent-{n}"))),
+                branch_name: or(checkout, or(arg("branch"), fresh)),
                 base_branch: or(arg("base"), base_branch(app, &root)),
                 name,
                 description: arg("description"),

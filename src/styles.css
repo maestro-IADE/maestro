@@ -695,9 +695,12 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .repo[data-active] .repo-name { color: var(--mae-strong); }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
 .repo-sum[data-warn] { color: var(--mae-warn); }
-/* the hover actions sit over the row's right end, on the row's own background, so nothing beside them moves */
-.repo-actions { position: absolute; top: 0; bottom: 0; right: 4px; display: flex; align-items: center; gap: 2px; padding-left: 4px; background: var(--mae-hover); opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
+/* the hover actions sit over the row's right end with no background of their own (a second translucent hover
+   layer read as a darker box around +): what they would cover, the folded summary or a group's count, hides */
+.repo-actions { position: absolute; top: 0; bottom: 0; right: 4px; display: flex; align-items: center; gap: 2px; padding-left: 4px; opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
 .repo-head:is(:hover, :focus-within, [data-menu-open]) .repo-actions { opacity: 1; pointer-events: auto; }
+:is(.repo-head, .rgroup-head):is(:hover, :focus-within, [data-menu-open]) :is(.repo-sum, .rgroup-count) { visibility: hidden; }
+:is(.repo-head, .rgroup-head):is(:hover, :focus-within, [data-menu-open]) :is(.repo-name, .rgroup-name) { margin-right: 20px; }
 .repo-actions > button.icon { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); }
 .repo-actions > button.icon:hover:not(:disabled) { background: var(--mae-selected); }
 /* the foot: 사용량 on the left, the settings gear on the right */
@@ -800,6 +803,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sess-agent .sess-reason:not([data-warn]) { color: var(--mae-muted); }
 .sess-agent .sess-more { top: 2px; }
 .sess-agent:is(:hover, :focus-within, [data-menu-open]) .sess-more { opacity: 1; pointer-events: auto; }
+/* with ⋯ shown, the model (or the reason) moves left of it instead of going under it */
+.sess-agent:is(:hover, :focus-within, [data-menu-open]) :is(.sess-model, .sess-reason) { margin-right: 20px; }
 /* a worktree card (Sidebar.tsx): its head (the worktree: a branch, its name, a house for the project folder), then
    "에이전트 N개" and its agents, or folded, one row of their logos */
 .wt-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 12px; }
@@ -823,7 +828,20 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .wt-agents-head { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .wt-agents-head:hover { background: var(--mae-hover); color: var(--mae-text-2); }
 .wt-card .sess-agent { padding-left: 14px; }
-.sess-agent .sess-model { flex: 0 1 auto; margin-left: auto; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-muted); }
+/* an opened agent list. While one of its agents' chat is on screen, the toggle and its rows sit on one faint face,
+   that agent on a light fill in the strongest text and the others a step quieter; otherwise nothing is lit */
+.wt-agents { display: flex; flex-direction: column; gap: 2px; margin: 0 4px 2px; padding: 2px 0; border-radius: 10px; transition: background-color var(--mae-color) var(--mae-color-ease); }
+.wt-agents > .wt-agents-head, .wt-agents > .sess-agent { margin: 0 2px; }
+.wt-agents[data-chosen] { background: var(--mae-hover); }
+.wt-agents[data-chosen] > .wt-agents-head:hover, .wt-agents[data-chosen] > .sess-agent:is(:hover, :focus-within, [data-menu-open]) { background: var(--mae-selected); }
+.wt-agents > .sess-agent[data-selected] { box-shadow: none; }
+.wt-agents[data-chosen] > .sess-agent:not([data-selected]) :is(.sess-name, .sess-model) { color: var(--mae-muted); }
+.wt-agents > .sess-agent[data-selected] .sess-name { color: var(--mae-strong); }
+/* the name and the model on one line: a narrow sidebar drops the model (it wraps to a clipped second line) before
+   the name starts to shorten */
+.sess-agent .sess-text { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; height: 20px; overflow: hidden; }
+.sess-agent .sess-text > .sess-name { flex: 0 1 auto; min-width: 0; line-height: 20px; }
+.sess-agent .sess-model { flex: none; margin-left: auto; padding-left: 8px; line-height: 20px; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-muted); white-space: nowrap; }
 .wt-agents-shut { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px 2px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); cursor: pointer; }
 .wt-agents-shut:hover { background: var(--mae-hover); color: var(--mae-text-2); }
 .wt-agents-logos { display: inline-flex; align-items: center; gap: 4px; }

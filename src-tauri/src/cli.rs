@@ -319,6 +319,8 @@ pub struct ModelChoice {
     /// what the CLI runs when it is given no model: the pickers show it picked then. At most one; none when the CLI
     /// doesn't say. Not offered (`listed` false) when it isn't one of the offered models
     default: bool,
+    /// the reasoning effort it runs at when given none, when known (the user's setting, Codex's model default)
+    effort: Option<String>,
 }
 
 /// Claude Code's models as it names them, `(value, name)` in its own order, made into the pickers' list: every one
@@ -351,7 +353,7 @@ pub fn offered(list: &[(String, String)]) -> Vec<ModelChoice> {
             None => best.push((family, v, i)),
         }
     }
-    let mut out: Vec<ModelChoice> = list.iter().enumerate().map(|(i, (id, name))| ModelChoice { id: id.clone(), label: name.clone(), listed: best.iter().any(|b| b.2 == i), default: false }).collect();
+    let mut out: Vec<ModelChoice> = list.iter().enumerate().map(|(i, (id, name))| ModelChoice { id: id.clone(), label: name.clone(), listed: best.iter().any(|b| b.2 == i), default: false, effort: None }).collect();
     let named = out.iter().position(|m| m.id == "default" && !m.label.to_lowercase().starts_with("default"));
     if let Some(d) = named {
         let same = out.iter().position(|m| m.listed && m.label == out[d].label).unwrap_or(d);
@@ -366,8 +368,8 @@ const MODELS_RETRY: Duration = Duration::from_secs(60);
 
 /// Claude Code's own list, asked at most once every ten minutes (a start of the CLI: about two seconds); None when
 /// it can't answer (not installed, not logged in, too old to know the question), asked again a minute later.
-fn claude_models(def: &AgentDef) -> Option<Vec<(String, String)>> {
-    static KEPT: std::sync::Mutex<Option<(Instant, Option<Vec<(String, String)>>)>> = std::sync::Mutex::new(None);
+fn claude_models(def: &AgentDef) -> Option<Vec<(String, String, Option<String>)>> {
+    static KEPT: std::sync::Mutex<Option<(Instant, Option<Vec<(String, String, Option<String>)>>)>> = std::sync::Mutex::new(None);
     // (held while asking: a second caller waits for the first one's answer instead of starting the CLI again)
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, list)) = kept.as_ref() {
@@ -380,12 +382,18 @@ fn claude_models(def: &AgentDef) -> Option<Vec<(String, String)>> {
     list
 }
 
+/// `offered` of Claude Code's list, each with its effort (`claude::models`).
+fn with_efforts(list: &[(String, String, Option<String>)]) -> Vec<ModelChoice> {
+    let pairs: Vec<(String, String)> = list.iter().map(|(v, n, _)| (v.clone(), n.clone())).collect();
+    offered(&pairs).into_iter().zip(list).map(|(m, (.., e))| ModelChoice { effort: e.clone(), ..m }).collect()
+}
+
 /// Models `def` offers, asked from its CLI (so they follow whatever the CLI and the account have).
 pub fn models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
-    let fixed = |list: &[(&str, &str)]| list.iter().map(|&(id, d)| ModelChoice { id: id.into(), label: d.into(), listed: true, default: false }).collect();
+    let fixed = |list: &[(&str, &str)]| list.iter().map(|&(id, d)| ModelChoice { id: id.into(), label: d.into(), listed: true, default: false, effort: None }).collect();
     match &def.models {
         None => Ok(vec![]),
-        Some(Models::Claude(fallback)) => Ok(claude_models(def).map(|l| offered(&l)).unwrap_or_else(|| fixed(fallback))),
+        Some(Models::Claude(fallback)) => Ok(claude_models(def).map(|l| with_efforts(&l)).unwrap_or_else(|| fixed(fallback))),
         Some(Models::Codex) => codex_models(def),
         Some(Models::Command(args)) => {
             let exe = command(def)?;
@@ -411,7 +419,7 @@ fn codex_models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
             return Ok(list.clone());
         }
     }
-    let list: Vec<ModelChoice> = crate::codex::models(&command(def)?)?.into_iter().map(|(id, label, default)| ModelChoice { id, label, listed: true, default }).collect();
+    let list: Vec<ModelChoice> = crate::codex::models(&command(def)?)?.into_iter().map(|(id, label, default, effort)| ModelChoice { id, label, listed: true, default, effort }).collect();
     *kept = Some((Instant::now(), list.clone()));
     Ok(list)
 }
@@ -420,7 +428,7 @@ fn codex_models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
 fn parse_models(s: &str) -> Vec<ModelChoice> {
     s.lines()
         .filter_map(|l| l.split_once('\t'))
-        .map(|(id, label)| ModelChoice { id: id.trim().into(), label: label.trim().into(), listed: true, default: false })
+        .map(|(id, label)| ModelChoice { id: id.trim().into(), label: label.trim().into(), listed: true, default: false, effort: None })
         .collect()
 }
 
@@ -429,7 +437,7 @@ fn parse_models(s: &str) -> Vec<ModelChoice> {
 fn with_default(mut list: Vec<ModelChoice>, model: &str) -> Vec<ModelChoice> {
     match list.iter_mut().find(|m| m.id == model || m.label == model) {
         Some(m) => m.default = true,
-        None => list.insert(0, ModelChoice { id: "default".into(), label: model.into(), listed: false, default: true }),
+        None => list.insert(0, ModelChoice { id: "default".into(), label: model.into(), listed: false, default: true, effort: None }),
     }
     list
 }
@@ -503,7 +511,7 @@ mod tests {
     fn the_installed_claude_names_its_models() {
         let t = Instant::now();
         let list = crate::claude::models(command(catalog::get("claude-code").unwrap()).unwrap()).unwrap();
-        let got = offered(&list);
+        let got = with_efforts(&list);
         println!("{:?}\noffered: {:?}\n{:?}", list, got.iter().filter(|m| m.listed).map(|m| (&m.id, &m.label)).collect::<Vec<_>>(), t.elapsed());
         assert!(got.iter().any(|m| m.listed && m.label.starts_with("Opus ")));
     }

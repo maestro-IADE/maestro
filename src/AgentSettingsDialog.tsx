@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, effortLabel, infoOf, permissionOf, permissionsFor, ModelSelect } from "./agents";
+import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, infoOf, permissionOf, permissionsFor, EffortSelect, ModelSelect } from "./agents";
 import { Switch } from "./settings/parts";
 import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
@@ -199,11 +199,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           {efforts.length > 0 && (
             <label className="field">
               <span className="field-label">추론 수준</span>
-              <select value={effort} disabled={locked} onChange={(e) => setEffort(e.target.value)}>
-                <option value="">기본</option>
-                {effort && !efforts.includes(effort) && <option value={effort}>{effortLabel(effort)}</option>}
-                {efforts.map((v) => <option key={v} value={v}>{effortLabel(v)}</option>)}
-              </select>
+              <EffortSelect agent={wt.adapterId ?? ""} model={model} value={effort} disabled={locked} onChange={setEffort} />
             </label>
           )}
         </div>

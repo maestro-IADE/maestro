@@ -378,8 +378,8 @@ export type MemoryReport = {
 };
 
 export type UsageReport = { claude: UsageSource; codex: UsageSource };
-/** `listed`: offered in the pickers (one that isn't, an older version or a second name, is still named). `default`: what the CLI runs when given no model (at most one; `cli.rs` `ModelChoice`). */
-export type ModelChoice = { id: string; label: string; listed: boolean; default: boolean };
+/** `listed`: offered in the pickers (one that isn't, an older version or a second name, is still named). `default`: what the CLI runs when given no model (at most one; `cli.rs` `ModelChoice`). `effort`: the reasoning effort it runs at when given none, when known. */
+export type ModelChoice = { id: string; label: string; listed: boolean; default: boolean; effort?: string | null };
 /** Why an agent's TUI didn't come up (agent.rs `LaunchFailure`). */
 export type LaunchFailure = { kind: "loginRequired" | "exited" | "timeout"; message: string };
 /**

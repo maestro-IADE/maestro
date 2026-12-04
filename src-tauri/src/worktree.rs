@@ -123,6 +123,11 @@ pub struct Branch {
     pub in_use: bool,
 }
 
+/// The first `<prefix>-N` from 1 up that `taken` doesn't have.
+pub fn next_branch(taken: &[String], prefix: &str) -> String {
+    (1..).map(|n| format!("{prefix}-{n}")).find(|b| !taken.contains(b)).unwrap()
+}
+
 /// Local branches, then remote-only ones by their short name (`origin/feat` → `feat`).
 pub fn branches(root: &str) -> Result<Vec<Branch>, String> {
     let dir = Path::new(root);

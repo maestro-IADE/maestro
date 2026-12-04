@@ -151,6 +151,38 @@ fn models_in(stdout: &str, chosen: Option<&str>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The reasoning effort each model of `models_in` runs at when it is given none, in the same order: the user's own
+/// setting for it (`modelSettings.<model>.effortLevel` in `settings`, by its resolved id or its value), else their
+/// `effortLevel`. None when they set nothing: the CLI's own default, which it doesn't say. `chosen`: as in
+/// `models_in`, the model "default" stands for.
+fn efforts_in(stdout: &str, settings: &Value, chosen: Option<&str>) -> Vec<Option<String>> {
+    let Some(v) = stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["type"] == "control_response") else {
+        return vec![];
+    };
+    let r = &v["response"];
+    let raw = if r["response"]["models"].is_array() { &r["response"]["models"] } else { &r["models"] };
+    let text = |m: &Value, k: &str| m[k].as_str().map(str::trim).unwrap_or("").to_string();
+    let all: Vec<(String, String)> = raw
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| !text(m, "value").is_empty() && !text(m, "displayName").is_empty())
+        .map(|m| (text(m, "value"), text(m, "resolvedModel")))
+        .collect();
+    let level = |key: &str| settings["modelSettings"][key]["effortLevel"].as_str().map(str::trim).filter(|e| !e.is_empty()).map(String::from);
+    let own = settings["effortLevel"].as_str().map(str::trim).filter(|e| !e.is_empty()).map(String::from);
+    all.iter()
+        .map(|(value, resolved)| {
+            // "default" runs the user's chosen model when there is one: its resolved id is that entry's
+            let (value, resolved) = match chosen.filter(|_| value == "default") {
+                Some(c) => all.iter().find(|(v, r)| v != "default" && (v == c || r == c)).map(|(v, r)| (v.as_str(), r.as_str())).unwrap_or((c, c)),
+                None => (value.as_str(), resolved.as_str()),
+            };
+            (!resolved.is_empty()).then(|| level(resolved)).flatten().or_else(|| level(value)).or_else(|| own.clone())
+        })
+        .collect()
+}
+
 /// The model the user gave Claude Code themselves, which it runs when Maestro gives none: `ANTHROPIC_MODEL`, else
 /// `model` in its user settings (`<config dir>/settings.json`). (A project's own settings may still name another.)
 fn configured_model(settings: &Path, env: Option<String>) -> Option<String> {
@@ -163,8 +195,8 @@ fn configured_model(settings: &Path, env: Option<String>) -> Option<String> {
 
 /// Claude Code's own model list with the names it gives them (which version an alias means depends on the installed
 /// CLI and the account): `exe` run headless with no settings, hooks, MCP or slash commands, asked once, nothing
-/// saved.
-pub fn models(exe: Vec<String>) -> Result<Vec<(String, String)>, String> {
+/// saved. Each with the effort it runs at when given none, when the user set one (`efforts_in`).
+pub fn models(exe: Vec<String>) -> Result<Vec<(String, String, Option<String>)>, String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(&exe[0]);
@@ -191,8 +223,12 @@ pub fn models(exe: Vec<String>) -> Result<Vec<(String, String)>, String> {
     let _ = child.wait();
     asked.map_err(|e| e.to_string())?;
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
-    let chosen = configured_model(&config_dir(&home).join("settings.json"), std::env::var("ANTHROPIC_MODEL").ok());
-    Ok(models_in(&answer.map_err(|_| "모델 목록을 기다리다 그만뒀어요".to_string())?, chosen.as_deref()))
+    let file = config_dir(&home).join("settings.json");
+    let chosen = configured_model(&file, std::env::var("ANTHROPIC_MODEL").ok());
+    let answer = answer.map_err(|_| "모델 목록을 기다리다 그만뒀어요".to_string())?;
+    let settings: Value = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let efforts = efforts_in(&answer, &settings, chosen.as_deref());
+    Ok(models_in(&answer, chosen.as_deref()).into_iter().enumerate().map(|(i, (v, n))| (v, n, efforts.get(i).cloned().flatten())).collect())
 }
 
 impl PtyAgent for ClaudeAgent {
@@ -548,6 +584,24 @@ mod tests {
         let alone = "{\"type\":\"control_response\",\"response\":{\"models\":[{\"value\":\"default\",\"resolvedModel\":\"x\",\"displayName\":\"Default\",\"description\":\"Sonnet 5.5 \u{b7} Efficient\"}]}}";
         assert_eq!(models_in(alone, None)[0].1, "Sonnet 5.5");
         assert_eq!(models_in("{\"type\":\"control_response\",\"response\":{\"models\":[{\"value\":\"default\",\"displayName\":\"Default\"}]}}", None)[0].1, "Default");
+    }
+
+    #[test]
+    fn each_model_runs_at_the_effort_the_user_set() {
+        let out = concat!(
+            "{\"type\":\"control_response\",\"response\":{\"response\":{\"models\":[",
+            "{\"value\":\"default\",\"resolvedModel\":\"claude-opus-5-5\",\"displayName\":\"Default (recommended)\"},",
+            "{\"value\":\"opus\",\"resolvedModel\":\"claude-opus-5-5\",\"displayName\":\"Opus 5.5\"},",
+            "{\"value\":\"sonnet\",\"resolvedModel\":\"claude-sonnet-5-5\",\"displayName\":\"Sonnet 5.5\"}]}}}\n"
+        );
+        let per = serde_json::json!({ "modelSettings": { "claude-opus-5-5": { "effortLevel": "low" } } });
+        assert_eq!(efforts_in(out, &per, None), [Some("low".to_string()), Some("low".into()), None]);
+        // "default" is the chosen model's
+        assert_eq!(efforts_in(out, &per, Some("sonnet"))[0], None);
+        // one level for every model, a model's own first
+        let both = serde_json::json!({ "effortLevel": "high", "modelSettings": { "claude-opus-5-5": { "effortLevel": "low" } } });
+        assert_eq!(efforts_in(out, &both, None), [Some("low".to_string()), Some("low".into()), Some("high".into())]);
+        assert!(efforts_in(out, &Value::Null, None).iter().all(Option::is_none));
     }
 
     #[test]

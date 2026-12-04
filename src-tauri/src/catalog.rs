@@ -258,6 +258,12 @@ pub fn get(id: &str) -> Option<&'static AgentDef> {
 }
 
 /// Like `get`, for code paths that start an agent.
+/// A new worktree's branch prefix from agent `id`'s name: its first word, lower case ("Claude Code" → "claude").
+pub fn branch_prefix(id: &str) -> String {
+    let p: String = get(id).map_or("", |d| d.name).split_whitespace().next().unwrap_or("").to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    if p.is_empty() { "agent".into() } else { p }
+}
+
 pub fn require(id: &str) -> Result<&'static AgentDef, String> {
     get(id).ok_or(format!("알 수 없는 에이전트: {id}"))
 }

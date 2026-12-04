@@ -3,13 +3,13 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { ipc } from "./ipc";
-import { BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
+import { Bot, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
 import { AgentLogo, agentLabel } from "./agents";
 import { StatusGlyph } from "./status";
 import { ask } from "./ui/Confirm";
 import { pickImport, type AttachAgent, type ImportAs } from "./ui/ImportDialog";
 import { openProjectForm } from "./ui/ProjectForm";
-import { maestroBaseArg, nextAgentBranch } from "./agentForm";
+import { branchPrefix, maestroBaseArg, nextAgentBranch } from "./agentForm";
 import { keysOf, tip } from "./shortcuts";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { activeTab, groupView, selectAttention, SYSTEM_ROOT, usePr, useStore, type NewAgentTarget, type SystemView, type Worktree } from "./store";
@@ -192,7 +192,7 @@ async function importFrom(folder: string, name: string, ways: ImportAs[]): Promi
 
 /**
  * 에이전트 붙이기 after 가져오기: every project in `roots` gets the same agent, as its Lead (`createMaestro`, working
- * in the project folder) or as an agent on a new `agent-N` worktree off its default branch. One after another; the
+ * in the project folder) or as an agent on a new `<agent>-N` worktree ("codex-2") off its default branch. One after another; the
  * ones that fail are named in one toast and the rest go on. Each starts like one made in the new agent dialog.
  */
 async function attachAgents(roots: string[], a: AttachAgent) {
@@ -209,7 +209,7 @@ async function attachAgents(roots: string[], a: AttachAgent) {
               projectRoot: repo.root,
               adapterId: a.adapterId,
               permissionMode: a.permissionMode,
-              branchName: nextAgentBranch(await ipc.listBranches(repo.root).catch(() => null), 1),
+              branchName: nextAgentBranch(await ipc.listBranches(repo.root).catch(() => null), branchPrefix(agentLabel(a.adapterId))),
               baseBranch: repo.defaultBranch || "HEAD",
               existingBranch: false,
               name: "",
@@ -699,7 +699,9 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
                       <ChevronRight size={14} />
                     </button>
                   ) : (
-                    <>
+                    // opened: the toggle and its agents on one lit face, the agent whose chat is on screen in the
+                    // strongest text and the others quieter
+                    <div className="wt-agents" data-chosen={card.agents.some((a) => !!screen.chat && samePath(a.path, screen.chat)) || undefined}>
                       <button type="button" className="wt-agents-head" aria-expanded onClick={() => toggleCardFold(card.folder)}>
                         <span>에이전트 {card.agents.length}개</span>
                         <ChevronDown size={14} />
@@ -707,7 +709,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
                       {card.agents.map((a) => (
                         <AgentRow key={a.path} w={a} shown={0} selected={!!screen.chat && samePath(a.path, screen.chat)} hang={hang} />
                       ))}
-                    </>
+                    </div>
                   ))}
               </div>
             );
@@ -926,17 +928,23 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
         >
           <SquareTerminal size={14} />
         </button>
-        {/* one more agent in this worktree (AddAgentPopup.tsx), under the button */}
+        {/* +: a worktree under this one (the new agent dialog), or one more agent in this one (AddAgentPopup.tsx) */}
         {!noAgent && (
           <button
             type="button"
             className="icon"
-            title="에이전트 추가"
-            aria-label="에이전트 추가"
+            title="추가"
+            aria-label="추가"
+            aria-haspopup="menu"
             onClick={(e) => {
               e.stopPropagation();
-              const b = e.currentTarget.getBoundingClientRect();
-              useStore.getState().openAddAgent({ root: w.root, folder: w.folder, at: { x: b.left, y: b.bottom + 4 } });
+              const el = e.currentTarget;
+              const b = el.getBoundingClientRect();
+              const s = useStore.getState();
+              openMenu(el, [
+                { label: "하위 워크트리…", icon: <GitBranch size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) },
+                { label: "하위 에이전트…", icon: <Bot size={14} />, onSelect: () => s.openAddAgent({ root: w.root, folder: w.folder, at: { x: b.left, y: b.bottom + 4 } }) },
+              ]);
             }}
             onDoubleClick={(e) => e.stopPropagation()}
           >
@@ -1025,11 +1033,17 @@ function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; se
         <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} onToggleRead={() => (waiting || w.status === "RUNNING" ? select(w.path) : markUnread(w.path, !w.unread))} />
       </span>
       <AgentLogo id={w.adapterId} size={12} />
-      <span className="sess-name ellipsis">{w.name}</span>
       {note ? (
-        <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>
+        <>
+          <span className="sess-name ellipsis">{w.name}</span>
+          <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>
+        </>
       ) : (
-        w.model && <span className="sess-model ellipsis">{w.model}</span>
+        // the model wraps out of sight (a second line, clipped) before the name has to shorten
+        <span className="sess-text">
+          <span className="sess-name ellipsis">{w.name}</span>
+          {w.model && <span className="sess-model">{w.model}</span>}
+        </span>
       )}
       <span className="sess-more">
         <button

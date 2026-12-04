@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { changeAgent, restartDue, restartIfDue, useRestartDue } from "../agentActions";
-import { agentDef, AUTO_TITLE, autoOn, effortLabel, infoOf, INFO_LEVELS, INFO_NAMES, modelPick, modelsOnce, permissionOf, permissionsFor } from "../agents";
+import { agentDef, AUTO_TITLE, autoOn, infoOf, INFO_LEVELS, INFO_NAMES, effortPick, modelPick, modelsOnce, permissionOf, permissionsFor } from "../agents";
 import { Check } from "../icons";
 import { Switch } from "../settings/parts";
 import type { Worktree } from "../store";
@@ -160,6 +160,8 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
   const savedModel = wt?.model ?? "";
   // no "기본" entry: with no model given, the one the CLI then runs is shown picked (`modelPick`)
   const mp = modelPick(names, savedModel);
+  // the same for the effort, of the model the agent runs
+  const ep = effortPick(names, savedModel, efforts, wt?.effort ?? "");
   const model = (el: Element) => {
     if (!wt) return;
     // one kind of choice: a plain menu
@@ -179,7 +181,7 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
     if (!wt) return;
     const patch =
       kind === "model"
-        ? { ...(a !== mp.now && { model: mp.pick(a) }), ...(b !== (wt.effort ?? "") && { effort: b }) }
+        ? { ...(a !== mp.now && { model: mp.pick(a) }), ...(b !== ep.now && { effort: ep.pick(b) }) }
         : { ...(a !== permNow && { permissionMode: a }), ...(b !== infoNow && { infoLevel: b }), ...((c === "1") !== autoNow && { suggest: c === "1" ? "auto" : "" }) };
     if (Object.keys(patch).length) void changeAgent(wt, patch);
   };
@@ -190,7 +192,7 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
           label: "모델과 추론 수준",
           cols: [
             { name: "모델", list: names ? mp.list : [], now: mp.now, wait: !names },
-            { name: "추론 수준", list: [["", "기본"], ...efforts.map((e): [string, string] => [e, effortLabel(e)])], now: wt?.effort ?? "" },
+            { name: "추론 수준", list: ep.list, now: ep.now },
           ],
         }
       : {
@@ -207,7 +209,7 @@ export function useRunMenus(wt: Worktree | undefined, corner = false) {
       ? createPortal(<RunPanel key={at.kind} at={at.el} label={cols.label} cols={cols.cols} toggle={cols.toggle} corner={corner} onClose={(picked) => closed(at.kind, picked)} />, document.body)
       : null;
   const modelName = mp.name;
-  // (the level beside the model's name; none shown while it is the CLI's own)
-  const effortName = wt?.effort && efforts.length ? effortLabel(wt.effort) : "";
+  // (the level beside the model's name: the one it runs at, none while that isn't known)
+  const effortName = efforts.length ? ep.name : "";
   return { due, model, perm, autoNow, infoNow, modelName, effortName, levels: efforts.length > 0, panel };
 }

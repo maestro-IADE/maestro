@@ -3,11 +3,14 @@
 // docs/features/worktrees/create-worktree.md.
 import type { Branch, UpdateAgentReq } from "./types";
 
-/** The first `agent-N` (from `from` up) that no branch of the repo has yet, local or remote. */
-export const nextAgentBranch = (branches: Branch[] | null, from: number): string => {
-  let n = Math.max(1, Math.floor(from));
-  while (branches?.some((b) => b.name === `agent-${n}`)) n++;
-  return `agent-${n}`;
+/** A new worktree's branch prefix from its agent's name: the first word, lower case ("Claude Code" → "claude"). */
+export const branchPrefix = (agentName: string): string => agentName.trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9-]/g, "") || "agent";
+
+/** The first `<prefix>-N` (from 1 up) that no branch of the repo has yet, local or remote ("codex-2"). */
+export const nextAgentBranch = (branches: Branch[] | null, prefix: string): string => {
+  let n = 1;
+  while (branches?.some((b) => b.name === `${prefix}-${n}`)) n++;
+  return `${prefix}-${n}`;
 };
 
 /** A new branch name the repo already has (local, or remote-only): git would refuse it, or it would shadow one. */
