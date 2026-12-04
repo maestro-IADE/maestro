@@ -2,7 +2,7 @@
 title: 오른쪽 패널 (파일, 변경)
 area: editor
 status: done
-files: [src/RightPanel.tsx, src/fileIcons.tsx, vite.config.ts, src-tauri/src/fileops.rs, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
+files: [src/RightPanel.tsx, src/SearchPanel.tsx, src/FileFinder.tsx, src/fileFindModel.ts, src/fileIcons.tsx, vite.config.ts, src-tauri/src/filefind.rs, scripts/file-find-check.ts, src-tauri/src/fileops.rs, src/rightPanelModel.ts, src/App.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css, scripts/right-panel-check.ts]
 related: [features/editor/code-editor.md, features/editor/drag-attach.md, features/ui/side-panels.md, features/ui/system-tab.md, reference/settings-keys.md]
 updated: 2026-12-04
 ---
@@ -11,13 +11,13 @@ updated: 2026-12-04
 
 ## 요약
 
-오른쪽 패널에는 "파일"과 "변경" 두 탭이 있어요. 지금 고른 에이전트의 워크트리(고르지 않았으면 프로젝트 폴더)의 파일 트리와 git 변경 목록을 보여 줘요. 머리(32px)는 사이드바 머리·탭 막대와 한 높이라 세 패널 위 선이 일직선이에요. 변경 탭에는 바뀐 파일 수가 붙고, 고른 탭은 앱을 다시 켜도 남아요. 변경 목록은 에이전트가 작업하는 동안 4초마다 다시 읽어요. 파일을 누르면 편집기가, 변경된 파일을 누르면 HEAD와 비교하는 diff 뷰가 열려요.
+오른쪽 패널에는 "파일", "변경", "검색" 세 탭이 있어요. 지금 고른 에이전트의 워크트리(고르지 않았으면 프로젝트 폴더)의 파일 트리, git 변경 목록, 파일 안의 글자 검색이에요. 같은 폴더에서 Ctrl+P로 파일을 이름으로 찾아요. 머리(32px)는 사이드바 머리·탭 막대와 한 높이라 세 패널 위 선이 일직선이에요. 변경 탭에는 바뀐 파일 수가 붙고, 고른 탭은 앱을 다시 켜도 남아요. 변경 목록은 에이전트가 작업하는 동안 4초마다 다시 읽어요. 파일을 누르면 편집기가, 변경된 파일을 누르면 HEAD와 비교하는 diff 뷰가 열려요.
 
 ## 동작
 
 **머리(32px)**
-- 왼쪽 탭 둘, 아이콘만: `Files` 16(파일), `GitCompare` 16(변경) + 바뀐 파일 수(11px, 흐린 숫자, 0이면 숨김, 99+까지). 이름은 툴팁과 `aria-label`이에요. 고르지 않은 탭은 흐린 글자, 마우스를 올리면 진한 글자, 고른 탭은 진한 글자 + 탭 가운데 절반 폭의 2px 밑줄이에요.
-- 오른쪽 24×24 버튼 하나: 파일 탭이면 `ListCollapse` "모두 접기"(펼친 폴더를 모두 닫아요), 변경 탭이면 `RotateCw` "새로고침".
+- 왼쪽 탭 셋, 아이콘만: `Files` 16(파일), `GitCompare` 16(변경) + 바뀐 파일 수(11px, 흐린 숫자, 0이면 숨김, 99+까지), `Search` 16(검색, 툴팁 "검색 (Ctrl+Shift+F)"). 이름은 툴팁과 `aria-label`이에요. 고르지 않은 탭은 흐린 글자, 마우스를 올리면 진한 글자, 고른 탭은 진한 글자 + 탭 가운데 절반 폭의 2px 밑줄이에요.
+- 오른쪽 24×24 버튼: 파일 탭이면 새 파일, 새 폴더, 새로고침, `ListCollapse` "모두 접기"(펼친 폴더를 모두 닫아요), `Ellipsis` "보기"(아래 "정렬과 보기"). 변경 탭이면 `RotateCw` "새로고침". 검색 탭은 없어요.
 - 고른 탭은 저장돼요(`maestro.rightTab`). 예전처럼 매번 파일 탭으로 돌아가지 않아서, 변경을 자주 보는 사람은 행 한 번으로 비교가 열려요.
 
 **출처 줄(24px)**
@@ -29,7 +29,7 @@ updated: 2026-12-04
 - 아이콘은 파일 종류별이에요(아래 "파일 아이콘"). 끄면 파일, 닫힌 폴더, 열린 폴더 세 가지 선 아이콘이에요.
 - 지금 편집기에 열린 파일은 선택 면이 깔려요. 선택·hover 면은 양옆 4px 안쪽, 반경 6이에요.
 - 긴 이름은 "…"로 자르고, 마우스를 올리면 전체 경로가 보여요.
-- `.git`은 숨겨요. 폴더가 먼저 오고, 이름은 대소문자를 무시하고 정렬해요.
+- `.git`은 늘 숨겨요. 순서와 숨긴 파일·gitignore 파일은 아래 "정렬과 보기"를 따라요.
 - 변경 탭을 보고 돌아와도 펼친 폴더가 그대로예요(두 탭 모두 그려 두고 하나만 보여요). 다른 에이전트로 바꾸거나 "모두 접기"를 누르면 처음 상태로 돌아가요.
 - **다시 읽는 때**(펼친 폴더 모두, 펼친 상태는 그대로): 에이전트 상태가 바뀔 때(턴이 끝났거나 시작했을 때), 창이 포커스를 받을 때, 머리의 "새로고침"(`RotateCw`), 파일 탭이 보이고 그 에이전트가 작업 중이면 4초마다. 그래서 에이전트가 만들거나 지운 파일이 늦어도 턴이 끝날 때 보여요. 목록이 그대로면 다시 그리지 않아요. 패널을 숨기면 읽지 않아요.
 
@@ -64,6 +64,20 @@ updated: 2026-12-04
 
 ## 구현
 
+**파일 찾기·검색·목록**
+- 백엔드 `src-tauri/src/filefind.rs`: `walker(root, hidden, ignored)`가 `ignore::WalkBuilder`(ripgrep의 걷기)로 git과 같은 규칙을 써요(`.gitignore`, `.git/info/exclude`, 전역 제외, 상위 폴더의 것까지, `.git` 폴더는 늘 빼요, ripgrep의 `.ignore`는 안 봐요).
+  - `list_dir(path)` → `{ name, isDir, ignored, mtime }[]`: `read_dir` 전부에, 같은 폴더를 한 단계만 걸어서 나오지 않은 이름을 `ignored`로. 정렬과 숨기기는 프런트(`fileFindModel.ts`의 `arrange`)예요.
+  - `list_files(base, hidden, ignored)` → `{ files, truncated }`(파일만, `/` 경로, 50,000개까지).
+  - `search_text(base, query, case, hidden, ignored)` → `{ files: [{ path, hits: [{ line, col, end, text, from, to }] }], truncated }`. 파일 경로 순. `col`/`end`는 Monaco 열(UTF-16, 1부터). `text`는 줄(앞 들여쓰기 빼고, 길면 찾은 곳 앞 40자부터 200자, 자른 끝에 `…`), `from`/`to`는 그 안의 찾은 곳(글자 단위). 대소문자 무시는 글자 하나씩 소문자로 맞춰요(위치가 그대로라서).
+  - 셋 다 `spawn_blocking`이에요.
+- `src/fileFindModel.ts`(순수, `scripts/file-find-check.ts`): `arrange(items, sort, hidden, ignored)`, `extOf`, `matchPath(query, path)`/`rankPaths(paths, query, limit)`(점수: 이름 안에 붙어서 3000+, 경로 안 2000+, 흩어져서 1000+ 이어진 글자·단어 시작·이름 안 가산, 짧은 경로 조금 먼저), `FIND_IN_FILES` 창 이벤트와 `findInFiles(query?)`.
+- `src/FileFinder.tsx`: 창마다 하나(Workspace의 레이어, 빠른 이동 옆). 스토어 `findOpen`/`setFindOpen`. 폴더는 스토어의 `panelBase(state)`(오른쪽 패널과 같은 규칙).
+- `src/SearchPanel.tsx`: 검색 탭. `forwardRef`로 `focus(query?)`를 내줘요. 늦게 온 결과는 번호(`seq`)로 버려요.
+- 줄로 가기: 스토어 `openAt(base, rel, line, col, end, pin)`이 편집기를 열고 `reveal = { key, line, col, end, n }`을 둬요. `CodeView`가 자기 `fileKey`의 것이면 편집기가 뜬 뒤 선택하고 가운데로 스크롤하고 `reveal`을 비워요.
+- 단축키: `shortcuts.ts`의 `findFile`(Ctrl+P), `findInFiles`(Ctrl+Shift+F), 범위 `outside-code`. 편집기 안은 `CodeView`가 Monaco `addCommand`로 같은 일을 해요. `findInFiles`는 창 이벤트라 `App`이 오른쪽 패널을 보이고 `RightPanel`이 검색 탭으로 가요.
+
+**목록**
+
 - 만들기·이름 바꾸기·지우기: `src-tauri/src/fileops.rs` `check_name`·`create`·`rename`·`trash`(`folder`/`entry`가 트리의 폴더 안인지, `.git`이 아닌지 봐요; `entry`는 부모 폴더의 실제 경로 + 이름이라 링크 자체를 가리켜요). 화면은 `RightPanel.tsx` `TreeCtx`(`naming`), `NameBox`·`NewEntryRow`·`RenameBox`, `trashEntry`, 스토어 `renameFiles`·`forgetFiles`. 시험: `fileops::tests`(이름, 만들기, 이름 바꾸기, 폴더 밖), 손으로 도는 `trash_moves_a_file_to_the_os_trash`(실제 휴지통에 빈 파일 하나).
 
 - `RightPanel({ visible })`(RightPanel.tsx). `visible`은 App.tsx의 `showRight`(오른쪽 패널 보임)예요. 탭은 `useState(readTab)` + `localStorage`(`RIGHT_TAB_KEY`, 읽기·쓰기 모두 try/catch).
@@ -82,6 +96,26 @@ updated: 2026-12-04
 - `git_status(worktree_path)`: `worktree::status` → `git status --porcelain=v1 -z -uall`. `-z`라 한글·공백·따옴표가 든 이름도 따옴표나 `í…` 같은 이스케이프 없이 그대로 와요(`core.quotePath` 설정과 상관없음). 이름 바뀐 파일은 새 이름을 써요.
 - 아이콘은 `TREE_ICONS`(icons.tsx의 Lucide `File` / `Folder` / `FolderOpen`, 14px)예요. 드래그 칩은 그 행의 아이콘(`svg.tree-icon`)을 복제해 써요.
 
+**정렬과 보기**(파일 탭 머리의 ⋯, 설정 → 편집기 → 파일 목록에도 같은 값)
+- 정렬: 이름 순(기본, 폴더 먼저) / 종류 순(폴더 먼저, 파일은 확장자 다음 이름) / 수정 시각 순(새것 먼저, 폴더 먼저) / 폴더 섞어서 순(폴더와 파일을 이름으로 함께). 이름은 대소문자를 무시하고 숫자는 값으로 비교해요(`file2`가 `file10`보다 먼저). 고른 것에 체크가 보여요. (`fileSort`)
+- 숨긴 파일 보기: 점(.)으로 시작하는 파일과 폴더(`.env`, `.github`). 기본 켬. (`showHidden`)
+- gitignore 파일 보기: `.gitignore`(`.git/info/exclude`, 전역 제외 파일 포함)가 빼는 것(`node_modules`, 빌드 결과). 기본 켬이고, 보일 때는 흐리게(55%) 그려요. 무시된 폴더 안의 것도 모두 흐려요. (`showIgnored`)
+- 두 토글은 파일 찾기와 검색에도 똑같이 적용돼요. 설정이라 모든 창이 같이 바뀌어요.
+
+**검색 탭**(Ctrl+Shift+F)
+- 맨 위 28px 입력칸(스크롤해도 위에 붙어요)과 오른쪽 `CaseSensitive` "대소문자 구분" 토글. 치기를 멈추고 0.25초 뒤에 찾아요. Enter는 같은 검색을 다시 해요(파일이 바뀌었을 때). Esc는 칸을 비워요.
+- 요약 줄: "찾는 중…" / "찾지 못했어요" / "파일 N개 · M곳"(많아서 끊었으면 " · 많아서 일부만").
+- 결과: 파일마다 한 줄(펼침 화살표, 파일 아이콘, 이름, 흐린 폴더, 오른쪽 개수, 누르면 접기)과 그 아래 찾은 줄들(고정폭 11px, 찾은 부분은 강조색 30% 바탕). 줄을 누르면 그 파일이 미리보기 탭으로 열리고 그 줄로 가서 찾은 부분이 선택돼요. 더블클릭은 고정 탭이에요. Markdown 파일은 미리보기 대신 원문으로 열어요.
+- 글자 그대로 찾아요(정규식 없음). 1MB가 넘는 파일, 앞 8KB에 NUL이 있는 파일(바이너리)은 건너뛰어요. 모두 2,000곳, 파일마다 100곳, 5초까지 찾고 멈춰요.
+- 편집기 안에서 Ctrl+Shift+F를 누르면 한 줄 안에서 고른 글자로 찾기 시작해요. 오른쪽 패널이 숨겨져 있으면 보여요.
+- 다른 탭에 갔다 와도 입력과 결과가 남아요.
+
+**파일 찾기**(Ctrl+P)
+- 빠른 이동(Ctrl+K)과 같은 모양의 창이 떠요. 입력칸 안내 "파일 이름". 오른쪽 패널의 폴더(에이전트의 워크트리, 아니면 프로젝트 폴더)의 파일을 VS Code처럼 맞춰요: 친 글자가 파일 이름 안에 붙어 있으면 먼저(이름이 그 글자로 시작하면 더 먼저), 경로 안에 붙어 있으면 그다음, 글자가 순서대로 흩어져 있으면 그다음이에요. 빈칸과 대소문자는 무시해요. 맞은 글자는 굵게 보여요.
+- 줄: 파일 아이콘, 이름, 흐린 폴더. 위에서 100개까지. 아무것도 안 쳤으면 앞의 100개예요.
+- Enter·클릭은 미리보기 탭, Ctrl+Enter·Ctrl+클릭·더블클릭은 고정 탭이에요. ↑↓로 고르고 Esc나 Ctrl+P로 닫아요. Ctrl+K는 빠른 이동으로 바꿔요.
+- 편집기 안에서도 Ctrl+P가 돼요. 파일 목록은 열 때마다 읽고 1분 동안 기억해요. 50,000개가 넘으면 앞의 것만 찾고 아래에 알려요.
+
 ## 제약과 알려진 문제
 
 - 에이전트가 쉬는 동안 다른 프로그램이 만든 파일은 창 포커스나 "새로고침" 때 보여요(파일 감시는 없어요).
@@ -89,20 +123,25 @@ updated: 2026-12-04
 - 큰 저장소에서는 `git status -uall`이 무거워요. 그래서 4초 읽기는 변경 탭이 보이고, 그 에이전트가 작업 중이고, 앞 읽기가 끝났을 때만 해요. 프로젝트 폴더(에이전트를 고르지 않음)에는 작업 중 상태가 없어서 4초 읽기를 하지 않아요.
 - 창 포커스 읽기는 파일 탭을 보고 있어도 해요(머리 개수 때문). 패널을 숨기면 하지 않아요.
 - 앱 화면은 타입 검사만 했고, 실제 화면은 사용자가 확인해요.
+- 검색은 정규식, 포함/제외 경로, 바꾸기가 없어요.
+- 폴더 목록은 4초마다 다시 읽을 때도 gitignore를 다시 읽어요(`ignore` 크레이트가 그 폴더부터 저장소 맨 위까지의 `.gitignore`를 읽어요). 아주 깊은 폴더를 많이 펼치면 조금 더 일해요.
 
 ## 파일 아이콘
 
-- 파일 트리, 변경 목록, 가운데 파일 탭의 아이콘이 VS Code의 Material Icon Theme과 같아요. 설정 → 편집기 → 파일 아이콘 [Material | 끔], 기본 Material(`fileIcons`).
+- 파일 트리, 변경 목록, 가운데 파일 탭, 파일 찾기, 검색의 아이콘이 VS Code 아이콘 테마와 같아요. 설정 → 편집기 → 파일 목록 → 파일 아이콘(드롭다운, `fileIcons`): Material(기본, Material Icon Theme) / Material · 기본 폴더 / VSCode Icons(vscode-icons) / VSCode Icons · 기본 폴더 / 끔. "기본 폴더"는 `src`·`docs` 같은 폴더 이름별 아이콘 없이 모든 폴더가 기본 폴더 아이콘이에요. 둘 다 MIT예요.
 - 고르는 순서(VS Code 아이콘 테마와 같아요): 파일은 이름 전체(`package.json`, `Dockerfile`) → 확장자, 긴 것부터(`d.ts`가 `ts`보다 먼저) → 기본 파일 아이콘. 폴더는 이름(`src`, `docs`, `node_modules`), 열리면 열린 아이콘, 없으면 기본 폴더 아이콘. 대소문자는 가리지 않아요.
-- 밝은 테마에서는 테마가 밝은 바탕용으로 따로 둔 아이콘을 써요(`toml_light` 같은 것).
+- 밝은 테마에서는 Material이 밝은 바탕용으로 따로 둔 아이콘을 써요(`toml_light` 같은 것). VSCode Icons에는 그런 표가 없어요.
 - 아이콘 표를 처음 받기 전에는 잠깐 선 아이콘이 보여요.
 
 **구현**
-- `vite.config.ts`의 `fileIcons()` 플러그인: 개발 중에는 `/file-icons/<이름>.svg`와 `/file-icons/map.json`을 `node_modules/material-icon-theme`에서 내주고, 빌드에는 svg 1,261개와 `map.json`, 그 패키지의 `LICENSE`를 `dist/file-icons/`로 복사해요. `map.json`은 테마의 `material-icons.json`에서 확장자·파일 이름·폴더 이름·열린 폴더 이름 표와 밝은 테마 표만 남기고, 아이콘 id를 svg 이름으로 바꾼 것이에요(약 380KB, 한 번만 받아요).
-- `src/fileIcons.tsx`: `FileIcon({ path, kind, size })`가 `<img>`를 그려요. `iconName(map, path, kind, light)`가 고르는 규칙이에요. 설정이 끔이거나 표가 아직 없으면 Lucide `File`/`Folder`/`FolderOpen`이에요.
+- `vite.config.ts`의 `fileIcons()` 플러그인: 아이콘 묶음 둘(`material`, `vscode`)을 `/file-icons/<묶음>/<이름>.svg`와 `/file-icons/<묶음>/map.json`으로 내줘요. 개발 중에는 `node_modules`에서 바로, 빌드에는 `dist/file-icons/<묶음>/`로 svg와 `map.json`, 저작권 고지(`LICENSE`)를 복사해요.
+  - `material`: `material-icon-theme` 패키지의 svg 1,261개와 `material-icons.json`(확장자·파일 이름·폴더 이름·열린 폴더 이름 표, 밝은 테마 표만 남기고 아이콘 id를 svg 이름으로, 약 380KB).
+  - `vscode`: 이름 표는 `vscode-icons-js`의 생성 표(언어별 확장자 → 확장자 하나 → 확장자 둘 순으로 덮어 `getIconForFile`과 같게, 열린 폴더는 `_opened`), svg는 Iconify의 `@iconify-json/vscode-icons`(이름의 `_`가 `-`)에서 표가 쓰는 것만(약 800개) 만들어요.
+- `src/fileIcons.tsx`: `FILE_ICON_THEMES`(드롭다운), `FileIcon({ path, kind, size })`가 `<img>`를 그려요. `iconName(map, path, kind, light, plain)`이 고르는 규칙이에요(`plain`이면 폴더 이름 표를 안 봐요). 설정이 끔이거나 표가 아직 없으면 Lucide `File`/`Folder`/`FolderOpen`이에요. 묶음마다 표를 한 번만 받아요.
 
 ## 결정 기록
 
+- 2026-12-04 (사용자: "다른 ade 보니까 파일 기능이 좀 많네??? sort 기준도 있고, 파일/폴더 추가 나 숨긴 파일 보기 숨기기 파일 이름 혹은 내용으로 검색 우리 다 있나?" → "순서대로 끊김 없이 하고 파일 아이콘 좀더 추가할 수 있다면 설정에서 드롭다운으로 선택하는 선택지를 좀 늘려줘"): 파일 찾기(Ctrl+P), 숨긴 파일·gitignore 토글, 정렬 기준, 검색 탭(Ctrl+Shift+F)을 더하고, 파일 아이콘을 다섯 가지 중에 고르게 했어요. gitignore는 git이 읽는 대로 읽으려고 ripgrep이 쓰는 `ignore` 크레이트를 붙였어요(git을 폴더마다 부르지 않아요). gitignore 대상은 VS Code처럼 기본으로 보이되 흐리게 그려요. 숨기면 `node_modules`가 늘 보이던 사람이 놀라요. 검색은 정규식 없이 글자 그대로, 대소문자 구분만 골라요. 정규식·포함/제외 경로·바꾸기는 필요해지면 더해요. 아이콘은 VSCode Icons(MIT)를 더하고, 두 묶음마다 폴더 이름별 아이콘을 뺀 "기본 폴더"를 둬서 다섯 가지예요. Seti·Catppuccin 같은 다른 테마는 npm에 이름 표와 svg가 같이 있는 패키지가 없어서 넣지 않았어요.
 - 2026-12-04 (사용자: "vscode 익스텐션처럼 파일별 로고 다르게 사용하는 것은 못하나?" → 익스텐션 기능을 먼저 만들지 Material 아이콘만 넣을지 물어서, 아이콘만 넣기로): 파일 종류별 아이콘을 Material Icon Theme(MIT, npm `material-icon-theme`)으로 넣었어요. 익스텐션 기능은 두 번째로 넣을 것이 생길 때 만들어요. 그때 아이콘 테마 자리(`fileIcons` 설정, `/file-icons/`)에 다른 테마를 끼우면 돼요. 아이콘 1,261개를 화면 코드가 하나씩 불러오면 개발 모드가 느려서, Vite 플러그인이 `/file-icons/`로 내주고 빌드에 복사해요.
 
 - 2026-11-25 (같은 날, 검토 반영): 대소문자만 다른 이름이 따로 있는 디스크(Linux 등)에서 그 파일을 덮어쓰던 것(이름 비교 대신 디스크가 같은 파일이라고 하는지로), `\\?\` 앞붙이를 떼면서 끝이 `.`인 이름이 다른 파일을 가리키거나 네트워크 드라이브(`\\?\UNC\…`)가 상대 경로가 되던 것, 다른 창의 저장 안 한 편집을 못 보던 것, 이름 칸 우클릭이 줄 메뉴를 열어 이름을 바꿔 버리던 것, 느린 만들기가 끝나면서 새로 연 칸을 닫던 것을 고쳤어요.

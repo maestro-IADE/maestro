@@ -1,11 +1,11 @@
 // Pure helpers for the right panel's change rows and the PR card's remembered merge method (no React, no Tauri:
 // scripts/right-panel-check.ts runs them under Node).
 
-export type RightTab = "files" | "changes";
+export type RightTab = "files" | "changes" | "search";
 export const RIGHT_TAB_KEY = "maestro.rightTab";
 
 /** A stored tab name, or the files tab for anything else (a missing or unknown value). */
-export const parseRightTab = (v: string | null | undefined): RightTab => (v === "changes" ? "changes" : "files");
+export const parseRightTab = (v: string | null | undefined): RightTab => (v === "changes" || v === "search" ? v : "files");
 
 /** "src/nodes/App.tsx" → name "App.tsx", folder "src/nodes" (git paths use "/"; a trailing slash is dropped). */
 export function splitPath(rel: string): { name: string; dir: string } {

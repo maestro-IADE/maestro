@@ -10,6 +10,7 @@ import { RichText } from "./nodes/AgentNode";
 import { X } from "./icons";
 import { ask, askDiscardEdits } from "./ui/Confirm";
 import { docsChanged, okToEdit, sharedKind } from "./sharedDocs";
+import { findInFiles } from "./fileFindModel";
 
 type Doc ={ text: string; mtime: number; head: string; missing: boolean };
 
@@ -38,6 +39,21 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   const isMd = /\.(md|markdown|mdx)$/i.test(rel);
   const [preview, setPreview] = useState(isMd && !diff); // Markdown opens rendered; 편집 switches to the source
   const ed = useRef<monaco.editor.ICodeEditor | null>(null); // the editable one (the right side of a diff)
+  const [edReady, setEdReady] = useState(0); // bumped when an editor mounts (a place to show may be waiting)
+  // a place to show in this file (검색's hit): shown once the editor is up, then forgotten
+  const reveal = useStore((s) => (s.reveal?.key === key ? s.reveal : null));
+  useEffect(() => {
+    if (!reveal) return;
+    // Markdown opens rendered: the source, to show the line
+    if (preview) return setPreview(false);
+    const e = ed.current;
+    if (!e || !doc) return;
+    const range = { startLineNumber: reveal.line, startColumn: reveal.col, endLineNumber: reveal.line, endColumn: reveal.end };
+    e.setSelection(range);
+    e.revealRangeInCenter(range);
+    e.focus();
+    useStore.setState((s) => (s.reveal?.n === reveal.n ? { reveal: null } : {}));
+  }, [reveal?.n, edReady, preview, !!doc]);
   // line comments on the diff's right side, when this is an agent's folder (DiffCommenting.tsx)
   const [diffEd, setDiffEd] = useState<monaco.editor.ICodeEditor | null>(null);
   const owner = useStore((s) => s.worktrees.find((w) => samePath(w.path, base))?.root ?? s.repos.find((r) => samePath(r.root, base))?.root ?? null);
@@ -136,6 +152,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
 
   const mount = (e: monaco.editor.IStandaloneCodeEditor) => {
     ed.current = e;
+    setEdReady((n) => n + 1);
     if (draft.current != null) e.setValue(draft.current);
     e.onDidChangeModelContent(() => {
       const v = e.getValue();
@@ -154,6 +171,14 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
     });
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
     addWrapToggle(e);
+    // the app's 파일 찾기 and 파일에서 검색, which the editor would otherwise keep (the window's shortcuts skip it);
+    // 검색 starts from the selected text, if any
+    e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP, () => useStore.getState().setFindOpen(true));
+    e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF, () => {
+      const sel = e.getSelection();
+      const text = sel && !sel.isEmpty() && sel.startLineNumber === sel.endLineNumber ? e.getModel()?.getValueInRange(sel) : undefined;
+      findInFiles(text);
+    });
   };
 
   // the tab shows ● and asks before closing; an edit also keeps the tab (no longer a preview)

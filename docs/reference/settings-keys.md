@@ -44,7 +44,10 @@ updated: 2026-12-05
 | `editorFontSize` | `number` | `13` | 편집기 글자 크기(px): 11 · 12 · 13 · 14 · 15 · 16 · 18. 설정 → 편집기. 새 키 |
 | `editorLineNumbers` | `boolean` | `true` | 편집기 줄 번호. 설정 → 편집기. 새 키 |
 | `editorMinimap` | `boolean` | `false` | 편집기 미니맵. 설정 → 편집기. 새 키 |
-| `fileIcons` | `"material" \| "off"` | `"material"` | 파일 트리, 변경 목록, 파일 탭의 파일 종류 아이콘(Material Icon Theme) 또는 끔(선 아이콘). 설정 → 편집기. 새 키 |
+| `fileIcons` | `"material" \| "material-plain" \| "vscode" \| "vscode-plain" \| "off"` | `"material"` | 파일 종류 아이콘 테마(트리, 변경 목록, 파일 탭, 파일 찾기, 검색): Material / Material · 기본 폴더 / VSCode Icons / VSCode Icons · 기본 폴더 / 끔(선 아이콘). 설정 → 편집기 → 파일 목록. 새 키 |
+| `fileSort` | `"name" \| "type" \| "modified" \| "mixed"` | `"name"` | 파일 트리 정렬: 이름(폴더 먼저) / 종류 / 수정 시각 / 폴더 섞어서. 파일 탭의 ⋯, 설정 → 편집기 → 파일 목록. 새 키 |
+| `showHidden` | `boolean` | `true` | 점으로 시작하는 파일·폴더를 트리, 파일 찾기, 검색에 보여요. 새 키 |
+| `showIgnored` | `boolean` | `true` | `.gitignore`가 빼는 것을 트리(흐리게), 파일 찾기, 검색에 보여요. 새 키 |
 | `editorWhitespace` | `"selection" \| "all" \| "none"` | `"selection"` | 편집기 공백 표시: 선택할 때 / 늘 / 끔. 설정 → 편집기. 새 키 |
 | `defaultAgent` | `string` | `"auto"` | 새 에이전트의 기본 에이전트 CLI id. `"auto"`는 쓸 수 있는 첫 에이전트. 설정 → 에이전트 → 기본값 카드 한 곳에서만 골라요 |
 | `defaultPermission` | `string` | `"bypassPermissions"` | 새 에이전트가 시작할 권한 모드(설정 → 에이전트 "새 에이전트의 권한"). 기본은 모두 허용(`bypassPermissions`)이에요(Orca와 같아요, 2026-11-30). 설정 v7까지의 기본값은 `"acceptEdits"`였어요(아래 v8). 고른 에이전트가 받지 않는 값이면 새 에이전트 창이 `acceptEdits`(없으면 그 에이전트의 첫 모드)로 바꿔 시작해요(`permissionFor`, agents.tsx). 이미 있는 에이전트는 에이전트 설정 창에서 바꿔요 |

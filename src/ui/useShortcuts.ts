@@ -5,6 +5,7 @@ import { barEntries, groupView, isActiveTab, openTab, rememberedInner, selectAtt
 import { innerToShow } from "../tabModel";
 import { nextItem } from "../attention";
 import { stepAgent } from "../Sidebar";
+import { findInFiles } from "../fileFindModel";
 
 // What each shortcut does in this window. The table and the guard are in shortcuts.ts.
 const ACTIONS: Record<ShortcutId, (e: KeyboardEvent) => void> = {
@@ -14,6 +15,14 @@ const ACTIONS: Record<ShortcutId, (e: KeyboardEvent) => void> = {
     s.setAttentionOpen(false);
     s.setQuickOpen(true);
   },
+  // 파일 찾기 (FileFinder.tsx): over 빠른 이동 if that was open
+  findFile: () => {
+    const s = useStore.getState();
+    s.setQuickOpen(false);
+    s.setFindOpen(true);
+  },
+  // the right panel's 검색 tab, shown and focused (App and RightPanel listen)
+  findInFiles: () => findInFiles(),
   // the focused group's Nth tab of the top row as its bar shows it, the project's own first; a worktree's tab goes to
   // the inner tab it showed last; past the last one: nothing
   tabN: (e) => {

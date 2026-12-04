@@ -1,5 +1,7 @@
 import { EDITOR_SIZES, useSettings } from "../settings";
 import { Group, Row, Seg, Switch } from "./parts";
+import { FILE_ICON_THEMES, type FileIconTheme } from "../fileIcons";
+import { FILE_SORTS, type FileSort } from "../fileFindModel";
 
 /**
  * 편집기: the code editor's (Monaco) wrap, text size, line numbers, minimap, whitespace and auto save, for every file
@@ -30,9 +32,22 @@ export function EditorSection() {
         </Row>
       </Group>
 
-      <Group>
+      <Group title="파일 목록">
+        <Row label="파일 정렬">
+          <select aria-label="파일 정렬" value={s.fileSort} onChange={(e) => s.set({ fileSort: e.target.value as FileSort })}>
+            {FILE_SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </Row>
+        <Row label="숨긴 파일 보기">
+          <Switch label="숨긴 파일 보기" on={s.showHidden} onChange={(v) => s.set({ showHidden: v })} />
+        </Row>
+        <Row label="gitignore 파일 보기">
+          <Switch label="gitignore 파일 보기" on={s.showIgnored} onChange={(v) => s.set({ showIgnored: v })} />
+        </Row>
         <Row label="파일 아이콘">
-          <Seg value={s.fileIcons} options={[["material", "Material"], ["off", "끔"]]} onChange={(v) => s.set({ fileIcons: v })} />
+          <select aria-label="파일 아이콘" value={s.fileIcons} onChange={(e) => s.set({ fileIcons: e.target.value as FileIconTheme })}>
+            {FILE_ICON_THEMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </Row>
       </Group>
 

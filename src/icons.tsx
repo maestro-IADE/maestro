@@ -65,6 +65,7 @@ import {
   Scan as LScan,
   Focus as LFocus,
   Search as LSearch,
+  CaseSensitive as LCaseSensitive,
   Settings as LSettings,
   Gauge as LGauge,
   Keyboard as LKeyboard,
@@ -211,6 +212,7 @@ export const Pencil = icon(LPencil);
 export const CornerDownRight = icon(LCornerDownRight);
 /** 빠른 이동's input (QuickSwitch.tsx) */
 export const Search = icon(LSearch);
+export const CaseSensitive = icon(LCaseSensitive);
 // the developer tests' controls (DevTools.tsx): run to the end, stop, one step, start over
 export const Play = icon(LPlay);
 export const Pause = icon(LPause);

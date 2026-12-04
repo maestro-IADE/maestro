@@ -3,8 +3,9 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { changeCode, folderMerges, parseRightTab, pickPrMethod, prMethodKey, splitPath, splitStaged, conflictPrompt, finishLabel } from "../src/rightPanelModel.ts";
 import { folderKey } from "../src/worktreeModel.ts";
 
-// parseRightTab: only "changes" is kept, anything else is the files tab
+// parseRightTab: "changes" and "search" are kept, anything else is the files tab
 equal(parseRightTab("changes"), "changes");
+equal(parseRightTab("search"), "search");
 equal(parseRightTab("files"), "files");
 equal(parseRightTab(null), "files", "nothing stored yet");
 equal(parseRightTab("system"), "files", "an unknown value");
