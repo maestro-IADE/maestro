@@ -30,7 +30,7 @@ import { ApprovalCards } from "./ApprovalCards";
 import { ToolPreviewView } from "./ToolDiff";
 import { toolPreview } from "../toolPreview";
 import { PrChip } from "./PrCard";
-import { useMates, useWorkers, WorkerStrip } from "./WorkerStrip";
+import { useMates, useWorkers } from "./WorkerStrip";
 import { AgentRows, useCardAgents } from "./AgentRows";
 import { mentionChoices, mentionOf, mentionTargets } from "./mention";
 import { enterCompletes, isMention, matchCommands, rowLabel, rowsOf, type MenuRow, type SlashCmd } from "../slashCommands";
@@ -966,7 +966,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
         <Messages chat={chat} running={running} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
-        <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} strip />
+        <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
       </>
     );
   return (
@@ -1257,7 +1257,7 @@ const MATE = "에이전트";
 /** An agent as `@` names it. */
 const nm = (w: Worktree) => ({ name: w.name, path: w.path });
 
-function Composer({ root, path, running, acp = false, prefix, chat, strip = false }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState; strip?: boolean }) {
+function Composer({ root, path, running, acp = false, prefix, chat }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState }) {
   // the terminal waits for an answer: anything sent would land in its question (the backend refuses it too); the
   // draft stays
   const tui = !!useTuiWait(path);
@@ -1465,7 +1465,6 @@ function Composer({ root, path, running, acp = false, prefix, chat, strip = fals
         if (rel && !files.includes(rel)) setFiles([...files, rel]);
       }}
     >
-      {strip && <WorkerStrip workers={workers} mates={mates} sent={sentTo} onMention={mention} />}
       {!!menu.length && (
         <div className="slash-menu nowheel" role="listbox">
           {menu.map((c, i) => (
