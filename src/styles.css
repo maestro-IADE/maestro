@@ -693,6 +693,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .repo-caret[data-open] > svg { transform: rotate(90deg); }
 .repo-name { flex: 1; font-size: var(--fs-title); font-weight: 600; color: var(--mae-text); }
 .repo[data-active] .repo-name { color: var(--mae-strong); }
+/* the project on screen lit only by its name: the other projects' names a step quieter (no face of its own) */
+.sidebar:has(.repo[data-active]) .repo:not([data-active]) .repo-name { color: var(--mae-text-2); }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
 .repo-sum[data-warn] { color: var(--mae-warn); }
 /* the hover actions sit over the row's right end with no background of their own (a second translucent hover
