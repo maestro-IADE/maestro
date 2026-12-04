@@ -1165,13 +1165,15 @@ export const useStore = create<Store>((set, get) => ({
       return g && tabs ? putGroup(ws, { ...g, tabs }) : ws;
     });
   },
-  openFolder: (folder, pin = false) => {
+  // (never a preview: a worktree's tab is where its agents' chat tabs sit, and a preview would be replaced by the next
+  // one opened, an agent's chat among them)
+  openFolder: (folder, _pin = true) => {
     const s = get();
     // (in its real spelling: the key is lower case)
     const first = s.worktrees.find((w) => isPrimaryKey(w.path) && folderKey(w.path) === folder) ?? s.worktrees.find((w) => folderKey(w.path) === folder);
     if (!first) return;
     // a worktree's tab: its whole canvas, an area tab of its folder (the first agent's key) with the area `WHOLE`
-    s.openArea(first.path.split("|")[0], WHOLE, first.name, pin);
+    s.openArea(first.path.split("|")[0], WHOLE, first.name, true);
   },
   closeFolder: (groupId, folder) => {
     const g = get().groups[groupId];

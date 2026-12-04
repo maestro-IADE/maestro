@@ -9,6 +9,7 @@ import {
   BookOpen as LBookOpen,
   Bot as LBot,
   Check as LCheck,
+  House as LHouse,
   ChevronDown as LChevronDown,
   ChevronUp as LChevronUp,
   ChevronLeft as LChevronLeft,
@@ -178,6 +179,7 @@ export const GitCompare = icon(LGitCompare);
 export const Files = icon(LFiles);
 export const File = icon(LFile);
 export const Folder = icon(LFolder);
+export const Home = icon(LHouse);
 export const FolderOpen = icon(LFolderOpen);
 export const FolderGit2 = icon(LFolderGit2);
 /** 저장소 클론 (프로젝트 추가 menu) */

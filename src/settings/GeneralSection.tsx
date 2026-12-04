@@ -14,12 +14,6 @@ export function GeneralSection() {
         <Row label="에이전트 보기" desc="다음에 여는 대화부터 적용돼요">
           <Seg value={s.agentView} options={[["chat", "채팅"], ["cli", "터미널"]]} onChange={(v) => s.set({ agentView: v })} />
         </Row>
-        <Row label="열 때 화면 — 에이전트">
-          <Seg value={s.agentLayout} options={[["full", "전체 화면"], ["canvas", "캔버스"]]} onChange={(v) => s.set({ agentLayout: v })} />
-        </Row>
-        <Row label="열 때 화면 — Lead">
-          <Seg value={s.maestroLayout} options={[["canvas", "캔버스"], ["full", "전체 화면"]]} onChange={(v) => s.set({ maestroLayout: v })} />
-        </Row>
         <Row label="사이드바 줄">
           <Seg value={s.sidebarDensity} options={[["two", "두 줄"], ["one", "한 줄"]]} onChange={(v) => s.set({ sidebarDensity: v })} />
         </Row>

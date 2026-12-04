@@ -3,7 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { ipc } from "./ipc";
-import { BookOpen, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
+import { BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
 import { AgentLogo, agentLabel } from "./agents";
 import { StatusGlyph } from "./status";
 import { ask } from "./ui/Confirm";
@@ -92,6 +92,27 @@ function toggleAgentFold(folder: string) {
   useAgentFold.setState({ folded: next });
   try {
     localStorage.setItem(AGENT_FOLD_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+// A worktree card's agents folded to one row of logos (by folder key), kept across restarts.
+const CARD_FOLD_KEY = "maestro.foldedCards";
+const readCardFold = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CARD_FOLD_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const useCardFold = create<{ folded: string[] }>(() => ({ folded: readCardFold() }));
+function toggleCardFold(folder: string) {
+  const k = folderKey(folder);
+  const cur = useCardFold.getState().folded;
+  const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
+  useCardFold.setState({ folded: next });
+  try {
+    localStorage.setItem(CARD_FOLD_KEY, JSON.stringify(next));
   } catch {}
 }
 
@@ -538,6 +559,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
   const { waiting, running } = useProjectSummary(r.root);
   const compact = useSettings((s) => s.sidebarDensity === "one");
   const foldedAgents = useAgentFold((s) => s.folded);
+  const foldedCards = useCardFold((s) => s.folded);
   // the agents waiting for the user: a folded worktree's count chip turns amber when one of them is under it
   const waitingKeys = useStore(useShallow((s) => selectAttention(s).filter(isBlocking).map((i) => agentKey(i.path))));
   // one card per folder; a card with several listed agents also draws a row for each of them
@@ -635,18 +657,17 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
       </div>
       {!folded && (
         <div className="sess-list" role="group" aria-label={`${r.name} 에이전트`}>
-          {/* every head and agent row is a direct child of the list (one gap between them all, no wrapper) */}
+          {/* one card per worktree: its head (a click opens the worktree's tab, its canvas), then its agents (a click
+              opens that agent's chat), or folded, one row of their logos */}
           {shown.map((card) => {
             const at = rows.indexOf(card);
             const folded = foldedAgents.includes(card.key);
             const below = folded ? subtree(rows, at) : [];
             const kids = childCount(rows, at);
-            const multi = card.agents.length > 1;
-            // the guide down to the worktrees under this card runs on through its agent rows, when those worktrees
-            // are drawn one step in: at the deepest indent they sit at this card's own, with no guide under its lane
+            const shut = foldedCards.includes(card.key);
             const hang = kids > 0 && !folded && card.depth < MAX_DEPTH;
             return (
-              <Fragment key={card.key}>
+              <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined}>
                 <SessionRow
                   row={card}
                   compact={compact}
@@ -655,8 +676,29 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
                   folded={folded}
                   hiddenWaiting={below.reduce((n, b) => n + b.agents.filter((a) => waitingKeys.includes(agentKey(a.path))).length, 0)}
                 />
-                {multi && card.agents.map((a) => <AgentRow key={a.path} w={a} shown={card.shown} selected={!!selectedPath && samePath(a.path, selectedPath)} hang={hang} />)}
-              </Fragment>
+                {card.agents.length > 0 &&
+                  (shut ? (
+                    <button type="button" className="wt-agents-shut" title={`에이전트 ${card.agents.length}개`} onClick={() => toggleCardFold(card.folder)}>
+                      <span className="wt-agents-logos">
+                        <StatusGlyph {...cardStatus(card.agents)} />
+                        {card.agents.map((a) => (
+                          <AgentLogo key={a.path} id={a.adapterId} size={14} />
+                        ))}
+                      </span>
+                      <ChevronRight size={14} />
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" className="wt-agents-head" aria-expanded onClick={() => toggleCardFold(card.folder)}>
+                        <span>에이전트 {card.agents.length}개</span>
+                        <ChevronDown size={14} />
+                      </button>
+                      {card.agents.map((a) => (
+                        <AgentRow key={a.path} w={a} shown={0} selected={!!selectedPath && samePath(a.path, selectedPath)} hang={hang} />
+                      ))}
+                    </>
+                  ))}
+              </div>
             );
           })}
           {!rows.length && (
@@ -713,9 +755,10 @@ const LANE_CENTER = 16;
 function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }: { row: CardRow; compact: boolean; selectedPath: string | null } & RowKids) {
   // the folder's first agent (its name is the worktree's); while that one is off the list, the first that is on it
   const w = row.primary ?? row.agents[0];
-  const multi = row.agents.length > 1;
-  const selected = !multi && !!selectedPath && samePath(w.path, selectedPath);
-  const active = multi && row.agents.some((a) => !!selectedPath && samePath(a.path, selectedPath));
+  // the head stands for the worktree, whatever number of agents it holds (each has its own row under it)
+  const multi = true;
+  const selected = false;
+  const active = row.agents.some((a) => !!selectedPath && samePath(a.path, selectedPath));
   // the second line's reason comes from 확인할 일 (attention.ts), like the top bar and the window title
   const meta = useStore(useShallow((s) => rowMeta(w, selectAttention(s))));
   // read only when `multi` (a boolean: a one-agent card redraws no more often for it)
@@ -781,7 +824,6 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
       aria-busy={!!busy || undefined}
       // the row's own box steps in with its depth, so its hover and selection start just right of the guide it
       // hangs from and every guide runs on unbroken beside the boxes (not under them)
-      style={{ marginLeft: row.shown * INDENT }}
       title={title}
       // a click previews the agent in the reusable tab, a double click keeps its tab (VS Code); it opens in the
       // split showing its project (select finds or switches one)
@@ -814,16 +856,13 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
       {Array.from({ length: row.shown }, (_, k) => (
         <span key={k} className="sess-guide" style={{ left: LANE_CENTER + (k - row.shown) * INDENT }} aria-hidden />
       ))}
-      <span className="sess-lane">
-        {multi ? (
-          <StatusGlyph status={agg.status} waiting={anyWaiting} unread={agg.unread} noAgent={agg.noAgent} />
-        ) : (
-          <StatusGlyph status={w.status} waiting={waiting} unread={w.unread} noAgent={noAgent} onToggleRead={onLane} />
-        )}
+      <span className="sess-lane" title={anyWaiting ? "기다리는 에이전트가 있어요" : undefined} data-warn={anyWaiting || undefined}>
+        <GitBranch size={16} />
       </span>
       <span className="sess-text">
         <span className="sess-line1">
           <span className="sess-name ellipsis">{w.name}</span>
+          {w.isMaestro && <Home size={14} className="sess-home" aria-label="프로젝트 폴더" />}
           {kids > 0 && (
             <button
               type="button"
@@ -845,16 +884,14 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
           )}
           {compact && !reason && pr && <span className="sess-pr-num" data-tone={pr.tone} title={pr.title}>{pr.num}</span>}
         </span>
-        {!compact && (
+        {!compact && (busyText || (w.name !== w.branch && where) || pr) && (
           <span className="sess-line2">
-            {reason ? (
-              <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{reason}</span>
+            {busyText ? (
+              <span className="sess-reason ellipsis">{busyText}</span>
             ) : (
               <>
-                {/* several agents: the folder's branch (each agent's logo is on its own row) */}
-                {multi ? <GitBranch size={12} /> : <AgentLogo id={w.adapterId} size={12} />}
-                <span className="sess-branch ellipsis">{where}</span>
-                {pr && <span className="sess-meta sess-pr" data-tone={pr.tone} title={pr.title}>· {pr.text}</span>}
+                <span className="sess-branch ellipsis">{w.name !== w.branch ? where : ""}</span>
+                {pr && <span className="sess-meta sess-pr" data-tone={pr.tone} title={pr.title}>{w.name !== w.branch ? "· " : ""}{pr.text}</span>}
               </>
             )}
           </span>
@@ -914,8 +951,8 @@ function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; se
       data-unread={w.unread || undefined}
       aria-current={selected || undefined}
       aria-busy={!!busy || undefined}
-      style={{ marginLeft: shown * INDENT }}
-      title={[w.name, agentLabel(w.adapterId)].join("\n")}
+      style={shown ? { marginLeft: shown * INDENT } : undefined}
+      title={[w.name, agentLabel(w.adapterId), w.model].filter(Boolean).join("\n")}
       onClick={() => select(w.path)}
       onDoubleClick={() => select(w.path, true)}
       {...sidebarDrag({ open: "agent", path: w.path, root: w.root })}
@@ -944,7 +981,11 @@ function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; se
       </span>
       <AgentLogo id={w.adapterId} size={12} />
       <span className="sess-name ellipsis">{w.name}</span>
-      {note && <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>}
+      {note ? (
+        <span className="sess-reason ellipsis" data-warn={(waiting && !busy) || undefined}>{note}</span>
+      ) : (
+        w.model && <span className="sess-model ellipsis">{w.model}</span>
+      )}
       <span className="sess-more">
         <button
           type="button"
