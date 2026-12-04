@@ -114,7 +114,13 @@ export function RightPanel({ visible }: { visible: boolean }) {
           <GitCompare size={16} />
           {count > 0 && <span className="rp-count">{count > 99 ? "99+" : count}</span>}
         </button>
-        <span className="spacer" />
+      </div>
+      {/* where the list is from, and the tab's own buttons on the same line (below the tabs) */}
+      <div className="rp-source">
+        <span className="rp-source-name" title={base}>
+          {wt ? <GitBranch size={12} /> : <Folder size={12} />}
+          <span className="ellipsis">{wt ? wt.branch : `${repo.name} · 원본`}</span>
+        </span>
         {tab === "files" ? (
           <>
             <button className="icon rp-act" title="새 파일" aria-label="새 파일" onClick={() => setNaming({ make: "file", dir: "" })}>
@@ -138,10 +144,6 @@ export function RightPanel({ visible }: { visible: boolean }) {
             <RefreshIcon />
           </button>
         )}
-      </div>
-      <div className="rp-source" title={base}>
-        {wt ? <GitBranch size={12} /> : <Folder size={12} />}
-        <span className="ellipsis">{wt ? wt.branch : `${repo.name} · 원본`}</span>
       </div>
       {tab === "files" && <SearchBox ref={search} q={q} setQ={setQ} caseSensitive={caseSensitive} setCase={setCase} onAgain={() => setAgain((n) => n + 1)} />}
       {/* both stay mounted, so the open folders survive a look at the changes or a search */}
