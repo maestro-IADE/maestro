@@ -1022,7 +1022,9 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 /* nothing said yet: the agent's logo as it is (a faded dark tile read as grey on a light theme); only Maestro's own
    logo, shown when the agent has no kind, is faint */
 .empty-chat { margin: auto; display: grid; gap: 12px; justify-items: center; text-align: center; }
-.empty-chat > p { margin: 0; font-size: 15px; font-weight: 600; color: var(--mae-text-2); }
+.empty-chat > p { margin: 0; font-size: 18px; font-weight: 600; color: var(--mae-text-2); }
+/* what it can be asked, small under the line */
+.empty-chat-hints { display: grid; gap: 4px; margin: -4px 0 0; padding: 0; list-style: none; }
 .empty-chat > .logo { opacity: .5; }
 /* (a long path in the 첨부 line under it wraps anywhere: Chromium doesn't break at "/" or "\", and the grid would
    grow past the chat for it) */
