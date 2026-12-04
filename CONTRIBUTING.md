@@ -21,6 +21,21 @@ npm test                      # frontend checks
 cd src-tauri && cargo test    # backend tests
 ```
 
+## Issues
+
+Keep them short. One issue is one thing; split one that mixes several.
+
+- **Title**: what is wrong or what is needed, in plain words. No prefix, no period. For example "Editing a PR title leaves the required checks waiting" or "Code signing for macOS and Windows".
+- **Labels**: one kind, and an area when it helps.
+  - Kind: `bug`, `enhancement`, or `design` (something to decide before any code).
+  - Area: `canvas`, `agents`, `editor`, `release`, `ci`.
+- **Body**, a few lines under these headings (the templates have them):
+  - **Now**: what happens today and why it is a problem. For a bug, the steps, what you expected and what happened.
+  - **To do**: bullets, or checkboxes when there are several steps.
+  - **Done when**: one line saying how we know it is finished (optional).
+  - **Open questions**: what has to be decided first (optional, required for `design`).
+- The pull request that finishes an issue says `Closes #N` in its body.
+
 ## Commit messages and pull request titles
 
 We use [Conventional Commits](https://www.conventionalcommits.org/). Release notes are generated from them.
