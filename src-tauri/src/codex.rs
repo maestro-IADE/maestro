@@ -695,8 +695,10 @@ mod tests {
         let meta = |id: &str, cwd: &str| format!("{}\n", json!({ "type": "session_meta", "payload": { "id": id, "cwd": cwd } }));
         std::fs::write(day.join("rollout-2026-12-03T01-00-00-other.jsonl"), meta("other", "C:\\elsewhere")).unwrap();
         std::fs::write(day.join("rollout-2026-12-03T01-00-01-mine.jsonl"), meta("mine", "C:\\Proj\\WT")).unwrap();
-        // the folder's spelling doesn't matter; another folder's thread is never it
-        assert_eq!(newest_for(&home, "c:/proj/wt/", before).as_deref(), Some("mine"));
+        // slashes and a trailing slash don't matter (nor case on Windows, whose folders ignore it); another folder's
+        // thread is never it
+        assert_eq!(newest_for(&home, "C:/Proj/WT/", before).as_deref(), Some("mine"));
+        assert_eq!(newest_for(&home, "c:/proj/wt", before).as_deref(), if cfg!(windows) { Some("mine") } else { None });
         assert_eq!(newest_for(&home, "C:/proj/other", before), None);
         // nothing written since the launch: none yet
         assert_eq!(newest_for(&home, "C:/Proj/WT", SystemTime::now() + Duration::from_secs(60)), None);
