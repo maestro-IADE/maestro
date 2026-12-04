@@ -2,12 +2,12 @@ import { createContext, useContext, useEffect, useRef, useState, type Dispatch, 
 import { ipc } from "./ipc";
 import { FileIcon } from "./fileIcons";
 import { arrange, FILE_SORTS, FIND_IN_FILES, type DirItem } from "./fileFindModel";
-import { SearchPanel, type SearchHandle } from "./SearchPanel";
+import { SearchBox, SearchResults, type SearchBoxHandle } from "./SearchPanel";
 import { useSettings } from "./settings";
 import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, Ellipsis, FilePlus, Files, FileText, Folder, FolderPlus, Search, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, Ellipsis, FilePlus, Files, FileText, Folder, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
@@ -74,10 +74,14 @@ export function RightPanel({ visible }: { visible: boolean }) {
   const [naming, setNaming] = useState<Naming>(null);
   useEffect(() => setNaming(null), [base]);
   // 파일에서 검색 (Ctrl+Shift+F): the 검색 tab, its box focused (with the editor's selected text, if any)
-  const search = useRef<SearchHandle>(null);
+  const search = useRef<SearchBoxHandle>(null);
+  const [q, setQ] = useState("");
+  const [caseSensitive, setCase] = useState(false);
+  const [again, setAgain] = useState(0);
+  const searching = !!q.trim();
   useEffect(() => {
     const go = (e: Event) => {
-      setTab("search");
+      setTab("files");
       search.current?.focus((e as CustomEvent<{ query?: string }>).detail?.query);
     };
     window.addEventListener(FIND_IN_FILES, go);
@@ -110,9 +114,6 @@ export function RightPanel({ visible }: { visible: boolean }) {
           <GitCompare size={16} />
           {count > 0 && <span className="rp-count">{count > 99 ? "99+" : count}</span>}
         </button>
-        <button className="rp-tab" role="tab" aria-selected={tab === "search"} title="검색 (Ctrl+Shift+F)" aria-label="검색" onClick={() => setTab("search")}>
-          <Search size={16} />
-        </button>
         <span className="spacer" />
         {tab === "files" ? (
           <>
@@ -132,7 +133,7 @@ export function RightPanel({ visible }: { visible: boolean }) {
               <Ellipsis size={14} />
             </button>
           </>
-        ) : tab === "search" ? null : (
+        ) : (
           <button className="icon rp-act" title="새로고침" aria-label="새로고침" onClick={() => changes.refresh(true)}>
             <RefreshIcon />
           </button>
@@ -142,10 +143,11 @@ export function RightPanel({ visible }: { visible: boolean }) {
         {wt ? <GitBranch size={12} /> : <Folder size={12} />}
         <span className="ellipsis">{wt ? wt.branch : `${repo.name} · 원본`}</span>
       </div>
-      {/* both stay mounted, so the open folders survive a look at the changes */}
+      {tab === "files" && <SearchBox ref={search} q={q} setQ={setQ} caseSensitive={caseSensitive} setCase={setCase} onAgain={() => setAgain((n) => n + 1)} />}
+      {/* both stay mounted, so the open folders survive a look at the changes or a search */}
       <div
         className="rp-body"
-        hidden={tab !== "files"}
+        hidden={tab !== "files" || searching}
         // the empty space under the tree: making things at the top, reading again, folding
         onContextMenu={(e) => {
           if ((e.target as Element).closest(".tree-row, input")) return;
@@ -171,7 +173,7 @@ export function RightPanel({ visible }: { visible: boolean }) {
           </div>
         </div>
       )}
-      <SearchPanel ref={search} base={base} visible={tab === "search"} />
+      <SearchResults base={base} q={q} caseSensitive={caseSensitive} again={again} visible={tab === "files" && searching} />
       <div className="rp-body" hidden={tab !== "changes"}>
         {range === "branch" && git.state?.mergeBase ? (
           <Changes path={base} files={whole.files} err={whole.err} against={whole.mergeBase ?? undefined} />

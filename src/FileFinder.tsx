@@ -24,9 +24,20 @@ export function FileFinder() {
   return createPortal(<FinderPanel base={base} onClose={() => useStore.getState().setFindOpen(false)} />, document.body);
 }
 
-// a folder's list, read once per opening (kept a minute for quick re-opens)
+// a folder's list, read once per opening (kept a minute for quick re-opens, and for the files tab's search)
 const lists = new Map<string, { at: number; files: string[]; truncated: boolean }>();
 const KEEP_MS = 60_000;
+
+/** The files under `base` (as the tree's toggles say), from the last minute's read if there is one. */
+export function filesOf(base: string, hidden: boolean, ignored: boolean): Promise<{ files: string[]; truncated: boolean }> {
+  const key = `${base}|${hidden}|${ignored}`;
+  const kept = lists.get(key);
+  if (kept && Date.now() - kept.at < KEEP_MS) return Promise.resolve(kept);
+  return ipc.listFiles(base, hidden, ignored).then((r) => {
+    lists.set(key, { at: Date.now(), ...r });
+    return r;
+  });
+}
 
 function FinderPanel({ base, onClose }: { base: string | null; onClose: () => void }) {
   const hidden = useSettings((s) => s.showHidden);
@@ -154,7 +165,7 @@ function FinderPanel({ base, onClose }: { base: string | null; onClose: () => vo
 }
 
 /** `text` with the matched characters (positions in the whole path, `text` starting at `from`) in bold. */
-function Marked({ text, hits, from }: { text: string; hits: number[]; from: number }) {
+export function Marked({ text, hits, from }: { text: string; hits: number[]; from: number }) {
   if (!hits.length) return <>{text}</>;
   const on = new Set(hits.map((h) => h - from).filter((h) => h >= 0 && h < text.length));
   const parts: { t: string; b: boolean }[] = [];

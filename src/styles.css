@@ -947,13 +947,15 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .menu-blank { display: inline-block; width: 14px; height: 14px; }
 /* 파일 찾기: the typed letters in a path */
 .find-hit { color: var(--mae-strong); font-weight: 600; }
-/* the 검색 tab */
-.search-box { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; margin: 0 8px 4px; padding: 0 4px 0 8px; height: 28px; border: 1px solid var(--mae-line); border-radius: var(--mae-r-control); background: var(--mae-bg); }
+/* the files tab's search: the box over the tree, and what shows in its place */
+.search-box { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px 4px; padding: 0 2px 0 8px; height: 28px; border: 1px solid var(--mae-line); border-radius: var(--mae-r-control); background: var(--mae-bg); }
+.search-glass { flex: none; color: var(--mae-muted); }
 .search-box:focus-within { border-color: var(--mae-accent); }
 .search-box input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--mae-text); font-size: var(--fs-body); }
 .search-opt { width: 22px; height: 22px; border-radius: 4px; color: var(--mae-muted); }
 .search-opt[aria-pressed="true"] { background: var(--mae-selected); color: var(--mae-strong); }
-.search-sum { padding: 2px 12px 6px; color: var(--mae-muted); font-size: var(--fs-meta); }
+.search-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px 2px; color: var(--mae-muted); font-size: var(--fs-meta); font-weight: 500; }
+.search-sum { font-weight: 400; }
 .search-file-row { gap: 0; padding: 0 8px; }
 .search-name { flex: none; max-width: 60%; }
 .search-dir { flex: 1; min-width: 0; margin-left: 6px; color: var(--mae-muted); font-size: var(--fs-meta); }
