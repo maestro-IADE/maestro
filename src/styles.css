@@ -695,8 +695,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .repo[data-active] .repo-name { color: var(--mae-strong); }
 /* the project on screen: the other projects' names a step quieter */
 .sidebar:has(.repo[data-active]) .repo:not([data-active]) .repo-name { color: var(--mae-text-2); }
-/* and its head on a very faint face (half the hover's), under the hover and the opened space's own fill */
-.repo[data-active] .repo-head:not([data-on], :hover, :focus-within, [data-menu-open]) { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
+/* and the whole project, its head and everything under it, on a very faint face (half the hover's): where it ends */
+.repo { border-radius: 12px; transition: background-color var(--mae-color) var(--mae-color-ease); }
+.repo[data-active] { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
 .repo-sum[data-warn] { color: var(--mae-warn); }
 /* the hover actions sit over the row's right end with no background of their own (a second translucent hover
