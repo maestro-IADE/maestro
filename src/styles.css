@@ -1609,7 +1609,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .discard-list { margin: 4px 0 0; padding: 6px 8px; list-style: none; max-height: 140px; overflow: auto; background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 6px; font: 12px var(--mae-mono); display: grid; gap: 2px; }
 /* settings (settings/*.tsx): a 200px nav of five sections; the body 24 32 40, at most 680 wide; a group's title
    outside its card, rows inside it (label and description left, the control right) */
-.modal.settings { width: min(960px, calc(100vw - 64px)); height: min(680px, calc(100vh - 96px)); padding: 0; gap: 0; display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.modal.settings { width: min(960px, calc(100vw - 64px)); height: min(680px, calc(100vh - 96px)); padding: 0; gap: 0; display: grid; grid-template-columns: 224px 1fr; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 /* the fixed top bar: 설정 on the left, close on the right, a line under it across the dialog */
 .set-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--mae-line-strong); }
 .set-top h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
@@ -1629,17 +1629,21 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-head p { margin: 4px 0 0; font-size: var(--fs-body); color: var(--mae-muted); }
 .set-close { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
 /* 확대: over the whole window under its top bar, square, no frame */
-/* (the window's own top bar stays: its buttons and dragging keep working, nothing dims it) */
-.modal-backdrop:has(> .modal.settings[data-full]) { top: var(--h-chrome); place-items: stretch; }
-.modal.settings[data-full] { width: 100%; height: 100%; border: 0; border-top: 1px solid var(--mae-line-strong); border-radius: 0; box-shadow: none; }
+/* (it has its own window bar, `.set-winbar`: back to the app, the window buttons) */
+.modal-backdrop:has(> .modal.settings[data-full]) { place-items: stretch; }
+.modal.settings[data-full] { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; grid-template-rows: auto auto minmax(0, 1fr); animation: none; }
+.set-winbar { grid-column: 1 / -1; padding-left: 8px; border-bottom: 1px solid var(--mae-line-strong); }
+.set-winbar-gap { flex: 1; align-self: stretch; }
+.set-back { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-text-2); font-size: var(--fs-body); }
+.set-back:hover { background: var(--mae-hover); color: var(--mae-text); }
 /* 확대 on a wide window: a wider nav, and the page a little wider (still centred) */
 @media (min-width: 1280px) {
-  .modal.settings[data-full] { grid-template-columns: 240px 1fr; }
+  .modal.settings[data-full] { grid-template-columns: 264px 1fr; }
   .modal.settings[data-full] .set-content { max-width: 760px; }
 }
 /* a mid-size window: a narrower nav */
 @media (max-width: 900px) {
-  .modal.settings { grid-template-columns: 168px 1fr; }
+  .modal.settings { grid-template-columns: 184px 1fr; }
   .set-body { padding: 20px 24px 32px; }
 }
 /* a narrow window: the dialog nearly fills it, the nav is one scrolling row of sections under the top bar (group
@@ -1650,6 +1654,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
   .set-nav-group { flex: none; flex-direction: row; }
   .set-nav-group + .set-nav-group { margin: 0 0 0 6px; padding-left: 6px; border-left: 1px solid var(--mae-line); }
   .set-nav-title { display: none; }
+  .modal.settings[data-full] { grid-template-rows: auto auto auto minmax(0, 1fr); }
   .set-nav button { flex: none; white-space: nowrap; }
   .set-body { padding: 16px 16px 24px; }
 }

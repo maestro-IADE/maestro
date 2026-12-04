@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "../ime";
 import { useStore, type SettingsTarget } from "../store";
-import { Bot, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, Settings2, X } from "../icons";
+import { ArrowLeft, Bot, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, Settings2, X } from "../icons";
+import { dragWindow, WindowControls } from "../Workspace";
 import { sectionOf, type SectionId } from "./agentState";
 import { GeneralSection } from "./GeneralSection";
 import { AgentsSection } from "./AgentsSection";
@@ -118,13 +119,25 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal settings" data-full={full || undefined} role="dialog" aria-labelledby="settings-title">
+        {/* 확대: the dialog is the whole window, so it carries the window's own bar, kept simple: back to the app on the
+            left, the window buttons on the right (no tabs or panel buttons: there is nothing of the app here) */}
+        {full && (
+          <header className="topbar set-winbar" onMouseDown={dragWindow}>
+            <button className="set-back" onClick={onClose}>
+              <ArrowLeft size={14} />
+              앱으로 돌아가기
+            </button>
+            <span className="set-winbar-gap" />
+            <WindowControls />
+          </header>
+        )}
         {/* a fixed top bar across the whole dialog: the title, and close on the right; the nav and the page scroll under it */}
         <header className="set-top">
           <h2 id="settings-title">설정</h2>
           <button className="icon set-close" title={full ? "축소" : "확대"} aria-label={full ? "축소" : "확대"} aria-pressed={full} onClick={toggleFull}>
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
-          <button className="icon set-close" title="닫기 (Esc)" aria-label="닫기" autoFocus onClick={onClose}><X /></button>
+          {!full && <button className="icon set-close" title="닫기 (Esc)" aria-label="닫기" autoFocus onClick={onClose}><X /></button>}
         </header>
         <nav className="set-nav">
           {NAV.map((g) => (
