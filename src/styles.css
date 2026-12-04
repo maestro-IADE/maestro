@@ -702,7 +702,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rgroup-body .repo[data-active] { margin-left: -20px; padding-left: 20px; }
 /* a project head is a square row from edge to edge of the list, like the band: its hover is a square band too, and
    its content sits 8 from the list's edge (the list's padding given back). On the band it lays no fill of its own */
-.repo-head { margin: 0 -8px; padding: 0 8px; border-radius: 0; }
+.repo-head, .rgroup-head { margin: 0 -8px; padding: 0 8px; border-radius: 0; }
 .rgroup-body .repo-head { margin-left: -20px; padding-left: 20px; }
 .repo[data-active] > .repo-head { background: none; }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
