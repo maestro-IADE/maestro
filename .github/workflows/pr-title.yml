@@ -1,0 +1,39 @@
+# Checks that pull request titles follow Conventional Commits (they become the squash commit on main). A workflow of
+# its own so a title or body edit runs only this: in ci.yml, the edit's run skipped `test` and GitHub then took the
+# skipped run as the head commit's checks, leaving the required tests waiting and the pull request blocked (#42).
+# See docs/reference/release.md.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-title-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  pull-requests: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^[^A-Z].+[^.]$
+          subjectPatternError: "Start the summary in lower case and don't end it with a period."

@@ -1,17 +1,16 @@
-# Checks every pull request and every push to main on Windows, macOS and Linux, and that pull request titles
-# follow Conventional Commits (they become the squash commit on main). See docs/reference/release.md.
+# Builds and tests every pull request and every push to main on Windows, macOS and Linux. Pull request titles are
+# checked by pr-title.yml, so a title or body edit doesn't run (or skip) the tests here. See docs/reference/release.md.
 name: ci
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    # not `edited`: a title or body edit runs only pr-title.yml (#42)
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
 concurrency:
-  # a title or body edit (only pr-title runs then) has a group of its own: sharing one with the build, it cancelled the
-  # build of the same commit and left the required tests cancelled, and the pull request blocked
-  group: ci-${{ github.ref }}-${{ github.event.action == 'edited' && 'edit' || 'build' }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -24,8 +23,6 @@ env:
 
 jobs:
   test:
-    # the title-only edit of a pull request doesn't need the build again
-    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     strategy:
       fail-fast: false
       matrix:
@@ -67,28 +64,3 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: cargo test
-
-  pr-title:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    steps:
-      - uses: amannn/action-semantic-pull-request@v5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          types: |
-            feat
-            fix
-            docs
-            refactor
-            perf
-            test
-            build
-            ci
-            chore
-            revert
-          requireScope: false
-          subjectPattern: ^[^A-Z].+[^.]$
-          subjectPatternError: "Start the summary in lower case and don't end it with a period."
