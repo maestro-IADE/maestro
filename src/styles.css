@@ -964,6 +964,13 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .search-filter { padding-left: 22px; }
 /* the result ↑↓ reached from the box */
 .search-results .tree-row[data-hot] { background: var(--mae-selected); }
+/* results scroll up and down only: a long line or path ends in … instead of widening the list */
+.search-results { overflow-x: hidden; }
+/* 파일 / 내용: press to fold the section (the caret turns, nothing moves) */
+.search-head[role="button"] { cursor: pointer; user-select: none; }
+.search-head[role="button"]:hover { color: var(--mae-text-2); }
+.search-head > .caret { align-self: center; margin-right: -4px; }
+.search-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-glass { flex: none; color: var(--mae-muted); }
 .search-box:focus-within { border-color: var(--mae-accent); }
 .search-box input { flex: 1; min-width: 0; width: 0; padding: 0 4px; border: 0; outline: none; background: none; color: var(--mae-text); font-size: var(--fs-body); }

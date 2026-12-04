@@ -140,6 +140,9 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [shut, setShut] = useState<string[]>([]);
+  // the 파일 / 내용 sections folded by a press on their heads (kept across searches)
+  const [namesShut, setNamesShut] = useState(false);
+  const [textShut, setTextShut] = useState(false);
   // the row ↑↓ highlighted (its key), none until they're pressed
   const [hot, setHot] = useState<string | null>(null);
   const seq = useRef(0);
@@ -184,10 +187,11 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
   const openFile = (rel: string, pin: boolean) => useStore.getState().openEditor({ base, rel, diff: false }, pin);
   const fold = (path: string) => setShut((s) => (s.includes(path) ? s.filter((p) => p !== path) : [...s, path]));
 
-  // every row as ↑↓ walks them, in the order they're drawn: the names, then each file and its lines
+  // every row as ↑↓ walks them, in the order they're drawn: the names, then each file and its lines (a folded
+  // section's rows aren't drawn, so aren't walked)
   const rows: { key: string; act: (pin: boolean) => void }[] = [
-    ...names.map((m) => ({ key: `n:${m.path}`, act: (pin: boolean) => openFile(m.path, pin) })),
-    ...(res?.files.flatMap((f) => [
+    ...(namesShut ? [] : names.map((m) => ({ key: `n:${m.path}`, act: (pin: boolean) => openFile(m.path, pin) }))),
+    ...((textShut ? null : res)?.files.flatMap((f) => [
       { key: `f:${f.path}`, act: () => fold(f.path) },
       ...(shut.includes(f.path) ? [] : f.hits.map((h, i) => ({ key: `h:${f.path}:${i}`, act: (pin: boolean) => openAt(f.path, h, pin) }))),
     ]) ?? []),
@@ -212,13 +216,33 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
   }));
   useEffect(() => void box.current?.querySelector("[data-hot]")?.scrollIntoView({ block: "nearest" }), [hot]);
   const hotOf = (key: string) => (key === hot ? true : undefined);
+  /** a section's head: its caret and name, pressed (or Enter / Space on it) to fold the section */
+  const head = (name: string, open: boolean, flip: () => void, sum?: React.ReactNode) => (
+    <div
+      className="search-head"
+      role="button"
+      tabIndex={0}
+      aria-expanded={open}
+      title={open ? "접기" : "펼치기"}
+      onClick={flip}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        flip();
+      }}
+    >
+      <span className="caret" data-open={open || undefined}><CaretIcon size={12} /></span>
+      {name}
+      {sum}
+    </div>
+  );
 
   return (
     <div ref={box} className="rp-body search-results" hidden={!visible}>
       {names.length > 0 && (
         <>
-          <div className="search-head">파일</div>
-          {names.map((m) => {
+          {head("파일", !namesShut, () => setNamesShut(!namesShut), <span className="search-sum">{names.length}</span>)}
+          {!namesShut && names.map((m) => {
             const { name, dir } = splitPath(m.path);
             return (
               <div
@@ -237,13 +261,15 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
           })}
         </>
       )}
-      <div className="search-head">
-        내용
+      {head(
+        "내용",
+        !textShut,
+        () => setTextShut(!textShut),
         <span className="search-sum" aria-live="polite">
           {busy && !res && !err ? "찾는 중…" : err ? <span className="err">{err}</span> : res && hits === 0 ? "없어요" : res ? `파일 ${res.files.length}개 · ${hits}곳${res.truncated ? " · 많아서 일부만" : ""}` : ""}
-        </span>
-      </div>
-      {res?.files.map((f) => {
+        </span>,
+      )}
+      {!textShut && res?.files.map((f) => {
         const { name, dir } = splitPath(f.path);
         const isShut = shut.includes(f.path);
         return (
