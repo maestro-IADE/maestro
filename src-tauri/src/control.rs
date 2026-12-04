@@ -1158,7 +1158,8 @@ fn worker_phase(st: &crate::agent::AgentState, asking: bool, failed: bool, merge
 /// The canvas an agent draws on and reads: its worktree's, one per folder (the first agent's file). The project
 /// folder's is the Lead's ("overview"), for the Lead and for every agent added beside it.
 fn canvas_key(me: &WorktreeInfo, root: &str) -> String {
-    let lead_folder = crate::worktree::norm(Path::new(&me.folder)).eq_ignore_ascii_case(&crate::worktree::norm(Path::new(root)));
+    let key = |p: &str| crate::worktree::norm(Path::new(p)).trim_end_matches('/').to_lowercase();
+    let lead_folder = key(&me.folder) == key(root);
     if me.is_maestro || lead_folder { "overview".into() } else { Path::new(&me.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
 }
 
