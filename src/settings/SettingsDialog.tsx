@@ -13,28 +13,28 @@ import { AboutSection, ShortcutsSection } from "./AboutSection";
 
 const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
   general: { label: "일반", icon: <Settings2 /> },
-  look: { label: "모양", icon: <Palette /> },
   keys: { label: "단축키", icon: <Keyboard /> },
   about: { label: "정보", icon: <Info /> },
   agents: { label: "에이전트", icon: <Bot /> },
   projects: { label: "프로젝트", icon: <FolderGit2 /> },
+  look: { label: "모양", icon: <Palette /> },
   canvas: { label: "캔버스", icon: <Frame /> },
   chat: { label: "채팅", icon: <MessageSquare /> },
 };
 
 /** The nav's groups: a title that isn't a button, then its sections (`SECTION_IDS` keeps the same order). */
 const NAV: { title: string; ids: SectionId[] }[] = [
-  { title: "앱", ids: ["general", "look", "keys", "about"] },
+  { title: "앱", ids: ["general", "keys", "about"] },
   { title: "작업", ids: ["agents", "projects"] },
-  { title: "화면", ids: ["canvas", "chat"] },
+  { title: "화면", ids: ["look", "canvas", "chat"] },
 ];
 
 /** how long a deep link's row stays outlined */
 const FLASH_MS = 1500;
 
 /**
- * Settings popup: the sections on the left in three titled groups (앱: 일반 / 모양 / 단축키 / 정보, 작업: 에이전트 /
- * 프로젝트, 화면: 캔버스 / 채팅), the chosen one on the right.
+ * Settings popup: the sections on the left in three titled groups (앱: 일반 / 단축키 / 정보, 작업: 에이전트 / 프로젝트,
+ * 화면: 모양 / 캔버스 / 채팅), the chosen one on the right.
  * Opened from anywhere through the store (`openSettings`, the top bar, Ctrl+,). `target` is a deep link: its section,
  * and an agent's row (opened at 관리) or a project's card, scrolled to and outlined for 1.5s. A new link while it's
  * open goes there too. Esc closes it from anywhere in the window, except inside a setup terminal.

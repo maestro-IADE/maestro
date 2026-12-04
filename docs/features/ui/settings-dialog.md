@@ -11,7 +11,7 @@ updated: 2026-12-05
 
 ## 요약
 
-설정은 팝업 창으로 열려요. 왼쪽 목록은 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 모양 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(캔버스 / 채팅). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
+설정은 팝업 창으로 열려요. 왼쪽 목록은 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(모양 / 캔버스 / 채팅). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
 
 ## 동작
 
@@ -30,7 +30,7 @@ updated: 2026-12-05
 - 닫기: 위쪽 막대 오른쪽 X(28×28), 바깥(어두운 바탕) 누르기, Esc. Esc는 포커스가 창 어디에 있든 닫아요(설정 창 밖이어도). 설치 터미널 안에 포커스가 있으면 Esc는 터미널이 가져요. 확인 창이나 메뉴가 위에 떠 있으면 Esc는 그것부터 닫아요.
 
 **모양**
-- 960×680 모달. 왼쪽 탐색 200px: 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Palette`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Frame`, `MessageSquare`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
+- 960×680 모달. 왼쪽 탐색 200px: 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Palette`, `Frame`, `MessageSquare`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
 - 본문: 안쪽 24 32 40, 최대 폭 680. 제목 20/600과 설명 12 muted. 묶음 제목은 카드 밖(13/600), 카드까지 8, 묶음 사이 24.
 - 카드: 반경 10, 1px 테두리, 행 사이 1px 선. 행은 왼쪽 라벨(13) + 설명(12 muted, 최대 2줄), 오른쪽 컨트롤(높이 28, 스위치 20×34). 설명이 있으면 최소 56px, 없으면 44px.
 
@@ -87,7 +87,7 @@ updated: 2026-12-05
 
 - 열림 상태는 창마다 스토어에 있어요: `settings: SettingsTarget | null`(`{ section?, agent?, root? }`), `openSettings(target?)`, `closeSettings()`(store.ts). `WindowLayers`(Workspace.tsx)가 메인 창 `App`과 분리 창 `WorkspaceWindow`에 한 번씩 있어서 `settings`가 있으면 `<SettingsDialog target={settings} />`를 그려요. `key`를 주지 않아서 열린 채로 새 링크가 오면 다시 마운트하지 않고 옮겨 가요.
 - 파일(`src/settings/`):
-  - `SettingsDialog.tsx`: 탐색(`NAV`: 소제목과 그 섹션들, `.set-nav-group` / `.set-nav-title`), 본문, 딥 링크, Esc. 섹션 id는 `general`, `look`, `keys`, `about`, `agents`, `projects`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`, 모르는 id는 `general`).
+  - `SettingsDialog.tsx`: 탐색(`NAV`: 소제목과 그 섹션들, `.set-nav-group` / `.set-nav-title`), 본문, 딥 링크, Esc. 섹션 id는 `general`, `keys`, `about`, `agents`, `projects`, `look`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`, 모르는 id는 `general`).
   - `GeneralSection.tsx`, `LookSection.tsx`, `AboutSection.tsx`(`AboutSection`, `ShortcutsSection`), `ChatSection.tsx`(`BubbleColor` 포함): 값은 모두 `useSettings`.
   - `AgentsSection.tsx`: `AgentsSection`, `DefaultPermissionRow`, `AssistantRow`, `AgentRow`, `InstalledDetails`, `ChatRuntimeLine`(행의 한 줄), `ChatRuntimeRow`(관리 안의 자세한 상태), `ChatConnectionRow`, `SetupTerminal`, `InstallHelp`, `useAcpInstall`(설치 진행·실패, 한 줄과 관리가 같이 씀), `useCommandPreview`(권한은 `permissionFor`로 그 에이전트가 받는 값).
   - `ProjectsSection.tsx`: `ProjectCard`마다 `MergeModeRow`(`label` prop으로 "병합 방식"), `PrepRows`(워크트리 준비: `ipc.projectPrep` / `ipc.setProjectPrep`, 글칸은 `prepText.ts`의 `parseCopyFiles` / `copyFilesText` / `copyFilesChanged`, `scripts/prep-check.ts`), Lead 행, 목록에서 제거(`removeFromList`, Sidebar.tsx가 내보내고 프로젝트 메뉴도 같이 써요).
@@ -120,7 +120,7 @@ updated: 2026-12-05
 - **채팅**(`ChatSection.tsx`): 대화에만 있는 것. 글꼴, 글자 크기, 줄 간격, 대화 폭, 말풍선 폭, 말풍선 색(2026-12-04부터)과 미리보기. 카드 하나라 묶음 제목이 없어요.
 - **모양**(`LookSection.tsx`): 앱 전체가 함께 쓰는 것만. 테마와 내 팔레트, 패널 구분, 모션.
 - "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 권하지 않고 바로 쓰는지는 이 창이 아니라 에이전트마다의 auto예요 → [auto](../agents/auto-toggle.md). 얼마나 그리는지는 에이전트마다의 정보량이에요 → [정보량](../agents/info-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"
-- 바로 가는 링크의 목록 id: `general`, `look`, `keys`, `about`, `agents`, `projects`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
+- 바로 가는 링크의 목록 id: `general`, `keys`, `about`, `agents`, `projects`, `look`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
 
 ## 결정 기록
 
@@ -130,6 +130,7 @@ updated: 2026-12-05
   - 단축키: 정보 안의 묶음 → 단축키 섹션. 버전 확인과 성격이 달라요.
   - 일반의 "화면" 묶음은 사이드바 줄과 에이전트 없는 워크트리만 남아 이름을 "사이드바"로 바꿨어요.
   - 설정 값의 키는 하나도 바뀌지 않았어요.
+  - 같은 날 모양을 앱에서 화면 묶음 맨 앞으로 옮겼어요(사용자: "모양이 앱에 들어가는 게 맞냐?"). 캔버스·채팅도 보이는 방식을 정하는 곳이라 셋이 한 묶음이에요. 앱 전체가 함께 쓰는 모양이 먼저, 캔버스·채팅에만 있는 것이 뒤예요.
 
 - 2026-11-24: 프로젝트 카드에 "워크트리 준비"(복사할 파일, 준비 명령)를 병합 방식 아래에 더했어요. 둘 다 프로젝트마다의 값이라 프로젝트 카드에 두고, 카드 안의 다른 줄과 섞이지 않게 작은 제목으로 묶었어요. 따로 저장 버튼 없이 칸을 벗어나거나 Enter에 저장해요. → [워크트리 준비](../worktrees/worktree-setup.md)
 - 2026-11-24: 일반에 "OS 알림" [모두 | 기다릴 때만 | 끔]을 더했어요. 화면 묶음과는 성격이 달라 카드를 따로 두되 제목은 달지 않았어요. 묶음 이름 "알림"은 확인할 일과 섞여서 쓰지 않는 말이고([용어](terms.md)), 줄 이름이 이미 "OS 알림"이라 제목이 같은 말을 되풀이할 뿐이에요. 켜기/끄기 대신 셋인 것은 턴 끝 알림이 잦을 수 있어서, 기다림만 받는 길을 남기려고예요. → [OS 알림](os-notifications.md)
