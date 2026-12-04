@@ -614,7 +614,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
             ref={innerList}
             className="stage-tab-list"
             role="tablist"
-            aria-label="워크트리 탭"
+            aria-label="안쪽 탭 줄"
             onWheel={innerScroll.onWheel}
             onDragOver={(e) => {
               if (!e.dataTransfer.types.includes(TAB_MIME)) return;

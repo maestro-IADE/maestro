@@ -1,7 +1,7 @@
 // What the discard confirmations say (src/discardText.ts): a worktree with one agent reads word for word as before
 // worktrees held several, and one with others names and counts them. Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { busyNote, cleanText, discardTitle, dropAgentText, externalText, leadText, losingNote, mergeMethod, othersOf } from "../src/discardText.ts";
+import { busyNote, cleanText, discardTitle, dropAgentText, externalText, helpersOf, leadText, losingNote, mergeMethod, othersOf } from "../src/discardText.ts";
 import { visibleIn } from "../src/worktreeModel.ts";
 
 const NONE: string[] = [];
@@ -139,6 +139,50 @@ equal(running.title, "에이전트 버리기 · Codex");
 equal(running.body, "지금 하는 일이 멈춰요.\n폴더와 고친 내용은 그대로 두고 이 에이전트와 대화 기록만 지워요.");
 ok(running.body.startsWith("지금 하는 일이 멈춰요.\n"));
 equal(running.confirm, "버리기");
+
+// the same-folder workers it made go with it (main.rs `goes_with`): counted and named, and work stops when one runs
+{
+  const F = "C:/p/wt";
+  const a = (path: string, name: string, workers: string[] = [], closed = false) => ({ path, name, workers, closed });
+  const agents = [
+    a(F, "wt", [`${F}|Codex`, `${F}|own`, "C:/p/other"]),
+    a(`${F}|Codex`, "Codex", [`${F}|review`, `${F}|done`, "C:/p/far"]),
+    a(`${F}|review`, "검토", [`${F}|deep`]),
+    a(`${F}|deep`, "깊이"),
+    a(`${F}|done`, "끝난 것", [`${F}|under`], true),
+    a(`${F}|under`, "그 아래"),
+    a(`${F}|own`, "첫 에이전트의 워커"),
+    a("C:/p/far", "다른 워크트리", [`${F}|own`]),
+    a("C:/p/other", "other"),
+  ];
+  const names = (target: string) => helpersOf(agents, target).map((h) => h.name);
+  // a peer with open helpers: its own, the helper of its helper, and what a closed one made; the closed one is not
+  // named (it goes without a word, as with its worktree)
+  deepStrictEqual(names(`${F}|Codex`), ["검토", "깊이", "그 아래"]);
+  // (a worker in another folder is not a helper: it stays; nor is what the folder's first agent made)
+  ok(!names(`${F}|Codex`).includes("다른 워크트리") && !names(`${F}|Codex`).includes("첫 에이전트의 워커"));
+  // a helper that made its own helper
+  deepStrictEqual(names(`${F}|review`), ["깊이"]);
+  // nobody under it; an agent that is not listed; any case and slashes
+  deepStrictEqual(names(`${F}|deep`), []);
+  deepStrictEqual(names(`${F}|gone`), []);
+  deepStrictEqual(names("c:\\p\\WT|codex"), names(`${F}|Codex`));
+  // a loop in the links ends, and never names the agent itself
+  const loop = [a(`${F}|x`, "x", [`${F}|y`]), a(`${F}|y`, "y", [`${F}|x`])];
+  deepStrictEqual(helpersOf(loop, `${F}|x`).map((h) => h.name), ["y"]);
+
+  deepStrictEqual(dropAgentText("Codex", false, ["검토", "깊이"]), {
+    title: "에이전트 버리기 · Codex",
+    body: "폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 워커 2개, 그 대화 기록을 지워요.",
+    list: ["검토", "깊이"],
+    confirm: "버리기",
+  });
+  // one of them at work (or the agent itself): that stops, said first
+  equal(dropAgentText("Codex", true, ["검토"]).body, "지금 하는 일이 멈춰요.\n폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 워커 1개, 그 대화 기록을 지워요.");
+  // nobody goes with it: the text as it was
+  deepStrictEqual(dropAgentText("Codex", false, []), dropAgentText("Codex", false));
+  ok(!("list" in dropAgentText("Codex", false)));
+}
 
 // ---------- while a discard runs: what the rows and the agent's header say ----------
 

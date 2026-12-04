@@ -34,12 +34,44 @@ const listOf = (others: string[]) => (others.length ? { list: others } : {});
 export const busyNote = (busy: "check" | "remove" | null | undefined): string | null => (busy === "check" ? "확인 중…" : busy === "remove" ? "지우는 중…" : null);
 
 /**
- * 에이전트 버리기: one agent beside the folder's first (a `--here` helper, an agent the user added). Only it goes; the
- * folder and what it changed there stay. `running`: it is at work, and that stops.
+ * The agents that go when `target` (an agent beside its folder's first) is dropped alone: the same-folder workers it
+ * made with `--here`, and the ones those made, as the backend takes them (main.rs `goes_with`: left without their
+ * maker they would never report or close). The walk goes through closed ones too, but only the ones still open are
+ * returned: a closed helper is deleted without a word, as it is with its worktree (`othersOf`).
  */
-export const dropAgentText = (name: string, running: boolean): DiscardText => ({
+export function helpersOf<A extends { path: string; workers: string[]; closed?: boolean }>(agents: A[], target: string): A[] {
+  const folder = norm(target.split("|")[0]);
+  const beside = (a: A) => a.path.includes("|") && norm(a.path.split("|")[0]) === folder;
+  const out: A[] = [];
+  const from = [target];
+  while (from.length) {
+    const p = norm(from.pop()!);
+    const maker = agents.find((a) => norm(a.path) === p);
+    if (!maker) continue;
+    for (const a of agents) {
+      if (!beside(a) || norm(a.path) === norm(target) || out.includes(a)) continue;
+      if (!maker.workers.some((w) => norm(w) === norm(a.path))) continue;
+      out.push(a);
+      from.push(a.path);
+    }
+  }
+  // (in the order the app lists them, the order of the rows the user sees)
+  return agents.filter((a) => out.includes(a) && !a.closed);
+}
+
+/**
+ * 에이전트 버리기: one agent beside the folder's first (a `--here` helper, an agent the user added). It goes, with the
+ * same-folder workers it made that are still open (`helpers`, their names: counted and listed); the folder and what
+ * was changed there stay. `running`: it or one of them is at work, and that stops.
+ */
+export const dropAgentText = (name: string, running: boolean, helpers: string[] = []): DiscardText => ({
   title: `에이전트 버리기 · ${name}`,
-  body: `${running ? "지금 하는 일이 멈춰요.\n" : ""}폴더와 고친 내용은 그대로 두고 이 에이전트와 대화 기록만 지워요.`,
+  body:
+    (running ? "지금 하는 일이 멈춰요.\n" : "") +
+    (helpers.length
+      ? `폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 워커 ${helpers.length}개, 그 대화 기록을 지워요.`
+      : "폴더와 고친 내용은 그대로 두고 이 에이전트와 대화 기록만 지워요."),
+  ...listOf(helpers),
   confirm: "버리기",
 });
 

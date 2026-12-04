@@ -4,7 +4,7 @@ area: canvas
 status: done
 files: [src/Canvas.tsx, src/lineSides.ts, scripts/sides-check.ts, src/canvasFocus.ts, src/canvasGuide.ts, src/canvasGate.ts, src/visualSteps.ts, scripts/focus-check.ts, src/nodes/ApprovalCards.tsx, src/settings.ts, src/settings/LookSection.tsx, src-tauri/src/control.rs, src-tauri/src/canvas.rs, src/ProjectMap.tsx, src/icons.tsx, src/ui/Menu.tsx, src/styles.css]
 related: [features/canvas/minimap.md, features/ui/side-panels.md, features/canvas/two-level-canvas.md, features/canvas/structure-drawing.md, features/canvas/zones.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 캔버스 조작
@@ -68,7 +68,7 @@ updated: 2026-12-01
 - **아래 입력창**: 대화를 끌어 올려도 캔버스 높이를 넘지 않아요. 이 캔버스의 에이전트 블록이 펼쳐져 있으면 승인·병합 카드는 블록에만 보여요(두 벌로 나오지 않아요). 입력창이 열린 채 캔버스가 좁으면 미니맵(1100px 이하)과 줌 바(700px 이하)가 비켜요.
 - **축소해서 볼 때**: 60% 미만으로 줄여 대화가 마지막 글만 남아도 승인·병합 카드는 블록에 그대로 보여요.
 - **미니맵**: 영역 안 블록도 제자리에 그려요. 영역은 점선 테두리, 문서·구조 블록은 옅은 면, 에이전트는 진한 면이에요. 접힌 영역이 숨긴 블록은 그리지 않아요.
-- **메뉴**: 워커 카드는 머리의 ⋯나 우클릭, 지도 카드는 우클릭으로 사이드바 행과 같은 에이전트 메뉴가 열려요. 에이전트 블록은 머리의 ⋯예요.
+- **메뉴**: 워커 카드는 머리의 ⋯나 우클릭, 지도 카드는 우클릭으로 사이드바 행과 같은 에이전트 메뉴가 열려요. 에이전트 줄이 있는 카드(에이전트가 여럿인 워크트리)는 워크트리 메뉴가 열리고, ⋯의 툴팁도 "워크트리 메뉴"예요(그 밖에는 "에이전트 메뉴"). 에이전트 블록은 머리의 ⋯예요.
 - **우클릭 메뉴**(에이전트 캔버스, 앱 공통 메뉴 `Menu`로 포인터 자리에 떠요). 열면 도구 막대의 열린 패널은 닫혀요.
   - 빈 곳: 구조 블록 추가 · 영역 추가 · 프롬프트 블록 추가 · 질문 블록 추가 · 새 워커…(Lead 캔버스만) · ─ · 전체 보기 · 연결점 자동 정리 · 트리로 다시 배치(Lead 캔버스만). 추가한 블록은 우클릭한 자리가 가운데가 되게 놓여요.
   - 구조 블록: 이름·메모 편집… · 선으로 합치기(합칠 수 있을 때) · 테두리 색… · ─ · 지우기. 영역: 영역 편집…(이름, 색, 단계·상태, 든 것) · 여기에 구조 블록 추가(그 영역 안에) · 내용에 맞추기 · 작게 접기 · 테두리 색… · ─ · 지우기. 접힌 영역: 영역 편집… · 펼치기 · 테두리 색… · ─ · 지우기(→ [영역](zones.md)). 단계·상태가 있는 영역 안의 블록(구조 블록, 문서, 질문, 영역)에는 "보이는 단계…"(상태 영역이면 "보이는 상태…")가 더 나오고, 두 끝이 그런 영역 안에 있는 그린 선에도 나와요. "테두리 색…"을 고르면 같은 자리에 색 메뉴(색 없음 + 여섯 색)가 열려요. 여러 개를 선택했으면 그 가운데 구조 블록과 영역에 한 번에 줘요. 문서(Markdown) 블록: 캔버스에서 빼기(파일은 그대로). 프롬프트 블록: 지우기. 질문 블록: 질문 편집…(답하기 전이면 에이전트의 질문도) · ─ · 지우기.

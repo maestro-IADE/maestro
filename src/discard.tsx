@@ -6,7 +6,7 @@ import { Spinner } from "./LogoMotion";
 import { ask } from "./ui/Confirm";
 import { samePath, useStore, type Worktree } from "./store";
 import { isPrimaryKey } from "./worktreeModel";
-import { cleanText, discardTitle, dropAgentText, externalText, leadText, losingNote, mergeMethod, othersOf } from "./discardText";
+import { cleanText, discardTitle, dropAgentText, externalText, helpersOf, leadText, losingNote, mergeMethod, othersOf } from "./discardText";
 import type { DiscardCheck, DiscardChoice } from "./types";
 
 type Busy = "check" | "remove";
@@ -87,15 +87,20 @@ export async function discardWorktree(p: Worktree): Promise<void> {
 }
 
 /**
- * 에이전트 버리기: one agent beside its folder's first (a `--here` helper, an agent the user added). Only it and its
- * conversation go (and the helpers it made there); the folder and what it changed there stay.
+ * 에이전트 버리기: one agent beside its folder's first (a `--here` helper, an agent the user added). It and its
+ * conversation go, and the helpers it made there (the confirmation names them); the folder and what it changed there
+ * stay.
  */
 export async function dropAgent(w: Worktree): Promise<void> {
   if (isPrimaryKey(w.path)) return;
   const key = norm(w.path);
   if (useDiscardState.getState().busy[key]) return;
   try {
-    if (await ask({ ...dropAgentText(w.name, w.status === "RUNNING"), danger: true })) await finish(w, "clean");
+    // the same-folder workers it made go with it (main.rs `goes_with`): the text counts and names the open ones, and
+    // says work stops when it or one of them is at work
+    const helpers = helpersOf(useStore.getState().worktrees, w.path);
+    const running = [w, ...helpers].some((a) => a.status === "RUNNING");
+    if (await ask({ ...dropAgentText(w.name, running, helpers.map((h) => h.name)), danger: true })) await finish(w, "clean");
   } catch (e) {
     useStore.getState().setError(e);
   }

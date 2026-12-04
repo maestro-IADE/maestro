@@ -174,7 +174,7 @@ updated: 2026-12-04
 - `navTarget(s, dir)`는 갈 수 있는(`navValid`) 가장 가까운 기록을 찾아요. `goNav(dir)`는 그 위치를 그대로 되살리고, 탭이 없으면 미리보기로 다시 만들어요.
 
 **화면**
-- `StageTabs`는 두 줄을 프래그먼트로 그려요: `.stage-tabs`(위 줄)와, 화면의 워크트리에 안쪽 줄이 있을 때만 `.inner-tabs`. 둘 다 `section.group`의 자식이라 `.stage-body`는 그대로예요. 파일·터미널 탭은 어느 워크트리가 화면에 있든 모두 마운트돼 있어요(셸과 저장 안 한 편집이 워크트리를 오가도 남아요).
+- `StageTabs`는 두 줄을 프래그먼트로 그려요: `.stage-tabs`(위 줄)와, 화면의 워크트리에 안쪽 줄이 있을 때만 `.inner-tabs`(탭 목록의 `aria-label`은 용어 표대로 "안쪽 탭 줄"이에요. "워크트리 탭"은 위 줄의 탭이에요). 둘 다 `section.group`의 자식이라 `.stage-body`는 그대로예요. 파일·터미널 탭은 어느 워크트리가 화면에 있든 모두 마운트돼 있어요(셸과 저장 안 한 편집이 워크트리를 오가도 남아요).
   - 위 줄의 항목은 `barEntries`에서 와요. 주인 없는 탭과 `innerHidden`인 폴더 항목은 예전 탭 마크업(`renderTab`), 나머지 폴더 항목은 워크트리 탭(`renderHead`, `data-folder`)이에요. `data-index`는 항목 첫 탭의 한 줄 목록 위치라 `indexAt`과 `placeAt`이 그대로 써요.
   - 안쪽 탭은 `renderTab`에 `.stage-tab.inner`, `data-index`는 그 탭의 한 줄 목록 위치예요. 끝에 `button.inner-add`("+", `addMenu`).
   - 끌기 데이터: 탭 `{ tab, root, from }`, 워크트리 탭 `{ folder, root, from }`(탭이 하나면 `{ tab }`). `dragging`(Workspace.tsx)에 끄는 탭의 묶음과 워크트리를 적어 둬요: `dragover` 동안은 끌기 데이터를 읽을 수 없어서, 안쪽 줄이 자기 워크트리의 탭일 때만 놓일 자리를 보여 주고 위 줄은 안쪽 탭에 자리를 보여 주지 않으려는 것이에요. 끌기가 끝나거나 놓이면(`dropOn`), 사이드바 행을 끌기 시작하면 비워요(다른 묶음으로 옮겨 간 탭은 떠난 탭 줄에 `dragend`가 오지 않아요).

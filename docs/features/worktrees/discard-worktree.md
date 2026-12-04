@@ -45,6 +45,7 @@ updated: 2026-12-04
 - **두 흐름**
   - **워크트리 폐기**("폐기…", Lead의 폴더는 "Lead 없애기…"): 워크트리 메뉴의 빨간 끝 항목이에요. 사이드바 행과 카드 머리, 캔버스·지도 카드, 워크트리 탭과 하나뿐인 에이전트 탭의 우클릭, 에이전트가 하나인 워크트리의 에이전트 헤더 ⋯에 있어요(열지 않고도 돼요). 폴더의 첫 에이전트를 버리는 것이고, 그 폴더의 다른 에이전트도 모두 함께 지워져요. 아래의 점검과 확인은 이 흐름이에요.
   - **에이전트 버리기**("에이전트 버리기…"): 폴더의 첫 에이전트가 아닌 에이전트(같은 폴더 워커, 사용자가 더한 에이전트)의 에이전트 메뉴 끝에 있어요. 사이드바 에이전트 줄, 에이전트 헤더 ⋯, 그 에이전트 탭의 우클릭이에요. 확인 창 "에이전트 버리기 · <이름>", "폴더와 고친 내용은 그대로 두고 이 에이전트와 대화 기록만 지워요.", 빨간 [버리기]. 일하는 중이면 글이 "지금 하는 일이 멈춰요."로 시작해요. 폴더를 건드리지 않아서 점검은 없어요.
+    - 그 에이전트가 `--here`로 만든 같은 폴더 워커(와 그 워커가 만든 워커)도 함께 지워져요. 아직 열려 있는 것이 있으면 글이 "폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 워커 N개, 그 대화 기록을 지워요."로 바뀌고 그 이름들이 목록으로 나와요. "지금 하는 일이 멈춰요."는 그 에이전트나 그 워커 중 하나라도 일하는 중이면 붙어요. 보고하고 닫힌 워커는 세지도 적지도 않아요(워크트리 폐기와 같아요).
   - 폴더의 첫 에이전트만 버리고 워크트리를 남길 수는 없어요(그 에이전트의 키가 폴더예요). 첫 에이전트의 에이전트 메뉴에는 빨간 항목이 없어요.
   - 어디서 눌러도 같은 함수(`discardWorktree`, `dropAgent`)라 묻는 말과 분기가 같아요. 에이전트가 없는 외부 워크트리 행의 메뉴에는 폐기가 없어요. 헤더에 늘 보이던 휴지통 버튼은 없앴어요(UI 구조 재구성 단계 6).
 - **그 폴더에 다른 에이전트가 있으면** 확인 글이 함께 지워지는 에이전트를 세고 이름을 목록으로 보여 줘요. 세는 것은 보이는 에이전트예요. 보고하고 닫힌 같은 폴더 워커는 세지도 이름을 쓰지도 않고 말없이 함께 지워요(예전과 같아요). 그래서 보이는 에이전트가 하나인 워크트리의 글은 아래 그대로이고, 예전과 한 글자도 다르지 않아요.
@@ -67,14 +68,14 @@ updated: 2026-12-04
 
 - 프론트(`src/discard.tsx`): 훅이 아니라 모듈 상태예요. `useDiscardState`(zustand)가 `busy`(에이전트 키 → `"check" | "remove"`. 폴더의 첫 에이전트의 키는 폴더예요)와 `losing`(`{ wt, check, others } | null`)을 들어요. 메뉴 항목(agentMenu.tsx의 `discard`, `dropAgent`)이 아래 두 함수를 불러요.
   - `discardWorktree(p)`: 첫 에이전트가 아니면 `dropAgent`로 넘겨요. `others = othersOf(worktrees, p.path)`. Lead·외부면 `ask(leadText(…) | externalText(…))` 후 `finish(p, "clean")`(묻기 전에 `busy`를 풀어요). 아니면 `ipc.checkDiscard(root, path, branch)`로 점검하고, `changes`나 `commits`가 있으면 `losing`에 넣어요. 없으면 `ask(cleanText(…))` 후 `finish(p, "clean")`.
-  - `dropAgent(w)`: `ask(dropAgentText(w.name, w.status === "RUNNING"))` 후 `finish(w, "clean")`. 백엔드의 같은 `discard_worktree`가 `<폴더>|<이름>` 키면 폴더를 건드리지 않아요.
+  - `dropAgent(w)`: `helpers = helpersOf(worktrees, w.path)`(discardText.ts: 백엔드 `goes_with`의 둘째 갈래처럼 `workers`를 따라 내려가며 같은 폴더의 `|` 키를 모으고, 닫힌 것은 지나가되 돌려주지 않아요. 목록 순서). `ask(dropAgentText(w.name, running, helpers의 이름))` 후 `finish(w, "clean")`. `running`은 `w`나 `helpers` 중 하나라도 `RUNNING`이면 참이에요. 백엔드의 같은 `discard_worktree`가 `<폴더>|<이름>` 키면 폴더를 건드리지 않아요.
   - `finish(w, choice)`: `ipc.discardWorktree(root, path, branch, choice)` 후 스토어 `remove(path)`. `remove`는 폴더의 첫 에이전트면 그 폴더의 에이전트 전부와 그 탭을 빼요(`worktreeModel.ts`의 `isPrimaryKey`, `folderKey`).
   - `<DiscardHost />`: `losing`이 있으면 `DiscardDialog`를 `createPortal`로 `document.body`에 그려요. 창마다 한 번(`WindowLayers`, Workspace.tsx, `ConfirmHost` 옆)이에요. 행이나 카드가 아니라 창이 들고 있어서, 폐기를 시작한 곳(접힌 프로젝트, 닫힌 탭)이 사라져도 창은 남아요.
   - `useDiscardBusy(path, folder)`: 그 에이전트나 그 폴더 전체가 지워지는 중인지. 스토어 훅 한 번에 셀렉터 하나예요(`busy[path] ?? busy[folder]`). 훅 둘을 `??`로 이으면 둘째 훅은 첫째가 비었을 때만 불려서, 폐기가 시작되는 순간 훅 수가 달라지고 React가 던져요(타입 검사는 잡지 못해요). `useAgentMenu`(행·카드)와 `AgentPanel`(헤더)이 써요.
   - `useDiscard(wt)`: 예전 호출부를 위한 얇은 껍데기예요(`here`면 `dropAgent`, 아니면 `discardWorktree`. `dialog`는 늘 `null`).
   - `DiscardDialog`: `.modal.discard` 창, 목록은 `.discard-list`(styles.css). 제목은 `discardTitle(name, others)`, 다른 에이전트가 있으면 `losingNote(others)` 한 줄. 버튼 순서는 `취소`, `버리기`(`danger`), `보관`(`primary`, autoFocus). 실행 중에는 버튼이 비활성이에요.
-  - 글(`src/discardText.ts`, 순수 함수. `{ title, body, list?, confirm }`): `dropAgentText`, `cleanText`(잃는 작업 없음의 세 가지 글과 열린 PR 문장), `discardTitle`, `losingNote`, `externalText`, `leadText`, `mergeMethod`, `busyNote`(폐기가 도는 동안 사이드바 행·에이전트 줄·에이전트 헤더가 쓰는 "확인 중…" / "지우는 중…"). `othersOf(agents, target)`: 대상과 같은 폴더의, 닫히지 않은 다른 에이전트의 이름(메뉴가 세는 `MenuFacts.agents - 1`과 같은 집합).
-  - 시험 `scripts/discard-check.ts`(`npm test`): 다른 에이전트가 없을 때 모든 글이 나누기 전의 글과 글자 그대로 같은지(닫힌 도우미만 있는 폴더도), 둘 있을 때의 제목·수(3)·목록, 일하는 중의 앞 문장, Lead의 PR 문장이 끝에 남는지.
+  - 글(`src/discardText.ts`, 순수 함수. `{ title, body, list?, confirm }`): `dropAgentText(name, running, helpers = [])`, `cleanText`(잃는 작업 없음의 세 가지 글과 열린 PR 문장), `discardTitle`, `losingNote`, `externalText`, `leadText`, `mergeMethod`, `busyNote`(폐기가 도는 동안 사이드바 행·에이전트 줄·에이전트 헤더가 쓰는 "확인 중…" / "지우는 중…"). `othersOf(agents, target)`: 대상과 같은 폴더의, 닫히지 않은 다른 에이전트의 이름(메뉴가 세는 `MenuFacts.agents - 1`과 같은 집합).
+  - 시험 `scripts/discard-check.ts`(`npm test`): 다른 에이전트가 없을 때 모든 글이 나누기 전의 글과 글자 그대로 같은지(닫힌 도우미만 있는 폴더도), 둘 있을 때의 제목·수(3)·목록, 일하는 중의 앞 문장, Lead의 PR 문장이 끝에 남는지, 에이전트 버리기에 함께 가는 같은 폴더 워커(`helpersOf`: 더한 에이전트의 워커, 워커의 워커, 닫힌 것은 빼고 그 아래는 포함, 다른 폴더의 워커는 제외)와 그 글.
 - 타입(`types.ts`): `DiscardCheck { base, changes, commits, keepBranch }`, `DiscardChoice = "clean" | "keep" | "discard"`.
 - 명령(`main.rs`):
   - `owns_folder(app, root, path)`: Lead(`is_root`)가 아니고 `worktree::is_managed`(경로가 `<project_dir>/worktrees` 아래)일 때만 참이에요. 이때만 폴더와 브랜치를 건드려요.
@@ -117,6 +118,7 @@ updated: 2026-12-04
 
 - 2026-12-04 (워크트리를 그릇으로 올리는 작업의 넷째 단계): 폐기를 "워크트리 폐기"와 "에이전트 버리기"로 나눴어요. 한 폴더에 에이전트가 여럿이면 "폐기"가 에이전트 하나를 지우는지 폴더를 지우는지 메뉴만 보고 알 수 없었어요.
   - 폴더의 첫 에이전트가 아닌 에이전트는 종류(같은 폴더 워커, 사용자가 더한 에이전트)와 상관없이 "에이전트 버리기 · <이름>"이에요. 예전 제목 "같은 폴더 워커 폐기 · <이름>"과 [폐기]는 [버리기]로 바뀌었어요. 하는 일이 같아서 이름도 하나로 했어요.
+  - 에이전트 버리기의 글은 함께 지워지는 열린 같은 폴더 워커를 세고 이름을 적어요. 백엔드는 버리는 에이전트가 만든 워커까지 멈추고 지우는데 글은 "이 에이전트와 대화 기록만"이라고 해서, 화면에 보이고 일하는 중일 수도 있는 워커가 말 없이 사라졌어요. 함께 가는 것이 없으면 글은 그대로예요.
   - 보이는 에이전트가 하나인 워크트리의 글은 바꾸지 않았어요(`discard-check`가 예전 글을 글자 그대로 들고 지켜요). 닫힌 같은 폴더 워커를 세지 않는 것도 그래서예요: `--here` 워커를 한 번이라도 쓴 워크트리는 그 메타가 남아 있어서, 세면 거의 모든 워크트리의 글이 바뀌어요.
   - 흐름을 `useDiscard` 훅에서 모듈 상태와 `DiscardHost`로 옮겼어요. 탭 메뉴에서도 부를 수 있어야 했고, 잃는 작업 창이 프로젝트를 접으면 닫히던 문제가 같이 없어졌어요.
 

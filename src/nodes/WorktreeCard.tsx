@@ -122,6 +122,8 @@ export function WorktreeCard({ id, data, height }: NodeProps<WorktreeCardNode>) 
   // always had; each row opens its own agent's). An agent beside nobody listed has a card, and a menu, of its own
   const agentMenu = useAgentMenu(wt, wt?.here ? "agent" : "worktree");
   if (!wt) return null;
+  // what ⋯ says it opens: the worktree's menu once the card has agent rows (the sidebar's card head says the same)
+  const menuLabel = rows.length && !wt.here ? "워크트리 메뉴" : "에이전트 메뉴";
   return (
     <>
     {/* connection points on every side: lines go Maestro ↔ worker (Canvas uses loose connection mode). Outside the
@@ -131,7 +133,8 @@ export function WorktreeCard({ id, data, height }: NodeProps<WorktreeCardNode>) 
     ))}
     <div
       ref={box}
-      // ⋯ in the head or a right click anywhere on the card: the agent's menu (the sidebar row's)
+      // ⋯ in the head or a right click anywhere on the card: the agent's menu (the sidebar row's), the worktree's
+      // when the card has agent rows (a row's own right click opens that agent's)
       onContextMenu={(e) => {
         e.preventDefault();
         agentMenu.open({ x: e.clientX, y: e.clientY }, e.currentTarget);
@@ -158,8 +161,8 @@ export function WorktreeCard({ id, data, height }: NodeProps<WorktreeCardNode>) 
         </button>
         <button
           className="icon nodrag wt-card-fold"
-          title="에이전트 메뉴"
-          aria-label="에이전트 메뉴"
+          title={menuLabel}
+          aria-label={menuLabel}
           onClick={(e) => agentMenu.open(e.currentTarget, e.currentTarget)}
           onDoubleClick={(e) => e.stopPropagation()}
         >
