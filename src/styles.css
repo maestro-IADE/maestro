@@ -1581,6 +1581,10 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-nav button:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
 .set-nav button[data-on] { background: var(--mae-selected); color: var(--mae-text); box-shadow: inset 0 0 0 1px var(--mae-line); }
 .set-nav button[data-on] > svg { color: var(--mae-text); }
+/* the nav's groups: a title that isn't a button over its sections */
+.set-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.set-nav-group + .set-nav-group { margin-top: 16px; }
+.set-nav-title { padding: 4px 8px; font-size: var(--fs-meta); font-weight: 500; color: var(--mae-muted); user-select: none; }
 .set-body { position: relative; overflow-y: auto; padding: 24px 32px 40px; }
 .set-content { max-width: 680px; display: flex; flex-direction: column; gap: 24px; }
 .set-head h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }

@@ -11,7 +11,7 @@ updated: 2026-12-05
 
 ## 요약
 
-앱 전체 단축키는 표 하나(`src/shortcuts.ts`)와 가드 하나로 정해요. 지금 동작하는 키는 Ctrl+, (설정), Alt+← / Alt+→ (뒤로 / 앞으로), Ctrl+J (다음 확인할 일), Ctrl+Shift+↑ / ↓ (이전 / 다음 에이전트), Ctrl+1…9 (N번째 탭), F2 (에이전트 설정), Ctrl+K (빠른 이동)예요. 표의 키는 모두 동작하고, 설정 → 정보에 같은 표가 보여요. 터미널, 코드 편집기, 입력칸에서 쓰는 키는 가로채지 않아요.
+앱 전체 단축키는 표 하나(`src/shortcuts.ts`)와 가드 하나로 정해요. 지금 동작하는 키는 Ctrl+, (설정), Alt+← / Alt+→ (뒤로 / 앞으로), Ctrl+J (다음 확인할 일), Ctrl+Shift+↑ / ↓ (이전 / 다음 에이전트), Ctrl+1…9 (N번째 탭), F2 (에이전트 설정), Ctrl+K (빠른 이동)예요. 표의 키는 모두 동작하고, 설정 → 단축키에 같은 표가 보여요. 터미널, 코드 편집기, 입력칸에서 쓰는 키는 가로채지 않아요.
 
 ## 동작
 
@@ -41,7 +41,7 @@ updated: 2026-12-05
   - `guardAllows(s, target, dialogOpen)`: 포커스가 `.xterm` 안이면 늘 거절. `"anywhere"`면 허락. 대화상자가 떠 있거나(`dialogOpen`) 포커스가 `.monaco-editor`, `input`, `textarea`, `select`, `[contenteditable]` 안이면 거절. `"outside-code"`는 편집기 안만 거절하고 입력칸은 허락해요(편집기의 글 상자도 textarea라 편집기를 먼저 봐요). `"sidebar"`는 `.sb-body` 안일 때만.
 - `src/ui/useShortcuts.ts`: `useShortcuts()`가 `window`에 `keydown`(버블 단계, 캡처 아님)을 하나 달아요. 이미 `defaultPrevented`거나 `isImeComposing(e)`(ime.ts)면 넘어가요. 대화상자 여부는 `.modal-backdrop`이 있는지로 봐요(확인 창도 이 클래스를 써요). 허락되면 `preventDefault()` 후 `ACTIONS[id]`를 불러요. 지금 `ACTIONS`에는 `settings`(`openSettings()`, 이미 열려 있으면 그대로), `back`/`forward`(`goNav(-1 | 1)`), `prevAgent`/`nextAgent`(`stepAgent(-1 | 1)`, Sidebar.tsx: `flatAgentOrder` + `stepPath`, 목록에 보이는 에이전트만 서게 `isListed`를 넘겨요. 순수 함수는 `src/sidebarModel.ts`), `nextAttention`(`nextItem(selectAttention(s), selectedPath)` → `select(path, true)`, 순수 함수는 `src/attention.ts`), `tabN`(`tabNumber(e)`로 1~9를 읽고 `barEntries(포커스된 묶음)`(store.ts, 위 탭 줄)의 그 자리를 `openTab`. 워크트리 항목이면 `innerToShow(tabs, rememberedInner(…))`, tabModel.ts), `rename`(포커스된 요소에서 `closest("[data-agent-path]")`(세션 행 `.sess-row`와 에이전트 줄 `.sess-agent`가 가져요)의 경로로 `openAgentSettings({ path, focus: "name" })`), `quickSwitch`(확인할 일 팝오버를 닫고 `setQuickOpen(true)`)가 있어요. 표의 모든 id에 동작이 있어서 `ACTIONS`는 `Record<ShortcutId, …>`예요. 동작 함수는 키 이벤트를 받아요(`tabN`, `rename`이 써요). → [에이전트 설정](../agents/agent-settings.md) → [확인할 일](attention.md), [가운데 화면 탭](stage-tabs.md)
 - 창마다 한 번: 메인 창 `App`(App.tsx), 분리 창 `WorkspaceWindow`(Workspace.tsx).
-- 설정 → 정보의 "단축키" 묶음(`AboutSection.tsx`)이 `SHORTCUTS`를 그대로 행으로 그려요(이름, 키캡, F2만 "사이드바 목록에서" 설명). 표에 키를 더하면 거기에도 저절로 보여요.
+- 설정 → 단축키(`AboutSection.tsx` `ShortcutsSection`)가 `SHORTCUTS`를 그대로 행으로 그려요(이름, 키캡, F2만 "사이드바 목록에서" 설명). 표에 키를 더하면 거기에도 저절로 보여요.
 - 시험: `scripts/chrome-check.ts`(`npm test`)가 키 맞추기, 툴팁, 가드(터미널·편집기·입력칸·대화상자·사이드바, Ctrl+K의 입력칸 허락과 편집기 거절)를 확인해요. 에이전트 순서와 한 걸음은 `scripts/sidebar-check.ts`.
 - 사이드바 목록 안의 ↑/↓·Enter·Shift+F10은 이 표 밖에서 `Sidebar.tsx`가 처리해요(포커스 이동, 열기, 메뉴). → [사이드바](side-panels.md)
 

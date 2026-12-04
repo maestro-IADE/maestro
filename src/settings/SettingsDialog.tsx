@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "../ime";
 import { useStore, type SettingsTarget } from "../store";
-import { Bot, FolderGit2, Frame, Info, MessageSquare, Palette, Settings2, X } from "../icons";
+import { Bot, FolderGit2, Frame, Info, Keyboard, MessageSquare, Palette, Settings2, X } from "../icons";
 import { sectionOf, type SectionId } from "./agentState";
 import { GeneralSection } from "./GeneralSection";
 import { AgentsSection } from "./AgentsSection";
@@ -9,23 +9,32 @@ import { ProjectsSection } from "./ProjectsSection";
 import { CanvasSection } from "./CanvasSection";
 import { ChatSection } from "./ChatSection";
 import { LookSection } from "./LookSection";
-import { AboutSection } from "./AboutSection";
+import { AboutSection, ShortcutsSection } from "./AboutSection";
 
 const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
   general: { label: "일반", icon: <Settings2 /> },
+  look: { label: "모양", icon: <Palette /> },
+  keys: { label: "단축키", icon: <Keyboard /> },
+  about: { label: "정보", icon: <Info /> },
   agents: { label: "에이전트", icon: <Bot /> },
   projects: { label: "프로젝트", icon: <FolderGit2 /> },
   canvas: { label: "캔버스", icon: <Frame /> },
   chat: { label: "채팅", icon: <MessageSquare /> },
-  look: { label: "모양", icon: <Palette /> },
-  about: { label: "정보", icon: <Info /> },
 };
+
+/** The nav's groups: a title that isn't a button, then its sections (`SECTION_IDS` keeps the same order). */
+const NAV: { title: string; ids: SectionId[] }[] = [
+  { title: "앱", ids: ["general", "look", "keys", "about"] },
+  { title: "작업", ids: ["agents", "projects"] },
+  { title: "화면", ids: ["canvas", "chat"] },
+];
 
 /** how long a deep link's row stays outlined */
 const FLASH_MS = 1500;
 
 /**
- * Settings popup: seven sections on the left (일반 / 에이전트 / 프로젝트 / 캔버스 / 채팅 / 모양 / 정보), the chosen one on the right.
+ * Settings popup: the sections on the left in three titled groups (앱: 일반 / 모양 / 단축키 / 정보, 작업: 에이전트 /
+ * 프로젝트, 화면: 캔버스 / 채팅), the chosen one on the right.
  * Opened from anywhere through the store (`openSettings`, the top bar, Ctrl+,). `target` is a deep link: its section,
  * and an agent's row (opened at 관리) or a project's card, scrolled to and outlined for 1.5s. A new link while it's
  * open goes there too. Esc closes it from anywhere in the window, except inside a setup terminal.
@@ -96,11 +105,16 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
           <button className="icon set-close" title="닫기 (Esc)" aria-label="닫기" autoFocus onClick={onClose}><X /></button>
         </header>
         <nav className="set-nav">
-          {(Object.keys(SECTIONS) as SectionId[]).map((id) => (
-            <button key={id} data-on={id === sec || undefined} aria-current={id === sec || undefined} onClick={() => setSec(id)}>
-              {SECTIONS[id].icon}
-              {SECTIONS[id].label}
-            </button>
+          {NAV.map((g) => (
+            <div key={g.title} className="set-nav-group" role="group" aria-label={g.title}>
+              <div className="set-nav-title" aria-hidden>{g.title}</div>
+              {g.ids.map((id) => (
+                <button key={id} data-on={id === sec || undefined} aria-current={id === sec || undefined} onClick={() => setSec(id)}>
+                  {SECTIONS[id].icon}
+                  {SECTIONS[id].label}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
@@ -115,6 +129,7 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
               : sec === "canvas" ? <CanvasSection />
               : sec === "chat" ? <ChatSection />
               : sec === "look" ? <LookSection />
+              : sec === "keys" ? <ShortcutsSection />
               : <AboutSection />}
           </div>
         </div>

@@ -39,7 +39,7 @@ updated: 2026-11-25
 - 다시 끄면 원래대로 돌아가요.
 - 테마 카드의 작은 미리보기에는 반전이 나타나지 않아요(테마 원래 모습이에요).
 
-**말풍선 색**(설정 → 모양 → 색 → 말풍선 색)
+**말풍선 색**(설정 → 채팅 → 말풍선 색)
 - 내 메시지의 말풍선 색을 지금 쓰는 테마에 정해 줘요. 처음에는 **자동**이에요(테마가 정해요: 선택 면의 색. 색상 반전을 켜면 그에 따라 바뀌어요). 색 고르기 창에서 색을 고르면 그 색이 되고, [자동]을 누르면 다시 테마에 맡겨요.
 - 색은 **테마마다 따로** 기억해요(내 팔레트 포함). 테마를 바꾸면 그 테마에 정해 둔 색(없으면 자동)이 나와요.
 - 말풍선 안의 글자색은 고른 색에 맞춰 바뀌어요: 밝은 색이면 거의 검은 글자(`#111111`), 어두운 색이면 거의 흰 글자(`#f5f5f5`). 둘 중 대비가 더 큰 쪽이에요(palette.ts `inkOn`, `--mae-bubble-text`). 자동일 때는 테마의 글자색 그대로예요.
@@ -149,7 +149,7 @@ updated: 2026-11-25
 ## 구현
 
 - 목록과 값: `THEMES`, `DEFAULT_THEME`(`"graphite"`), `logoLit()`, `EASINGS`, `SPEEDS`, `isLightTheme`, `motionMs`(settings.ts). 저장소 `maestro.settings`는 `version: 2`예요. `migrate`가 v0 값을 기본 테마·표준으로 바꾸고, v1에 저장된 옛 id `chrome`을 `default`로 옮겨요.
-- 말풍선 색: 키 `bubbleColors`(테마 키 → `#rrggbb`, 키는 settings.ts `themeKey`: 내장 테마 id 또는 `custom:<id>`). `applyBubble(color)`가 테마를 적용한 뒤 `--mae-bubble`을 넣고(없으면 지워서 스타일시트의 `var(--mae-selected)`로 돌아가요), 블록 색(`--mae-node`, 캔버스 아래 채팅 상자)이나 전체 화면 채팅 바닥(`--mae-chat`) 중 하나라도 그보다 밝으면 `--mae-bubble-line`도 넣어요. 화면: LookSection.tsx `BubbleColor`.
+- 말풍선 색: 키 `bubbleColors`(테마 키 → `#rrggbb`, 키는 settings.ts `themeKey`: 내장 테마 id 또는 `custom:<id>`). `applyBubble(color)`가 테마를 적용한 뒤 `--mae-bubble`을 넣고(없으면 지워서 스타일시트의 `var(--mae-selected)`로 돌아가요), 블록 색(`--mae-node`, 캔버스 아래 채팅 상자)이나 전체 화면 채팅 바닥(`--mae-chat`) 중 하나라도 그보다 밝으면 `--mae-bubble-line`도 넣어요. 화면: ChatSection.tsx `BubbleColor`(2026-12-04에 모양에서 채팅으로 옮겼어요. 채팅에만 쓰는 색이라서예요).
 - 색상 반전: palette.ts `RAMP_KEYS`(면 여덟 개의 토큰, 뒤에서 앞으로)와 `invertRamp(vars)`(자리를 끝에서 끝으로 바꿔요. 두 번이면 원래대로). settings.ts `applyTheme(theme, list, invert)`: 내 팔레트는 계산한 값을 뒤집어 넣고, 내장 테마는 스타일시트의 값을 `getComputedStyle`로 읽어 뒤집은 것을 `<html>`에 인라인으로 넣어요(테마를 다시 적용할 때마다 지우고 다시 넣어요). 키 `invert`. 시험: `scripts/palette-check.ts`.
 - 공통 토큰(styles.css `:root`): `--mae-font`, `--mae-mono`, `--mae-r-control`(8), `--mae-r-menu`(10), `--mae-r-item`(6), `--mae-r-badge`(4), `--mae-frame-radius`(16), `--mae-text-2`(두 번째 글자 역할), `--mae-line`/`--mae-line-strong`(글자색 8%/14% 선), `--mae-fast`(150ms). 기본 테마은 `--mae-text-2`, `--mae-line-strong`을 사이트 값으로 직접 정해요.
 - 컨트롤 토큰(`:root`, 테마가 이미 가진 토큰에서 계산해서 테마마다 다시 정하지 않아요): `--mae-field`(`--mae-bg` 70%를 놓인 면 위에), `--mae-btn` 글자색 6%, `--mae-btn-hover` 11%, `--mae-raised` 14%(전환의 고른 칸, 코멘트 `+`), `--mae-focus` 40%(모두 `color-mix(… N%, transparent)`), `--mae-r-input` 4px. `color-scheme`은 `:root`에서 `dark`, 밝은 테마 묶음에서 `light`.

@@ -67,6 +67,7 @@ import {
   Search as LSearch,
   Settings as LSettings,
   Gauge as LGauge,
+  Keyboard as LKeyboard,
   Settings2 as LSettings2,
   Shield as LShield,
   Shrink as LShrink,
@@ -117,6 +118,7 @@ export const ImageIcon = icon(LImage);
 export const Ellipsis = icon(LEllipsis);
 export const Settings = icon(LSettings);
 export const Gauge = icon(LGauge);
+export const Keyboard = icon(LKeyboard);
 export const Settings2 = icon(LSettings2);
 export const PanelLeft = icon(LPanelLeft);
 export const PencilRuler = icon(LPencilRuler);

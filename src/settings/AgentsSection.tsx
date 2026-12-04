@@ -26,6 +26,9 @@ export function AgentsSection({ target }: { target: SettingsTarget }) {
         <div className="set-alert">에이전트 CLI가 하나도 설치돼 있지 않아요. 아래 목록에서 하나를 설치해야 에이전트를 만들 수 있어요</div>
       )}
       <Group title="기본값">
+        <Row label="에이전트 보기" desc="다음에 여는 대화부터 적용돼요">
+          <Seg value={s.agentView} options={[["chat", "채팅"], ["cli", "터미널"]]} onChange={(v) => s.set({ agentView: v })} />
+        </Row>
         <Row label="기본 에이전트">
           <Seg
             value={s.defaultAgent}
