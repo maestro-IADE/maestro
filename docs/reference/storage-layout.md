@@ -11,7 +11,7 @@ updated: 2026-12-04
 
 ## 요약
 
-Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래에 있어요. 저장소 목록, 공용 페르소나와 문서(`library/`), `maestro` CLI 복사본은 바로 아래에 있고, 나머지(워크트리, 에이전트 meta, 캔버스)는 프로젝트별 폴더 `~/.maestro/projects/<이름>_<해시>/`에 있어요. 채팅 기록은 Maestro가 따로 저장하지 않고, 에이전트 CLI가 자기 폴더에 쓰는 대화 기록 파일을 읽어요.
+Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래에 있어요. 저장소 목록, 공용 페르소나와 문서(`library/`), `maestro` CLI 복사본은 바로 아래에 있고, 나머지(워크트리, 에이전트 meta, 캔버스)는 프로젝트별 폴더 `~/.maestro/projects/<이름>_<해시>/`에 있어요. 채팅 기록은 Maestro가 따로 저장하지 않고, 에이전트 CLI가 자기 폴더에 쓰는 대화 기록 파일을 읽어요. 읽을 파일이 없는 OpenCode만 Maestro가 ACP 흐름을 직접 적어요(`acp-log/`).
 
 ## `~/.maestro` 구조
 
@@ -23,6 +23,7 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
 ├─ workspace.json (+ .bak)
 ├─ pull-requests.json (+ .bak)
 ├─ runtimes.json (+ .bak)
+├─ acp-log/<에이전트>/<세션>.jsonl
 ├─ bin/maestro(.exe)
 ├─ personas/*.md
 └─ projects/<이름>_<해시>/
@@ -33,6 +34,7 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
    │  ├─ <워크트리 폴더>.brief.md
    │  ├─ <워크트리 폴더>.notes.json
    │  ├─ <워크트리 폴더>.stop.json
+   │  ├─ <워크트리 폴더>.brief/AGENTS.md
    │  ├─ maestro.json (+ .settings.json, .brief.md, .notes.json)
    │  └─ ext-<경로 id>.json (+ .settings.json, .brief.md, .notes.json, .stop.json)
    ├─ canvases/<key>.json (+ .json.bak)
@@ -43,6 +45,8 @@ Maestro가 디스크에 쓰는 것은 모두 홈 폴더의 `~/.maestro` 아래�
 
 | 경로 | 내용 | 쓰는 곳 |
 |---|---|---|
+| `~/.maestro/acp-log/<에이전트>/<세션>.jsonl` | 읽을 대화 파일이 없는 에이전트(OpenCode)의 채팅 기록: ACP 세션에서 온 것을 한 줄씩(`user`, `text`, `thinking`, `tool`, `tool_end`, `end`). 세션을 다시 열 때(`session/load`의 재생) 처음부터 다시 써요 | acp_log.rs `AcpLog`(acp_runtime.rs가 씀) → [에이전트 종류](../features/agents/agent-adapters.md) "자기 기록" |
+| `projects/…/agents/<워크트리 폴더>.brief/AGENTS.md` | Antigravity·OpenCode·pi에게 주는 브리프 파일(워크트리 밖: 실수로 커밋되지 않게). agy는 `--add-dir`, OpenCode는 설정의 `instructions`, pi는 `--append-system-prompt`로 읽어요 | antigravity.rs, opencode.rs, pi.rs |
 | `~/.maestro/repos.json` | 등록한 저장소 루트 경로 목록: 맨 배열 `[경로…]`(형식 1이라 버전을 모르는 예전 빌드도 읽어요) | main.rs `add_repo`, `remove_repo`, `add_group` (한 번에 하나씩, `durable::write_json`) |
 | `~/.maestro/groups.json` | 그룹(저장소들을 품은 폴더) 경로 목록: 맨 배열 `[경로…]`. 어느 프로젝트가 어느 그룹인지는 저장하지 않고 경로로 정해요 | main.rs `add_group`, `remove_group` (`repos.json`과 같은 잠금) → [사이드바](../features/ui/side-panels.md) "그룹" |
 | `~/.maestro/merge-requests.json` | 사용자의 답을 기다리는 병합 요청(`MergeRequest`, camelCase) 목록: 맨 배열 `[...]`(형식 1). 에이전트마다 하나. 앱을 다시 켜도 카드가 남아요. 다시 읽을 때 다음 id는 가장 큰 id + 1. R6 필드(없으면 기본값이라 R5 파일도 읽혀요): `mode`(`local`/`pr`), `workerDirty`(PR 모드의 커밋하지 않은 추적 파일), `remote`, `cmpRef`, `existingPr`(요청 때 열린 PR, "다시 확인"이 찾은 PR로도 바뀌어요), `pr`(PR 모드 승인의 쓰기 전 기록: `step`(`none`/`committing`/`committed`/`pushing`/`pushed`/`creating`/`unconfirmed`), `commitMessage`, `commitParent`, `appCommit`, `commitMismatch`(앱 커밋의 파일이 카드와 다를 때의 이유: 그 커밋은 푸시하지 않음), `pushSha`, `createAttemptAt`, `title`, `body`, `draft`, `lastEmptyLookupAt`, `error`, `notice`(오류가 아닌 안내: "다시 확인"이 찾은 PR)), `prDraft`(`{ title, body, draft }`) | merge.rs `Merges` (바뀔 때마다 잠금 안에서 `durable::write_json`. 쓰기 전 기록(`pr`)은 `try_update`: 저장하지 못하면 바꾸지 않고 그 단계도 하지 않아요) → [병합 요청](../features/orchestration/merge-request.md), [PR 모드](../features/orchestration/pr-mode.md) |

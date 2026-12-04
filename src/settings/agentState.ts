@@ -49,6 +49,7 @@ export const acpShort = (acp: AcpStatus) => (acp.state === "ready" ? "준비됨"
 /** The chat runtime in full, for the row's 관리 part: version, Node.js, the development path. */
 export function acpLine(a: AcpStatus) {
   if (a.state !== "ready") return a.message;
+  if (a.native) return `준비됨 · CLI 자체 ACP${a.adapterVersion ? ` · ${a.adapterVersion}` : ""}`;
   const where = a.dev ? " (개발용 경로)" : "";
   return `준비됨 · 어댑터 ${a.adapterVersion ?? "?"}${where}${a.node ? ` · Node.js ${a.node}` : ""}`;
 }

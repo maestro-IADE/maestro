@@ -469,6 +469,8 @@ pub struct AcpStatus {
     pub dev: bool,
     /// "auto" | "pty"
     pub mode: Pref,
+    /// the CLI serves ACP itself (no adapter, no Node.js)
+    pub native: bool,
 }
 
 /// `cli_status`'s chat runtime part for one agent; None when it has no ACP runtime.
@@ -481,6 +483,8 @@ pub fn status(def: &'static AgentDef) -> Option<AcpStatus> {
         Adapter::Found { version, dev, .. } => (Some(version.clone()), *dev),
         _ => (None, false),
     };
+    // its own ACP server: the CLI's version is the one to show
+    let adapter_version = if acp.package.is_none() { p.cli_version.clone() } else { adapter_version };
     let native_reason = || match &p.native {
         None => Some(FallbackReason::CliNotExecutable),
         Some(_) => match &p.cli_version {
@@ -522,6 +526,7 @@ pub fn status(def: &'static AgentDef) -> Option<AcpStatus> {
         pinned: acp.version,
         dev,
         mode,
+        native: acp.package.is_none(),
     })
 }
 

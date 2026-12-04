@@ -1,31 +1,49 @@
 ---
-title: 에이전트 종류와 카탈로그 (Claude Code, Antigravity, Codex)
+title: 에이전트 종류와 카탈로그 (Claude Code, Antigravity, Codex, OpenCode, pi)
 area: agents
 status: partial
-files: [src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/agent.rs, src-tauri/src/antigravity.rs, src/agents.tsx, src/main.tsx, src/assets/agents, src-tauri/src/runtime.rs, src-tauri/src/claude.rs]
+files: [src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/agent.rs, src-tauri/src/antigravity.rs, src-tauri/src/opencode.rs, src-tauri/src/pi.rs, src-tauri/src/acp_log.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/acp_setup.rs, src/agents.tsx, src/main.tsx, src/assets/agents, src-tauri/src/runtime.rs, src-tauri/src/claude.rs, src/settings/agentState.ts, scripts/settings-check.ts]
 related: [features/agents/chat-runtime.md, architecture/agent-runtime.md, architecture/agent-adapter-spec.md, features/agents/cli-install.md, features/agents/slash-commands.md, features/agents/answer-summaries.md, architecture/runtime-events.md]
-updated: 2026-12-02
+updated: 2026-12-05
 ---
 
 # 에이전트 종류와 카탈로그
 
 ## 요약
 
-Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`, 채팅 보기와 터미널 보기)예요. → [Codex](codex.md)
+Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`), OpenCode(`opencode`), pi(`pi`)예요. 채팅 보기는 Claude Code·Antigravity·OpenCode가 ACP로(Claude는 어댑터, 나머지 둘은 CLI 자체), Codex가 자기 서버로 돌고, pi는 터미널에서 돌면서 채팅 보기가 세션 파일을 읽어요. → [Codex](codex.md)
 
 ## 동작
 
 | 에이전트 | id | 실행 파일 | 런타임 | 최소 버전 | 상태 |
 |---|---|---|---|---|---|
 | Claude Code | `claude-code` | `claude` | PTY | 2.0.54 | 채팅, CLI, 승인, 슬래시 명령, 모델 선택 다 돼요 |
-| Antigravity | `antigravity` | `agy` | PTY | 1.4.4 | 채팅, CLI 돼요. 승인 카드와 슬래시 명령 목록은 없어요. 끝까지 확인 안 됨 |
+| Antigravity | `antigravity` | `agy` | 채팅(`agy acp`, 1.5.4 이상), 터미널 | 1.4.4 | 채팅 보기에서 승인 카드와 슬래시 명령(세션이 주는 목록)이 돼요. 터미널 보기는 전처럼 승인 카드가 없어요 |
 | Codex | `codex` | `codex` | 채팅(`codex app-server`), 터미널(Codex TUI) | 없음 | 상태는 훅 없이 rollout과 화면으로 알아요 → [Codex](codex.md) |
+| OpenCode | `opencode` | `opencode` | 채팅(`opencode acp`), 터미널(TUI) | 1.0.0 | 로그인 없이 무료 모델로 돌아요. 채팅 기록은 Maestro가 직접 남겨요(아래 "자기 기록") |
+| pi | `pi` | `pi` | 터미널(TUI), 채팅 보기는 세션 파일을 읽어요 | 0.70.0 | 도구를 묻지 않고 실행해서 권한 모드는 "모두 허용" 하나예요. 로그인(`/login`이나 제공자 API 키)이 있어야 답해요 |
 
 - 에이전트 로고는 사이드바, 카드, 새 워크트리 창, 설정에 보여요(`src/assets/agents/`, 카탈로그의 `logo` 파일 이름). 로고 파일은 배경 없는 마크만 둬요(Antigravity는 앱이 함께 싣는 그라데이션 마크 `antigravity.svg`). 화면에서는 모든 에이전트 로고가 같은 어두운 둥근 사각형 타일(`#141518`, 모서리 28%) 위에 크기의 72%로 놓여요. 타일 안쪽에 얇은 불투명 회색 선(`#3a3c42`, 0.75px) 하나가 어두운 배경에서 경계를 잡아 주고, 밝은 배경에서는 검은 타일 자체가 드러나서 어느 테마·배경에서도 보여요(`AgentLogo`, styles.css `.agent-logo-tile`). 입력창의 둥근 닫기 버튼만 타일 없이 마크만 써요(`AgentLogo bare`).
 - 설정에서 설치돼 있어도 끌 수 있어요(`disabledAgents`). 꺼진 에이전트는 새 워크트리에서 안 보여요.
 - 고를 수 있는 조건(`agentUsable`): 런타임이 있고, 상태가 "준비됨" 또는 "로그인 필요"이고, 설정에서 끄지 않은 것. "설치 필요"와 "버전 낮음"은 막아요. "로그인 필요"는 파일로 추정한 거라 막지 않고 안내만 해요.
 
-- **런타임:** Claude Code는 `runtimes: ["pty", "acp"]`예요. 채팅은 조건이 맞으면 ACP 어댑터(`claude-agent-acp@0.102.0`, `entry: dist/index.js`, `nodeMin: 22.0.0`, `devDirEnv: MAESTRO_ACP_CLAUDE_DIR`)로, 아니면 PTY로 돌아요. Antigravity는 `acp` 정보를 갖고 있지만 `runtimes`가 `["pty"]`라 PTY만 써요(`agy acp`는 R4 이후). Codex는 `runtimes: ["acp", "pty"]`이고 `acp`는 없어요. 채팅은 ACP 어댑터가 아니라 자기 채팅 런타임(`codex_runtime.rs`)으로, 터미널은 PTY 런타임으로 돌아요. `AgentDef::acp_adapter()`가 `runtimes`에 `acp`가 있을 때만 어댑터를 줘요. → [채팅 런타임](chat-runtime.md)
+- **런타임:** Claude Code는 `runtimes: ["pty", "acp"]`예요. 채팅은 조건이 맞으면 ACP 어댑터(`claude-agent-acp@0.102.0`, `entry: dist/index.js`, `nodeMin: 22.0.0`, `devDirEnv: MAESTRO_ACP_CLAUDE_DIR`)로, 아니면 PTY로 돌아요. Antigravity와 OpenCode도 `runtimes: ["pty", "acp"]`인데 어댑터가 없어요(`package: None`): CLI가 스스로 ACP 서버라 `agy acp`, `opencode acp`를 바로 띄워요(아래 "CLI 자체 ACP"). pi는 `["pty"]`예요. Codex는 `runtimes: ["acp", "pty"]`이고 `acp`는 없어요. 채팅은 ACP 어댑터가 아니라 자기 채팅 런타임(`codex_runtime.rs`)으로, 터미널은 PTY 런타임으로 돌아요. `AgentDef::acp_adapter()`가 `runtimes`에 `acp`가 있을 때만 어댑터를 줘요. → [채팅 런타임](chat-runtime.md)
+
+**CLI 자체 ACP (Antigravity, OpenCode)**
+- 같은 ACP 런타임(`acp_runtime.rs`)이 돌리고, 에이전트마다 다른 점은 카탈로그의 `Acp::dialect`(`Claude` | `Antigravity` | `OpenCode`, Orca의 "ACP dialect"와 같은 나눔)에 따라요.
+  - 브리프: Claude는 `_meta.systemPrompt.append` + `_meta.claudeCode.options`, Antigravity는 `_meta.systemPrompt.append`(agy가 `initialize`의 `_meta.antigravity.systemPrompt.append`로 받는다고 알려요), OpenCode는 `_meta` 없이 설정으로(아래).
+  - 폴더 신뢰: Claude만 Claude 설정의 신뢰를 읽어요. 나머지는 Maestro의 프로젝트 신뢰(`project::trusted_in`)나 이 에이전트의 `acpTrusted`예요.
+  - 생각 수준(`effortLevel` 설정 층)은 Claude만이에요.
+  - 모델: 세션이 모델을 받지 않아도 Claude가 아니면 그 에이전트의 모델로 그냥 돌아요(Claude는 전처럼 터미널로 돌아가요).
+- 권한 모드는 `Acp::modes`로 그 에이전트의 세션 모드에 맞춰요. 세션이 `modes`를 주면 `session/set_mode`, 없으면 `mode` 설정 옵션(`session/set_config_option`, OpenCode)이에요. 맞출 수 없는 모드면 전처럼 터미널로 돌아가요(`ModeRejected`).
+  - Antigravity: acceptEdits → `accept-edits`, auto → `auto`, plan → `plan`. `bypassPermissions`는 agy ACP에 없어서 `auto`로 열고 권한 질문을 Maestro가 카드 없이 한 번씩 허용해요(`Acp::bypass`, `auto_allow`).
+  - OpenCode: plan → `plan` 에이전트, 나머지 → `build`. 무엇을 묻는지는 OpenCode 권한 설정으로 정해요(아래).
+- 실행: `acp_setup::probe`가 Node·어댑터 대신 CLI(`cli::command`)와 그 버전만 봐요. 계획(`AcpPlan::native`)에 CLI 명령 줄 전체가 들어가고 `plan_command`가 그것을 띄워요. Claude용 환경 변수(`CLAUDE_*`)는 넘기지 않아요. 설정의 채팅 런타임 줄은 "준비됨 · CLI 자체 ACP · <버전>"이에요(`AcpStatus::native`).
+- **OpenCode 설정:** `OPENCODE_CONFIG_CONTENT`(OpenCode가 사용자 설정 위에 합쳐요)에 `instructions`(브리프 파일: 에이전트 메타 옆 `<이름>.brief/AGENTS.md`, 워크트리 밖)와 `permission`을 넣어요(`opencode.rs` `config`). 매번 묻기·plan = 수정·명령·웹 모두 `ask`, 수정 허용 = 수정만 `allow`, 모두 허용 = 모두 `allow`. `ask`인 것은 ACP 권한 질문으로 와서 승인 카드가 돼요. 터미널 보기(TUI)도 같은 환경 변수로 띄워요(`Launch::env`).
+- **자기 기록 (OpenCode):** OpenCode는 세션을 자기 데이터베이스에 둬서 Maestro가 읽을 파일이 없어요. 그래서 ACP 런타임이 세션에서 온 것을 `~/.maestro/acp-log/opencode/<세션>.jsonl`에 직접 적고(`acp_log.rs` `AcpLog`), 꼬리가 그것을 다른 에이전트의 기록처럼 읽어요(`AcpLogNormalizer`). 줄: `user`(보낼 때), `text`·`thinking`(블록이 끝날 때 한 덩어리로), `tool`(실행할 때, OpenCode가 명령을 호출 뒤에 주므로 그때까지 모은 입력으로), `tool_end`, `end`(프롬프트의 응답: 멈춘 까닭이나 오류). 다시 열 때(`session/load`)는 세션이 대화를 처음부터 다시 보내므로 기록을 비우고 그것으로 다시 써요. 그래서 TUI에서 한 턴도 다음에 채팅 보기를 열 때 들어와요.
+- **pi:** 터미널 런타임만이에요(`pi.rs`). 새 에이전트는 Maestro가 정한 세션 파일(`<pi 폴더>/sessions/--<경로>--/maestro_<id>.jsonl`, `PI_CODING_AGENT_DIR` 아니면 `~/.pi/agent`)을 `--session`으로 주고, pi가 그 자리에 새 세션을 써요. 다시 시작하면 같은 파일을 줘요. 브리프는 `--append-system-prompt <파일>`이에요. 채팅 보기는 그 파일을 `PiNormalizer`로 읽어요(사용자 메시지, 생각, 답, 도구 호출과 결과, 끝난 까닭). pi의 자체 프로토콜(`--mode rpc`)로 하는 채팅 런타임은 아직 없어요.
+- 로그인 확인: OpenCode는 확인할 것이 없어요(`Login::None`, 무료 모델). pi는 제공자 API 키 환경 변수나 `auth.json`에 제공자가 하나라도 있으면 로그인돼 있다고 봐요(값은 읽지 않아요).
+- 모델 목록: `opencode models`(한 줄에 `provider/model`)도 읽어요. 탭 없는 줄은 공백이 없을 때만 id로 봐요(agy의 "Fetching…" 줄은 빼요).
 
 ## 구현
 
@@ -100,6 +118,11 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - Antigravity의 `login_hints`는 실제로 로그아웃된 상태에서 본 문구가 아니에요. 확인 안 됨.
 - `maestro worktree create`의 도움말(`control.rs` `ROUTES`)에는 `--agent claude-code|antigravity`가 글자로 적혀 있어요. 기본값은 `catalog::default_id()`를 써요.
 - `features.image_input`은 모두 `false`예요. 채팅에 이미지 입력이 아직 없어요.
+- OpenCode·pi 로고는 공식 로고가 아니라 Maestro가 그린 단순한 마크예요.
+- OpenCode의 터미널 보기에서 새로 연 세션은 Maestro가 id를 모르고(파일이 없어요), 채팅 보기는 따로 새 세션을 열어요. 채팅 보기에서 연 세션을 터미널로 열면(`--session`) 같은 세션이에요.
+- pi는 `/tree`로 가지를 나누면 두 가지가 파일 순서대로 다 보여요. 지금 가지만 고르지 않아요.
+- pi는 로그인 없이 확인했어요: 실행 인자(`--append-system-prompt`, `--session`)를 받아 로그인 안내까지 가는 것과 세션 파일 읽기(단위)만 확인했고, 실제 답을 받는 것은 확인하지 못했어요.
+- Antigravity·OpenCode의 ACP 실행은 실제 CLI로 확인했어요(`cargo test -- --ignored native_acp_live --test-threads=1`: 한 턴, 같은 세션 다시 열기, OpenCode 매번 묻기의 승인). 앱 화면에서는 확인하지 않았어요.
 
 ## 같은 폴더의 Antigravity
 
@@ -111,6 +134,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 
 ## 결정 기록
 
+- 2026-12-05 (#57, 사용자: "에이전트 지원을 좀더 늘리고 싶어. pi 랑 open code 등등" → 범위 "OpenCode, pi, 공통 ACP, Antigravity를 ACP로" → "다 알아서 해"): ACP 런타임을 Claude 전용에서 넓혔어요. Orca처럼 공통 ACP 층 하나에 에이전트별 차이(dialect)만 두었어요. OpenCode와 agy는 CLI가 스스로 ACP를 말해서 어댑터 설치가 없어요. OpenCode는 읽을 수 있는 대화 파일이 없어서 Maestro가 ACP 흐름을 직접 기록해요. 그 기록을 `session/load`의 재생으로 다시 쓰게 해서 터미널에서 한 턴도 놓치지 않아요. pi는 ACP가 아니라 자기 RPC를 쓰고 Orca도 RPC로 붙여요. 오늘은 터미널 + 세션 파일 읽기로 넣고, RPC 채팅 런타임은 남겼어요. Gemini CLI는 2026년 6월 서비스가 끝나 Antigravity로 넘어갔으므로 넣지 않았어요.
 - 2026-12-04 (사용자: "에이전트 추가를 할 때 왜 안티그래비티는 없는 거지 불가능 한 건가?" → "응, 해 봐"): 같은 폴더의 Antigravity를 허용했어요. 대화 폴더(`brain/`)에 새로 생긴 것을 잡는 길은 같은 폴더의 두 에이전트가 거의 같이 첫 메시지를 받으면 누구 것인지 갈리지 않아서 버렸어요. print 턴으로 id를 먼저 받는 길은 모델 호출 한 번이 들지만 늘 맞아요.
 
 - 2026-11-14 (다시): 타일 테두리가 안쪽 반투명 흰 선 + 바깥 테마 테두리 두 겹이라 굵고 겹쳐 보였어요. 얇은 불투명 선 한 줄로 줄였어요.

@@ -4,18 +4,19 @@ area: agents
 status: done
 files: [src-tauri/src/acp.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/proc.rs, src-tauri/src/acp_setup.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/control.rs, src-tauri/src/project.rs, src-tauri/src/pty.rs, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/nodes/Attention.tsx, src/App.tsx, src/settingsMigrate.ts, src/nodes/ApprovalCards.tsx, src/settings/AgentsSection.tsx, src/settings/agentState.ts, src/store.ts, src/Workspace.tsx, src/ipc.ts, src/types.ts]
 related: [architecture/agent-runtime.md, architecture/runtime-events.md, architecture/acp-runtime-research.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/cli-install.md, features/ui/settings-dialog.md, features/ui/attention.md, features/ui/add-project.md, reference/storage-layout.md]
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 # 채팅 런타임
 
 ## 요약
 
-Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 어댑터**(`@agentclientprotocol/claude-agent-acp`)로 돌 수 있어요. 글이 실시간으로 흘러나오고, 턴 끝·취소·권한 질문을 정확히 알아요. 기본은 **자동**이에요: 조건이 갖춰지면 ACP, 아니면 지금처럼 터미널(PTY)로 돌고 이유를 작은 메모로 보여 줘요. 채팅 뷰와 CLI 뷰를 오가면 같은 대화를 이어서 열어요(PRD R4).
+Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 어댑터**(`@agentclientprotocol/claude-agent-acp`)로 돌 수 있어요. Antigravity와 OpenCode도 같은 런타임으로 돌아요. 이 둘은 CLI가 스스로 ACP 서버라 어댑터·Node.js가 필요 없어요(`agy acp`, `opencode acp`, 2026-12-05 → [에이전트 종류](agent-adapters.md) "CLI 자체 ACP"). 글이 실시간으로 흘러나오고, 턴 끝·취소·권한 질문을 정확히 알아요. 기본은 **자동**이에요: 조건이 갖춰지면 ACP, 아니면 지금처럼 터미널(PTY)로 돌고 이유를 작은 메모로 보여 줘요. 채팅 뷰와 CLI 뷰를 오가면 같은 대화를 이어서 열어요(PRD R4).
 
 ## 동작
 
-- **자동이 ACP를 고르는 조건**(Claude Code만): Node.js 22 이상, 설정에서 설치한 어댑터, 실행 파일로 된 claude(2.1.226 이상), 로그인, 200자 이하의 폴더 경로. 하나라도 빠지면 터미널로 돌아요. 이유 예시:
+- **Antigravity·OpenCode가 ACP를 고르는 조건:** CLI가 있고, 최소 버전(agy 1.5.4, OpenCode 1.0.0) 이상이고, 로그인돼 있고(OpenCode는 확인 없음), 권한 모드를 그 세션에서 맞출 수 있을 때예요. 아니면 터미널로 돌아요.
+- **자동이 ACP를 고르는 조건**(Claude Code): Node.js 22 이상, 설정에서 설치한 어댑터, 실행 파일로 된 claude(2.1.226 이상), 로그인, 200자 이하의 폴더 경로. 하나라도 빠지면 터미널로 돌아요. 이유 예시:
   - "Node.js 22 이상이 없어 터미널 방식으로 실행 중이에요"
   - "폴더 경로가 너무 길어 대화 기록 위치를 찾을 수 없어 터미널 방식으로 실행 중이에요"(Claude가 200자를 넘는 폴더 이름을 해시로 줄여서 대화 기록 위치를 미리 알 수 없어요)
   - "채팅 런타임 어댑터가 설치되지 않았어요 · 설정 → 에이전트에서 설치"
