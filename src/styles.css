@@ -1623,13 +1623,39 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-nav-group { display: flex; flex-direction: column; gap: 2px; }
 .set-nav-group + .set-nav-group { margin-top: 16px; }
 .set-nav-title { padding: 4px 8px; font-size: var(--fs-meta); font-weight: 500; color: var(--mae-muted); user-select: none; }
-.set-body { position: relative; overflow-y: auto; padding: 24px 32px 40px; }
-.set-content { max-width: 680px; display: flex; flex-direction: column; gap: 24px; }
+.set-body { position: relative; overflow-y: auto; padding: 24px 32px 40px; container-type: inline-size; }
+.set-content { max-width: 680px; margin-inline: auto; display: flex; flex-direction: column; gap: 24px; }
 .set-head h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .set-head p { margin: 4px 0 0; font-size: var(--fs-body); color: var(--mae-muted); }
 .set-close { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
 /* 확대: over the whole window, square, no frame (the backdrop stays under it) */
 .modal.settings[data-full] { width: 100vw; height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+/* 확대 on a wide window: a wider nav, and the page a little wider (still centred) */
+@media (min-width: 1280px) {
+  .modal.settings[data-full] { grid-template-columns: 240px 1fr; }
+  .modal.settings[data-full] .set-content { max-width: 760px; }
+}
+/* a mid-size window: a narrower nav */
+@media (max-width: 900px) {
+  .modal.settings { grid-template-columns: 168px 1fr; }
+  .set-body { padding: 20px 24px 32px; }
+}
+/* a narrow window: the dialog nearly fills it, the nav is one scrolling row of sections under the top bar (group
+   titles left out, a line between groups) and the page takes the whole width */
+@media (max-width: 720px) {
+  .modal.settings { width: calc(100vw - 24px); height: calc(100vh - 48px); grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .set-nav { flex-direction: row; align-items: center; gap: 2px; padding: 6px 8px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--mae-line-strong); scrollbar-width: thin; }
+  .set-nav-group { flex: none; flex-direction: row; }
+  .set-nav-group + .set-nav-group { margin: 0 0 0 6px; padding-left: 6px; border-left: 1px solid var(--mae-line); }
+  .set-nav-title { display: none; }
+  .set-nav button { flex: none; white-space: nowrap; }
+  .set-body { padding: 16px 16px 24px; }
+}
+/* a narrow page: a row's control goes under its label */
+@container (max-width: 440px) {
+  .set-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  .set-row > :last-child { justify-self: start; }
+}
 .set-group { display: flex; flex-direction: column; gap: 8px; }
 .set-group-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
 .set-group-head h4 { margin: 0; font-size: var(--fs-title); font-weight: 600; }
