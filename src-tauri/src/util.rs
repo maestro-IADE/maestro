@@ -69,6 +69,14 @@ mod tests {
         assert_eq!(super::here_slug("C:/p/wt"), None);
     }
 
+    #[test]
+    fn a_slug_keys_back_to_itself() {
+        // a listing rebuilds a key from the slug in a meta's file name: it must be the key the agent was made with
+        assert_eq!(super::here_key("C:/p/wt", "코드_리뷰"), "C:/p/wt|코드_리뷰");
+        assert_eq!(super::here_key("C:/p/wt/", "Claude_Code"), "C:/p/wt|Claude_Code");
+        assert_eq!(super::here_key("C:/p/wt", super::here_slug(&super::here_key("C:/p/wt", "Claude Code 2")).unwrap()), "C:/p/wt|Claude_Code_2");
+    }
+
     use super::*;
 
     #[test]

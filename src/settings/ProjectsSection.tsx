@@ -1,5 +1,9 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { agentLabel, permissionOf } from "../agents";
+import { open as openFile } from "@tauri-apps/plugin-dialog";
+import { ChevronRight } from "../icons";
+import { forgetProjectIcon, ProjectIcon, useProjectIcon } from "../ProjectIcon";
+import { useSettings } from "../settings";
 import { samePath } from "../attention";
 import { ipc } from "../ipc";
 import { MergeModeRow } from "../MergeModeRow";
@@ -10,15 +14,19 @@ import { Group, Row } from "./parts";
 import { copyFilesChanged, copyFilesText, parseCopyFiles } from "./prepText";
 
 /**
- * 프로젝트: one card per project in the list, in the sidebar's order: its merge mode (R6), 워크트리 준비, its Maestro (a
- * summary and Lead 설정…, or Lead 만들기) and 목록에서 제거…. `target.root` marks that project's card for the deep link.
+ * 프로젝트: one card per project in the list, in the sidebar's order, folded to its name: opened, its merge mode (R6),
+ * 워크트리 준비, its Maestro (a summary and Lead 설정…, or Lead 만들기) and 목록에서 제거…. `target.root` marks that
+ * project's card for the deep link, and opens it.
  */
 export function ProjectsSection({ target }: { target: SettingsTarget }) {
   const repos = useStore((s) => s.repos);
   if (!repos.length) return <p className="muted small">프로젝트가 없어요. 사이드바의 프로젝트 추가로 폴더를 더해요</p>;
   return (
     <>
-      {repos.map((r) => <ProjectCard key={r.root} repo={r} target={!!target.root && samePath(target.root, r.root)} />)}
+      {/* a card per project, 8 apart: its row (name and folder); an opened project's settings under it */}
+      <div className="set-projects">
+        {repos.map((r) => <ProjectCard key={r.root} repo={r} target={!!target.root && samePath(target.root, r.root)} />)}
+      </div>
       <p className="set-note">
         PR 모드는 GitHub 원격과 로그인된 gh(2.40 이상)가 있어야 써요. 앱은 로그인 정보를 보관하지 않고, 강제 푸시나 원격 브랜치 삭제는 하지 않아요. squash는 PR 모드에서만 골라요
       </p>
@@ -33,6 +41,11 @@ export function ProjectsSection({ target }: { target: SettingsTarget }) {
 function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
   const maestro = useStore((s) => s.worktrees.find((w) => w.isMaestro && w.root === repo.root));
   const s = useStore.getState;
+  // folded by default; the project a deep link points at opens
+  const [open, setOpen] = useState(target);
+  useEffect(() => {
+    if (target) setOpen(true);
+  }, [target]);
   const summary = maestro
     ? [
         agentLabel(maestro.adapterId),
@@ -40,42 +53,76 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
         maestro.model ?? "",
         `기준 ${maestro.baseBranch ?? repo.defaultBranch}`,
       ].filter(Boolean).join(" · ")
-    : "프로젝트 폴더에서 일하며 워커에게 일을 나눠 맡기는 에이전트예요";
+    : "프로젝트 폴더에서 일하며 에이전트에게 일을 나눠 맡기는 에이전트예요";
   return (
-    <section className="set-group set-project" data-target={target || undefined}>
-      <div className="set-card">
-        <div className="set-project-head">
-          <b>{repo.name}</b>
-          <code title={repo.root}>{repo.root}</code>
-        </div>
-        <MergeModeRow repo={repo} label="병합 방식" />
-        <PrepRows root={repo.root} />
-        <Row label="Lead" desc={summary}>
-          {maestro ? (
-            <button
-              onClick={() => {
-                s().closeSettings();
-                s().openAgentSettings({ path: maestro.path });
-              }}
-            >
-              Lead 설정…
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                s().closeSettings();
-                s().openNewAgent({ root: repo.root, mode: "maestro" });
-              }}
-            >
-              Lead 만들기
-            </button>
-          )}
-        </Row>
-        <Row label="목록에서 제거" desc="디스크의 파일은 그대로예요">
-          <button className="set-danger" onClick={() => void removeFromList(repo)}>목록에서 제거…</button>
-        </Row>
-      </div>
-    </section>
+    <div className="set-project" data-open={open || undefined} data-target={target || undefined}>
+      <button type="button" className="set-project-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight size={14} className="set-project-caret" />
+        <ProjectIcon root={repo.root} name={repo.name} size={18} />
+        <b>{repo.name}</b>
+        <code title={repo.root}>{repo.root}</code>
+      </button>
+      {open && (
+        <>
+          <Row label="이미지">
+            <IconPick root={repo.root} />
+          </Row>
+          <MergeModeRow repo={repo} label="병합 방식" />
+          <PrepRows root={repo.root} />
+          <Row label="Lead" desc={summary}>
+            {maestro ? (
+              <button
+                onClick={() => {
+                  s().closeSettings();
+                  s().openAgentSettings({ path: maestro.path });
+                }}
+              >
+                Lead 설정…
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  s().closeSettings();
+                  s().openNewAgent({ root: repo.root, mode: "maestro" });
+                }}
+              >
+                Lead 만들기
+              </button>
+            )}
+          </Row>
+          <Row label="목록에서 제거" desc="디스크의 파일은 그대로예요">
+            <button className="set-danger" onClick={() => void removeFromList(repo)}>목록에서 제거…</button>
+          </Row>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A project's image (ProjectIcon.tsx): 자동 (its organization's GitHub image, else its own colour), an image file, or a colour. The
+ * one in use is pressed; the colour input shows the colour the tile has now.
+ */
+function IconPick({ root }: { root: string }) {
+  const s = useSettings();
+  const { color, from } = useProjectIcon(root);
+  const put = (pick: { image?: string; color?: string } | null) => {
+    const next = { ...(s.projectIcons ?? {}) };
+    if (pick) next[root] = pick;
+    else delete next[root];
+    forgetProjectIcon(root);
+    s.set({ projectIcons: next });
+  };
+  const pickFile = async () => {
+    const path = await openFile({ multiple: false, directory: false, defaultPath: root, filters: [{ name: "이미지", extensions: ["png", "svg", "ico", "jpg", "jpeg", "webp", "gif"] }] }).catch(() => null);
+    if (typeof path === "string") put({ image: path });
+  };
+  return (
+    <span className="theme-color">
+      <button type="button" aria-pressed={from === "auto"} onClick={() => put(null)}>자동</button>
+      <button type="button" aria-pressed={from === "file"} onClick={() => void pickFile()}>파일…</button>
+      <input type="color" aria-label="프로젝트 색" title="색" value={color} onChange={(e) => put({ color: e.target.value.toLowerCase() })} />
+    </span>
   );
 }
 

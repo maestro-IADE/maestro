@@ -3,8 +3,8 @@ title: Codex 에이전트 (채팅 보기 codex app-server, 터미널 보기 Code
 area: agents
 status: done
 files: [src-tauri/src/codex.rs, src-tauri/src/codex_runtime.rs, src-tauri/src/pty.rs, src-tauri/src/transcript.rs, src-tauri/src/agent.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/runtime.rs, src-tauri/src/acp_runtime.rs, src/agents.tsx, src/store.ts, src/StageTabs.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/assets/agents/codex.svg, src/styles.css]
-related: [features/agents/agent-adapters.md, features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/orchestration/same-folder-workers.md, architecture/runtime-events.md]
-updated: 2026-12-03
+related: [features/agents/agent-adapters.md, features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/orchestration/same-folder-workers.md, features/worktrees/worktree-agents.md, architecture/runtime-events.md]
+updated: 2026-12-04
 ---
 
 # Codex 에이전트
@@ -17,8 +17,9 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
 
 **만들기**
 
-- 새 에이전트 창, 워커 추가, `maestro worktree create --agent codex`에서 고를 수 있어요.
-- `--here true`와 함께 같은 폴더 워커로도 쓸 수 있어요. Codex는 대화를 ID로 따로 두기 때문이에요. → [같은 폴더 워커](../orchestration/same-folder-workers.md)
+- 새 에이전트 창, 에이전트 추가, `maestro worktree create --agent codex`에서 고를 수 있어요.
+- `--here true`와 함께 같은 폴더 에이전트로도 쓸 수 있어요. Codex는 대화를 ID로 따로 두기 때문이에요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md)
+- 같은 이유로 사용자가 워크트리에 더하는 에이전트("에이전트 추가")로도 쓸 수 있어요. 한 워크트리에 Codex를 둘 이상 둘 수 있고, 이름은 "Codex", "Codex 2"…예요. → [워크트리의 에이전트](../worktrees/worktree-agents.md)
 - 실행 파일은 PATH에서 먼저 찾아요. 그다음 npm 전역 폴더를 보고, 마지막으로 Codex 데스크톱 앱 안의 `AppData/Local/OpenAI/Codex/bin/<빌드>/codex.exe`를 찾아요(가장 새 빌드 먼저).
 - 최소 버전은 0.136.0이에요.
 
@@ -54,7 +55,7 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
 
 - Maestro 브리프는 대화의 개발자 지시(`developerInstructions`)로 들어가요. Claude가 시스템 프롬프트로 받는 것과 같은 글이에요.
 - `MAESTRO_URL`, `MAESTRO_TOKEN`, `MAESTRO_WORKTREE`, `MAESTRO_AGENT`, `PATH`가 app-server 프로세스에 가요. Codex가 샌드박스 안에서 돌리는 명령에도 가요(`shell_environment_policy.set.*`).
-  - 그래서 Codex도 `maestro` 명령(워커 만들기, 캔버스 그리기, 보고)을 써요.
+  - 그래서 Codex도 `maestro` 명령(에이전트 만들기, 캔버스 그리기, 보고)을 써요.
   - 샌드박스 안에서도 로컬 주소(127.0.0.1)에 닿는 것을 확인했어요.
 
 **터미널 보기 (Codex TUI)**
@@ -69,7 +70,7 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
   - 그 폴더와 저장소 폴더의 신뢰(`projects`). 그래서 폴더 신뢰 질문이 뜨지 않아요.
   - 업데이트 안내 끄기(`check_for_update_on_startup=false`: 그 화면에서 Enter는 "지금 업데이트"예요), `--no-daemon`(공용 서버가 아니라 이 터미널의 환경에서 돌아요)
 - npm으로 깔린 Codex는 `cmd.exe`를 거치지 않고 패키지 안의 `codex.exe`를 바로 띄워요. `cmd.exe`의 줄 길이(8191자)가 브리프를 자르기 때문이에요.
-- Lead의 첫 지시나 꺼져 있던 동안의 워커 메모는 명령줄의 첫 메시지로 가요(Claude와 같아요).
+- Lead의 첫 지시나 꺼져 있던 동안의 에이전트 메모는 명령줄의 첫 메시지로 가요(Claude와 같아요).
 - 보내기: 붙여 넣고 0.4초 뒤 Enter예요. 1.5초 안에 Codex가 일하기 시작하지 않으면("esc to interrupt"가 안 보이면) Enter를 한 번 더 눌러요. Windows에서는 붙여 넣기가 빠른 키 입력으로 들어가서, 바로 뒤의 Enter를 줄바꿈으로 받을 때가 있어서예요.
 - 준비: Codex의 로딩 화면에도 입력칸이 있어서, 머리줄이 "loading" 대신 어디서 도는지를 보여 줄 때 준비된 것으로 봐요.
 - 시작하면서 묻는 화면(검토가 필요한 훅, 폴더 신뢰, 새 모델 안내)이 떠 있으면 붙여 넣지 않고 "Codex가 시작하면서 묻는 창이 떠 있어요… 터미널 보기에서 답하고 다시 시도해 주세요"를 보여요. 사용자의 훅을 Maestro가 대신 믿거나 끄지 않아요.
@@ -143,7 +144,10 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
 ## 제약과 알려진 문제
 
 - 터미널 보기의 상태는 훅이 아니라 rollout으로 알아요. 일하는 중·끝은 rollout의 턴 시작·끝, 승인 대기는 화면의 고르는 창이에요. 그래서 승인 대기는 화면을 읽는 만큼만 정확해요.
-- 새 TUI의 대화는 "그 폴더에서 시작한 뒤 쓰인 가장 새 rollout"으로 찾아요. 같은 폴더에서 Codex 둘(같은 폴더 워커)이 거의 같은 때 새 대화를 시작하면 서로 바뀔 수 있어요.
+- 새 TUI의 대화는 "그 폴더에서 시작한 뒤 쓰인 가장 새 rollout"으로 찾아요(`newest_for`). 찾는 열쇠가 폴더라서, 한 폴더의 Codex 둘(폴더의 첫 에이전트, 사용자가 더한 에이전트, 같은 폴더 에이전트 어느 조합이든)을 터미널 보기로 거의 같은 때 새 대화로 시작하면 서로의 대화를 집을 수 있어요. 그러면 한쪽의 채팅과 `maestro read`가 다른 쪽의 대화를 보여 줘요.
+  - 채팅 보기는 괜찮아요. `codex app-server`가 `thread/start`의 답으로 대화 ID를 바로 줘요.
+  - 이미 대화가 저장된 Codex(`codex resume <id>`)도 괜찮아요. 새 대화를 시작하는 둘 사이의 일이에요.
+  - 피하려면 채팅 보기로 시작해요. 고치지 않았어요: 대화를 에이전트 키로 찾게 하는 것은 다음 일이에요.
 - 사용자의 훅이 검토를 기다리면(플러그인이 바뀐 때 등) 터미널 보기를 켤 때마다 그 화면이 떠요. 터미널 보기에서 "모두 믿고 계속"을 고르면 Codex가 기억해요. "믿지 않고 계속"은 이번만이에요.
 - 터미널 보기에서는 이미지 첨부가 `@경로` 글로 가요. 도는 명령의 카드도 끝나야 생겨요(TUI 화면에는 바로 보여요).
 - 앱 화면을 눈으로 보지는 않았어요. 개발 빌드를 원격 디버깅으로 움직여 확인했어요: 터미널 보기로 시작, 훅 검토 화면 알림, 답한 뒤 보내기, 채팅 보기로 전환해 같은 대화 잇기, 다시 터미널로 전환해 이어 가기(세 번째 메시지라고 답함).

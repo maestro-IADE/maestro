@@ -27,7 +27,8 @@ export type Visual = {
   mini?: Mini | null;
 };
 
-export const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+/** A canvas's key: its worktree (folder). Every agent of a folder ("<folder>|<slug>") shares that folder's canvas. */
+export const keyOf = (path: string) => path.split("|")[0].replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 /** Whether a queued thing puts something on the canvas. */
 export const brings = (d: Queued) => !!d.ask || !!d.ask_set || !!d.show || Array.isArray(d.areas) || Array.isArray(d.blocks) || Array.isArray(d.arrows);

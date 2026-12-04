@@ -342,7 +342,14 @@ pub fn read(saved: &Value, rel: &RelFile, name_of: &dyn Fn(&str) -> Option<Strin
         let (s, t) = (e["source"].as_str().unwrap_or(""), e["target"].as_str().unwrap_or(""));
         let note = &saved["lines"][e["id"].as_str().unwrap_or("")];
         let pick = |k: &str| e["data"][k].as_str().or(note[k].as_str()).map(str::trim).filter(|v| !v.is_empty()).map(String::from);
-        let mut line = json!({ "id": e["id"], "from": name(s), "to": name(t), "relation": relation_name(rel, kind, pick("relation").as_deref()) });
+        // On the Lead's canvas a card stands for a worktree, and the agents beside its first one are rows in it: a
+        // line of one of those is drawn on that card, and says which agents it is really between (`parent`, `child`,
+        // `agent`: Canvas.tsx). Named by those, or the Lead would read that a worktree's first agent leads what the
+        // agent beside it leads. A line that doesn't say (every line of an older canvas) is named by its two blocks
+        let agent = |k: &str| e["data"][k].as_str().filter(|p| !p.is_empty()).and_then(name_of);
+        let from = agent("parent").unwrap_or_else(|| name(s));
+        let to = agent("child").or_else(|| agent("agent")).unwrap_or_else(|| name(t));
+        let mut line = json!({ "id": e["id"], "from": from, "to": to, "relation": relation_name(rel, kind, pick("relation").as_deref()) });
         if let Some(l) = pick("label") {
             line["label"] = json!(l);
         }
@@ -1045,6 +1052,44 @@ mod tests {
         let brief = read(&canvas(), &rel(), &name_of, true);
         assert_eq!(brief["blocks"][0]["body"], "첫 줄");
         assert_eq!(v["questions"], json!([]));
+    }
+
+    #[test]
+    fn a_line_on_a_shared_card_names_its_real_agents() {
+        let name_of = |p: &str| match p {
+            "C:/p" => Some("Lead".to_string()),
+            "C:/p/wt" => Some("wt".to_string()),
+            "C:/p/wt|Codex" => Some("Codex".to_string()),
+            "C:/p/wt2" => Some("wt2".to_string()),
+            _ => None,
+        };
+        let card = |path: &str| json!({ "id": format!("card_{path}"), "type": "worktree_card", "position": { "x": 0, "y": 0 }, "data": { "worktreePath": path } });
+        let saved = json!({
+            "nodes": [
+                card("C:/p"), card("C:/p/wt"), card("C:/p/wt2"),
+                { "id": "m1", "type": "markdown_block", "position": { "x": 0, "y": 0 }, "data": { "title": "설계", "path": "docs/a.md" } },
+                { "id": "p1", "type": "prompt_input_primitive", "position": { "x": 0, "y": 0 }, "data": { "name": "점검" } }
+            ],
+            "edges": [
+                // the agent added to wt leads wt2: drawn from wt's card
+                { "id": "orch_C:/p/wt|Codex>C:/p/wt2", "source": "card_C:/p/wt", "target": "card_C:/p/wt2", "data": { "kind": "orchestrates", "parent": "C:/p/wt|Codex", "child": "C:/p/wt2" } },
+                // a document it refers to, and a prompt line that was drawn to its old card
+                { "id": "ref_m1>C:/p/wt|Codex", "source": "m1", "target": "card_C:/p/wt", "data": { "kind": "reference", "agent": "C:/p/wt|Codex" } },
+                { "id": "e1", "source": "p1", "target": "card_C:/p/wt", "data": { "kind": "command_pipe", "agent": "C:/p/wt|Codex" } },
+                // lines that don't say (an older canvas), one that names an agent that is gone, one with only `child`
+                { "id": "orch_C:/p>C:/p/wt", "source": "card_C:/p", "target": "card_C:/p/wt", "data": { "kind": "orchestrates" } },
+                { "id": "e2", "source": "p1", "target": "card_C:/p/wt", "data": { "kind": "command_pipe", "agent": "C:/p/wt|gone" } },
+                { "id": "orch_C:/p>C:/p/wt2", "source": "card_C:/p", "target": "card_C:/p/wt2", "data": { "kind": "orchestrates", "child": "C:/p/wt2" } }
+            ]
+        });
+        let v = read(&saved, &rel(), &name_of, false);
+        let ends = |i: usize| (v["links"][i]["from"].as_str().unwrap().to_string(), v["links"][i]["to"].as_str().unwrap().to_string());
+        assert_eq!(ends(0), ("Codex".into(), "wt2".into()), "the agent that leads, not its card's first agent");
+        assert_eq!(ends(1), ("설계".into(), "Codex".into()));
+        assert_eq!(ends(2), ("점검".into(), "Codex".into()));
+        assert_eq!(ends(3), ("Lead".into(), "wt".into()), "a line without the fields reads as before: by its blocks");
+        assert_eq!(ends(4), ("점검".into(), "wt".into()), "an agent that is gone: the card it is drawn on");
+        assert_eq!(ends(5), ("Lead".into(), "wt2".into()));
     }
 
     #[test]

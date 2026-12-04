@@ -12,7 +12,7 @@ const VERSION: u64 = 1;
 /// (id, name, pattern) of the built-in relations. Their names are reserved; only their colour can change.
 pub const BUILTIN: &[(&str, &str, &str, &str)] = &[
     ("plain", "기본 관계", "solid", "구조 블록·영역 사이에 그냥 그은 선"),
-    ("orchestrates", "지휘", "solid", "Lead → 워커: 그 워커를 이끌어요"),
+    ("orchestrates", "지휘", "solid", "Lead → 에이전트: 그 에이전트를 이끌어요"),
     ("command_pipe", "지시", "solid", "프롬프트 블록 → 에이전트: 그 프롬프트를 보내요"),
     ("reference", "참조", "dashed", "문서 → 에이전트: 그 문서를 읽혀요"),
 ];

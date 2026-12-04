@@ -256,7 +256,7 @@ console.log("ok focus");
   const b = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ id, type: "struct_block", data: { title, ...extra } });
   const md = { id: "m", type: "markdown_block", data: { title: "login.md", path: "docs/login.md" } };
   const line = (id: string, source: string, target: string, label = "") => ({ id, source, target, data: { kind: "arrow", relation: "flow", label } });
-  const before = snapshot([b("a", "화면"), b("c", "API"), md, { id: "w", type: "worktree_card", data: { title: "워커" } }], [line("e1", "a", "c"), { id: "o", source: "w", target: "a", data: { kind: "orchestrates" } }]);
+  const before = snapshot([b("a", "화면"), b("c", "API"), md, { id: "w", type: "worktree_card", data: { title: "에이전트" } }], [line("e1", "a", "c"), { id: "o", source: "w", target: "a", data: { kind: "orchestrates" } }]);
   // moved or resized: no change
   deepStrictEqual(edits(before, snapshot([{ ...b("a", "화면"), position: { x: 9, y: 9 } } as any, b("c", "API"), md], [line("e1", "a", "c")])), []);
   // renamed, a note, a line relabelled, one added, one gone

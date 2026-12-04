@@ -269,7 +269,7 @@ impl Merges {
 
     /// One PR action (approve, merge, base update) per worker at a time.
     pub fn lock_pr(&self, worker_path: &str) -> Result<BusyGuard<'_>, String> {
-        self.lock_key(format!("pr:{}", key(worker_path))).ok_or_else(|| "이 워커의 PR 작업이 진행 중이에요".into())
+        self.lock_key(format!("pr:{}", key(worker_path))).ok_or_else(|| "이 에이전트의 PR 작업이 진행 중이에요".into())
     }
 
     /// A PR action for this worker runs now.
@@ -328,23 +328,23 @@ pub fn by_user(req: &MergeRequest) -> bool {
 pub fn merge_note(req: &MergeRequest, outcome: Option<&Outcome>, reason: Option<&str>) -> String {
     let (name, p) = (&req.worker_name, &req.plan);
     match outcome {
-        None => format!("[maestro] 병합 요청 거부: 워커 '{name}' ({} → {}). 사용자 사유: {}. 사용자 지시를 기다리세요.", p.branch, p.base, reason.filter(|r| !r.is_empty()).unwrap_or("없음")),
+        None => format!("[maestro] 병합 요청 거부: 에이전트 '{name}' ({} → {}). 사용자 사유: {}. 사용자 지시를 기다리세요.", p.branch, p.base, reason.filter(|r| !r.is_empty()).unwrap_or("없음")),
         Some(Outcome::Merged { commit, later }) => {
-            let mut s = format!("[maestro] 병합 완료: 워커 '{name}' ({}) → {}, 병합 커밋 {} (커밋 {}개). 프로젝트 폴더에서 빌드·테스트로 확인하세요.", p.branch, p.base, sha7(commit), p.commit_count);
+            let mut s = format!("[maestro] 병합 완료: 에이전트 '{name}' ({}) → {}, 병합 커밋 {} (커밋 {}개). 프로젝트 폴더에서 빌드·테스트로 확인하세요.", p.branch, p.base, sha7(commit), p.commit_count);
             if *later > 0 {
-                s = format!("{s} (요청 뒤 워커 브랜치에 커밋 {later}개가 더 생겼어요: 이번 병합에는 들어가지 않았어요)");
+                s = format!("{s} (요청 뒤 에이전트 브랜치에 커밋 {later}개가 더 생겼어요: 이번 병합에는 들어가지 않았어요)");
             }
             s
         }
         Some(Outcome::Stale { now }) => format!(
-            "[maestro] 병합하지 않음: 요청 뒤 기준 브랜치({base})가 바뀌었어요 ({} → {}). 워커가 자기 워크트리에서 최신 기준 브랜치({base})를 합치거나 rebase하고 다시 확인한 뒤 {again}.",
+            "[maestro] 병합하지 않음: 요청 뒤 기준 브랜치({base})가 바뀌었어요 ({} → {}). 에이전트가 자기 워크트리에서 최신 기준 브랜치({base})를 합치거나 rebase하고 다시 확인한 뒤 {again}.",
             sha7(&p.base_sha),
             sha7(now),
             base = p.base,
             again = if by_user(req) { "사용자에게 다시 병합을 부탁하세요" } else { "maestro merge-request로 다시 요청하세요" }
         ),
         Some(Outcome::Conflict { files }) => format!(
-            "[maestro] 병합 충돌로 취소: 워커 '{name}' → {base}. 충돌 파일: {}. 프로젝트 폴더는 원래 상태로 돌렸어요. 워커 워크트리에서 기준 브랜치({base})를 합쳐 충돌을 푼 뒤 다시 요청하세요.",
+            "[maestro] 병합 충돌로 취소: 에이전트 '{name}' → {base}. 충돌 파일: {}. 프로젝트 폴더는 원래 상태로 돌렸어요. 에이전트 워크트리에서 기준 브랜치({base})를 합쳐 충돌을 푼 뒤 다시 요청하세요.",
             worktree::short_list(files),
             base = p.base
         ),
@@ -464,7 +464,7 @@ mod tests {
         let r = req("C:/w/api");
         assert_eq!(r.verified.as_deref(), Some("cargo test 통과"));
         let merged = merge_note(&r, Some(&Outcome::Merged { commit: "abcdef1234".into(), later: 0 }), None);
-        assert_eq!(merged, "[maestro] 병합 완료: 워커 'api' (feat) → main, 병합 커밋 abcdef1 (커밋 3개). 프로젝트 폴더에서 빌드·테스트로 확인하세요.");
+        assert_eq!(merged, "[maestro] 병합 완료: 에이전트 'api' (feat) → main, 병합 커밋 abcdef1 (커밋 3개). 프로젝트 폴더에서 빌드·테스트로 확인하세요.");
         let more = merge_note(&r, Some(&Outcome::Merged { commit: "abcdef1234".into(), later: 2 }), None);
         assert!(more.contains("커밋 2개가 더 생겼어요"));
         assert!(merge_note(&r, None, Some("테스트 부족")).contains("사용자 사유: 테스트 부족."));

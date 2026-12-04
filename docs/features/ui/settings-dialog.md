@@ -2,16 +2,16 @@
 title: 설정 창
 area: ui
 status: done
-files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
+files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/ChatSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # 설정 창
 
 ## 요약
 
-설정은 팝업 창으로 열려요. 섹션은 다섯이에요: **일반 / 에이전트 / 프로젝트 / 모양 / 정보**. 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
+설정은 팝업 창으로 열려요. 왼쪽 목록은 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(모양 / 캔버스 / 채팅). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 프로젝트 섹션은 프로젝트마다 카드 하나(8 간격)이고, 카드는 44px 줄(펼침 화살표 · 프로젝트 이미지 · 이름 · 경로, 왼쪽부터)로 시작해요. 처음에는 모두 접혀 있어요. 누르면 그 아래에 이미지 · 병합 방식 · 워크트리 준비 · Lead · 목록에서 제거가 펼쳐져요. 펼친 카드의 이름 줄은 한 단계 다른 바탕이에요. (사용자: "살짝의 구분감이 부족하달까?" → 들여쓰기·옅은 바탕·진한 선을 해 봤다가 "아니야 이건 더 별로다.." → 카드 하나의 줄들을 프로젝트마다 카드로 나누고 사이를 8만 띄웠어요. 처음의 24 간격은 휑했어요.) 딥 링크로 온 프로젝트는 펼친 채로 열려요. 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
 
 ## 동작
 
@@ -25,20 +25,18 @@ updated: 2026-12-03
   - Lead 헤더의 병합 칩, 사이드바 프로젝트 메뉴의 "프로젝트 설정…" → 프로젝트 섹션, 그 프로젝트 카드.
 - 설정이 열려 있을 때 다른 딥 링크가 오면 그 섹션으로 옮기고 그 자리를 다시 강조해요.
 - 분리 창에서도 그 창 위에 열려요. 바꾼 값은 `maestro.settings` 저장소 이벤트로 다른 창에 바로 퍼져요.
-- 창 맨 위에 48px 막대가 고정돼 있어요: 왼쪽에 "설정"(16px/600), 오른쪽에 닫기 X. 그 아래 왼쪽 탐색과 오른쪽 내용이 각자 스크롤돼도 막대는 그대로예요. 막대 아래와 탐색 오른쪽은 진한 선(`--mae-line-strong`)으로 나눠요.
+- 창 맨 위에 48px 막대가 고정돼 있어요: 왼쪽에 "설정"(16px/600), 오른쪽에 확대(`Maximize2`, 확대한 동안은 `Minimize2` "축소")와 닫기 X. 확대하면 설정이 앱 창 전체가 되고(테두리·모서리·그림자 없음, `.modal.settings[data-full]`) 앱의 위쪽 막대 대신 자기 막대(`.set-winbar`, 36px)를 가져요: 왼쪽에 "← 앱으로 돌아가기"(설정을 닫아요), 오른쪽에 창 버튼(최소화·최대화·닫기). 탭과 패널 버튼은 없어요. 빈 곳을 끌면 창이 움직여요. 그 아래 "설정" 막대에는 축소 버튼만 있고 X는 없어요(Esc는 그대로 닫아요). 확대 여부는 이 컴퓨터에 기억해요(localStorage `maestro.settingsFull`, 못 쓰면 기본 크기). 창 크기에 따라 모양이 바뀌어요(반응형): 내용(최대 680)은 가운데에 놓이고, 탐색은 사이드바의 처음 폭과 같은 280(창은 최대 1040), 확대한 채 창이 1280 이상이면 내용 최대 760, 창이 900 이하면 탐색 184, 720 이하면 대화상자가 창을 거의 채우고 탐색이 막대 아래 가로 한 줄(묶음 제목 없이, 묶음 사이에 세로선, 넘치면 가로 스크롤)이 돼요. 내용 폭이 440 이하면 행의 조절기가 이름 아래로 내려가요(`.set-body` 컨테이너 쿼리). 그 아래 왼쪽 탐색과 오른쪽 내용이 각자 스크롤돼도 막대는 그대로예요. 막대 아래와 탐색 오른쪽은 진한 선(`--mae-line-strong`)으로 나눠요.
 - 설정 창(과 모든 대화상자)은 글자색 22% 테두리와 바깥 1px 어두운 고리(`--mae-modal-ring`, 밝은 테마는 옅게)로 어두워진 앱 화면과 또렷이 나뉘어요.
 - 닫기: 위쪽 막대 오른쪽 X(28×28), 바깥(어두운 바탕) 누르기, Esc. Esc는 포커스가 창 어디에 있든 닫아요(설정 창 밖이어도). 설치 터미널 안에 포커스가 있으면 Esc는 터미널이 가져요. 확인 창이나 메뉴가 위에 떠 있으면 Esc는 그것부터 닫아요.
 
 **모양**
-- 960×680 모달. 왼쪽 탐색 200px: 항목 28px = 아이콘 16(`Settings2`, `Bot`, `FolderGit2`, `Palette`, `Info`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
+- 960×680 모달. 왼쪽 탐색 200px: 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Palette`, `Frame`, `MessageSquare`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
 - 본문: 안쪽 24 32 40, 최대 폭 680. 제목 20/600과 설명 12 muted. 묶음 제목은 카드 밖(13/600), 카드까지 8, 묶음 사이 24.
 - 카드: 반경 10, 1px 테두리, 행 사이 1px 선. 행은 왼쪽 라벨(13) + 설명(12 muted, 최대 2줄), 오른쪽 컨트롤(높이 28, 스위치 20×34). 설명이 있으면 최소 56px, 없으면 44px.
 
 **일반**
-- 화면
-  - 에이전트 보기 [채팅 | 터미널] (`agentView`, 설명 "다음에 여는 대화부터 이 보기로 열려요. 진행 중인 대화는 터미널 위 막대로 넘겨요"): 전체 화면, 캔버스 블록, 분리 창이 모두 이 보기예요. 한 에이전트만 잠시 다르게 보려면 그 에이전트 헤더의 보기 아이콘을 써요. 바꾸면 그런 예외는 모두 없어져요. 이 값을 쓰는 곳은 여기 한 곳뿐이에요. → [채팅 뷰](../agents/chat-view.md)
-  - 열 때 화면 — 에이전트 [전체 화면 | 캔버스] (`agentLayout`): Lead가 아닌 에이전트를 새 탭으로 열 때 처음 화면. 탭 막대의 전환 버튼은 그 탭만 바꿔요.
-  - 열 때 화면 — Lead [캔버스 | 전체 화면] (`maestroLayout`).
+- 사이드바
+  - 열 때 화면 두 줄(에이전트, Lead)은 2026-12-05에 없앴어요. 워크트리의 탭은 그 워크트리의 캔버스, 에이전트의 탭은 그 에이전트의 채팅이라 고를 것이 없어요(설정 값 `agentLayout`, `maestroLayout`은 파일에 남아 있어도 읽지 않아요). → [가운데 화면 탭](stage-tabs.md)
   - 사이드바 줄 [두 줄 | 한 줄] (`sidebarDensity`). → [사이드바](side-panels.md)
   - 에이전트 없는 워크트리 [숨기기 | 보이기], 기본 숨기기 (`showBareWorktrees`): 앱 밖에서 만든 워크트리 중 에이전트가 없는 것을 사이드바에 보일지. → [사이드바](side-panels.md)
 - (제목 없는 카드) "OS 알림" [모두 | 기다릴 때만 | 끔], 기본 모두 (`osNotify`). Maestro 창에 포커스가 없을 때 에이전트가 기다리기 시작하거나 물으면(모두면 정말 끝나도) 운영체제 알림을 띄워요. 설명 줄은 없어요. → [OS 알림](os-notifications.md)
@@ -48,6 +46,7 @@ updated: 2026-12-03
 **에이전트**
 - 에이전트 CLI가 하나도 없으면 맨 위에 경고 상자 "에이전트 CLI가 하나도 설치돼 있지 않아요. 아래 목록에서 하나를 설치해야 에이전트를 만들 수 있어요".
 - 기본값 카드
+  - 에이전트 보기 [채팅 | 터미널] (`agentView`, 설명 "다음에 여는 대화부터 적용돼요"): 전체 화면, 캔버스 블록, 분리 창이 모두 이 보기예요. 한 에이전트만 잠시 다르게 보려면 그 에이전트 헤더의 보기 아이콘을 써요. 바꾸면 그런 예외는 모두 없어져요. 이 값을 쓰는 곳은 여기 한 곳뿐이에요(2026-12-04에 일반에서 옮겼어요). → [채팅 뷰](../agents/chat-view.md)
   - 기본 에이전트: [자동 | 쓸 수 있는 에이전트(로고 포함)]. 기본 에이전트를 고르는 곳은 여기 하나뿐이에요. 자동은 쓸 수 있는 첫 에이전트예요.
   - 새 에이전트의 권한: 기본 에이전트(자동이면 쓸 수 있는 첫 에이전트)가 받는 모드만(`permissionsFor`. Claude Code는 "매번 묻기"부터 다섯, Antigravity는 넷). 기본값은 "모두 허용 (주의)"(`bypassPermissions`)이에요(2026-11-30, Orca와 같아요. 그 전은 파일 수정 자동 허용). 설명 "새로 만드는 에이전트에만 적용돼요. 이미 있는 에이전트는 에이전트 설정에서 바꿔요". 저장된 값을 기본 에이전트가 받지 않으면 그 값을 맨 위 항목으로 남기고 설명이 "기본 에이전트가 받지 않는 권한이에요. 새 에이전트 창에서 파일 수정 자동 허용으로 시작해요"로 바뀌어요. 고른 모드의 뜻은 선택 상자 툴팁이에요. → [에이전트 설정](../agents/agent-settings.md)
   - 보조 모델: 요약 같은 가벼운 일에 쓸 에이전트와 모델, 또는 끔. → [답변 요약](../agents/answer-summaries.md), [플레이 제목](../canvas/canvas-flows.md)
@@ -59,7 +58,7 @@ updated: 2026-12-03
   - "관리"를 펼치면 행 아래(안쪽 12 16 16 52)에 소제목(12/500 muted)과 함께 이 순서로 보여요:
     1. 상태·로그인: CLI 상태 한 줄(이유 또는 "준비됐어요" + 버전)과 설치·로그인 터미널. 설치 안 됐으면 설치 명령과 "설치하고 로그인", 버전이 낮으면 이유와 같은 명령으로 업데이트.
     2. 채팅 런타임: 전체 상태("준비됨 · 어댑터 0.102.0 · Node.js 24.x", 개발용 경로면 "(개발용 경로)"), 설치가 하는 일(`@agentclientprotocol/claude-agent-acp@<버전>`을 앱 데이터 폴더에 설치), Node 안내("Node.js 22 이상 필요 · winget install OpenJS.NodeJS.LTS"), 설치 중 npm 최근 6줄, 실패 이유(빨간 글). 설치가 실패하면 행이 저절로 펼쳐져요.
-    3. 기본 모델: 새 에이전트가 시작할 모델(CLI 기본값 또는 목록).
+    3. 모델: 새 에이전트가 시작할 모델(목록. 정하지 않았으면 CLI가 돌리는 모델이 골라져 있어요).
     4. 채팅 연결 [자동 | 터미널 경유]: `set_chat_runtime`. 바꾸면 설명 끝에 "다음 시작부터 적용돼요".
   - 설치·로그인 터미널(340px)은 프로세스가 종료 코드 0으로 끝나면 저절로 닫히고 그 자리에 "끝났어요"가 남아요. 0이 아니면 열린 채로 "끝났지만 오류가 있었어요 · 종료 코드 N"을 보여 출력을 읽을 수 있어요(닫기는 직접). 끝나면 어느 쪽이든 설치 상태를 다시 읽어요. → [CLI 탐지·설치](../agents/cli-install.md)
   - 에이전트 목록, 이름, 설치 안내, 보조 모델 기본값은 모두 백엔드 카탈로그(`agent_catalog`)에서 와요. → [에이전트 카탈로그](../agents/agent-adapters.md)
@@ -80,14 +79,16 @@ updated: 2026-12-03
 - "Maestro v0.3.2"처럼 설치된 버전(`getVersion()`)과 `업데이트 확인` 버튼.
 - 설명 줄: 처음엔 없어요. 누르면 "확인하는 중…" → "최신 버전이에요" / "새 버전 vX.Y.Z이 있어요" / "확인하지 못했어요: <오류>".
 - 새 버전이 있으면 위쪽 막대의 업데이트 팝오버를 바로 열어요(이미 본 버전이어도). → [자동 업데이트](auto-update.md)
-- "단축키" 묶음: 앱 단축키 표(`SHORTCUTS`)의 행마다 이름과 키캡(F2에만 "사이드바 목록에서" 설명). 빠른 이동(Ctrl+K)은 위쪽 막대에 버튼이 없어서 화면에서 키를 알 수 있는 곳은 이 목록뿐이에요. → [단축키](shortcuts.md), [빠른 이동](quick-switch.md)
+
+**단축키**
+- 제목 없는 카드 하나: 앱 단축키 표(`SHORTCUTS`)의 행마다 이름과 키캡(F2에만 "사이드바 목록에서" 설명). 빠른 이동(Ctrl+K)은 위쪽 막대에 버튼이 없어서 화면에서 키를 알 수 있는 곳은 이 목록뿐이에요. → [단축키](shortcuts.md), [빠른 이동](quick-switch.md)
 
 ## 구현
 
 - 열림 상태는 창마다 스토어에 있어요: `settings: SettingsTarget | null`(`{ section?, agent?, root? }`), `openSettings(target?)`, `closeSettings()`(store.ts). `WindowLayers`(Workspace.tsx)가 메인 창 `App`과 분리 창 `WorkspaceWindow`에 한 번씩 있어서 `settings`가 있으면 `<SettingsDialog target={settings} />`를 그려요. `key`를 주지 않아서 열린 채로 새 링크가 오면 다시 마운트하지 않고 옮겨 가요.
 - 파일(`src/settings/`):
-  - `SettingsDialog.tsx`: 탐색, 본문, 딥 링크, Esc. 섹션 id는 `general`, `agents`, `projects`, `look`, `about`(`agentState.ts` `SECTION_IDS`, 모르는 id는 `general`).
-  - `GeneralSection.tsx`, `LookSection.tsx`, `AboutSection.tsx`: 값은 모두 `useSettings`.
+  - `SettingsDialog.tsx`: 탐색(`NAV`: 소제목과 그 섹션들, `.set-nav-group` / `.set-nav-title`), 본문, 딥 링크, Esc. 섹션 id는 `general`, `keys`, `about`, `agents`, `projects`, `look`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`, 모르는 id는 `general`).
+  - `GeneralSection.tsx`, `LookSection.tsx`, `AboutSection.tsx`(`AboutSection`, `ShortcutsSection`), `ChatSection.tsx`(`BubbleColor` 포함): 값은 모두 `useSettings`.
   - `AgentsSection.tsx`: `AgentsSection`, `DefaultPermissionRow`, `AssistantRow`, `AgentRow`, `InstalledDetails`, `ChatRuntimeLine`(행의 한 줄), `ChatRuntimeRow`(관리 안의 자세한 상태), `ChatConnectionRow`, `SetupTerminal`, `InstallHelp`, `useAcpInstall`(설치 진행·실패, 한 줄과 관리가 같이 씀), `useCommandPreview`(권한은 `permissionFor`로 그 에이전트가 받는 값).
   - `ProjectsSection.tsx`: `ProjectCard`마다 `MergeModeRow`(`label` prop으로 "병합 방식"), `PrepRows`(워크트리 준비: `ipc.projectPrep` / `ipc.setProjectPrep`, 글칸은 `prepText.ts`의 `parseCopyFiles` / `copyFilesText` / `copyFilesChanged`, `scripts/prep-check.ts`), Lead 행, 목록에서 제거(`removeFromList`, Sidebar.tsx가 내보내고 프로젝트 메뉴도 같이 써요).
   - `parts.tsx`: `Group`(카드 밖 제목 + 카드), `Row`(`data-target`을 달 수 있음), `Switch`, `Seg`.
@@ -116,12 +117,36 @@ updated: 2026-12-03
 
 - 왼쪽 목록은 일곱 개예요: 일반 / 에이전트 / 프로젝트 / **캔버스** / **채팅** / 모양 / 정보.
 - **캔버스**(`CanvasSection.tsx`): 캔버스에만 있는 것. "에이전트의 시각화"(추천 그림 바로 / 눌러서, 화면 따라가기. 안내 시간은 2026-11-19부터 플레이의 안내 줄에서 바꿔요), "선"(연결선, 선 라벨), "바탕"(무늬, 간격, 진하기), 맨 끝에 "아래 입력창"(레이아웃 기본 / 아일랜드 / 심플, 표시 이름 · 모델·권한·사용량 · 버튼(심플이면 없음), 투명도 0~100%, 블러 0~100%(최대 12px), 배경 분리 0~100%(선과 그림자, 기본 50%), 맨 아래 실제 크기 미리보기(늘 원래 자리). 위치는 설정에 없고 캔버스에서 입력창 머리줄을 끌어 바꿔요. 되돌리기와 레이아웃·표시는 입력창이나 아래 둥근 버튼의 오른쪽 클릭 메뉴에서도 해요 → [캔버스 구성](../canvas/two-level-canvas.md) "아래 입력창 모양 바꾸기").
-- **채팅**(`ChatSection.tsx`): 대화에만 있는 것. 글꼴, 글자 크기, 줄 간격, 대화 폭, 말풍선 폭과 미리보기.
+- **채팅**(`ChatSection.tsx`): 대화에만 있는 것. 글꼴, 글자 크기, 줄 간격, 대화 폭, 말풍선 폭, 말풍선 색(2026-12-04부터. 내 팔레트는 팔레트 편집의 "말풍선"과 같은 값이에요)과 미리보기. 카드 하나라 묶음 제목이 없어요.
 - **모양**(`LookSection.tsx`): 앱 전체가 함께 쓰는 것만. 테마와 내 팔레트, 패널 구분, 모션.
 - "추천 그림"은 에이전트가 캔버스에 그리는 것을 바로 보여 줄지(바로), 누를 때마다 하나씩 보여 줄지(눌러서)예요. 예전 이름은 "그림 넘기기", "시각화 허용 [자동 | 눌러서]"였고 설정 값은 `guideMode`(`auto` / `manual`) 그대로예요. 에이전트가 Maestro 방식을 권하지 않고 바로 쓰는지는 이 창이 아니라 에이전트마다의 auto예요 → [auto](../agents/auto-toggle.md). 얼마나 그리는지는 에이전트마다의 정보량이에요 → [정보량](../agents/info-level.md). → [캔버스 조작](../canvas/canvas-controls.md) "안내와 그림 넘기기"
-- 바로 가는 링크의 목록 id: `general`, `agents`, `projects`, `canvas`, `chat`, `look`, `about`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
+- 바로 가는 링크의 목록 id: `general`, `keys`, `about`, `agents`, `projects`, `look`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
 
 ## 결정 기록
+
+- 2026-12-04 (사용자: 프로젝트 목록 화면과 함께 "좌측 정렬 좀 해라...", "ui 좀 신경써봐라...;;"): 접은 프로젝트 카드의 이름 줄이 가운데로 몰렸어요(버튼 안의 flex 줄이 왼쪽에서 시작하지 않았어요). 왼쪽부터 놓고(경로가 남은 폭을 채워요), 카드마다 24px씩 떨어져 휑하던 목록을 카드 하나의 줄들로 바꿨어요.
+
+- 2026-12-04 (사용자: "설정 사이드 바가 일반 사이드바 초기 크기와 같아야 할 거 같고. 설정 기본 값으로 돌리는 버튼도 있어야 할 거 같아"): 탐색 폭을 사이드바의 처음 폭(280)과 맞췄어요(창 최대 폭 960 → 1040, 내용 폭은 그대로). 탐색 맨 아래에 `RotateCcw` "기본값으로 되돌리기"를 두었어요: 묻고("설정을 기본값으로 되돌릴까요?", 되돌리기는 위험 색) 모든 설정을 `DEFAULT_PREFS`(settings.ts)로 돌려요. 내 팔레트(`customThemes`)는 사용자가 만든 것이라 남겨요. 사이드바·패널 폭처럼 설정 저장소 밖의 값은 그대로예요.
+
+- 2026-12-04 (사용자: "말풍선 색을 테마에서도 설정 할 수 있도록 공유되게 해줘. 오른쪽 !표 아이콘해서 그렇다는 정보 표시해두고"): 말풍선 색 줄을 채팅과 모양 → 색 두 곳에 두었다가, "팔레트 편집 같은데서 설정하는 거와 같이 하라고"에 모양 쪽은 내 팔레트 편집 칸의 "말풍선"으로 옮겼어요(값은 하나, `bubbleColors`). 이름 바로 옆의 `CircleAlert` !(`SharedMark`)에 마우스를 올리면 "<다른 섹션>의 말풍선 색과 같은 값이에요"가 떠요(`.set-shared`). 섹션마다 하나의 자리만 두는 규칙의 예외예요: 색은 테마를 고르는 곳에서도 찾게 돼서요.
+
+- 2026-12-04 (사용자: "여기 토글로 닫아 놓은 것을 기본으로.."): 프로젝트 섹션의 카드를 접은 것을 기본으로 했어요. 프로젝트가 여럿이면 같은 줄들이 되풀이돼 길었어요. 펼친 상태는 기억하지 않아요.
+
+- 2026-12-04 (사용자: "이 상태에서 상단 탭은 안 보여야 하고 사이드 바도 없으니 혼자 사용하는 심플한 형태의 버튼 들만 남기자. 왼쪽에는 앱으로 돌아가기 버튼 정도 만들고 ? 그리고 사이드 크기가 좀 작아."): 확대한 설정은 앱의 위쪽 막대 아래에 두지 않고 자기 막대(앱으로 돌아가기 + 창 버튼)를 가진 한 화면으로 바꿨어요. 탐색 폭을 200 → 224(넓은 확대 264, 중간 창 184)로 넓혔어요.
+
+- 2026-12-04 (사용자: "시스탬 상단영역까지 가려버리는 것은 ux 적으로 좀 그러네?"): 확대한 설정 창이 앱의 위쪽 막대(창 버튼)까지 덮던 것을 그 아래까지만 덮게 했어요.
+
+- 2026-12-04 (사용자: "반응형으로 좀 만들어주지..."): 확대를 넣으면서 설정 창을 창 크기에 맞게 바꿨어요. 좁은 창에서는 왼쪽 탐색이 내용 폭을 너무 먹어서 위쪽 가로 줄로 옮겨요.
+
+- 2026-12-04 (사용자: "설정을 전체화면으로도 볼 수 있게 해주자. x 옆에 확대"): 위쪽 막대의 X 왼쪽에 확대/축소 버튼을 두었어요. 기억은 설정 값이 아니라 이 컴퓨터의 화면 습관이라 설정 저장소가 아닌 localStorage에 둬요.
+
+- 2026-12-04 (사용자: "언클리커블한 서브타이틀 있고 아래에 들어가도록", "다르게 분류된 것들도 잡아줘"): 왼쪽 목록을 소제목 셋으로 묶었어요. **앱**(일반 / 모양 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(캔버스 / 채팅). 소제목은 버튼이 아니에요. 함께 옮긴 것:
+  - 에이전트 보기: 일반 → 에이전트 → 기본값. 에이전트를 어떻게 여는지는 에이전트의 기본값이에요.
+  - 말풍선 색: 모양 → 채팅. 채팅에만 쓰는 색이라, "모양은 앱 전체가 함께 쓰는 것만"에 어긋났어요.
+  - 단축키: 정보 안의 묶음 → 단축키 섹션. 버전 확인과 성격이 달라요.
+  - 일반의 "화면" 묶음은 사이드바 줄과 에이전트 없는 워크트리만 남아 이름을 "사이드바"로 바꿨어요.
+  - 설정 값의 키는 하나도 바뀌지 않았어요.
+  - 같은 날 모양을 앱에서 화면 묶음 맨 앞으로 옮겼어요(사용자: "모양이 앱에 들어가는 게 맞냐?"). 캔버스·채팅도 보이는 방식을 정하는 곳이라 셋이 한 묶음이에요. 앱 전체가 함께 쓰는 모양이 먼저, 캔버스·채팅에만 있는 것이 뒤예요.
 
 - 2026-11-24: 프로젝트 카드에 "워크트리 준비"(복사할 파일, 준비 명령)를 병합 방식 아래에 더했어요. 둘 다 프로젝트마다의 값이라 프로젝트 카드에 두고, 카드 안의 다른 줄과 섞이지 않게 작은 제목으로 묶었어요. 따로 저장 버튼 없이 칸을 벗어나거나 Enter에 저장해요. → [워크트리 준비](../worktrees/worktree-setup.md)
 - 2026-11-24: 일반에 "OS 알림" [모두 | 기다릴 때만 | 끔]을 더했어요. 화면 묶음과는 성격이 달라 카드를 따로 두되 제목은 달지 않았어요. 묶음 이름 "알림"은 확인할 일과 섞여서 쓰지 않는 말이고([용어](terms.md)), 줄 이름이 이미 "OS 알림"이라 제목이 같은 말을 되풀이할 뿐이에요. 켜기/끄기 대신 셋인 것은 턴 끝 알림이 잦을 수 있어서, 기다림만 받는 길을 남기려고예요. → [OS 알림](os-notifications.md)

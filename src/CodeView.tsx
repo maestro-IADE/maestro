@@ -5,6 +5,7 @@ import { ipc } from "./ipc";
 import { isLightTheme, useSettings } from "./settings";
 import { fileKey, samePath, useStore } from "./store";
 import { SendComments, useDiffCommenting } from "./DiffCommenting";
+import { commentAgent } from "./worktreeModel";
 import { RichText } from "./nodes/AgentNode";
 import { X } from "./icons";
 import { ask, askDiscardEdits } from "./ui/Confirm";
@@ -39,7 +40,11 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   // line comments on the diff's right side, when this is an agent's folder (DiffCommenting.tsx)
   const [diffEd, setDiffEd] = useState<monaco.editor.ICodeEditor | null>(null);
   const owner = useStore((s) => s.worktrees.find((w) => samePath(w.path, base))?.root ?? s.repos.find((r) => samePath(r.root, base))?.root ?? null);
-  const commenting = useDiffCommenting(diff ? diffEd : null, owner ? base : null, rel);
+  // whose notes they are: the agent on screen under this file when it works in the file's folder (the user is reading
+  // that agent's changes), else the folder's first agent
+  const under = useStore((s) => s.groups[groupId]?.path ?? null);
+  const agent = owner ? commentAgent(base, under) : null;
+  const commenting = useDiffCommenting(diff ? diffEd : null, agent, rel);
   useEffect(() => void (!diff && setDiffEd(null)), [diff]);
   const saved = useRef(""); // text on disk as last read or written
   const draft = useRef<string | null>(null); // carries unsaved edits across an edit ↔ diff switch
@@ -207,7 +212,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
         </span>
         <span className="spacer" />
         {builtin === "edited" && <button className="cv-reset" onClick={reset}>기본값으로</button>}
-        {owner && <SendComments agent={base} root={owner} />}
+        {owner && agent && <SendComments agent={agent} root={owner} />}
         <span className="seg">
           <button data-on={mode === "edit" || undefined} onClick={() => setMode("edit")}>편집</button>
           {isMd && <button data-on={mode === "preview" || undefined} onClick={() => setMode("preview")}>미리보기</button>}

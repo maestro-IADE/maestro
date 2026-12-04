@@ -353,6 +353,17 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 /* the window's top bar (App.tsx, WorkspaceWindow): brand, left panel, back / forward | drag | attention, update,
    settings, right panel, window buttons. Only the brand and the spacer drag the window. */
 .topbar { flex: none; height: var(--h-chrome); display: flex; align-items: center; gap: 4px; padding-left: 12px; user-select: none; }
+.tb-lead { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* 와이드: the left controls as wide as the sidebar, so the tabs in the bar start over the stage */
+:root[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 17px); }
+.tb-trail { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+/* 와이드: the right controls as wide as the right panel, so the tabs end over the stage */
+:root[data-panels="full"] .app:not([data-hide-right]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) - 5px); }
+/* the tab row's place in the bar (Workspace.tsx TabSlot): fills the middle, the tabs along its bottom */
+.tb-tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
+.tb-tabs > .stage-tabs { flex: 1; min-width: 0; background: none; border-bottom: 0; }
+/* the tabs up in the bar: a line on each side, over the panels' own edges below */
+.tb-tabs:has(> .stage-tabs) { border-left: 1px solid var(--mae-border); border-right: 1px solid var(--mae-border); }
 /* dev builds only (App.tsx, Workspace.tsx): a small amber tag next to the left controls */
 .dev-badge { flex: none; margin-left: 8px; padding: 0 8px; height: 20px; display: inline-flex; align-items: center; border-radius: var(--mae-r-badge); border: 1px solid color-mix(in srgb, var(--mae-warn) 45%, var(--mae-frame-bg, var(--mae-bg))); color: var(--mae-warn); font: 500 11px/1 var(--mae-mono); }
 /* it is a button: pressed, it lists the developer tests (DevTools.tsx) */
@@ -533,6 +544,14 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .stage-tab[data-insert="before"]::before { left: -1px; }
 .stage-tab[data-insert="after"]::before { right: -1px; }
 .stage-tab-list[data-dropping] { background: color-mix(in srgb, var(--mae-accent) 12%, var(--mae-panel)); }
+/* a worktree's inner row (StageTabs.tsx), under the top row while the worktree on screen has more open than one
+   agent's tab: its agents, areas, files and terminals, then "+". Lower than the top row and on the stage's colour,
+   the open tab marked by a line under it (the top row's is over it) */
+.inner-tabs { flex: none; display: flex; align-items: stretch; height: 28px; box-sizing: border-box; background: var(--mae-canvas); border-bottom: 1px solid var(--mae-border); }
+.stage-tab.inner { min-width: 96px; max-width: 200px; }
+.stage-tab.inner[data-on] { box-shadow: inset 0 -2px 0 var(--mae-accent); margin-bottom: 0; }
+.inner-tabs:not([data-focused]) .stage-tab.inner[data-on] { box-shadow: inset 0 -2px 0 var(--mae-border); }
+.inner-add { align-self: center; flex: none; margin: 0 4px; }
 /* the app's menu (ui/Menu.tsx): portalled to the body, above dialogs and toasts, under the confirm dialog */
 .menu { position: fixed; z-index: 65; max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px; display: grid; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); outline: none; animation: pop-in var(--mae-dur) var(--mae-ease); }
 .menu-item { display: flex; align-items: center; gap: 8px; height: var(--h-head); padding: 0 10px; font-size: var(--fs-title); text-align: left; color: var(--mae-text); background: none; border: 0; border-radius: var(--mae-r-item); transition: none; }
@@ -554,6 +573,14 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .field.field-switch { flex: none; }
 .field-switch .switch { margin-top: 6px; }
 .run-col .menu-item[aria-selected="true"] .menu-icon { color: var(--mae-text); }
+/* 에이전트 추가 (AddAgentPopup.tsx): a panel in the menu's look. The kinds as menu rows (the picked one ticked at its
+   end), then the model, the permission mode and the name as labelled fields, and 추가 across the foot */
+.menu.add-agent { width: 260px; }
+.add-agent-kinds { display: grid; }
+.add-agent-kinds .menu-item[aria-selected="true"] .menu-icon:last-child { color: var(--mae-text); }
+.add-agent-field { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 8px; padding: 2px 10px; font-size: var(--fs-body); color: var(--mae-text-2); }
+.add-agent-field > :is(select, input) { width: 100%; min-width: 0; color: var(--mae-text); }
+.add-agent > button.primary { margin: 6px 6px 2px; }
 /* 빠른 이동 (QuickSwitch.tsx, Ctrl+K): 600 wide, a fifth of the way down; over dialogs and toasts, under menus and the confirm dialog */
 .modal-backdrop.quick-backdrop { z-index: 60; place-items: start center; padding: 20vh 16px 0; }
 .quick { width: 600px; max-width: 100%; max-height: calc(80vh - 16px); display: flex; flex-direction: column; overflow: hidden; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
@@ -628,12 +655,12 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 
 /* ---------- left sidebar ---------- */
 /* rows are clicked and double-clicked, not read as text: no selection flashing on a double click */
-.sidebar .repo-head, .sidebar .sess-row { user-select: none; }
+.sidebar .repo-head, .sidebar .sess-row, .sidebar .sess-agent { user-select: none; }
 /* four parts: 문서·런북 on top, the 프로젝트 head, the list (scrolls), the foot (사용량, settings) */
 .sidebar { width: var(--mae-sidebar-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; }
 /* 8 over and under the two rows, so they sit in the middle above the 프로젝트 head's line */
 .sb-top { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-.sb-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 0 8px 0 16px; border-top: 1px solid var(--mae-border); }
+.sb-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 0 13px 0 16px; border-top: 1px solid var(--mae-border); }
 .sb-title { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 500; color: var(--mae-text-2); }
 .sb-head-btn.icon { flex: none; display: grid; place-items: center; width: var(--icon-btn); height: var(--icon-btn); padding: 0; border-radius: var(--mae-r-item); }
 .sb-head-btn.icon:disabled { opacity: .4; background: none; }
@@ -666,14 +693,36 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .repo-caret[data-open] > svg { transform: rotate(90deg); }
 .repo-name { flex: 1; font-size: var(--fs-title); font-weight: 600; color: var(--mae-text); }
 .repo[data-active] .repo-name { color: var(--mae-strong); }
+/* the project on screen: the other projects' names a step quieter */
+.sidebar:has(.repo[data-active]) .repo:not([data-active]) .repo-name { color: var(--mae-text-2); }
+/* and the whole project, its head and everything under it, on a darker band (14% black, on every theme) from edge
+   to edge of the list, square: where it ends. Its margins give back what its padding takes, so nothing moves */
+.repo { margin-inline: -8px; padding-inline: 8px; transition: background-color var(--mae-color) var(--mae-color-ease); }
+.repo[data-active] { background: color-mix(in srgb, #000 14%, transparent); }
+.rgroup-body .repo { margin-left: -20px; padding-left: 20px; }
+/* a project head is a square row from edge to edge of the list, like the band: its hover is a square band too, and
+   its content sits 8 from the list's edge (the list's padding given back). On the band it lays no fill of its own */
+/* (the right column: every right-side icon and count in the project list ends 18 from the list's edge, where the
+   worktree cards' buttons end: the section head's buttons, a project's +, its folded summary, a group's count) */
+.repo-head, .rgroup-head { margin-inline: -8px; padding: 0 18px 0 8px; border-radius: 0; }
+.rgroup-body .repo-head { margin-left: -20px; padding-left: 20px; }
+.repo[data-active] > .repo-head { background: none; }
 .repo-sum { flex: none; font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--mae-muted); white-space: nowrap; }
 .repo-sum[data-warn] { color: var(--mae-warn); }
-/* the hover actions sit over the row's right end, on the row's own background, so nothing beside them moves */
-.repo-actions { position: absolute; top: 0; bottom: 0; right: 4px; display: flex; align-items: center; gap: 2px; padding-left: 4px; background: var(--mae-hover); opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
+/* the hover actions sit over the row's right end with no background of their own (a second translucent hover
+   layer read as a darker box around +): what they would cover, the folded summary or a group's count, hides */
+.repo-actions { position: absolute; top: 0; bottom: 0; right: 15px; display: flex; align-items: center; gap: 2px; padding-left: 4px; opacity: 0; pointer-events: none; transition: opacity var(--mae-fast) var(--mae-ease); }
 .repo-head:is(:hover, :focus-within, [data-menu-open]) .repo-actions { opacity: 1; pointer-events: auto; }
+:is(.repo-head, .rgroup-head):is(:hover, :focus-within, [data-menu-open]) :is(.repo-sum, .rgroup-count) { visibility: hidden; }
+:is(.repo-head, .rgroup-head):is(:hover, :focus-within, [data-menu-open]) :is(.repo-name, .rgroup-name) { margin-right: 20px; }
 .repo-actions > button.icon { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); }
 .repo-actions > button.icon:hover:not(:disabled) { background: var(--mae-selected); }
 /* the foot: 사용량 on the left, the settings gear on the right */
+/* 사용량, 확인할 일, the memory warning on the left; the gear on the right */
+.sb-foot-left { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* their popovers open up from the foot, fixed so the sidebar's clipping doesn't cut them */
+.sb-foot .tb-popover { position: fixed; top: auto; right: auto; left: 12px; bottom: 56px; }
+:root[data-panels="full"] .sb-foot .tb-popover { left: 4px; bottom: 44px; }
 .sb-foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 2px; padding: 4px 8px; border-top: 1px solid var(--mae-border); }
 /* the settings gear, alone at the foot's right end */
 .sb-gear { display: grid; place-items: center; width: var(--icon-btn-lg); height: var(--icon-btn-lg); padding: 0; border-radius: var(--mae-r-item); color: var(--mae-muted); }
@@ -753,6 +802,63 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sess-row[data-compact] .sess-more { top: 4px; }
 .sess-more > button.icon { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: var(--mae-r-badge); }
 .sess-more > button.icon:hover:not(:disabled) { background: var(--mae-selected); }
+/* a worktree with several agents: its head stands for the folder (lit while one of its agents is on screen, never
+   the selected row), and one 24px row per agent follows it at the head's indent: its lane under the head's name
+   (28), the agent's logo, its name, what it waits for at the right end */
+.sess-row[data-active] .sess-name { font-weight: 500; color: var(--mae-text); }
+.sess-agent { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-row); padding: 0 8px 0 28px; border-radius: var(--mae-r-control); cursor: pointer; outline: none; transition: background-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease); }
+.sess-agent:is(:hover, :focus-within, [data-menu-open]) { background: var(--mae-hover); }
+.sess-agent[data-selected] { background: var(--mae-selected); box-shadow: inset 0 0 0 1px var(--mae-line); }
+.sess-agent:focus-visible { box-shadow: inset 0 0 0 1px var(--mae-line-strong); }
+.sess-agent > :is(svg, img) { flex: none; }
+.sess-agent .sess-name { font-size: var(--fs-body); }
+.sess-agent:is([data-selected], [data-unread]) .sess-name { font-weight: 500; color: var(--mae-text); }
+.sess-agent .sess-reason { flex: 0 1 auto; margin-left: auto; font-size: var(--fs-meta); }
+.sess-agent .sess-reason:not([data-warn]) { color: var(--mae-muted); }
+.sess-agent .sess-more { top: 2px; }
+.sess-agent:is(:hover, :focus-within, [data-menu-open]) .sess-more { opacity: 1; pointer-events: auto; }
+/* with ⋯ shown, the model (or the reason) moves left of it instead of going under it */
+.sess-agent:is(:hover, :focus-within, [data-menu-open]) :is(.sess-model, .sess-reason) { margin-right: 20px; }
+/* a worktree card (Sidebar.tsx): its head (the worktree: a branch, its name, a house for the project folder), then
+   "에이전트 N개" and its agents, or folded, one row of their logos */
+.wt-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 12px; }
+/* only what is on screen is lit: the worktree whose space it is (its card), or the agent whose chat it is (its row) */
+/* the canvas node shares the class: no hover shadow or border here */
+.sidebar .wt-card, .sidebar .wt-card:hover { cursor: default; box-shadow: none; border-color: transparent; }
+.sidebar .wt-card[data-on] { border-color: var(--mae-line-strong); }
+.sidebar .wt-card[data-canvas] { background: var(--mae-selected); }
+/* the worktree's head under the pointer: a faint face over the whole card, its agents too */
+.sidebar .wt-card { transition: background-color var(--mae-color) var(--mae-color-ease); }
+.sidebar .wt-card:not([data-canvas]):has(> .sess-row:hover) { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
+.repo-head[data-on] { background: var(--mae-selected); }
+.repo-head[data-on] .repo-name { color: var(--mae-text); }
+.wt-card .sess-row { height: auto; min-height: 32px; align-items: center; }
+.wt-card .sess-lane { color: var(--mae-text-2); }
+.wt-card .sess-lane[data-warn] { color: var(--mae-warn, var(--mae-accent)); }
+.sess-home { flex: none; color: var(--mae-muted); }
+.wt-card .sess-guide { display: none; }
+/* the tree between worktree cards: through the gap above and the card's border, to the card's bottom */
+.wt-guide { position: absolute; top: -3px; bottom: -1px; width: 1px; background: var(--mae-line); pointer-events: none; }
+.wt-agents-head { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); font-size: var(--fs-meta); text-align: left; cursor: pointer; }
+.wt-agents-head:hover { background: var(--mae-hover); color: var(--mae-text-2); }
+.wt-card .sess-agent { padding-left: 14px; }
+/* an opened agent list. While one of its agents' chat is on screen, the toggle and its rows sit on one faint face,
+   that agent on a light fill in the strongest text and the others a step quieter; otherwise nothing is lit */
+.wt-agents { display: flex; flex-direction: column; gap: 2px; margin: 0 4px 2px; padding: 2px 0; border-radius: 10px; transition: background-color var(--mae-color) var(--mae-color-ease); }
+.wt-agents > .wt-agents-head, .wt-agents > .sess-agent { margin: 0 2px; }
+.wt-agents[data-chosen] { background: var(--mae-hover); }
+.wt-agents[data-chosen] > .wt-agents-head:hover, .wt-agents[data-chosen] > .sess-agent:is(:hover, :focus-within, [data-menu-open]) { background: var(--mae-selected); }
+.wt-agents > .sess-agent[data-selected] { box-shadow: none; }
+.wt-agents[data-chosen] > .sess-agent:not([data-selected]) :is(.sess-name, .sess-model) { color: var(--mae-muted); }
+.wt-agents > .sess-agent[data-selected] .sess-name { color: var(--mae-strong); }
+/* the name and the model on one line: a narrow sidebar drops the model (it wraps to a clipped second line) before
+   the name starts to shorten */
+.sess-agent .sess-line { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; height: 20px; overflow: hidden; }
+.sess-agent .sess-line > .sess-name { flex: 0 1 auto; min-width: 0; line-height: 20px; }
+.sess-agent .sess-model { flex: none; margin-left: auto; padding-left: 8px; line-height: 20px; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-muted); white-space: nowrap; }
+.wt-agents-shut { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px 2px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); cursor: pointer; }
+.wt-agents-shut:hover { background: var(--mae-hover); color: var(--mae-text-2); }
+.wt-agents-logos { display: inline-flex; align-items: center; gap: 4px; }
 /* one 1px guide per level, under the lane of the agent it hangs from, through the gap above */
 .sess-guide { position: absolute; top: calc(-1 * var(--gap-session)); bottom: 0; width: 1px; background: var(--mae-line); pointer-events: none; }
 /* a project with no agent yet: one 28px row that opens the new agent dialog */
@@ -927,7 +1033,13 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 /* chat inside a agent block */
 /* (room under the last message, so it doesn't sit on the message box) */
 .messages { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 40px; display: flex; flex-direction: column; gap: 10px; font-family: var(--chat-font, inherit); font-size: var(--chat-fs-block, 13px); user-select: text; cursor: auto; scrollbar-color: var(--mae-scrollbar) transparent; scrollbar-width: thin; }
-.empty-chat { margin: auto; opacity: .5; }
+/* nothing said yet: the agent's logo as it is (a faded dark tile read as grey on a light theme); only Maestro's own
+   logo, shown when the agent has no kind, is faint */
+.empty-chat { margin: auto; display: grid; gap: 12px; justify-items: center; text-align: center; }
+.empty-chat > p { margin: 0; font-size: 18px; font-weight: 600; color: var(--mae-text-2); }
+/* what it can be asked, small under the line */
+.empty-chat-hint { margin-top: -4px; white-space: nowrap; }
+.empty-chat > .logo { opacity: .5; }
 /* (a long path in the 첨부 line under it wraps anywhere: Chromium doesn't break at "/" or "\", and the grid would
    grow past the chat for it) */
 .msg-user { align-self: flex-end; max-width: var(--chat-bubble, 85%); display: grid; gap: 2px; justify-items: end; overflow-wrap: anywhere; }
@@ -1239,6 +1351,23 @@ button.link { background: none; border: none; padding: 0; text-align: left; text
 /* cards (worker cards, the map's): a 28px head */
 .node.wt-card > header, .node.struct-card > header { box-sizing: border-box; min-height: var(--h-head); padding-top: 0; padding-bottom: 0; }
 .wt-card-body { flex: 1; min-height: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+/* the agents of a card's worktree (AgentRows.tsx), on a worker card, on a map card and under the head of the Lead's
+   block: a 24px row each (one grid cell: a card grows by whole cells), as wide as the card. Scoped to the list:
+   settings → 에이전트 has rows of its own under the same class name */
+.agent-rows { flex: none; display: flex; flex-direction: column; min-width: 0; }
+.agent-rows > .agent-row { flex: none; display: flex; align-items: center; gap: 6px; height: 24px; box-sizing: border-box; min-width: 0; padding: 0 10px; border: 0; border-radius: 0; background: none; color: var(--mae-text-2); font-size: var(--fs-body); text-align: left; }
+.agent-rows > .agent-row:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
+.agent-rows > .agent-row > .ellipsis { flex: 1; min-width: 0; }
+.agent-rows > .agent-row[data-more] { color: var(--mae-muted); font-variant-numeric: tabular-nums; }
+/* in a worker card: against the head and the card's sides, a hairline under the last row. The margins (8px up into
+   the body's padding, 1px below, then the body's own 6px gap) put what follows exactly one row per agent lower, and
+   the card is that much taller: the rest of the body keeps the room it has on a card without rows */
+.wt-card-body > .agent-rows { margin: -8px -10px 1px; border-bottom: 1px solid var(--mae-line); }
+.struct-card > .agent-rows { border-top: 1px solid var(--mae-line); }
+/* the Lead's block: side by side in one line under its head */
+.agent-rows[data-inline] { flex-direction: row; overflow: hidden; border-bottom: 1px solid var(--mae-line); }
+.agent-rows[data-inline] > .agent-row { flex: 0 1 auto; max-width: 180px; }
+.agent-rows[data-inline] > .agent-row > .ellipsis { flex: 0 1 auto; }
 .wt-card-meta { display: flex; gap: 6px; }
 .wt-card-waiting { color: var(--mae-warn); font-weight: 600; }
 /* the done report, read by the app from the worker's last answer: a tag-like line apart from anything drawn */
@@ -1480,7 +1609,7 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .discard-list { margin: 4px 0 0; padding: 6px 8px; list-style: none; max-height: 140px; overflow: auto; background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 6px; font: 12px var(--mae-mono); display: grid; gap: 2px; }
 /* settings (settings/*.tsx): a 200px nav of five sections; the body 24 32 40, at most 680 wide; a group's title
    outside its card, rows inside it (label and description left, the control right) */
-.modal.settings { width: min(960px, calc(100vw - 64px)); height: min(680px, calc(100vh - 96px)); padding: 0; gap: 0; display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.modal.settings { width: min(1040px, calc(100vw - 64px)); height: min(680px, calc(100vh - 96px)); padding: 0; gap: 0; display: grid; grid-template-columns: 280px 1fr; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 /* the fixed top bar: 설정 on the left, close on the right, a line under it across the dialog */
 .set-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--mae-line-strong); }
 .set-top h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
@@ -1490,11 +1619,54 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-nav button:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
 .set-nav button[data-on] { background: var(--mae-selected); color: var(--mae-text); box-shadow: inset 0 0 0 1px var(--mae-line); }
 .set-nav button[data-on] > svg { color: var(--mae-text); }
-.set-body { position: relative; overflow-y: auto; padding: 24px 32px 40px; }
-.set-content { max-width: 680px; display: flex; flex-direction: column; gap: 24px; }
+/* the nav's groups: a title that isn't a button over its sections */
+.set-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.set-nav-group + .set-nav-group { margin-top: 16px; }
+.set-reset { margin-top: auto; flex: none; }
+.set-nav .set-reset { color: var(--mae-muted); font-size: var(--fs-body); }
+.set-nav-title { padding: 4px 8px; font-size: var(--fs-meta); font-weight: 500; color: var(--mae-muted); user-select: none; }
+.set-body { position: relative; overflow-y: auto; padding: 24px 32px 40px; container-type: inline-size; }
+.set-content { max-width: 680px; margin-inline: auto; display: flex; flex-direction: column; gap: 24px; }
 .set-head h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .set-head p { margin: 4px 0 0; font-size: var(--fs-body); color: var(--mae-muted); }
 .set-close { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+/* a setting shown in two sections: a ! right after its label, the other section in its tooltip */
+.set-shared { display: inline-grid; place-items: center; margin-left: 4px; vertical-align: -2px; color: var(--mae-muted); cursor: help; }
+/* 확대: over the whole window under its top bar, square, no frame */
+/* (it has its own window bar, `.set-winbar`: back to the app, the window buttons) */
+.modal-backdrop:has(> .modal.settings[data-full]) { place-items: stretch; }
+.modal.settings[data-full] { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; grid-template-rows: auto auto minmax(0, 1fr); animation: none; }
+.set-winbar { grid-column: 1 / -1; padding-left: 8px; border-bottom: 1px solid var(--mae-line-strong); }
+.set-winbar-gap { flex: 1; align-self: stretch; }
+.set-back { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-text-2); font-size: var(--fs-body); }
+.set-back:hover { background: var(--mae-hover); color: var(--mae-text); }
+/* 확대 on a wide window: the page a little wider (still centred) */
+@media (min-width: 1280px) {
+  .modal.settings[data-full] .set-content { max-width: 760px; }
+}
+/* a mid-size window: a narrower nav */
+@media (max-width: 900px) {
+  .modal.settings { grid-template-columns: 184px 1fr; }
+  .set-body { padding: 20px 24px 32px; }
+}
+/* a narrow window: the dialog nearly fills it, the nav is one scrolling row of sections under the top bar (group
+   titles left out, a line between groups) and the page takes the whole width */
+@media (max-width: 720px) {
+  .modal.settings { width: calc(100vw - 24px); height: calc(100vh - 48px); grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .set-nav { flex-direction: row; align-items: center; gap: 2px; padding: 6px 8px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--mae-line-strong); scrollbar-width: thin; }
+  .set-nav-group { flex: none; flex-direction: row; }
+  .set-nav-group + .set-nav-group { margin: 0 0 0 6px; padding-left: 6px; border-left: 1px solid var(--mae-line); }
+  .set-nav-title { display: none; }
+  .modal.settings[data-full] { grid-template-rows: auto auto auto minmax(0, 1fr); }
+  .set-nav button { flex: none; white-space: nowrap; }
+  .set-reset { margin: 0 0 0 auto; }
+  .set-body { padding: 16px 16px 24px; }
+}
+/* a narrow page: a row's control goes under its label */
+@container (max-width: 440px) {
+  .set-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  .set-row > :last-child { justify-self: start; }
+}
 .set-group { display: flex; flex-direction: column; gap: 8px; }
 .set-group-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
 .set-group-head h4 { margin: 0; font-size: var(--fs-title); font-weight: 600; }
@@ -1519,6 +1691,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .set-range > span { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .set-alert { border: 1px solid var(--mae-warn); background: color-mix(in srgb, var(--mae-warn) 8%, transparent); border-radius: var(--mae-r-menu); padding: 10px 12px; font-size: var(--fs-body); }
 .set-cmd { font: 12px var(--mae-mono); background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 6px; padding: 4px 8px; user-select: all; justify-self: start; }
+/* a project's image (ProjectIcon.tsx): a small rounded tile, the image fitted in it, or its colour with the name's first letter */
+.project-icon { flex: none; display: inline-grid; place-items: center; overflow: hidden; border-radius: 4px; color: #fff; font-weight: 600; line-height: 1; user-select: none; }
+.project-icon > img { width: 100%; height: 100%; object-fit: contain; }
 .set-note { margin: 0; font-size: var(--fs-body); color: var(--mae-muted); }
 .set-danger { color: var(--mae-err); }
 .set-danger:hover:not(:disabled) { border-color: var(--mae-err); }
@@ -1526,9 +1701,18 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 [data-flash] { outline: 1px solid var(--mae-line-strong); outline-offset: 2px; border-radius: var(--mae-r-menu); }
 .agent-row[data-flash] { outline-offset: -1px; }
 /* settings → 프로젝트: one card per project */
-.set-project-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px; min-width: 0; }
+/* 프로젝트: a card per project, 8 apart: a 44px row (caret · image · name · folder, from the left), its settings under
+   it when opened */
+.set-projects { display: flex; flex-direction: column; gap: 8px; }
+.set-project { overflow: hidden; border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); background: var(--mae-bg); }
+.set-project > * + * { border-top: 1px solid var(--mae-line); }
+.set-project-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 0 16px; min-width: 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.set-project-head:hover:not(:disabled) { background: var(--mae-hover); }
+.set-project[data-open] > .set-project-head { background: var(--mae-panel-2); }
+.set-project-caret { flex: none; color: var(--mae-muted); transition: transform var(--mae-fast) var(--mae-ease); }
+.set-project-head[aria-expanded="true"] .set-project-caret { transform: rotate(90deg); }
 .set-project-head b { flex: none; font-size: var(--fs-title); font-weight: 600; }
-.set-project-head code { min-width: 0; font: var(--fs-meta) var(--mae-mono); color: var(--mae-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-project-head code { flex: 1; min-width: 0; text-align: left; font: var(--fs-meta) var(--mae-mono); color: var(--mae-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 워크트리 준비: a small title over two text rows, inside the project's card */
 .set-prep { display: grid; gap: 8px; padding: 12px 16px; }
 .set-prep-title { font-size: var(--fs-body); font-weight: 500; color: var(--mae-muted); }
@@ -1655,6 +1839,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .logo { flex: none; color: var(--mae-text); }
 /* a whole stage loading (a canvas, the project list): the moving logo, large, above the text */
 .logo-loading { gap: 16px; justify-items: center; }
+/* nothing open (no tab, no project): the still logo above a line */
+.logo-hello { display: grid; gap: 16px; justify-items: center; }
+.logo-hello > p { margin: 0; }
 /* every other wait: a plain ring at text size, in the text's own colour, on the text line */
 .spinner { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
 
@@ -1775,6 +1962,9 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .agent-bar-head:active { cursor: grabbing; }
 .agent-bar-head button { cursor: pointer; }
 .agent-bar-head b { min-width: 0; }
+/* a name that picks who the box talks to: a faint face on hover says it can be clicked */
+.agent-bar-who b[data-pick] { margin: -2px -6px; padding: 2px 6px; border-radius: 6px; cursor: pointer; transition: background-color var(--mae-color) var(--mae-color-ease); }
+.agent-bar-who b[data-pick]:hover { background: var(--mae-hover); }
 .agent-bar-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .agent-bar-who > :not(b) { flex: none; }
 .agent-bar-tools { display: flex; align-items: center; gap: 8px; flex: none; }

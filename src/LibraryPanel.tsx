@@ -128,7 +128,7 @@ export function DocsList({ kind = "docs", folded = false }: { kind?: "docs" | "p
     <div className="docs-list">
       <div className="docs-tools">
         <span className="muted small">
-          {books ? "Lead가 워커를 부리는 절차 · Lead가 시작할 때 목록을 받아요" : "모든 프로젝트가 같이 쓰는 문서 · 캔버스로 끌면 참조돼요"}
+          {books ? "Lead가 에이전트를 부리는 절차 · Lead가 시작할 때 목록을 받아요" : "모든 프로젝트가 같이 쓰는 문서 · 캔버스로 끌면 참조돼요"}
         </span>
         <span className="spacer" />
         <button className="icon" title="다시 읽기" aria-label="다시 읽기" onClick={load}><Glyph d={G.refresh} /></button>

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, effortLabel, infoOf, permissionOf, permissionsFor, useCliDefault, useModels } from "./agents";
+import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, infoOf, permissionOf, permissionsFor, EffortSelect, ModelSelect } from "./agents";
 import { Switch } from "./settings/parts";
 import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
 import { agentPatch, type AgentFields } from "./agentForm";
+import { isPrimaryKey } from "./worktreeModel";
 import type { Branch } from "./types";
 
 /**
@@ -37,9 +38,12 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   const parent = useStore((s) => s.worktrees.find((w) => w.root === wt.root && w.workers.some((p) => samePath(p, wt.path))));
   const upsert = useStore((s) => s.upsert);
   const maestro = wt.isMaestro;
-  // what the agent has now (Worktree.name falls back to the branch: an unset name shows empty, the branch as hint)
+  // what the agent has now (Worktree.name falls back to the branch: an unset name shows empty, the branch as hint).
+  // An agent beside its folder's first (a helper, one the user added) always has a name of its own: it is what `@`
+  // and `--to` take, and the folder's branch is not its to fall back to
+  const own = !isPrimaryKey(wt.path);
   const start = useRef<AgentFields>({
-    name: wt.name === wt.branch ? "" : wt.name,
+    name: !own && wt.name === wt.branch ? "" : wt.name,
     description: wt.description ?? "",
     permissionMode: wt.permissionMode ?? "",
     model: wt.model ?? "",
@@ -61,8 +65,6 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   useEffect(() => {
     if (maestro) ipc.listBranches(wt.root).then(setBranches).catch(() => setBranches([]));
   }, [maestro, wt.root]);
-  const models = useModels(wt.adapterId ?? "");
-  const cliDefault = useCliDefault(wt.adapterId ?? "");
   const perms = permissionsFor(wt.adapterId);
   const [busy, setBusy] = useState<"" | "save" | "restart">("");
   const [err, setErr] = useState("");
@@ -80,7 +82,8 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   }, []);
 
   // only what changed is sent: the backend checks only that (an agent made before a rule keeps working)
-  const { patch, changed, restart: needsRestart } = agentPatch(start, { name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
+  // (such an agent's emptied name is not saved: it keeps the one it had. Its key does not follow a rename)
+  const { patch, changed, restart: needsRestart } = agentPatch(start, { name: own ? name.trim() || start.name : name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
   const idle = wt.status === "IDLE";
   const working = wt.status === "RUNNING";
   const restartable = idle && !!wt.adapterId;
@@ -164,7 +167,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         {!maestro && (
           <label className="field">
             <span className="field-label">이름 <span className="field-opt">선택</span></span>
-            <input ref={nameRef} value={name} maxLength={60} placeholder={`비우면 브랜치 이름(${wt.branch})`} disabled={locked} onChange={(e) => setName(e.target.value)} />
+            <input ref={nameRef} value={name} maxLength={60} placeholder={own ? agentLabel(wt.adapterId) : `비우면 브랜치 이름(${wt.branch})`} disabled={locked} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
         <label className="field">
@@ -191,29 +194,21 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           </div>
           <label className="field">
             <span className="field-label">모델</span>
-            <select ref={modelRef} value={model} disabled={!models || locked} onChange={(e) => setModel(e.target.value)}>
-              <option value="">{cliDefault ? `기본 · ${cliDefault}` : "기본"}</option>
-              {model && !models?.some(([v]) => v === model) && <option value={model}>{model}</option>}
-              {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
+            <ModelSelect agent={wt.adapterId ?? ""} value={model} disabled={locked} onChange={setModel} selectRef={modelRef} />
           </label>
           {efforts.length > 0 && (
             <label className="field">
               <span className="field-label">추론 수준</span>
-              <select value={effort} disabled={locked} onChange={(e) => setEffort(e.target.value)}>
-                <option value="">기본</option>
-                {effort && !efforts.includes(effort) && <option value={effort}>{effortLabel(effort)}</option>}
-                {efforts.map((v) => <option key={v} value={v}>{effortLabel(v)}</option>)}
-              </select>
+              <EffortSelect agent={wt.adapterId ?? ""} model={model} value={effort} disabled={locked} onChange={setEffort} />
             </label>
           )}
         </div>
         {permNow?.hint && <p className="field-hint" data-warn={permNow.warn || undefined}>{permNow.hint}</p>}
         {maestro && (
           <label className="field">
-            <span className="field-label">워커 기준 브랜치</span>
+            <span className="field-label">워크트리 기준 브랜치</span>
             <BranchSelect branches={branches} value={base} onChange={setBase} disabled={locked} />
-            <span className="field-hint">새 워커가 여기서 갈라지고, 끝난 작업은 여기에 합쳐요</span>
+            <span className="field-hint">새 워크트리가 여기서 갈라지고, 끝난 작업은 여기에 합쳐요</span>
           </label>
         )}
         <dl className="facts">
@@ -223,8 +218,8 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           <dd className="mono ellipsis" title={wt.branch}>{wt.branch}</dd>
           <dt>폴더</dt>
           <dd className="facts-path">
-            <span className="mono ellipsis" title={wt.path}>{wt.path}</span>
-            <button type="button" className="icon" title="폴더 경로 복사" aria-label="폴더 경로 복사" onClick={() => copyText(wt.path)}>
+            <span className="mono ellipsis" title={wt.folder}>{wt.folder}</span>
+            <button type="button" className="icon" title="폴더 경로 복사" aria-label="폴더 경로 복사" onClick={() => copyText(wt.folder)}>
               <Copy size={12} />
             </button>
           </dd>
@@ -237,7 +232,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
         </dl>
         <p className="field-hint">
           {maestro && patch.permissionMode !== undefined
-            ? "새로 만드는 워커부터 이 권한을 물려받아요"
+            ? "새로 만드는 에이전트부터 이 권한을 물려받아요"
             : "다시 시작하면 적용돼요"}
         </p>
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}

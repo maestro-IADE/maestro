@@ -8,7 +8,7 @@ const approval = (id: number, worktreePath: string, toolName = "Bash", toolInput
   ({ id, worktreePath, toolName, toolInput, canAlways: false }) as Approval;
 const tui = (worktreePath: string, toolName: string | null = null) => ({ worktreePath, source: "cli", toolName }) as TuiWait;
 const merge = (id: number, root: string, maestroPath: string, workerPath: string, verified: string | null = "npm test 통과") =>
-  ({ id, root, maestroPath, workerPath, workerName: `워커 ${id}`, branch: `agent-${id}`, base: "main", fileCount: 7, verified, requestedAt: id }) as MergeRequest;
+  ({ id, root, maestroPath, workerPath, workerName: `에이전트 ${id}`, branch: `agent-${id}`, base: "main", fileCount: 7, verified, requestedAt: id }) as MergeRequest;
 const pr = (o: Partial<PullRequest> & { checks?: Partial<PullRequest["checks"]> } = {}): PullRequest =>
   ({
     root: "A",
@@ -57,7 +57,7 @@ equal(all[4].root, "B", "a path spelled another way still finds its agent");
 equal(all[4].name, "api 테스트");
 equal(all[4].detail, "src/a.ts");
 equal(all[1].title, "터미널에서 답을 기다려요 · Bash");
-equal(all[2].name, "워커 5", "a merge request shows its worker");
+equal(all[2].name, "에이전트 5", "a merge request shows its worker");
 equal(all[2].path, "C:\\A", "and opens the Maestro");
 equal(all[2].title, "agent-5 → main · 파일 7 · 검증 있음");
 equal(attentionItems(src({ merges: [merge(6, "A", "C:\\A", "C:\\w\\a1", null)] }))[0].title, "agent-6 → main · 파일 7 · 검증 없음");

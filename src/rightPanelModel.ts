@@ -120,6 +120,17 @@ export function conflictPrompt(op: string, files: string[], folder: string): str
   ].join("\n");
 }
 
+/**
+ * Whether the 변경 panel offers PR 만들기 and 병합 for `folder` of project `root`: every worktree but the project
+ * folder itself (its branch is the base the others merge into). `folder` may be an agent's key: an agent beside its
+ * folder's first (`<folder>|<slug>`) answers as its folder does, so the actions are there whichever agent is on screen.
+ */
+export const folderMerges = (folder: string, root: string): boolean => {
+  // Copied, not imported (worktreeModel.ts `folderKey`): Node runs this module for the tests without a bundler.
+  const key = (p: string) => p.split("|")[0].replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return key(folder) !== key(root);
+};
+
 export type PrMethod = "merge" | "squash";
 
 /** localStorage key of a project's last PR merge method: the root folded like `samePath` (case, slashes). */

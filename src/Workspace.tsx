@@ -1,10 +1,14 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { create } from "zustand";
+import { createPortal } from "react-dom";
 import { ReactFlowProvider } from "@xyflow/react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { Canvas } from "./Canvas";
 import { ProjectMap } from "./ProjectMap";
 import { NewAgentDialog } from "./NewAgentDialog";
+import { AddAgentPopup } from "./AddAgentPopup";
+import { DiscardHost } from "./discard";
 import { AgentSettingsDialog } from "./AgentSettingsDialog";
 import { ConfirmHost } from "./ui/Confirm";
 import { ImportHost } from "./ui/ImportDialog";
@@ -21,10 +25,11 @@ import { tip } from "./shortcuts";
 import { AgentFull } from "./AgentFull";
 import { StageTabs } from "./StageTabs";
 import { SystemDashboard } from "./LibraryPanel";
-import { LogoLoading, Spinner } from "./LogoMotion";
+import { LogoLoading, LogoMotion, Spinner } from "./LogoMotion";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
-import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useTabLayout, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
+import { WHOLE } from "./tabModel";
+import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
 import { TermView } from "./TermView";
 import { AttentionButton } from "./nodes/Attention";
 import { ipc } from "./ipc";
@@ -35,17 +40,28 @@ const CodeView = lazy(() => import("./CodeView"));
 
 const win = getCurrentWindow();
 /**
- * dataTransfer type of a dragged tab (`{ tab, root, from }`) or of a dragged project tab, which carries its whole
- * group (`{ group }`). Ids are all a drop needs: the workspace (and so every window) knows the rest.
+ * dataTransfer type of a dragged tab (`{ tab, root, from }`), of a dragged worktree tab, which carries every tab of
+ * its folder (`{ folder, root, from }`), or of a dragged project tab, which carries its whole group (`{ group }`). Ids
+ * are all a drop needs: the workspace (and so every window) knows the rest.
  */
 export const TAB_MIME = "application/x-maestro-tab";
 export type TabDrag =
   | { tab: StageTab; root: string; from: string }
+  | { folder: string; root: string; from: string }
   | { group: string }
   // from the sidebar: an agent row, a project head, the 문서·런북 rows (opened where they land, nothing moves)
   | { open: "agent"; path: string; root: string }
   | { open: "project"; root: string }
   | { open: "system"; view: SystemView };
+
+/**
+ * The tab being dragged from a bar of this window: its group and, for one tab, the worktree it belongs to (null: a
+ * loose tab, a whole worktree, a group). A worktree's inner row reads it to tell a re-order of its own tabs from a tab
+ * coming in: `dataTransfer.getData` is not readable during `dragover`. Set when the drag starts, cleared when it ends
+ * or lands (a tab that moved to another group is drawn anew there, so its `dragend` never reaches the bar it left)
+ * and when a sidebar row's drag starts.
+ */
+export const dragging: { now: { from: string; folder: string | null } | null } = { now: null };
 
 /** A sidebar row dragged onto a group: opens there (an edge splits that way), like a tab dragged in. */
 export const sidebarDrag = (data: Extract<TabDrag, { open: string }>) => ({
@@ -53,6 +69,7 @@ export const sidebarDrag = (data: Extract<TabDrag, { open: string }>) => ({
   onDragStart: (e: React.DragEvent) => {
     e.dataTransfer.setData(TAB_MIME, JSON.stringify(data));
     e.dataTransfer.effectAllowed = "move";
+    dragging.now = null;
   },
 });
 
@@ -213,6 +230,16 @@ export function Brand({ name }: { name: string }) {
   );
 }
 
+/**
+ * The top bar's place for the tab row (docs/features/ui/stage-tabs.md "창 위쪽 막대의 탭"): in 와이드 with the window
+ * showing one group (no split), that group's tabs go up into the window's bar. `TabSlot` is the place; the group
+ * draws its `StageTabs` there through a portal.
+ */
+const useTabSlot = create<{ el: HTMLElement | null }>(() => ({ el: null }));
+export function TabSlot() {
+  return <div className="tb-tabs" ref={(el) => useTabSlot.setState({ el })} />;
+}
+
 /** Back / forward through the places visited in this window (store `nav`), for the top bar. */
 export function NavButtons() {
   const canBack = useStore((s) => navTarget(s, -1) >= 0);
@@ -240,9 +267,10 @@ export function SettingsButton() {
 }
 
 /**
- * The window's own layers, outside any group: the new agent and agent settings dialogs, the settings dialog (after
- * them, so a link from one of them, like "설정에서 설치", opens over it and closing it goes back), 빠른 이동 (Ctrl+K;
- * `panels`: the main window's side panels, for its toggles), menus, 프로젝트 추가's forms, confirmations, error toasts.
+ * The window's own layers, outside any group: the new agent dialog, the 에이전트 추가 popup and the agent settings
+ * dialog, the settings dialog (after them, so a link from one of them, like "설정에서 설치", opens over it and closing
+ * it goes back), 빠른 이동 (Ctrl+K; `panels`: the main window's side panels, for its toggles), menus, 프로젝트 추가's
+ * forms, confirmations, the discard dialog (work to lose), error toasts.
  */
 export function WindowLayers({ panels }: { panels?: PanelToggles }) {
   const settings = useStore((s) => s.settings);
@@ -250,6 +278,7 @@ export function WindowLayers({ panels }: { panels?: PanelToggles }) {
   return (
     <>
       <NewAgentHost />
+      <AddAgentHost />
       <AgentSettingsHost />
       {settings && <SettingsDialog target={settings} onClose={closeSettings} />}
       {/* a developer test (dev builds) takes the window under the top bar until it is ended */}
@@ -258,6 +287,7 @@ export function WindowLayers({ panels }: { panels?: PanelToggles }) {
       <MenuHost />
       <ProjectFormHost />
       <ConfirmHost />
+      <DiscardHost />
       <ImportHost />
       <Toasts />
     </>
@@ -271,6 +301,14 @@ function NewAgentHost() {
   const close = useStore((s) => s.closeNewAgent);
   if (!t || !repo) return null;
   return <NewAgentDialog key={`${t.root}|${t.mode}|${t.parentPath ?? ""}`} repo={repo} mode={t.mode} parentPath={t.parentPath} onClose={close} />;
+}
+
+/** The 에이전트 추가 popup this window's store asks for (`openAddAgent`), over the page where it was asked for. */
+function AddAgentHost() {
+  const t = useStore((s) => s.addAgent);
+  const close = useStore((s) => s.closeAddAgent);
+  if (!t) return null;
+  return createPortal(<AddAgentPopup key={t.folder} target={t} onClose={close} />, document.body);
 }
 
 /** The agent settings dialog this window's store asks for (`openAgentSettings`). */
@@ -293,11 +331,13 @@ function zoneAt(e: React.DragEvent, el: HTMLElement): Side | "center" {
   return d < 0.25 ? side : "center";
 }
 
-/** A tab or a whole group dropped on `target`, from this window or another (the workspace is shared). */
+/** A tab, a worktree's tabs or a whole group dropped on `target`, from this window or another (the workspace is shared). */
 export function dropOn(raw: string, target: string, zone: Side | "center", index?: number) {
   const d = JSON.parse(raw) as TabDrag;
   const s = useStore.getState();
+  dragging.now = null;
   if ("group" in d) s.moveGroup(d.group, target, zone);
+  else if ("folder" in d) s.dropFolder(d.folder, d.root, d.from, target, zone, false, index);
   else if ("tab" in d) s.dropTab(d.tab, d.root, d.from, target, zone, false, index);
   else if (d.open === "agent") {
     // an empty group takes the project first, then the agent joins it
@@ -318,12 +358,16 @@ export function dropOn(raw: string, target: string, zone: Side | "center", index
  * tab, with its whole group, or a sidebar row) dragged over it shows where it would land: an edge splits that way,
  * the centre joins this group.
  */
-function GroupView({ group, focused, inWindow }: { group: Group; focused: boolean; inWindow: boolean }) {
+function GroupView({ group, focused, inWindow, alone = false }: { group: Group; focused: boolean; inWindow: boolean; alone?: boolean }) {
+  // the window's only group, in 와이드: its tabs up in the window's bar
+  const slot = useTabSlot((s) => s.el);
+  const up = useSettings((s) => s.panelStyle === "full") && alone && slot;
   const root = group.root;
   const scope = useStore((s) => s.worktrees.find((w) => w.path === group.path && w.root === root)?.path);
   const loading = useStore((s) => !s.ready || (!!root && !s.scanned.includes(root)));
-  // this tab's own full screen / canvas (the tab bar's toggle); a tab from before it had one: its role's first screen
-  const agentLayout = useTabLayout(group);
+  // a worktree's tab (an area tab, the whole canvas being `WHOLE`) shows its worktree's one canvas; an agent's tab
+  // shows that agent's chat
+  const folder = scope?.split("|")[0];
   const [zone, setZone] = useState<Side | "center" | null>(null);
   const fileTabs = group.tabs.filter((t): t is Extract<StageTab, { kind: "file" }> => t.kind === "file");
   const termTabs = group.tabs.filter((t): t is TermTab => t.kind === "term");
@@ -351,7 +395,7 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
         onDragEnterCapture={(e) => e.dataTransfer.types.includes(TAB_MIME) && setZone((z) => z ?? "center")}
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setZone(null)}
       >
-        <StageTabs group={group} focused={focused} inWindow={inWindow} />
+        {up ? createPortal(<StageTabs group={group} focused={focused} inWindow={inWindow} />, up) : <StageTabs group={group} focused={focused} inWindow={inWindow} />}
         {/* a double click anywhere in what a preview tab shows keeps that tab (like double-clicking the tab) */}
         <div
           className="stage-body"
@@ -364,19 +408,27 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
             <SystemDashboard view={systemView} />
           ) : loading || !root ? (
             <div className="empty">
-              {!root && !loading ? <p className="muted">왼쪽에서 프로젝트를 고르세요</p> : <LogoLoading text="프로젝트와 에이전트를 읽는 중…" />}
+              {/* no tab: the Maestro logo with a line under it */}
+              {!root && !loading ? (
+                <div className="logo-hello">
+                  <LogoMotion height={88} className="logo" />
+                  <p className="muted">왼쪽에서 프로젝트를 고르세요</p>
+                </div>
+              ) : (
+                <LogoLoading text="프로젝트와 에이전트를 읽는 중…" />
+              )}
             </div>
-          ) : scope && agentLayout === "full" && !group.zone ? (
+          ) : scope && !group.zone ? (
             <AgentFull key={scope} path={scope} />
-          ) : scope ? (
+          ) : scope && folder ? (
             <Canvas
-              key={`${root}|${scope}|${group.zone ?? ""}`}
+              key={`${root}|${folder}|${group.zone ?? ""}`}
               root={root}
-              scope={scope}
-              area={group.zone ?? undefined}
+              scope={folder}
+              area={group.zone && group.zone !== WHOLE ? group.zone : undefined}
               onNewAgent={(o) => openNewAgent(o?.parentPath ? { root, mode: "worker", parentPath: o.parentPath } : { root, mode: "agent" })}
-              // this tab only: the settings' first screens stay as they are
-              onFull={() => useStore.getState().setTabLayout(group.id, scope, "full")}
+              // an agent's chat opens as a tab of its own next to the worktree's
+              onFull={(agent) => useStore.getState().select(agent ?? folder, true)}
             />
           ) : (
             <ProjectMap
@@ -431,12 +483,12 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
 }
 
 /** The split layout, drawn as nested rows and columns of groups. */
-function LayoutView({ node, focus, inWindow }: { node: Layout; focus: string; inWindow: boolean }) {
+function LayoutView({ node, focus, inWindow, alone = false }: { node: Layout; focus: string; inWindow: boolean; alone?: boolean }) {
   const group = useStore((s) => ("group" in node ? s.groups[node.group] : undefined));
   const box = useRef<HTMLDivElement>(null);
   // while the line between two children is dragged: their shares, live; saved to the workspace on release
   const [live, setLive] = useState<number[] | null>(null);
-  if ("group" in node) return group ? <GroupView group={group} focused={node.group === focus} inWindow={inWindow} /> : null;
+  if ("group" in node) return group ? <GroupView group={group} focused={node.group === focus} inWindow={inWindow} alone={alone} /> : null;
   const sizes = live ?? node.sizes ?? node.children.map(() => 1);
   const row = node.dir === "row";
 
@@ -484,7 +536,7 @@ export function Workspace({ inWindow }: { inWindow: boolean }) {
   if (!layout || !focus) return null;
   return (
     <div className="groups">
-      <LayoutView node={layout} focus={focus} inWindow={inWindow} />
+      <LayoutView node={layout} focus={focus} inWindow={inWindow} alone={"group" in layout} />
     </div>
   );
 }
@@ -526,7 +578,7 @@ export function WorkspaceWindow() {
         {/* a build from `npm run tauri dev` says so, to tell it apart from the installed app open beside it; pressed,
             it lists the developer tests (DevTools.tsx) */}
         <DevBadge />
-        <span className="spacer" />
+        <TabSlot />
         <AttentionButton />
         <SettingsButton />
         <button className="tb-text dock-btn" title="이 창의 탭을 모두 메인 창의 분할 화면으로 돌려보내요" onClick={() => useStore.getState().dockHere()}>

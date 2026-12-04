@@ -6,7 +6,7 @@
 //! merges after the user approves the card (merge.rs).
 
 use crate::agent::AgentState;
-use crate::{base_branch, events, runtime, create_here, create_worktree, ensure, files, home, library, library_folders, link, read_repos, set_reference, worktree, worktree_infos, AppState, CreateAgentReq, WorktreeInfo};
+use crate::{base_branch, events, runtime, create_here, create_worktree, ensure, files, home, library, library_folders, link, read_repos, set_reference, worktree, worktree_infos, AppState, CreateAgentReq, HereKind, WorktreeInfo};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
@@ -14,19 +14,19 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// What `maestro --help` lists; `maestro <route words> --flag value` maps onto these.
 pub const ROUTES: &[(&str, &str)] = &[
-    ("whoami", "내 워크트리, 상위 블록, 내 워커들, 나에게 연결된 참조 문서"),
-    ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태"),
-    ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 워커를 띄워요. 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. Antigravity는 안 돼요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
+    ("whoami", "내 워크트리, 상위 블록, 내 에이전트들, 같은 폴더의 다른 에이전트(same_folder: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, 닫히지 않은 --here 에이전트 가운데 나를 뺀 것), 나에게 연결된 참조 문서"),
+    ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
+    ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 Lead 기준 브랜치"),
     ("library list", "Maestro 문서 (페르소나, 지침, 문서 등 분류별 마크다운): 참조로 걸 수 있는 문서"),
     ("ref list", "[--to 워크트리]  (그 에이전트가 참조하는 문서, 기본은 나)"),
     ("ref add", "--path 파일.md [--to 워크트리]  (참조 연결: 그 에이전트 캔버스에 마크다운 블록이 생겨요)"),
     ("ref remove", "--path 파일.md [--to 워크트리]  (참조 해제)"),
-    ("send", "--to 워크트리 --text 내용  (다른 에이전트에게 지시 보내기)"),
+    ("send", "--to 워크트리 --text 내용  (다른 에이전트에게 지시 보내기. --to 는 이름·브랜치·경로예요. 같은 이름이 여럿이면 내 에이전트, 그다음 내 폴더의 에이전트가 먼저예요)"),
     ("read", "[--to 워크트리]  (그 에이전트의 상태와 마지막 답변, 기본은 나)"),
-    ("stop", "--to 워커  (내 워커의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 워커는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 워커(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 워커를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
+    ("stop", "--to 에이전트  (내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 에이전트는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 에이전트(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 에이전트를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
     ("selection", "사용자가 내 캔버스에서 지금 선택한 블록과 선 (에이전트, 문서, 프롬프트 블록, 그린 구조: 블록·영역과 그 화살표, 선: from·to·relation·label·body, 질문 블록: 질문·보기·답. by가 user면 사용자가 직접 놓은 질문)"),
-    ("canvas", "[--brief true]  (내 캔버스를 읽어요: 영역·블록(id, 본문, 위치. 단계·상태가 있는 영역은 mode, steps|states, current, 그 안의 것은 있는 때 in_steps|in_states)·화살표(관계, 라벨)·다른 블록(에이전트, 문서, 프롬프트)과 선, 내 워커들의 상태(phase: running|asking|failed|merge-pending|idle|off)와 완료 보고(## 보고 블록, 없으면 null), 그림 검사(lint). 마지막으로 저장된 캔버스라 방금 그린 것은 잠시 뒤 보여요. --brief true면 본문은 첫 줄만)"),
+    ("canvas", "[--brief true]  (내 캔버스를 읽어요: 영역·블록(id, 본문, 위치. 단계·상태가 있는 영역은 mode, steps|states, current, 그 안의 것은 있는 때 in_steps|in_states)·화살표(관계, 라벨)·다른 블록(에이전트, 문서, 프롬프트)과 선, 내 에이전트들의 상태(phase: running|asking|failed|merge-pending|idle|off)와 완료 보고(## 보고 블록, 없으면 null), 그림 검사(lint). 마지막으로 저장된 캔버스라 방금 그린 것은 잠시 뒤 보여요. --brief true면 본문은 첫 줄만)"),
     ("draw", "--file 구조.json | --json '구조 JSON' [--say 설명]  (내 캔버스에 구조를 그려요. --json: 파일 대신 JSON 글을 바로 줘요. {\"layout\"?:\"grid|flow|tree\", \"areas\":[{\"title\",\"in\"?,\"layout\"?,\"color\"?,\"steps\"?|\"states\"?,\"step\"?|\"state\"?,\"stack\"?}], \"blocks\":[{\"title\",\"body\"?,\"area\"?,\"color\"?,\"step\"?|\"state\"?}], \"arrows\":[{\"from\",\"to\",\"label\"?,\"as\"?,\"body\"?,\"step\"?|\"state\"?}], \"relations\"?:[{\"name\",\"pattern\"?,\"head\"?,\"color\"?,\"description\"?,\"extends\"?}]}. 영역·블록의 color = 테두리 색(blue|green|amber|red|violet|teal): 함께 묶이는 것에 같은 색을 줘요. 영역에 steps(단계 수나 이름 목록: 순서대로 넘기는 타임라인) 또는 states(상태 이름 목록: 이름으로 고르는 상황)를 주면 단계·상태가 있는 영역이 돼요(둘 중 하나만). 그 안의 블록·영역·화살표에 step(1부터 세는 번호, 여러 개면 목록) 또는 state(이름)를 주면 그때만 보이고, 안 주면 늘 보여요. 영역에 stack: true를 주면 묶음이 돼요: 든 블록이 준 순서대로 세로 한 줄로 붙어 하나로 읽혀요(여러 조각이 한 덩어리일 때. steps/states와 함께는 못 써요). 좌표는 주지 않아요: layout이 배치를 정해요(grid = 줄지어, flow = 화살표 방향으로 왼쪽→오른쪽 단계, tree = 위→아래 단계). 옆으로 길어지면 앱이 아래로 이어요(한 줄은 블록 네 개쯤, 긴 flow는 아래로 꺾여 되돌아와요). 새 그림은 캔버스의 빈 자리에 놓여요(위부터, 왼쪽부터). 맨 위 layout은 맨 바깥 영역·블록, 영역의 layout은 그 안. 같은 이름은 고쳐 써요. as = 선의 관계 이름(없는 이름은 기본 모양으로 선언돼요), label = 선 위 짧은 동사구, body = 긴 설명. 답의 lint에 무시된 칸·겹친 이름·이어지지 않은 블록 같은 검사 결과가 와요)"),
     ("show", "--file 파일 [--title 제목] [--say 설명]  (내 폴더의 이미지(png·jpg·gif·webp·svg)나 HTML 파일을 내 캔버스에 보기 블록으로 띄워요. 차트, 화면 캡처, 만든 페이지처럼 그림으로 봐야 하는 결과를 보여 줄 때 써요. 상대 경로는 내 폴더 기준. 파일을 다시 쓰면 블록이 스스로 다시 읽어요. HTML은 한 파일로 완결돼야 해요(옆 파일을 상대 경로로 못 불러요). 10MB까지. 답: shown(경로), kind(image|html). 치울 때는 erase --view 파일)"),
     ("erase", "--title 이름 | --from 이름 --to 이름 | --question 질문id | --view 파일 | --file 지울것.json | --all true  (--view: 그 파일(또는 제목)의 보기 블록.) (내 캔버스에서 그린 것을 지워요. --title: 그 이름의 블록이나 영역(영역 안의 것은 남아 한 단계 바깥으로), --from/--to: 그 화살표, --question: 그 질문 블록(ask가 준 id, 또는 질문 글 그대로. 묶음의 id(set)를 주면 묶음 전체. 답을 적용한 뒤 치울 때 써요), --file: {\"areas\":[이름], \"blocks\":[이름], \"arrows\":[{\"from\",\"to\"}], \"questions\":[id]}, --all true: 캔버스의 그림·질문·보기 블록 전부(그린 블록·영역·화살표, 질문 블록과 묶음, 보기 블록. 답을 기다리는 질문도 지워지고 그 답은 오지 않아요: 답의 unanswered가 그 수예요). 에이전트·문서·프롬프트 블록과 그 선은 지우지 않아요. 사용자는 Ctrl+Z로 되돌릴 수 있어요)"),
@@ -40,7 +40,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
-    ("merge-request", "워커 | --to 워커 [--verified \"확인한 내용과 결과\"]  (Lead 전용: 워커 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요)"),
+    ("merge-request", "에이전트 | --to 에이전트 [--verified \"확인한 내용과 결과\"]  (Lead 전용: 에이전트 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요)"),
 ];
 
 /// Where a question goes (`maestro ask --in …`): on the canvas (nothing, or `canvas`), or in the chat as a choice
@@ -139,6 +139,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 "worktree": card(&me),
                 "parent": parent_of(&all, &me.path).map(|p| card(p)),
                 "workers": all.iter().filter(|w| me.workers.iter().any(|p| p.eq_ignore_ascii_case(&w.path))).map(card).collect::<Vec<_>>(),
+                // the other agents working in your folder (same files, same branch), whoever put them there
+                "same_folder": same_folder(&all, &me).into_iter().map(card).collect::<Vec<_>>(),
                 // documents linked to you on the canvas: read them before working
                 "references": me.refs.iter().map(|r| json!({ "path": r, "title": library::title_of(std::path::Path::new(r)) })).collect::<Vec<_>>(),
             }))
@@ -160,10 +162,12 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             if name.is_empty() {
                 return Err("--name 이 필요해요".into());
             }
-            let n = worktree_infos(app, &state, &root)?.len() + 1;
             let or = |v: String, d: String| if v.is_empty() { d } else { v };
             let checkout = arg("checkout");
             let adapter_id = Some(arg("agent")).filter(|s| !s.is_empty()).or(me.adapter_id.clone()).unwrap_or(crate::catalog::default_id().into());
+            // the next free <agent>-N ("codex-2"), as the new agent dialog names it
+            let taken: Vec<String> = crate::worktree::branches(&root).unwrap_or_default().into_iter().map(|b| b.name).collect();
+            let fresh = crate::worktree::next_branch(&taken, &crate::catalog::branch_prefix(&adapter_id));
             let (permission_mode, mapped) = worker_mode(files(app, &root, &me.path)?.try_read_meta(), &adapter_id)?;
             // a worker takes its maker's auto and the 정보량 it works with, as it takes its permission mode
             let maker = files(app, &root, &me.path)?.try_read_meta().ok().flatten();
@@ -183,7 +187,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 adapter_id,
                 permission_mode,
                 existing_branch: !checkout.is_empty(),
-                branch_name: or(checkout, or(arg("branch"), format!("agent-{n}"))),
+                branch_name: or(checkout, or(arg("branch"), fresh)),
                 base_branch: or(arg("base"), base_branch(app, &root)),
                 name,
                 description: arg("description"),
@@ -192,7 +196,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 info_level,
                 first_prompt,
             };
-            let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), flag_on(&arg("keep-open")))? } else { create_worktree(app, &state, req)? };
+            let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), HereKind::Helper { keep_open: flag_on(&arg("keep-open")) })? } else { create_worktree(app, &state, req)? };
             // made by you → it's your worker (a line from your card on the project canvas)
             link(app, &root, &me.path, &info.path)?;
             let _ = app.emit("maestro://worktrees", &root); // the UI reloads this project's worktrees
@@ -222,17 +226,17 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         "ref/list" => {
             let to = match arg("to").as_str() {
                 "" => me,
-                key => target(app, &state, &root, key)?,
+                key => target(app, &state, &root, key, &me)?,
             };
             Ok(json!({ "worktree": card(&to), "references": refs_of(app, &to) }))
         }
         "ref/add" | "ref/remove" => {
-            let to = target(app, &state, &root, &Some(arg("to")).filter(|t| !t.is_empty()).unwrap_or(me.path.clone()))?;
+            let to = target(app, &state, &root, &Some(arg("to")).filter(|t| !t.is_empty()).unwrap_or(me.path.clone()), &me)?;
             let on = route == "ref/add";
             let path = md_path(&me.folder, &arg("path"), on)?;
             set_reference(app, &state, &root, &to.path, &path, on)?;
             let _ = app.emit("maestro://worktrees", &root); // canvases add or drop the Markdown block
-            let to = target(app, &state, &root, &to.path)?;
+            let to = target(app, &state, &root, &to.path, &me)?;
             Ok(json!({ "worktree": card(&to), "references": refs_of(app, &to) }))
         }
         "send" => {
@@ -240,7 +244,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             if text.is_empty() {
                 return Err("--text 가 필요해요".into());
             }
-            let to = target(app, &state, &root, &arg("to"))?;
+            let to = target(app, &state, &root, &arg("to"), &me)?;
             // my stop of it, if one waits (`maestro stop`), goes in the same message as this instruction: one turn,
             // not a turn for the note alone whose end would reach me as a 완료 note before the correction's
             let stops = files(app, &root, &to.path).ok().map(|f| f.stops());
@@ -256,14 +260,14 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         "read" => {
             let to = match arg("to").as_str() {
                 "" => me,
-                key => target(app, &state, &root, key)?,
+                key => target(app, &state, &root, key, &me)?,
             };
             Ok(json!({ "worktree": card(&to), "lastAnswer": last_answer(app, &root, &to.path) }))
         }
         // a worker of mine going the wrong way: its turn stops as the 중단 button stops it, never more (no discarding),
         // and the correction follows with `send`
         "stop" => {
-            let to = target(app, &state, &root, &arg("to"))?;
+            let to = target(app, &state, &root, &arg("to"), &me)?;
             let name = to.name.clone().unwrap_or(to.branch.clone());
             check_stop(&me.path, &me.workers, &to.path, &name)?;
             // never started for this: an agent that is off has no turn to stop
@@ -299,7 +303,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(out)
         }
         "selection" => {
-            let picked = state.selection.lock().unwrap().get(&me.path.to_lowercase()).cloned();
+            // (the selection is the worktree's canvas's: every agent of the folder reads the same one)
+            let picked = state.selection.lock().unwrap().get(&me.folder.to_lowercase()).cloned();
             Ok(json!({ "selected": picked.unwrap_or_else(|| json!([])) }))
         }
         "relation/list" => Ok(crate::relations::listing(&crate::relations::load(&home(app)?, &root))),
@@ -309,10 +314,11 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(json!({ "removed": id, "relations": crate::relations::listing(&f) }))
         }
         "erase" => {
-            let canvas = std::fs::read_to_string(crate::canvas_path(app, &root, &canvas_key(&me))?).ok();
-            let spec = erasing(&me.path, input, canvas.as_deref())?;
+            let canvas = std::fs::read_to_string(crate::canvas_path(app, &root, &canvas_key(&me, &root))?).ok();
+            // relative paths are the caller's folder's: an agent beside another one has a key, not a folder
+            let spec = erasing(&me.folder, input, canvas.as_deref())?;
             let counts = erased(&spec, canvas.as_deref());
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "erase": spec }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "erase": spec }));
             Ok(json!({ "erased": counts }))
         }
         "relation/define" => {
@@ -335,7 +341,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let counts = json!({ "areas": spec["areas"].as_array().map_or(0, |a| a.len()), "blocks": spec["blocks"].as_array().map_or(0, |a| a.len()), "arrows": spec["arrows"].as_array().map_or(0, |a| a.len()) });
             // (the line said with it: `--say`, or "say" in the file)
             let said = if say.is_some() { say } else { crate::canvas::check_say(raw["say"].as_str().unwrap_or(""))? };
-            enqueue(app, &state, &me.path, &said, &tag, spec); // my canvas, if it's open, takes it now; otherwise when it opens
+            enqueue(app, &state, &me.folder, &said, &tag, spec); // my canvas, if it's open, takes it now; otherwise when it opens
             Ok(json!({ "drawn": counts, "lint": crate::canvas::lint_json(&lint) }))
         }
         // an area of mine with steps or states goes to another one (zones.md): queued like a drawing, so the open
@@ -344,7 +350,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let saved = saved_canvas(app, &root, &me);
             let nodes = crate::canvas::nodes_of(&saved, &|_| None);
             let (told, answer) = crate::canvas::phase_move(route, &arg("area"), &arg("to"), &nodes)?;
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "phase": told }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "phase": told }));
             Ok(answer)
         }
         // several questions at once (`--file`): one set on the canvas, gone through a question at a time, answered
@@ -354,7 +360,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let stamp = crate::merge::now_ms();
             let view = showing(&me.folder, &arg("file"), &arg("title"), &format!("view_{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
             let out = json!({ "shown": view["path"], "kind": view["kind"], "note": "캔버스에 보기 블록을 놓았어요. 파일을 다시 쓰면 블록이 스스로 다시 읽어요(다시 show 할 필요 없어요). 같은 파일을 다시 show 하면 블록은 하나로 남고 제목만 바뀌어요. 치울 때는 `maestro erase --view <파일>`" });
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "show": view }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "show": view }));
             Ok(out)
         }
         "ask" if !arg("file").is_empty() => {
@@ -369,7 +375,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let set = question_set(&spec, &mut || format!("{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
             let ids: Vec<Value> = set["questions"].as_array().into_iter().flatten().map(|q| q["id"].clone()).collect();
             let out = json!({ "asked": ids, "set": set["id"], "kind": "묶음", "note": format!("캔버스에 질문 {}개를 한 묶음으로 놓았어요. 사용자가 하나씩 답하고 마지막에 보내면 [maestro] 질문 {}개에 … 답 메모 하나로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <set의 id>`로 묶음을 치우세요", ids.len(), ids.len()) });
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "ask_set": set }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "ask_set": set }));
             Ok(out)
         }
         "ask" => {
@@ -396,7 +402,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 let _ = app.emit("maestro://asks", &me.path);
                 return Ok(json!({ "asked": id, "kind": kind, "in": "chat", "note": "채팅에 선택지를 띄웠어요. 사용자가 하나를 고르거나 직접 적으면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 채팅에 선택지를 올렸다고 답에 말하세요. 답하면 선택지는 저절로 사라져요(지울 필요 없어요)." }));
             }
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "ask": q })); // my canvas, if it's open, shows it now; otherwise when it opens
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "ask": q })); // my canvas, if it's open, shows it now; otherwise when it opens
             Ok(json!({ "asked": id, "kind": kind, "note": "캔버스에 질문 블록을 놓았어요. 사용자가 답하면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <이 id>`로 질문 블록을 치우세요" }))
         }
         // a line on its own (canvas-controls.md "안내"): what the user is looking at, said on the canvas
@@ -406,7 +412,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         }
         "say" => {
             let text = crate::canvas::check_say(&arg("text"))?.ok_or("--text 로 한 줄 설명을 주세요 (`maestro say --text \"…\"`)")?;
-            enqueue(app, &state, &me.path, &None, &tag, json!({ "say": text }));
+            enqueue(app, &state, &me.folder, &None, &tag, json!({ "say": text }));
             Ok(json!({ "said": text }))
         }
         // the view of my canvas goes to something on it. The name is looked up when the canvas gets to it (what was
@@ -418,7 +424,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             }
             let nodes = crate::canvas::nodes_of(&saved_canvas(app, &root, &me), &|_| None);
             let found = crate::canvas::has_named(&nodes, &title, &["block", "area", "question", "view"]);
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "focus": { "title": title } }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "focus": { "title": title } }));
             let mut out = json!({ "focus": title });
             if !found {
                 out["note"] = json!("저장된 캔버스에 그 이름이 아직 없어요. 방금 그린 것이면 그것이 놓인 뒤에 화면이 그리로 가요. 이름이 틀렸으면 아무 일도 일어나지 않아요 (`maestro canvas`로 이름을 확인하세요)");
@@ -431,7 +437,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let area = arg("area");
             let nodes = crate::canvas::nodes_of(&saved_canvas(app, &root, &me), &|_| None);
             let found = area.is_empty() || crate::canvas::has_named(&nodes, &area, &["area"]);
-            enqueue(app, &state, &me.path, &say, &tag, json!({ "tidy": { "area": if area.is_empty() { Value::Null } else { json!(area) } } }));
+            enqueue(app, &state, &me.folder, &say, &tag, json!({ "tidy": { "area": if area.is_empty() { Value::Null } else { json!(area) } } }));
             let mut out = json!({ "tidied": if area.is_empty() { json!("canvas") } else { json!(area) } });
             if !found {
                 out["note"] = json!("저장된 캔버스에 그 영역이 아직 없어요. 방금 그린 것이면 그것이 놓인 뒤에 맞춰요. 이름이 틀렸으면 아무 일도 일어나지 않아요");
@@ -454,7 +460,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         }
         r if r == "merge-request" || r.starts_with("merge-request/") => {
             let key = merge_target(r, &arg("to"))?;
-            let w = target(app, &state, &root, &key)?;
+            let w = target(app, &state, &root, &key, &me)?;
+            // an agent the user added to a worktree stands for that worktree (a path names its folder's own agent):
+            // the folder has one branch. Beside the Lead that is the project folder, refused below
+            let w = if w.peer { target(app, &state, &root, &w.folder, &me)? } else { w };
             check_merge_caller(me.is_maestro && crate::is_root(&root, &me.path), crate::is_root(&root, &w.path))?;
             let req = new_merge_request(app, &root, &me.path, &w, &arg("verified"))?;
             let mode = req.plan.mode;
@@ -700,7 +709,7 @@ fn merge_target(route: &str, to: &str) -> Result<String, String> {
     let rest = route.strip_prefix("merge-request").unwrap_or("").trim_start_matches('/');
     let key = if rest.is_empty() { to.trim() } else { rest };
     if key.is_empty() {
-        return Err("합칠 워커를 지정해 주세요: maestro merge-request --to <워커>".into());
+        return Err("합칠 에이전트를 지정해 주세요: maestro merge-request --to <에이전트>".into());
     }
     Ok(key.to_string())
 }
@@ -716,7 +725,7 @@ pub(crate) fn new_merge_request(app: &AppHandle, root: &str, requester: &str, w:
 /// merge mode is.
 pub(crate) fn new_merge_request_in(app: &AppHandle, root: &str, requester: &str, w: &WorktreeInfo, verified: &str, mode: Option<crate::project::MergeMode>) -> Result<crate::merge::MergeRequest, String> {
     if w.here {
-        return Err(format!("'{}'은(는) 같은 폴더 워커라 합칠 브랜치가 없어요. 고친 내용은 이미 그 폴더에 있어요", w.name.as_deref().unwrap_or(&w.branch)));
+        return Err(format!("'{}'은(는) 같은 폴더 에이전트라 합칠 브랜치가 없어요. 고친 내용은 이미 그 폴더에 있어요", w.name.as_deref().unwrap_or(&w.branch)));
     }
     let home = home(app)?;
     let mode = mode.unwrap_or_else(|| crate::project::merge_mode(&home, root));
@@ -745,7 +754,7 @@ pub(crate) fn new_merge_request_in(app: &AppHandle, root: &str, requester: &str,
 /// Only the project's Maestro asks for merges, and never for the project folder itself.
 fn check_merge_caller(me_is_maestro: bool, target_is_root: bool) -> Result<(), String> {
     if !me_is_maestro {
-        return Err("merge-request는 이 프로젝트의 Lead만 쓸 수 있어요. 워커는 작업이 끝났다고 답하세요".into());
+        return Err("merge-request는 이 프로젝트의 Lead만 쓸 수 있어요. 에이전트는 작업이 끝났다고 답하세요".into());
     }
     if target_is_root {
         return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
@@ -759,10 +768,10 @@ fn check_merge_caller(me_is_maestro: bool, target_is_root: bool) -> Result<(), S
 fn check_stop(me: &str, my_workers: &[String], target: &str, target_name: &str) -> Result<(), String> {
     let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
     if same(me, target) {
-        return Err("자기 자신은 멈출 수 없어요. maestro stop은 내 워커의 턴을 멈춰요".into());
+        return Err("자기 자신은 멈출 수 없어요. maestro stop은 내 에이전트의 턴을 멈춰요".into());
     }
     if !my_workers.iter().any(|w| same(w, target)) {
-        return Err(format!("'{target_name}'은(는) 내 워커가 아니에요. maestro stop은 내 워커(maestro whoami의 workers)만 멈출 수 있어요"));
+        return Err(format!("'{target_name}'은(는) 내 에이전트가 아니에요. maestro stop은 내 에이전트(maestro whoami의 workers)만 멈출 수 있어요"));
     }
     Ok(())
 }
@@ -832,6 +841,13 @@ fn with_stop_note(note: Option<&str>, text: &str) -> String {
     }
 }
 
+/// What a finished turn does for its agent: (a done note to its parent, then `close_here`). Only a worker reports,
+/// only a `--here` helper is closed; an agent a person added (a peer) does neither, whoever it is linked under.
+fn after_turn(here: bool, peer: bool, has_parent: bool) -> (bool, bool) {
+    let note = has_parent && !peer;
+    (note, note && here)
+}
+
 /// A worker's turn ended (done or failed): paste a note with that turn's answer into its parent's prompt, so the
 /// parent can carry on without polling. A parent that is off (not restarted for this) or at the trust dialog gets it
 /// kept on disk and pasted when it starts or the dialog is accepted (`Agent::deliver_kept_notes`). Errors are dropped.
@@ -839,21 +855,25 @@ pub fn worker_done(app: &AppHandle, path: &str, turn_id: &str, outcome: &events:
     let state = app.state::<AppState>();
     let Ok((root, me)) = locate(app, &state, path) else { return };
     let Ok(all) = worktree_infos(app, &state, &root) else { return };
-    let Some(parent) = parent_of(&all, &me.path) else { return };
+    let parent = parent_of(&all, &me.path);
+    let (note, close) = after_turn(me.here, me.peer, parent.is_some());
+    // nobody to tell (and so nothing to close): before the history is read
+    let Some(parent) = parent.filter(|_| note) else { return };
     let name = me.name.as_deref().unwrap_or(&me.branch);
     let evs = history_of(app, &root, &me.path).unwrap_or_default();
     let note = worker_note(name, turn_id, outcome, &evs);
     let _ = tell(app, &root, &parent.path, name, &note);
-    if me.here {
+    if close {
         close_here(app, &state, &root, &me.path);
     }
 }
 
 /// A same-folder worker reported: it closes (process stopped, row hidden) unless made with `--keep-open true`. Its
-/// meta and conversation stay; a `maestro send` to it starts it again on the same conversation (`ensure`).
+/// meta and conversation stay; a `maestro send` to it starts it again on the same conversation (`ensure`). Never an
+/// agent a person added to the folder.
 fn close_here(app: &AppHandle, state: &AppState, root: &str, key: &str) {
     let Ok(f) = files(app, root, key) else { return };
-    if f.read_meta().is_none_or(|m| m.keep_open) {
+    if f.read_meta().is_none_or(|m| m.keep_open || m.peer) {
         return;
     }
     let _ = f.update_meta(|m| {
@@ -956,11 +976,11 @@ fn prompt_result(name: &str, sent: Result<(), String>, kept: bool) -> (Value, Op
         Ok(()) => (json!({ "delivered": true }), None),
         Err(e) if kept => (
             json!({ "delivered": false, "error": e, "kept": true }),
-            Some(format!("워커 '{name}'은(는) 만들었지만 첫 지시를 보내지 못했어요: {e}. 지시는 보관했다가 이 워커의 입력창이 뜨면 보내요(늦게 끝난 시작이나 CLI 보기에서 마친 로그인 뒤, 신뢰 확인 뒤, 다시 시작할 때. maestro send로 다른 지시를 보내면 그보다 먼저 보내요). 같은 --name으로 다시 만들지 말고 같은 지시를 다시 보내지도 마세요.")),
+            Some(format!("에이전트 '{name}'은(는) 만들었지만 첫 지시를 보내지 못했어요: {e}. 지시는 보관했다가 이 에이전트의 입력창이 뜨면 보내요(늦게 끝난 시작이나 CLI 보기에서 마친 로그인 뒤, 신뢰 확인 뒤, 다시 시작할 때. maestro send로 다른 지시를 보내면 그보다 먼저 보내요). 같은 --name으로 다시 만들지 말고 같은 지시를 다시 보내지도 마세요.")),
         ),
         Err(e) => (
             json!({ "delivered": false, "error": e, "kept": false }),
-            Some(format!("워커 '{name}'은(는) 만들었지만 첫 지시를 보내지 못했고 보관하지도 못했어요: {e}. 다시 만들지 말고, 워커가 뜨면 maestro send --to {name} 으로 지시를 보내세요.")),
+            Some(format!("에이전트 '{name}'은(는) 만들었지만 첫 지시를 보내지 못했고 보관하지도 못했어요: {e}. 다시 만들지 말고, 에이전트가 뜨면 maestro send --to {name} 으로 지시를 보내세요.")),
         ),
     }
 }
@@ -993,7 +1013,7 @@ fn write_notes(file: &Path, notes: &[(String, String)]) {
     }
 }
 
-/// `[maestro] 워커 … 완료` with the turn's answer, or `[maestro] 워커 … 실패 (…)` with the error (never 완료).
+/// `[maestro] 에이전트 … 완료` with the turn's answer, or `[maestro] 에이전트 … 실패 (…)` with the error (never 완료).
 fn done_note(name: &str, outcome: &events::TurnOutcome, answer: Option<String>) -> String {
     let clip = |s: &str, max: usize| s.char_indices().nth(max).map_or(s.len(), |(i, _)| i);
     let answer_text = |answer: &str| {
@@ -1004,17 +1024,17 @@ fn done_note(name: &str, outcome: &events::TurnOutcome, answer: Option<String>) 
     match outcome {
         events::TurnOutcome::Failed { error, message } => {
             let msg = message.trim();
-            let mut note = format!("[maestro] 워커 '{name}' 실패 ({error}): {}", &msg[..clip(msg, 300)]);
+            let mut note = format!("[maestro] 에이전트 '{name}' 실패 ({error}): {}", &msg[..clip(msg, 300)]);
             // Claude's API errors are also the turn's text: don't repeat them
             if let Some(a) = answer.filter(|a| !a.trim().is_empty() && a.trim() != msg) {
                 note += &format!("\n이번 턴 답변:\n{}", answer_text(&a));
             }
-            note + "\n작업이 끝나지 않았어요. 워커를 확인하고 다시 시키거나 사용자에게 알리세요."
+            note + "\n작업이 끝나지 않았어요. 에이전트를 확인하고 다시 시키거나 사용자에게 알리세요."
         }
         // Cancelled/Command/Replaced don't finish a turn (`events::finishes_turn`): formatted as done if they ever do
         _ => match answer {
-            Some(a) => format!("[maestro] 워커 '{name}' 완료. 마지막 답변:\n{}", answer_text(&a)),
-            None => format!("[maestro] 워커 '{name}' 완료. 이번 턴에는 글 답변이 없어요."),
+            Some(a) => format!("[maestro] 에이전트 '{name}' 완료. 마지막 답변:\n{}", answer_text(&a)),
+            None => format!("[maestro] 에이전트 '{name}' 완료. 이번 턴에는 글 답변이 없어요."),
         },
     }
 }
@@ -1102,7 +1122,7 @@ fn drawing_text(text: &str) -> Result<(Value, Value), String> {
 
 /// The caller's own canvas as last saved (`{}` when it was never saved or can't be read).
 fn saved_canvas(app: &AppHandle, root: &str, me: &WorktreeInfo) -> Value {
-    crate::canvas_path(app, root, &canvas_key(me)).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
+    crate::canvas_path(app, root, &canvas_key(me, root)).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
 }
 
 /// A worker as `maestro canvas` shows it: what it's doing now, derived from the runtime (never from what anyone drew
@@ -1137,19 +1157,24 @@ fn worker_phase(st: &crate::agent::AgentState, asking: bool, failed: bool, merge
 }
 
 /// The canvas file an agent's own canvas is saved as (Canvas.tsx `canvasKey`): the Lead's is the project canvas.
-fn canvas_key(me: &WorktreeInfo) -> String {
-    if me.is_maestro { "overview".into() } else { Path::new(&me.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
+/// The canvas an agent draws on and reads: its worktree's, one per folder (the first agent's file). The project
+/// folder's is the Lead's ("overview"), for the Lead and for every agent added beside it.
+fn canvas_key(me: &WorktreeInfo, root: &str) -> String {
+    let key = |p: &str| crate::worktree::norm(Path::new(p)).trim_end_matches('/').to_lowercase();
+    let lead_folder = key(&me.folder) == key(root);
+    if me.is_maestro || lead_folder { "overview".into() } else { Path::new(&me.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
 }
 
 /// What `erase` takes away: names checked against the canvas as last saved (a typo comes back to the agent instead of
 /// silently erasing nothing). `--question` takes a question block, by the id `ask` answered with or by the question
 /// itself: how an agent clears a question once it has used the answer. `--all` takes everything an agent can put on
 /// the canvas: every drawn block, area and arrow, every question block (one still waiting too) and every view block.
-fn erasing(caller: &str, input: &Value, canvas: Option<&str>) -> Result<Value, String> {
+/// `folder`: the caller's folder, which `--file` and a relative `--view` are read against.
+fn erasing(folder: &str, input: &Value, canvas: Option<&str>) -> Result<Value, String> {
     let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
     let all = matches!(arg("all").as_str(), "true" | "1" | "yes");
     let mut spec = if !arg("file").is_empty() {
-        let p = Path::new(caller).join(arg("file"));
+        let p = Path::new(folder).join(arg("file"));
         let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", worktree::norm(&p)))?;
         serde_json::from_str::<Value>(&text).map_err(|e| format!("지울 것 JSON을 읽지 못했어요: {e}"))?
     } else {
@@ -1197,7 +1222,7 @@ fn erasing(caller: &str, input: &Value, canvas: Option<&str>) -> Result<Value, S
     let mut views: Vec<String> = vec![];
     for v in &shown {
         let given = worktree::norm(Path::new(v));
-        let mine = worktree::norm(&Path::new(caller).join(v));
+        let mine = worktree::norm(&Path::new(folder).join(v));
         let hit: Vec<String> = nodes
             .iter()
             .filter(|n| n["type"] == "view_block")
@@ -1365,8 +1390,19 @@ fn card(w: &WorktreeInfo) -> Value {
         if w.closed {
             c["closed"] = json!(true);
         }
+        // one the user added to the folder: nobody's worker, it sends no done note
+        if w.peer {
+            c["peer"] = json!(true);
+        }
     }
     c
+}
+
+/// The other agents working in `me`'s folder (`whoami`'s `same_folder`): helpers and the ones the user added, the
+/// folder's own agent too when `me` isn't it. Not the helpers that reported and closed.
+fn same_folder<'a>(all: &'a [WorktreeInfo], me: &WorktreeInfo) -> Vec<&'a WorktreeInfo> {
+    let folder = crate::util::path_key(&me.folder);
+    all.iter().filter(|w| !w.closed && !w.path.eq_ignore_ascii_case(&me.path) && crate::util::path_key(&w.folder) == folder).collect()
 }
 
 /// The caller's project and its own worktree. git names the caller's repo in one call; scanning every
@@ -1391,23 +1427,36 @@ pub(crate) fn locate(app: &AppHandle, state: &AppState, caller: &str) -> Result<
     Err(format!("Maestro가 모르는 워크트리예요: {caller}"))
 }
 
-/// A worktree of this project by name, branch, folder or path.
-fn target(app: &AppHandle, state: &AppState, root: &str, key: &str) -> Result<WorktreeInfo, String> {
+/// A worktree of this project by name, branch, folder or path, as its caller `me` means it (`pick_target`).
+fn target(app: &AppHandle, state: &AppState, root: &str, key: &str, me: &WorktreeInfo) -> Result<WorktreeInfo, String> {
     if key.is_empty() {
         return Err("--to 로 워크트리를 지정해 주세요 (`maestro worktree list`)".into());
     }
+    let mut all = worktree_infos(app, state, root)?;
+    let at = pick_target(&all, key, me).and_then(|w| all.iter().position(|x| std::ptr::eq(x, w)));
+    at.map(|i| all.swap_remove(i)).ok_or(format!("이 프로젝트에 '{key}' 워크트리가 없어요"))
+}
+
+/// The agent `key` names for caller `me`: today's first match (name, Lead alias, branch, path, folder name), unless
+/// an agent NAMED `key` is one of `me`'s workers (then the first such), else works in `me`'s folder (then that one).
+/// Names repeat across worktrees (an added agent is named after its kind, "Codex"), so a name means the nearest
+/// one; a branch or a path keeps its first match (a folder's agents share its branch, its own agent listed first).
+fn pick_target<'a>(all: &'a [WorktreeInfo], key: &str, me: &WorktreeInfo) -> Option<&'a WorktreeInfo> {
     let k = key.to_lowercase();
-    worktree_infos(app, state, root)?
-        .into_iter()
-        .find(|w| {
-            w.name.as_deref().is_some_and(|n| n.to_lowercase() == k)
+    let named = |w: &WorktreeInfo| w.name.as_deref().is_some_and(|n| n.to_lowercase() == k);
+    let folder = crate::util::path_key(&me.folder);
+    let mine = all.iter().find(|w| named(w) && me.workers.iter().any(|p| p.eq_ignore_ascii_case(&w.path)));
+    let beside = || all.iter().find(|w| named(w) && crate::util::path_key(&w.folder) == folder);
+    mine.or_else(beside).or_else(|| {
+        all.iter().find(|w| {
+            named(w)
                 // the Lead also answers to its old name, so notes and habits from before the rename still reach it
                 || (w.is_maestro && (k == "lead" || k == "maestro"))
                 || w.branch.to_lowercase() == k
                 || w.path.to_lowercase() == worktree::norm(std::path::Path::new(&k))
                 || w.path.rsplit('/').next().is_some_and(|f| f.to_lowercase() == k)
         })
-        .ok_or(format!("이 프로젝트에 '{key}' 워크트리가 없어요"))
+    })
 }
 
 /// Start/resume the agent, wait for its prompt, paste the text. Notes it kept (a first prompt from `worktree
@@ -1567,6 +1616,11 @@ mod tests {
         assert!(e(json!({"all":"true","view":"out/chart.png"})).is_err(), "--all alone");
         assert_eq!(erased(&e(json!({"all":"true"})).unwrap(), Some(canvas))["views"], json!(2), "--all takes what is shown too");
         assert_eq!(erased(&e(json!({"view":"응답 시간"})).unwrap(), Some(canvas)), json!({ "areas": 0, "blocks": 0, "arrows": 0, "questions": 0, "views": 1, "all": false }));
+        // read against the folder: the route passes `me.folder`, since an agent beside another one has the key
+        // "<folder>|<slug>", where a relative path names nothing
+        let beside = "C:/w|리뷰";
+        assert!(erasing(beside, &json!({"view":"out/chart.png"}), Some(canvas)).is_err(), "a key is no folder");
+        assert_eq!(erasing(crate::util::folder_of(beside), &json!({"view":"out/chart.png"}), Some(canvas)).unwrap()["views"], json!(["view_1"]));
     }
 
     #[test]
@@ -1694,9 +1748,9 @@ mod tests {
         assert_eq!(take_for_argv(&file, true), None);
         // a first instruction and a worker note: one text, oldest first, and the file goes
         assert!(keep_prompt(&file, "C:/Lead", "첫 지시 \"따옴표\" & | % ^\n둘째 줄"));
-        pass_notes(&file, Some(("api", "[maestro] 워커 api 완료")), None);
+        pass_notes(&file, Some(("api", "[maestro] 에이전트 api 완료")), None);
         let (text, notes) = take_for_argv(&file, true).unwrap();
-        assert_eq!(text, "첫 지시 \"따옴표\" & | % ^\n둘째 줄\n\n[maestro] 워커 api 완료");
+        assert_eq!(text, "첫 지시 \"따옴표\" & | % ^\n둘째 줄\n\n[maestro] 에이전트 api 완료");
         assert_eq!(notes.len(), 2);
         assert!(!file.exists());
         // a start that failed puts them back
@@ -1774,7 +1828,7 @@ mod tests {
         assert!(check_stop(lead, &mine, "C:/p/", "Lead").unwrap_err().contains("자기 자신"));
         // not a sibling, its parent or a worker's worker (that one's own parent stops it)
         let err = check_stop("C:/p/.wt/api", &["C:/p/.wt/api-sub".to_string()], "C:/p/.wt/web", "web").unwrap_err();
-        assert!(err.contains("'web'은(는) 내 워커가 아니에요"), "{err}");
+        assert!(err.contains("'web'은(는) 내 에이전트가 아니에요"), "{err}");
         assert!(check_stop("C:/p/.wt/api", &[], lead, "Lead").is_err());
         assert!(check_stop(lead, &mine, "C:/p/.wt/api-sub", "api-sub").is_err());
     }
@@ -1808,6 +1862,105 @@ mod tests {
         assert_eq!(take_stop_note(&stops, "c:/q"), Some(stop_note("Other")));
         assert!(!stops.exists());
         assert_eq!(take_stop_note(&stops, "c:/q"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_helper_reports_and_closes() {
+        // (here, peer, has a parent) -> (a done note, closes)
+        assert_eq!(after_turn(false, false, true), (true, false)); // a worker in its own worktree
+        assert_eq!(after_turn(true, false, true), (true, true)); // a `--here` helper
+        assert_eq!(after_turn(true, true, true), (false, false)); // an added agent, even with a stray link above it
+        assert_eq!(after_turn(true, true, false), (false, false));
+        assert_eq!(after_turn(true, false, false), (false, false)); // a helper nobody leads any more
+        assert_eq!(after_turn(false, false, false), (false, false));
+    }
+
+    /// A `WorktreeInfo` as a listing gives it: the meta written under `dir`, read back by `crate::info`.
+    fn wi(dir: &Path, key: &str, branch: &str, meta: crate::agent::AgentMeta) -> WorktreeInfo {
+        let stem: String = key.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+        let f = crate::agent::Files { meta: dir.join("agents").join(format!("{stem}.json")) };
+        f.write_meta(&meta).unwrap();
+        crate::info(&AppState::default(), &f, key.into(), branch.into())
+    }
+
+    fn named(name: &str) -> crate::agent::AgentMeta {
+        crate::agent::AgentMeta { adapter_id: "codex".into(), permission_mode: "default".into(), name: Some(name.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn a_card_says_helper_or_peer() {
+        let dir = crate::util::unique_temp_dir("maestro-card");
+        let own = wi(&dir, "C:/p/wt", "feat", named("wt"));
+        let peer = wi(&dir, "C:/p/wt|Codex", "feat", crate::agent::AgentMeta { peer: true, ..named("Codex") });
+        let helper = wi(&dir, "C:/p/wt|리뷰", "feat", named("리뷰"));
+        let closed = wi(&dir, "C:/p/wt|검토", "feat", crate::agent::AgentMeta { closed: true, ..named("검토") });
+        let other = wi(&dir, "C:/p/wt2", "feat-2", named("wt2"));
+        let c = card(&peer);
+        assert_eq!((c["here"].clone(), c["folder"].clone(), c["peer"].clone()), (json!(true), json!("C:/p/wt"), json!(true)));
+        let c = card(&helper);
+        assert!(c["here"] == json!(true) && c["folder"] == json!("C:/p/wt") && c.get("peer").is_none());
+        let c = card(&own);
+        assert!(c.get("here").is_none() && c.get("peer").is_none() && c.get("folder").is_none());
+        // `whoami`'s same_folder: whoever else works in my folder, not me, not a helper that closed, not another folder
+        let all = [own, peer, helper, closed, other];
+        let paths = |me: &WorktreeInfo| same_folder(&all, me).into_iter().map(|w| w.path.clone()).collect::<Vec<_>>();
+        assert_eq!(paths(&all[0]), ["C:/p/wt|Codex", "C:/p/wt|리뷰"]);
+        assert_eq!(paths(&all[1]), ["C:/p/wt", "C:/p/wt|리뷰"]);
+        assert!(paths(&all[4]).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_agent_of_a_worktree_draws_on_its_one_canvas() {
+        let dir = crate::util::unique_temp_dir("maestro-canvas-key");
+        let lead = wi(&dir, "C:/p", "main", crate::agent::AgentMeta { role: Some("maestro".into()), ..named("Lead") });
+        let peer = wi(&dir, "C:/p|Codex", "main", crate::agent::AgentMeta { peer: true, ..named("Codex") });
+        let helper = wi(&dir, "C:/p|리뷰", "main", named("리뷰"));
+        let own = wi(&dir, "C:/p/wt", "feat", named("wt"));
+        let beside = wi(&dir, "C:/p/wt|Codex", "feat", crate::agent::AgentMeta { peer: true, ..named("Codex") });
+        // a canvas is the worktree's: the project folder's is the Lead's (the hub), for the agents beside it too, and
+        // an agent added to a worktree draws on, and reads, that worktree's canvas
+        assert_eq!(canvas_key(&lead, "C:/p"), "overview");
+        assert_eq!(canvas_key(&peer, "C:/p"), "overview");
+        assert_eq!(canvas_key(&helper, "c:/p/"), "overview");
+        assert_eq!(canvas_key(&own, "C:/p"), "wt");
+        assert_eq!(canvas_key(&beside, "C:/p"), "wt");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_goes_to_my_worker_then_to_my_folder() {
+        let dir = crate::util::unique_temp_dir("maestro-pick");
+        let meta = |name: &str, workers: &[&str], peer: bool| crate::agent::AgentMeta { workers: workers.iter().map(|w| w.to_string()).collect(), peer, ..named(name) };
+        let path = |w: Option<&WorktreeInfo>| w.map(|w| w.path.clone());
+        // two agents named "Codex" in different folders: the one in the caller's folder, whichever is listed first
+        let all = [
+            wi(&dir, "C:/p/a", "feat-a", meta("a", &[], false)),
+            wi(&dir, "C:/p/b", "feat-b", meta("b", &[], false)),
+            wi(&dir, "C:/p/a|Codex", "feat-a", meta("Codex", &[], true)),
+            wi(&dir, "C:/p/b|Codex", "feat-b", meta("Codex", &[], true)),
+        ];
+        assert_eq!(path(pick_target(&all, "codex", &all[0])), Some("C:/p/a|Codex".into()));
+        assert_eq!(path(pick_target(&all, "Codex", &all[1])), Some("C:/p/b|Codex".into()));
+        // the Lead's own worker named "Codex" wins over the agent of that name in the Lead's folder
+        let lead = crate::agent::AgentMeta { role: Some("maestro".into()), workers: vec!["C:/p/wt".into()], ..named("Lead") };
+        let all = [
+            wi(&dir, "C:/p", "main", lead),
+            wi(&dir, "C:/p/wt", "feat", meta("Codex", &["C:/p/wt|리뷰"], false)),
+            wi(&dir, "C:/p|Codex", "main", meta("Codex", &[], true)),
+            wi(&dir, "C:/p/wt|리뷰", "feat", meta("리뷰", &[], false)),
+            wi(&dir, "C:/p/wt|Codex", "feat", meta("Codex", &[], true)),
+            wi(&dir, "C:/p/other", "feat-o", meta("other", &[], false)),
+        ];
+        assert_eq!(path(pick_target(&all, "Codex", &all[0])), Some("C:/p/wt".into()));
+        // a branch keeps today's first match: my branch is me, not my helper or the agent added beside me
+        assert_eq!(path(pick_target(&all, "feat", &all[1])), Some("C:/p/wt".into()));
+        // nobody of that name in reach: the first match, as before
+        assert_eq!(path(pick_target(&all, "Codex", &all[5])), Some("C:/p/wt".into()));
+        assert_eq!(path(pick_target(&all, "lead", &all[5])), Some("C:/p".into()));
+        assert_eq!(path(pick_target(&all, "other", &all[1])), Some("C:/p/other".into()));
+        assert_eq!(path(pick_target(&all, "nope", &all[1])), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1857,10 +2010,10 @@ mod tests {
 
     #[test]
     fn done_note_truncates_long_answers() {
-        assert_eq!(done_note("api", &done(), Some("끝".into())), "[maestro] 워커 'api' 완료. 마지막 답변:\n끝");
+        assert_eq!(done_note("api", &done(), Some("끝".into())), "[maestro] 에이전트 'api' 완료. 마지막 답변:\n끝");
         let long = done_note("api", &done(), Some("가".repeat(2000)));
         assert!(long.contains(&"가".repeat(1500)) && !long.contains(&"가".repeat(1501)) && long.contains("maestro read --to api"));
-        assert_eq!(done_note("api", &done(), None), "[maestro] 워커 'api' 완료. 이번 턴에는 글 답변이 없어요.");
+        assert_eq!(done_note("api", &done(), None), "[maestro] 에이전트 'api' 완료. 이번 턴에는 글 답변이 없어요.");
         // a failed turn's partial text is cut the same way
         let long = done_note("api", &failed("acp", "boom"), Some("가".repeat(2000)));
         assert!(long.contains(&"가".repeat(1500)) && !long.contains(&"가".repeat(1501)) && !long.contains("완료"));
@@ -1870,7 +2023,7 @@ mod tests {
     fn failed_turn_note_has_no_earlier_answer() {
         let evs = vec![prompt("a"), text("a", "u1", "old answer"), ended("a", done()), prompt("b"), ended("b", failed("auth", "x"))];
         let note = worker_note("api", "b", &failed("auth", "로그인이 필요해요. 터미널에서 로그인하세요"), &evs);
-        assert!(note.starts_with("[maestro] 워커 'api' 실패 (auth): 로그인이 필요해요"), "{note}");
+        assert!(note.starts_with("[maestro] 에이전트 'api' 실패 (auth): 로그인이 필요해요"), "{note}");
         assert!(!note.contains("완료") && !note.contains("old answer"), "{note}");
         // a failed turn missing from the history still shows nothing earlier
         assert!(!worker_note("api", "zz", &failed("exited", "꺼졌어요"), &evs).contains("old answer"));
@@ -1891,8 +2044,8 @@ mod tests {
     #[test]
     fn done_note_reads_only_the_ended_turn() {
         let evs = vec![prompt("a"), text("a", "u1", "old answer"), ended("a", done()), prompt("b"), text("b", "u2", "new"), ended("b", done()), prompt("c"), ended("c", done())];
-        assert_eq!(worker_note("api", "b", &done(), &evs), "[maestro] 워커 'api' 완료. 마지막 답변:\nnew");
-        assert_eq!(worker_note("api", "c", &done(), &evs), "[maestro] 워커 'api' 완료. 이번 턴에는 글 답변이 없어요.");
+        assert_eq!(worker_note("api", "b", &done(), &evs), "[maestro] 에이전트 'api' 완료. 마지막 답변:\nnew");
+        assert_eq!(worker_note("api", "c", &done(), &evs), "[maestro] 에이전트 'api' 완료. 이번 턴에는 글 답변이 없어요.");
     }
 
     #[test]
@@ -1952,6 +2105,6 @@ mod tests {
     #[test]
     fn done_note_falls_back_when_turn_unknown() {
         let evs = vec![prompt("a"), text("a", "u1", "old answer"), ended("a", done())];
-        assert_eq!(worker_note("api", "zz", &done(), &evs), "[maestro] 워커 'api' 완료. 마지막 답변:\nold answer");
+        assert_eq!(worker_note("api", "zz", &done(), &evs), "[maestro] 에이전트 'api' 완료. 마지막 답변:\nold answer");
     }
 }

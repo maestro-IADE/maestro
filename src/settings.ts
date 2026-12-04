@@ -197,6 +197,8 @@ type Prefs = {
   disabledAgents: string[];
   /** default --model per agent for new worktrees; missing = the CLI's own default */
   agentModels: Record<string, string>;
+  /** each project's image by its folder (ProjectIcon.tsx): missing = its GitHub organization's image, else a colour of its own */
+  projectIcons: Record<string, ProjectIconPick>;
   /** the assistant model for light background work (project-canvas summaries): an agent CLI + model, or "off" */
   assistantAgent: string;
   /** "" = that agent's cheap default (Haiku for Claude) */
@@ -239,8 +241,14 @@ export const AWAY_CHOICES = [
   { minutes: 0, label: "끄지 않음" },
 ] as const;
 
+/** Every setting as a fresh install has it (설정 → 기본값으로 되돌리기 puts these back, keeping 내 팔레트 and the projects' images). */
+/** A project's image chosen in settings: an image file (`image`, its path) or a colour (`color`, #rrggbb). */
+export type ProjectIconPick = { image?: string; color?: string };
+
+export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
+
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
-  persist((set) => ({ theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], agentModels: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", awayMinutes: 0, autoSave: false, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal", set }), {
+  persist((set) => ({ ...DEFAULT_PREFS, set }), {
     name: "maestro.settings",
     // each saved version is stepped up to SETTINGS_VERSION in turn: the steps (v1 … v8) are listed in settingsMigrate.ts
     version: SETTINGS_VERSION,

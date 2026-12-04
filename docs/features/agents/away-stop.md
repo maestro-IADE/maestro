@@ -2,9 +2,9 @@
 title: 자리 비움 정리, 슬립, 메모리 경고 (에이전트 끄기)
 area: agents
 status: done
-files: [src-tauri/src/main.rs, src-tauri/src/memory.rs, src/MemoryNotice.tsx, src/agentMenu.tsx, src/agentActions.ts, src/nodes/AgentNode.tsx, src-tauri/src/agent.rs, src-tauri/src/acp_runtime.rs, src/App.tsx, src/settings.ts, src/settings/GeneralSection.tsx, src-tauri/src/runtime.rs, src-tauri/src/pty.rs]
+files: [src-tauri/src/main.rs, src-tauri/src/memory.rs, src/MemoryNotice.tsx, src/agentMenu.tsx, src/agentActions.ts, src/nodes/AgentNode.tsx, src-tauri/src/agent.rs, src-tauri/src/acp_runtime.rs, src/App.tsx, src/settings.ts, src/settings/GeneralSection.tsx, src-tauri/src/runtime.rs, src-tauri/src/pty.rs, src/menuModel.ts]
 related: [features/agents/chat-runtime.md, architecture/agent-runtime.md, features/ui/settings-dialog.md]
-updated: 2026-11-24
+updated: 2026-12-04
 ---
 
 # 자리 비움 정리
@@ -14,7 +14,7 @@ updated: 2026-11-24
 에이전트 CLI를 꺼서 메모리를 아끼는 길이 세 가지예요. 모두 대화는 남고, 다시 필요해지면 이어서(`--resume`) 켜요.
 
 - **슬립:** 에이전트 메뉴의 "슬립". 작업 중이면 먼저 물어요.
-- **메모리 경고:** 컴퓨터 메모리가 모자라면 위쪽 막대에 "메모리" 버튼이 떠요. 거기서 쉬는 에이전트를 한 번에 꺼요.
+- **메모리 경고:** 컴퓨터 메모리가 모자라면 사이드바 바닥의 사용량 옆에 메모리 아이콘 버튼이 떠요. 거기서 쉬는 에이전트를 한 번에 꺼요.
 - **자리 비움 정리:** 다른 프로젝트로 옮긴 뒤 정해 둔 시간이 지나면 그 프로젝트의 쉬는 에이전트를 꺼요. 기본은 꺼져 있어요(끄지 않음).
 
 작업 중이거나, 승인을 기다리거나, 백그라운드 셸이 도는 에이전트는 메모리 경고와 자리 비움 정리가 남겨요.
@@ -22,13 +22,13 @@ updated: 2026-11-24
 ## 동작
 
 **슬립**
-- 에이전트 메뉴(사이드바 행, 워커 카드, 지도 카드의 ⋯·우클릭)와 에이전트 헤더 ⋯에 "슬립"이 있어요. 아이콘은 달이에요. 에이전트가 켜져 있을 때만 보여요.
+- 에이전트 메뉴(사이드바 행과 에이전트 줄, 에이전트 카드, 지도 카드의 ⋯·우클릭, 에이전트 탭 우클릭)와 에이전트 헤더 ⋯에 "슬립"이 있어요. 에이전트가 여럿인 워크트리에서는 카드 머리(워크트리 메뉴)가 아니라 에이전트 줄의 메뉴에 있어요. 아이콘은 달이에요. 에이전트가 켜져 있을 때만 보여요.
 - 작업 중(`RUNNING`)이면 "작업 중인 에이전트예요"를 묻고, [슬립]을 눌러야 꺼요. 지금 하던 턴은 멈춰요.
 - 꺼진 에이전트는 메시지를 보내거나, 그 보기를 다시 열거나, Lead가 `maestro send`로 일을 보내면 같은 대화로 다시 켜져요.
 
 **메모리 경고**
 - 10초마다 컴퓨터의 남은 메모리와 에이전트들이 쓰는 메모리(에이전트 프로세스와 그 아래 프로세스 전부)를 재요.
-- 남은 메모리가 기준 아래로 내려가고 켜진 에이전트가 있으면, 메인 창 위쪽 막대에 경고색 "메모리" 버튼이 떠요.
+- 남은 메모리가 기준 아래로 내려가고 켜진 에이전트가 있으면, 메인 창 사이드바 바닥의 사용량 옆에 경고색 메모리 아이콘 버튼(`MemoryStick`, 글자 없음, 툴팁 "메모리 부족")이 떠요. 사이드바를 숨기면 위쪽 막대에 떠요.
   - 기준: 전체 메모리의 15%. 다만 1.5GB보다 작게, 4GB보다 크게 잡지 않아요. 8GB 컴퓨터면 1.5GB, 16GB면 2.4GB, 32GB 이상이면 4GB예요.
   - 기준의 1.25배를 넘어야 경고가 사라져요. 기준 근처에서 버튼이 깜빡이지 않게 하려는 거예요.
 - 메모리가 모자라질 때마다 작은 창이 한 번 저절로 열려요. 닫으면 버튼만 남아요.
@@ -65,7 +65,7 @@ updated: 2026-11-24
   - `idle_now`: `resting`이면서 아래에 셸이 없는 것(`runs_shell`).
 - 슬립
   - `turn_off_agent(worktreePath)`(`ipc.turnOffAgent`): `Agent::kill`. `retire`가 아니라서 다음 시작(`ensure`, 메시지, `maestro send`)에 이어서 켜져요.
-  - 화면: `turnOffAgent(w)`(agentActions.ts)가 `RUNNING`이면 `ask`(위험)로 묻고 불러요. 메뉴는 `useAgentMenu`(agentMenu.tsx)와 헤더 ⋯(nodes/AgentNode.tsx) 두 곳이에요. `TERMINATED`면 항목을 빼요.
+  - 화면: `turnOffAgent(w)`(agentActions.ts)가 `RUNNING`이면 `ask`(위험)로 묻고 불러요. 메뉴 항목은 표 하나예요: `menuIds`(menuModel.ts)가 `off`(`TERMINATED`)면 `sleep`을 빼고, `agentItems`(agentMenu.tsx)가 그 항목을 만들어요. 사이드바, 카드, 탭, 헤더 ⋯(nodes/AgentNode.tsx의 `openAgentMenu`)가 모두 이 표를 써요. 헤더 ⋯의 목록은, 에이전트가 하나인 워크트리에서 분할로 열기 · 새 창으로 열기 · 터미널 열기 · …로 열기 · ─ · 에이전트 설정… · 에이전트 추가 · 에이전트 추가 · 보기 전환 · 슬립 · 병합·PR 요청 · 읽음 표시 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…이고, 여럿인 워크트리에서 에이전트 설정… · 에이전트 추가 · 보기 전환 · 슬립 · 읽음 표시(첫 에이전트가 아니면 · ─ · 에이전트 버리기…)예요.
 - 메모리 경고
   - memory.rs: `Watch`가 `sysinfo`(기능 `system`만)의 `System`을 들고 있다가 `look()`마다 메모리와 프로세스 목록(메모리만)을 새로 읽어요. 프로세스는 `agent::Proc` 모양으로 바꿔서 `runs_shell`에 그대로 써요(시작 시각은 초 → ms).
   - `line(total)` = 15%를 1.5~4GB로 자른 값. `low_now(was_low, total, available)`가 기준 아래면 낮음, 낮았으면 기준의 1.25배까지 낮음으로 둬요.
@@ -90,6 +90,7 @@ updated: 2026-11-24
 
 ## 결정 기록
 
+- 2026-12-04 (워크트리 그릇 넷째 단계): "슬립"은 에이전트 메뉴의 것이에요. 끄는 것은 프로세스 하나라서, 에이전트가 여럿인 워크트리에서는 카드 머리(워크트리 메뉴)에 두지 않고 에이전트 줄에 뒀어요. 항목은 손으로 쓴 메뉴 둘 대신 표 하나(`menuIds`)에서 나와요. 에이전트가 하나인 워크트리는 합친 메뉴라 예전 자리 그대로예요. → [메뉴, 확인 창, 토스트](../ui/menus-and-dialogs.md)
 - **처음에 다 켜기 / 보일 때 켜기 / 수동** 중에서 "보일 때 켜기 + 자리 비움 정리"를 골랐어요. CLI 하나가 수백 MB라 다 켜 두면 쌓이고, 수동은 캔버스 요약과 빠른 입력과 맞지 않아요.
 - **카드 단위 대신 프로젝트 단위:** 사용자가 생각하는 단위와 같고, 캔버스를 조금 스크롤했다고 꺼지는 일이 없어요.
 - 설정은 에이전트 탭이 아니라 새 "실행" 탭에 드롭다운으로 두었어요.

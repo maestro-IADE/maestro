@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AGENTS, AgentLogo, agentDef, agentLabel, agentLaunchable, agentUsable, defaultAgentOf, permissionFor, permissionOf, permissionsFor, useCliDefault, useModels } from "../agents";
+import { AGENTS, AgentLogo, agentDef, agentLabel, agentLaunchable, agentUsable, defaultAgentOf, permissionFor, permissionOf, permissionsFor, ModelSelect } from "../agents";
 import { useSettings } from "../settings";
 import { ipc } from "../ipc";
 import { XTerm } from "../nodes/XTerm";
@@ -26,6 +26,9 @@ export function AgentsSection({ target }: { target: SettingsTarget }) {
         <div className="set-alert">에이전트 CLI가 하나도 설치돼 있지 않아요. 아래 목록에서 하나를 설치해야 에이전트를 만들 수 있어요</div>
       )}
       <Group title="기본값">
+        <Row label="에이전트 보기" desc="다음에 여는 대화부터 적용돼요">
+          <Seg value={s.agentView} options={[["chat", "채팅"], ["cli", "터미널"]]} onChange={(v) => s.set({ agentView: v })} />
+        </Row>
         <Row label="기본 에이전트">
           <Seg
             value={s.defaultAgent}
@@ -76,8 +79,6 @@ function DefaultPermissionRow() {
 function AssistantRow() {
   const s = useSettings();
   const cli = useStore((st) => st.cli);
-  const models = useModels(s.assistantAgent);
-  const cliDefault = useCliDefault(s.assistantAgent);
   // agents that can answer one-off questions (catalog `assistant`) and are installed
   const choices = AGENTS.filter((a) => a.features.assistant !== null && cli?.agents.find((c) => c.id === a.id)?.installed);
   const defaultModel = agentDef(s.assistantAgent)?.features.assistant;
@@ -89,10 +90,7 @@ function AssistantRow() {
           <option value="off">끄기</option>
         </select>
         {s.assistantAgent !== "off" && (
-          <select aria-label="보조 모델" value={s.assistantModel} disabled={!models} onChange={(e) => s.set({ assistantModel: e.target.value })}>
-            <option value="">{defaultModel ? `${defaultModel} (기본)` : cliDefault ? `CLI 기본값 · ${cliDefault}` : "CLI 기본값"}</option>
-            {models?.filter(([v]) => v !== defaultModel).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-          </select>
+          <ModelSelect agent={s.assistantAgent} label="보조 모델" value={s.assistantModel} base={defaultModel || undefined} onChange={(m) => s.set({ assistantModel: m })} />
         )}
       </div>
     </Row>
@@ -142,7 +140,7 @@ type AcpInstall = ReturnType<typeof useAcpInstall>;
 /**
  * One agent as a 56px row: logo, name and its state (the CLI's and the chat runtime's together, `agentRowState`), the
  * launch command, and for an agent with a chat runtime one more line with its state and the one thing to do about it.
- * On the right the "기본" badge, the on/off switch and 관리, which opens 상태·로그인 → 채팅 런타임 → 기본 모델 → 채팅 연결.
+ * On the right the "기본" badge, the on/off switch and 관리, which opens 상태·로그인 → 채팅 런타임 → 모델 → 채팅 연결.
  */
 function AgentRow({ id, target }: { id: string; target: SettingsTarget }) {
   const cli = useStore((st) => st.cli);
@@ -223,8 +221,6 @@ function Sub({ title, children }: { title: string; children: React.ReactNode }) 
 /** An installed agent's 관리: its state and the login terminal, the chat runtime, the default model, the chat connection. */
 function InstalledDetails({ id, st, acp, inst }: { id: string; st: CliAgent; acp: AcpStatus | null; inst: AcpInstall }) {
   const s = useSettings();
-  const models = useModels(id);
-  const cliDefault = useCliDefault(id);
   return (
     <>
       <Sub title="상태·로그인">
@@ -236,12 +232,9 @@ function InstalledDetails({ id, st, acp, inst }: { id: string; st: CliAgent; acp
           <ChatRuntimeRow acp={acp} inst={inst} />
         </Sub>
       )}
-      <Sub title="기본 모델">
-        <Row label="새 에이전트의 모델" desc={models ? undefined : "모델 목록 불러오는 중…"}>
-          <select aria-label="기본 모델" value={s.agentModels[id] ?? ""} disabled={!models} onChange={(e) => s.set({ agentModels: { ...s.agentModels, [id]: e.target.value } })}>
-            <option value="">{cliDefault ? `CLI 기본값 · ${cliDefault}` : "CLI 기본값"}</option>
-            {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-          </select>
+      <Sub title="모델">
+        <Row label="새 에이전트의 모델">
+          <ModelSelect agent={id} label="새 에이전트의 모델" value={s.agentModels[id] ?? ""} onChange={(m) => s.set({ agentModels: { ...s.agentModels, [id]: m } })} />
         </Row>
       </Sub>
       {acp && (

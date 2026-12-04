@@ -9,6 +9,7 @@ import {
   BookOpen as LBookOpen,
   Bot as LBot,
   Check as LCheck,
+  House as LHouse,
   ChevronDown as LChevronDown,
   ChevronUp as LChevronUp,
   ChevronLeft as LChevronLeft,
@@ -66,6 +67,7 @@ import {
   Search as LSearch,
   Settings as LSettings,
   Gauge as LGauge,
+  Keyboard as LKeyboard,
   Settings2 as LSettings2,
   Shield as LShield,
   Shrink as LShrink,
@@ -116,6 +118,7 @@ export const ImageIcon = icon(LImage);
 export const Ellipsis = icon(LEllipsis);
 export const Settings = icon(LSettings);
 export const Gauge = icon(LGauge);
+export const Keyboard = icon(LKeyboard);
 export const Settings2 = icon(LSettings2);
 export const PanelLeft = icon(LPanelLeft);
 export const PencilRuler = icon(LPencilRuler);
@@ -178,6 +181,7 @@ export const GitCompare = icon(LGitCompare);
 export const Files = icon(LFiles);
 export const File = icon(LFile);
 export const Folder = icon(LFolder);
+export const Home = icon(LHouse);
 export const FolderOpen = icon(LFolderOpen);
 export const FolderGit2 = icon(LFolderGit2);
 /** 저장소 클론 (프로젝트 추가 menu) */

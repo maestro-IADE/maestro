@@ -58,7 +58,7 @@ export const gate = {
   peek(path: string, heard = false) {
     const k = keyOf(path);
     return ipc
-      .peekCanvasDrawings(path)
+      .peekCanvasDrawings(path.split("|")[0])
       .then((items) => {
         noteAsks(path, asksIn(items as Queued[]), heard);
         const s = useGate.getState();
@@ -83,7 +83,8 @@ export const gate = {
   drop(path: string, v: Visual) {
     const k = keyOf(path);
     if (useGate.getState().open[k]) return void ears.get(k)?.forEach((f) => f({ type: "drop", id: v.id }));
-    return ipc.discardCanvasDrawing(path, v.seqs, v.what).then(() => gate.peek(path));
+    // (the backend keeps a worktree's queue under its folder: control.rs `canvas_owner`)
+    return ipc.discardCanvasDrawing(path.split("|")[0], v.seqs, v.what).then(() => gate.peek(path));
   },
   /** The chat's card closed without a decision: what waits now isn't shown again (it still goes to the canvas). */
   close(path: string) {

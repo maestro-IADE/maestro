@@ -92,8 +92,33 @@ pub fn parse_models(resp: &Value) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-/// Codex's models for this account, asked from a short-lived `codex app-server` (a second or two).
-pub fn models(exe: &[String]) -> Result<Vec<(String, String, bool)>, String> {
+/// The reasoning effort each model of `parse_models` runs at when given none, in the same order: the user's
+/// `model_reasoning_effort` (`config`, Codex's config.toml) for every model, else the model's own default.
+pub fn efforts_in(resp: &Value, config: &str) -> Vec<Option<String>> {
+    let own = configured_effort(config);
+    resp["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["hidden"] != true)
+        .filter(|m| m["model"].is_string() || m["id"].is_string())
+        .map(|m| own.clone().or_else(|| m["defaultReasoningEffort"].as_str().filter(|e| !e.is_empty()).map(String::from)))
+        .collect()
+}
+
+/// `model_reasoning_effort` at the top of a config.toml (before any table).
+fn configured_effort(config: &str) -> Option<String> {
+    config
+        .lines()
+        .map(str::trim)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix("model_reasoning_effort")?.trim_start().strip_prefix('=').map(|v| v.split('#').next().unwrap_or("").trim().trim_matches('"').to_string()))
+        .filter(|e| !e.is_empty())
+}
+
+/// Codex's models for this account, asked from a short-lived `codex app-server` (a second or two): (id, name, the
+/// default one, the effort it runs at when given none).
+pub fn models(exe: &[String]) -> Result<Vec<(String, String, bool, Option<String>)>, String> {
     let mut cmd = std::process::Command::new(&exe[0]);
     cmd.args(&exe[1..]).args(["-c", "approval_policy=\"never\"", "-s", "read-only", "app-server"]);
     let client = crate::acp::Client::spawn(cmd, |_, _| {}, |_| {}).map_err(|e| format!("codex를 실행하지 못했어요: {e}"))?;
@@ -101,7 +126,10 @@ pub fn models(exe: &[String]) -> Result<Vec<(String, String, bool)>, String> {
         client.request("initialize", initialize_params(), Some(Duration::from_secs(20))).map_err(|e| e.message)?;
         let _ = client.notify("initialized", json!({}));
         let r = client.request("model/list", json!({ "limit": 50, "includeHidden": false }), Some(Duration::from_secs(20))).map_err(|e| e.message)?;
-        Ok(parse_models(&r))
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
+        let config = std::fs::read_to_string(home_dir(&home).join("config.toml")).unwrap_or_default();
+        let efforts = efforts_in(&r, &config);
+        Ok(parse_models(&r).into_iter().enumerate().map(|(i, (id, name, d))| (id, name, d, efforts.get(i).cloned().flatten())).collect())
     })();
     client.kill();
     out
@@ -623,6 +651,15 @@ mod tests {
     fn reads_the_model_list() {
         let r = json!({ "data": [{ "id": "gpt-6-luna", "model": "gpt-6-luna", "displayName": "GPT-6 Luna", "isDefault": true }, { "id": "h", "model": "h", "hidden": true }, { "model": "gpt-5.6-terra" }] });
         assert_eq!(parse_models(&r), vec![("gpt-6-luna".into(), "GPT-6 Luna".into(), true), ("gpt-5.6-terra".into(), "gpt-5.6-terra".into(), false)]);
+    }
+
+    #[test]
+    fn each_model_runs_at_its_default_effort_or_the_users() {
+        let r = json!({ "data": [{ "model": "a", "defaultReasoningEffort": "medium" }, { "model": "h", "hidden": true }, { "model": "b" }] });
+        assert_eq!(efforts_in(&r, ""), [Some("medium".to_string()), None]);
+        let config = "model = \"x\"\nmodel_reasoning_effort = \"high\" # mine\n[profiles.p]\nmodel_reasoning_effort = \"low\"\n";
+        assert_eq!(efforts_in(&r, config), [Some("high".to_string()), Some("high".into())]);
+        assert_eq!(configured_effort("[t]\nmodel_reasoning_effort = \"low\"\n"), None);
     }
 
     #[test]

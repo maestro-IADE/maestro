@@ -1,10 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Columns2, Copy, CornerDownRight, DocIcon, Ellipsis, ExternalLink, GitBranch, GitMerge, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Moon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, Trash2, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
-import { copyText, openInSplit, openInWindow, requestMerge, turnOffAgent } from "../agentActions";
+import { copyText } from "../agentActions";
 import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
 import { gate } from "../canvasGate";
@@ -21,14 +21,19 @@ import { XTerm } from "./XTerm";
 import { fileB64, IMAGE_EXT } from "./termKeys";
 import { atEdge, loadDraft, promptHistory, recall, rememberSent, saveDraft, sentOf } from "./composerHistory";
 import { AttachAgent } from "./AttachAgent";
-import { AgentLogo, agentDef, agentLabel, chatEngine, chatOnly, INFO_NAMES, permissionOf } from "../agents";
+import { AgentLogo, agentDef, agentLabel, chatEngine, INFO_NAMES, permissionOf } from "../agents";
 import { ask } from "../ui/Confirm";
-import { useDiscard } from "../discard";
+import { useDiscardBusy } from "../discard";
+import { busyNote } from "../discardText";
+import { openAgentMenu } from "../agentMenu";
 import { ApprovalCards } from "./ApprovalCards";
 import { ToolPreviewView } from "./ToolDiff";
 import { toolPreview } from "../toolPreview";
 import { PrChip } from "./PrCard";
-import { matchCommands, type SlashCmd } from "../slashCommands";
+import { useMates, useWorkers } from "./WorkerStrip";
+import { AgentRows, useCardAgents } from "./AgentRows";
+import { mentionChoices, mentionOf, mentionTargets } from "./mention";
+import { enterCompletes, isMention, matchCommands, rowLabel, rowsOf, type MenuRow, type SlashCmd } from "../slashCommands";
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
 import type { AgentEventPayload, AgentView, Picked, QueuedPrompt, QueuePayload, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
@@ -88,6 +93,11 @@ export const clampAgentSize = (width: number, height: number) => ({
  */
 export function AgentNode({ id, data }: NodeProps<TerminalFlowNode>) {
   const lod = useFlowStore((s) => s.transform[2] < LOD_ZOOM);
+  // the Lead's block on its own canvas stands for the project folder, as a worker card stands for its worktree: the
+  // open agents of that folder (the Lead first) are a line of rows under its head once there is more than one
+  // (two-level-canvas.md "워크트리 카드와 에이전트 줄"). Any other agent block is one agent's: no rows
+  const lead = useStore((s) => s.worktrees.some((w) => w.isMaestro && samePath(w.path, data.worktreePath)));
+  const rows = useCardAgents(data.worktreePath);
   // the window comes back at the size it had
   const fold = useFold(id, (compact, n) =>
     compact
@@ -110,6 +120,7 @@ export function AgentNode({ id, data }: NodeProps<TerminalFlowNode>) {
             className="node node-agent"
             path={data.worktreePath}
             lod={lod}
+            rows={lead && rows.length ? <AgentRows inline agents={rows} /> : undefined}
             extra={
               <button className="icon nodrag" title="작게 접기 · 접힌 블록을 누르면 캔버스 아래 입력창이 열려요" aria-label="작게 접기" onClick={() => fold(true)}>
                 <Minimize2 size={14} />
@@ -219,18 +230,36 @@ const pickedLine = (p: Picked) =>
               : `프롬프트 블록 ${p.name}`;
 const pickedName = (p: Picked) => (p.kind === "line" ? `${p.from} → ${p.to}` : "title" in p ? p.title : p.name);
 
+/** The agents a worktree's chat box can talk to (agent `path`'s folder's open ones) as menu items, `path` ticked. None
+ * when it has only the one. */
+function barChoices(path: string): MenuItem[] {
+  const s = useStore.getState();
+  const folder = path.split("|")[0].toLowerCase().replace(/\\/g, "/");
+  const mates = s.worktrees.filter((w) => !!w.adapterId && !w.closed && w.folder.toLowerCase().replace(/\\/g, "/") === folder);
+  if (mates.length < 2) return [];
+  return mates.map((w) => ({
+    label: w.name,
+    icon: samePath(w.path, path) ? <Check size={14} /> : <AgentLogo id={w.adapterId} size={14} />,
+    onSelect: () => s.setBarAgent(folder, w.path),
+  }));
+}
+
 /**
  * The chat box's right-click menu (its head, the button under it): the 설정 → 캔버스 "아래 입력창" choices a click
  * sets — its place back, 레이아웃, 표시 — and the settings for the rest (투명도, 블러, 배경 분리 are sliders there).
  */
-export function openBarMenu(e: React.MouseEvent) {
+export function openBarMenu(e: React.MouseEvent, path?: string) {
   e.preventDefault();
   const s = useSettings.getState();
+  // who the box talks to, when its worktree has more than one agent: each of them, the one it talks to now ticked
+  const talks = path ? barChoices(path) : [];
   const set = (p: Parameters<typeof s.set>[0]) => useSettings.getState().set(p);
   const layout = s.barLayout ?? "default";
   const hide = s.barHide ?? [];
   const on = (yes: boolean) => (yes ? <Check size={14} /> : undefined);
   openMenu({ x: e.clientX, y: e.clientY }, [
+    ...talks,
+    ...(talks.length ? (["sep"] as const) : []),
     { label: "처음 자리로", disabled: !s.barAt, onSelect: () => set({ barAt: null }) },
     "sep",
     ...(Object.keys(BAR_LAYOUTS) as BarLayout[]).map((l) => ({ label: BAR_LAYOUTS[l].label, icon: on(layout === l), onSelect: () => set({ barLayout: l }) })),
@@ -259,7 +288,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
   if (!open) {
     const label = `${wt?.isMaestro ? "Lead" : (wt?.name ?? "에이전트")}에게 지시`;
     return (
-      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={openBarMenu}>
+      <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={(e) => openBarMenu(e, path)}>
         <AgentLogo id={wt?.adapterId} size={16} />
         <span className="ellipsis">{label}</span>
       </button>
@@ -273,7 +302,7 @@ export function BarButton({ path, open, onClick }: { path: string; open: boolean
       aria-label="입력창 닫기"
       aria-expanded
       onClick={onClick}
-      onContextMenu={openBarMenu}
+      onContextMenu={(e) => openBarMenu(e, path)}
     >
       <AgentLogo id={wt?.adapterId} size={20} bare />
     </button>
@@ -372,7 +401,7 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
       { once: true },
     );
   };
-  const barMenu = (e: React.MouseEvent) => !inControl(e.target) && openBarMenu(e);
+  const barMenu = (e: React.MouseEvent) => !inControl(e.target) && openBarMenu(e, path);
   // no head to drag by (심플, or 아일랜드 with both its name and buttons hidden): the input box's empty part instead
   // (its tool row, or the box itself when it is one line)
   const noHead = layout === "simple" || (layout === "island" && hide.includes("name") && hide.includes("buttons"));
@@ -415,19 +444,33 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
         ? (peek > 0 || shutIsland) && (
             <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
               {gripEl}
-              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} />}
+              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />}
             </div>
           )
         : peek > 0 && (
             <div className="agent-bar-peek" style={{ height: peek }}>
-              <Messages chat={chat} running={wt.status === "RUNNING"} />
+              <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />
             </div>
           )}
       <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
         {/* two groups, so 아일랜드 can draw them as a pill on each side: who it is, and its buttons */}
         <span className="agent-bar-who">
           <AgentGlyph w={wt} />
-          <b className="ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
+          {/* its name picks who the box talks to, when the worktree has more agents than this one */}
+          <b
+            className="ellipsis"
+            data-pick={barChoices(path).length > 0 || undefined}
+            title={`${wt.name}\n브랜치 ${wt.branch}`}
+            onPointerDown={(e) => barChoices(path).length > 0 && e.stopPropagation()}
+            onClick={(e) => {
+              const items = barChoices(path);
+              if (!items.length) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              openMenu({ x: r.left, y: r.top - 4 }, items);
+            }}
+          >
+            {wt.name}
+          </b>
           <AgentTag wt={wt} />
           <PrChip path={wt.path} />
         </span>
@@ -495,19 +538,21 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
  * `viewOverride`), the same in every place it shows. The view switch moves the conversation (`useRuntimeSwitch`) and
  * then sets this agent's exception only.
  */
-export function AgentPanel({ path, lod = false, inTab = false, extra, className }: {
+export function AgentPanel({ path, lod = false, inTab = false, extra, rows, className }: {
   path: string;
   lod?: boolean;
   /** filling a tab (full screen): the tab already shows its name and state */
   inTab?: boolean;
   extra?: React.ReactNode; // header, before the ⋯ menu
+  /** right under the header: the agents of the Lead's folder, on its own canvas (AgentRows.tsx) */
+  rows?: React.ReactNode;
   className: string;
 }) {
   const wt = useWorktree(path);
   const setError = useStore((s) => s.setError);
   const chat = useChat(wt?.root ?? "", path);
-  // the discard flow (asks, checks for work to lose, removes) is shared with the sidebar row menu
-  const { discard, busy, dialog } = useDiscard(wt);
+  // while it, or its whole folder, is being discarded (started from any menu: discard.tsx)
+  const busy = useDiscardBusy(wt?.path, wt?.folder);
   const view = useAgentView(path);
   const global = useSettings((p) => p.agentView);
   const sw = useRuntimeSwitch(wt, (v) => useStore.getState().setViewOverride(path, v));
@@ -519,31 +564,10 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
   // a switch waiting for the turn to end: started here, or (another window) by the backend's "agent://switch"
   const waiting = sw.state?.phase === "waiting" || !!wt.switchPending;
 
-  // the ⋯ menu: what the sidebar row's menu offers for an agent, from where it is on screen
-  const menu = (at: Element) => {
-    const s = useStore.getState();
-    const items: MenuItem[] = [
-      ...(wt.adapterId
-        ? [
-            { label: "에이전트 설정…", icon: <Settings2 size={14} />, onSelect: () => s.openAgentSettings({ path: wt.path }) },
-            { label: "워커 추가", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: wt.root, mode: "worker", parentPath: wt.path }) },
-          ]
-        : []),
-      ...(wt.adapterId && !chatOnly(wt.adapterId)
-        ? [{ label: flip.menu, icon: flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />, onSelect: () => void toggle(flip.to) }]
-        : []),
-      ...(wt.status !== "TERMINATED" ? [{ label: "슬립", icon: <Moon size={14} />, onSelect: () => void turnOffAgent(wt) }] : []),
-      { label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => openInSplit(wt) },
-      { label: "새 창으로 열기", icon: <ExternalLink size={14} />, onSelect: () => openInWindow(wt) },
-      { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => s.openTerminal(wt.folder) },
-      ...(!wt.isMaestro && !wt.here ? [{ label: "병합·PR 요청", icon: <GitMerge size={14} />, onSelect: () => void requestMerge(wt) }] : []),
-      ...(!wt.here ? [{ label: "브랜치 이름 복사", icon: <GitBranch size={14} />, onSelect: () => copyText(wt.branch) }] : []),
-      { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(wt.folder) },
-      "sep",
-      { label: wt.isMaestro ? "Lead 없애기…" : "폐기…", icon: <Trash2 size={14} />, danger: true, disabled: !!busy, onSelect: () => void discard() },
-    ];
-    openMenu(at, items, { minWidth: 220 });
-  };
+  // the ⋯ menu: the agent's menu as every place builds it (agentMenu.tsx), without 열기 (it is on screen). In a folder
+  // with one agent that is the sidebar row's list, the worktree's items with it. Its view switch is the header's own,
+  // which moves the conversation
+  const menu = (at: Element) => openAgentMenu(at, wt, at, { toggle: (to) => void toggle(to), skip: ["open", "openPinned"] });
 
   return (
     <div className={className} data-view={view}>
@@ -579,11 +603,12 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
           </button>
         )}
         {extra}
-        {busy && <span className="muted small discard-busy">{busy === "check" ? "확인 중…" : "지우는 중…"}</span>}
+        {busy && <span className="muted small discard-busy">{busyNote(busy)}</span>}
         <button className="icon nodrag" title="에이전트 메뉴" aria-label="에이전트 메뉴" onClick={(e) => menu(e.currentTarget)}>
           <Ellipsis size={14} />
         </button>
       </header>
+      {rows}
       {!wt.adapterId ? (
         <AttachAgent wt={wt} />
       ) : lod ? (
@@ -611,7 +636,6 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, className 
           )}
         </>
       )}
-      {dialog}
     </div>
   );
 }
@@ -701,7 +725,7 @@ function HeadChips({ wt, run }: { wt: Worktree; run: boolean }) {
       {wt.isMaestro && (
         <button
           className="head-chip nodrag"
-          title={`${pr ? "병합 방식 · PR\n워커마다 브랜치를 올리고 PR을 만들어 합쳐요" : "병합 방식 · 로컬\n워커의 브랜치를 이 컴퓨터에서 기준 브랜치에 합쳐요"}\n누르면 프로젝트 설정을 열어요`}
+          title={`${pr ? "병합 방식 · PR\n에이전트마다 브랜치를 올리고 PR을 만들어 합쳐요" : "병합 방식 · 로컬\n에이전트의 브랜치를 이 컴퓨터에서 기준 브랜치에 합쳐요"}\n누르면 프로젝트 설정을 열어요`}
           onClick={() => s.openSettings({ section: "projects", root: wt.root })}
         >
           병합 · {pr ? "PR" : "로컬"}
@@ -939,7 +963,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
   if (boot === "ready")
     return (
       <>
-        <Messages chat={chat} running={running} />
+        <Messages chat={chat} running={running} agent={wt?.adapterId} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
         <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
@@ -993,11 +1017,23 @@ function useStickyScroll(chat: ChatState, running: boolean) {
  * drawn again (`Turn` and `Row` are memo'd). Rows are keyed by item, so a tool row stays open when a live text
  * above it goes. Only what `isDrawn` says draws (the look before I1); the other kinds wait for I2's cards.
  */
-function Messages({ chat, running }: { chat: ChatState; running: boolean }) {
+function Messages({ chat, running, agent }: { chat: ChatState; running: boolean; agent?: string | null }) {
   return (
     <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
-      {/* nothing said yet: the logo alone, no words */}
-      {!hasDrawn(chat) && <div className="empty-chat" aria-hidden><LogoMotion height={64} className="logo" /></div>}
+      {/* nothing said yet: the agent's logo and one line under it (Maestro's logo alone when it has no kind) */}
+      {!hasDrawn(chat) && (
+        <div className="empty-chat">
+          {agent ? (
+            <>
+              <AgentLogo id={agent} size={56} />
+              <p>{agentLabel(agent)}와 어떤 작업을 해볼까요?</p>
+              <span className="empty-chat-hint muted small">기능 구현 · 코드 설명 · 버그 수정 · 논리 시각화</span>
+            </>
+          ) : (
+            <LogoMotion height={64} className="logo" />
+          )}
+        </div>
+      )}
       {/* the tail keeps its key (its index) when it becomes an earlier turn */}
       {chat.turns.map((items, k) => <Turn key={k} items={items} />)}
       <Turn key={chat.turns.length} items={chat.tail} last={running ? undefined : lastSaid(chat.tail)} />
@@ -1226,6 +1262,13 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
   );
 }
 
+/** What the `@` menu shows on the right of a worker's row (mention.ts). Shown only: a row is told apart by its `kind`. */
+const WORKER = "에이전트";
+/** And of another agent of the worktree (the same word commands.rs gives a command only the runtime reports). */
+const MATE = "에이전트";
+/** An agent as `@` names it. */
+const nm = (w: Worktree) => ({ name: w.name, path: w.path });
+
 function Composer({ root, path, running, acp = false, prefix, chat }: { root: string; path: string; running: boolean; acp?: boolean; prefix?: string; chat?: ChatState }) {
   // the terminal waits for an answer: anything sent would land in its question (the backend refuses it too); the
   // draft stays
@@ -1298,19 +1341,39 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   // `/model ` lists models here, since the TUI's own model picker isn't visible from chat.
   const slash = /^\/(\S*)$/.exec(text);
   const modelArg = modelCommand ? /^\/model\s+(\S*)$/.exec(text) : null;
-  const matches = menuClosed
+  const matches: MenuRow[] = menuClosed
     ? []
     : modelArg
-      ? matchCommands(models, modelArg[1])
+      ? rowsOf("model", matchCommands(models, modelArg[1]))
       : slash
-        ? [...matchCommands(cmds, slash[1]), ...matchCommands(books.map((b) => ({ name: b.title, description: "", source: BOOK })), slash[1])].slice(0, 8)
+        ? [...rowsOf("command", matchCommands(cmds, slash[1])), ...rowsOf("book", matchCommands(books.map((b) => ({ name: b.title, description: "", source: BOOK })), slash[1]))].slice(0, 8)
         : [];
+  // `@` at the start: this agent's workers and the other agents of its worktree, and `@name …` goes to that one
+  // (mention.ts); a worker's name wins over the same name beside it
+  const workers = useWorkers(path);
+  const mates = useMates(path);
+  const named = useMemo(() => mentionTargets(workers.map(nm), mates.map(nm)), [workers, mates]);
+  const ats = menuClosed || matches.length ? null : mentionChoices(text, named);
+  const mateRow = (w: { path: string }) => mates.some((m) => samePath(m.path, w.path));
+  const menu: MenuRow[] = ats ? ats.map((w) => ({ name: w.name, description: "", source: mateRow(w) ? MATE : WORKER, kind: mateRow(w) ? "mate" : "worker" })) : matches;
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sentTo) return;
+    const t = setTimeout(() => setSentTo(null), 1500);
+    return () => clearTimeout(t);
+  }, [sentTo]);
+  const mention = (name: string) => {
+    setText((cur) => `@${name} ${(mentionOf(cur, named)?.text ?? cur).replace(/^@\S*\s*/, "")}`);
+    setMenuClosed(false);
+    box.current?.focus();
+  };
   const bash = text.startsWith("!");
-  const pick = (c: SlashCmd) => {
+  const pick = (c: MenuRow) => {
     setHi(0);
-    if (modelArg) return send(`/model ${c.name}`);
+    if (isMention(c)) return setText(`@${c.name} `);
+    if (c.kind === "model") return send(`/model ${c.name}`);
     // a playbook, named like a skill: it is picked (a chip over the message), and the message is written after it
-    if (c.source === BOOK) {
+    if (c.kind === "book") {
       pickBook(path, books.find((b) => b.title === c.name) ?? null);
       return setText("");
     }
@@ -1320,10 +1383,12 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   // + : attach files (a picker that starts in this agent's folder; a file inside it goes as its path from there, any
   // other as its full path), or start a `/` command or a `!` shell line
   const attach = async () => {
-    const picked = await openFiles({ multiple: true, title: "첨부할 파일", defaultPath: path }).catch(() => null);
+    // (the folder it works in, not its key: an agent beside its folder's first is keyed `<folder>|<slug>`)
+    const folder = wt?.folder ?? path;
+    const picked = await openFiles({ multiple: true, title: "첨부할 파일", defaultPath: folder }).catch(() => null);
     const list = (Array.isArray(picked) ? picked : picked ? [picked] : []).map((f) => {
       const p = f.replace(/\\/g, "/");
-      const base = path.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+      const base = folder.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
       return p.toLowerCase().startsWith(base.toLowerCase()) ? p.slice(base.length) : p;
     });
     setFiles((cur) => [...cur, ...list.filter((p) => !cur.includes(p))]);
@@ -1355,6 +1420,26 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
   const queued = useQueued(path, acp);
   const send = async (t = text, steer = false) => {
+    // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
+    // nothing of this agent's goes along (its runbook line, its canvas selection), and its own terminal waiting
+    // doesn't hold it
+    const to = mentionOf(t, named);
+    if (to) {
+      if (!to.text || sending) return;
+      setSending(true);
+      try {
+        await ipc.send(root, to.to.path, to.text, files);
+        rememberSent(path, t);
+        setSentTo(to.to.path);
+        setText("");
+        setAt(null);
+        setFiles([]);
+      } catch (e) {
+        setError(e);
+      }
+      setSending(false);
+      return;
+    }
     if (!t.trim() || tui || sending) return;
     if (modelCommand && t.trim() === "/model") return setText("/model "); // open the model list instead of the TUI picker
     setSending(true);
@@ -1392,11 +1477,11 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         if (rel && !files.includes(rel)) setFiles([...files, rel]);
       }}
     >
-      {!!matches.length && (
+      {!!menu.length && (
         <div className="slash-menu nowheel" role="listbox">
-          {matches.map((c, i) => (
+          {menu.map((c, i) => (
             <div
-              key={c.name}
+              key={`${c.kind}:${c.source}:${c.name}`}
               role="option"
               aria-selected={i === hi}
               className="slash-item"
@@ -1406,7 +1491,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
                 pick(c);
               }}
             >
-              <b>{modelArg ? c.name : `/${c.name}`}</b>
+              <b>{rowLabel(c)}</b>
               <span className="ellipsis muted">{c.description}</span>
               <span className="spacer" />
               {c.note ? <span className="slash-note">{c.note}</span> : <span className="muted small">{c.source}</span>}
@@ -1455,7 +1540,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         className="nodrag nowheel"
         rows={1}
         value={text}
-        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : "메시지 입력 · /로 명령어"}
+        placeholder={tui ? "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요" : mates.length ? "메시지 입력 · /로 명령어 · @로 에이전트" : named.length ? "메시지 입력 · /로 명령어 · @로 에이전트" : "메시지 입력 · /로 명령어"}
         onChange={(e) => {
           setText(e.target.value);
           setAt(null); // an edited recalled prompt is the draft now
@@ -1482,23 +1567,24 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           // it goes once the last syllable has landed in the box (its value, not the state, which may lag a render)
           if (isImeComposing(e)) {
             const ev = e.nativeEvent;
-            if (e.key === "Enter" && !e.shiftKey && !ev.isComposing && ev.keyCode !== 229 && !matches.length) {
+            if (e.key === "Enter" && !e.shiftKey && !ev.isComposing && ev.keyCode !== 229 && !menu.length) {
               e.preventDefault();
               setTimeout(() => void send(box.current?.value ?? text), 0);
             }
             return;
           }
-          if (matches.length) {
-            const n = matches.length;
+          if (menu.length) {
+            const n = menu.length;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               setHi((hi + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
               return;
             }
             if (e.key === "Escape") return setMenuClosed(true);
-            const cur = matches[Math.min(hi, n - 1)];
-            // Tab completes; Enter completes (or, for a model, sends), or sends when the command is already fully typed
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && (modelArg || text !== `/${cur.name}`))) {
+            const cur = menu[Math.min(hi, n - 1)];
+            // Tab completes; Enter completes (or, for a model, sends), or sends when the command is already fully typed;
+            // a worker's or another agent's name is always completed (`@name ` and then the message)
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && enterCompletes(cur, text))) {
               e.preventDefault();
               return pick(cur);
             }
@@ -1560,21 +1646,23 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         )}
         {/* this agent's own usage (its CLI's rate limits): a ring filled as far as it is used, before stop and send */}
         {wt?.adapterId && <AgentUsage agent={wt.adapterId} running={running} />}
-        {running && (
-          <button className="composer-btn" title={acp ? "중단 · 지금 작업을 멈춰요" : "중단 · 지금 작업을 멈춰요 (터미널의 Esc)"} aria-label="중단" onClick={() => ipc.stop(path).catch(setError)}>
+        {/* one button in one place: 중단 while it works and nothing is typed, else 보내기 */}
+        {running && !text.trim() ? (
+          <button className="composer-btn send" data-stop title={acp ? "중단 · 지금 작업을 멈춰요" : "중단 · 지금 작업을 멈춰요 (터미널의 Esc)"} aria-label="중단" onClick={() => ipc.stop(path).catch(setError)}>
             <Square size={11} fill="currentColor" />
           </button>
+        ) : (
+          <button
+            className="composer-btn send"
+            disabled={!text.trim() || tui || sending}
+            title={tui ? "터미널의 질문에 먼저 답해 주세요" : sending ? "보내는 중…" : "보내기 (Enter)"}
+            aria-label="보내기"
+            aria-busy={sending || undefined}
+            onClick={() => send()}
+          >
+            <ArrowUp size={16} />
+          </button>
         )}
-        <button
-          className="composer-btn send"
-          disabled={!text.trim() || tui || sending}
-          title={tui ? "터미널의 질문에 먼저 답해 주세요" : sending ? "보내는 중…" : "보내기 (Enter)"}
-          aria-label="보내기"
-          aria-busy={sending || undefined}
-          onClick={() => send()}
-        >
-          <ArrowUp size={16} />
-        </button>
       </div>
       </div>
     </div>

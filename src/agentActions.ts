@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { ipc } from "./ipc";
 import { samePath, useStore, type Worktree } from "./store";
+import { useSettings } from "./settings";
+import { autoOn, infoOf, permissionFor } from "./agents";
+import { folderKey, isPrimaryKey, primaryOf } from "./worktreeModel";
 import type { AgentView } from "./types";
 import { ask } from "./ui/Confirm";
 
@@ -57,6 +60,12 @@ export async function restartIfDue(w: Worktree) {
 /** Puts `text` on the clipboard; a refusal shows as an error toast. */
 export const copyText = (text: string) => void navigator.clipboard.writeText(text).catch(useStore.getState().setError);
 
+/** The agent a worktree opens at: the one on screen when it is in `w`'s folder, else `w` (its first agent). */
+export function folderTarget(w: Worktree): Worktree {
+  const s = useStore.getState();
+  return s.worktrees.find((x) => !!s.selectedPath && samePath(x.path, s.selectedPath) && samePath(x.folder, w.folder)) ?? w;
+}
+
 /** The agent in a new split beside the focused group (its tab there kept, not a preview). */
 export function openInSplit(w: Worktree) {
   const s = useStore.getState();
@@ -79,22 +88,58 @@ export function showAgentAs(path: string, view: AgentView) {
   if (view === "cli" && group) s.setTabLayout(group, path, "full");
 }
 
-/** The agent's tab, then that tab into a window of its own. */
+/**
+ * The agent's tab, then into a window of its own: a folder's first agent takes its worktree's tabs along (with one tab
+ * in the folder that is the tab alone, as before), any other agent goes alone.
+ */
 export function openInWindow(w: Worktree) {
   const s = useStore.getState();
   s.select(w.path, true);
   const from = useStore.getState().focus;
-  if (from) s.popOutTab({ kind: "wt", path: w.path }, from).catch(s.setError);
+  if (!from) return;
+  if (isPrimaryKey(w.path)) s.popOutFolder(folderKey(w.folder), from).catch(s.setError);
+  else s.popOutTab({ kind: "wt", path: w.path }, from).catch(s.setError);
 }
 
 /**
- * Hands a worker's work in without a Lead (docs/features/orchestration/merge-request.md "사용자가 직접"): a merge
- * request, or a PR in PR mode, whose card comes up on the agent's own screen, decided there like a Lead's.
+ * One more agent in `folder` (the 에이전트 추가 popup's 추가, AddAgentPopup.tsx). Without `opts` it gets the defaults:
+ * the kind's name, the default permission and model, and always the folder's first agent's auto and info level. Opens
+ * it pinned. `opts`: what the popup picked instead (an empty name is still the default; a model given, "" too, is
+ * the one: "" = the CLI's own); a caller that
+ * passes them shows the error itself (it is thrown again).
  */
-export async function requestMerge(w: Worktree) {
+export async function addAgentNow(root: string, folder: string, adapterId: string, opts?: { name?: string; model?: string; permissionMode?: string }): Promise<void> {
+  const s = useStore.getState();
+  const { defaultPermission, agentModels } = useSettings.getState();
+  const primary = primaryOf(s.worktrees, folder);
   try {
-    await ipc.requestMerge(w.root, w.path);
-    useStore.getState().select(w.path, true);
+    const info = await ipc.addAgent({
+      projectRoot: root,
+      folder,
+      adapterId,
+      permissionMode: opts?.permissionMode ?? permissionFor(adapterId, defaultPermission),
+      model: opts?.model ?? (agentModels[adapterId] ?? ""),
+      name: opts?.name ?? "",
+      suggest: autoOn(primary?.suggest) ? "auto" : "",
+      infoLevel: infoOf(primary?.infoLevel),
+    });
+    s.upsert(root, info);
+    s.select(info.path, true);
+  } catch (e) {
+    if (opts) throw e;
+    s.setError(e);
+  }
+}
+
+/**
+ * Hands a worktree's work in without a Lead (docs/features/orchestration/merge-request.md "사용자가 직접"): a merge
+ * request, or a PR in PR mode, decided on its card like a Lead's. The request is the folder's (`p`, its first agent);
+ * the card comes up on every agent of the folder, so `show`, the agent the menu was for, is the one brought on screen.
+ */
+export async function requestMerge(p: Worktree, show = p.path) {
+  try {
+    await ipc.requestMerge(p.root, p.path);
+    useStore.getState().select(show, true);
   } catch (e) {
     useStore.getState().setError(String(e));
   }

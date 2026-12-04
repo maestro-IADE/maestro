@@ -11,8 +11,7 @@ const WHERE: Partial<Record<ShortcutId, string>> = { rename: "사이드바 목�
 
 /**
  * 정보: the installed version and a manual update check (a found update opens the main window's top bar popover,
- * UpdateNotice.tsx, also when settings is open in a pop-out window),
- * and the app's shortcuts, read from the one table (shortcuts.ts).
+ * UpdateNotice.tsx, also when settings is open in a pop-out window).
  */
 export function AboutSection() {
   const [version, setVersion] = useState("");
@@ -41,13 +40,19 @@ export function AboutSection() {
           <button className="primary" disabled={state.kind === "checking"} onClick={run}>업데이트 확인</button>
         </Row>
       </Group>
-      <Group title="단축키">
-        {SHORTCUTS.map((s) => (
-          <Row key={s.id} label={s.label} desc={WHERE[s.id]}>
-            <kbd className="keycap">{s.keys}</kbd>
-          </Row>
-        ))}
-      </Group>
     </>
+  );
+}
+
+/** 단축키: the app's shortcuts, read from the one table (shortcuts.ts). */
+export function ShortcutsSection() {
+  return (
+    <Group>
+      {SHORTCUTS.map((s) => (
+        <Row key={s.id} label={s.label} desc={WHERE[s.id]}>
+          <kbd className="keycap">{s.keys}</kbd>
+        </Row>
+      ))}
+    </Group>
   );
 }

@@ -9,7 +9,8 @@ import { GRID, RichText } from "./AgentNode";
 import { ChevronLeft, ChevronRight, Ellipsis, FileText, Frame, Layers, Maximize2, MessageCircleQuestion, Minimize2, Plus, Shrink, Spline, Square, Trash2, X } from "../icons";
 import { motionMs, useSettings } from "../settings";
 import { selectAttention, useStore } from "../store";
-import { waitsAt } from "../attention";
+import { normPath, waitsAt } from "../attention";
+import { folderKey } from "../worktreeModel";
 import { foldZone, goPhase, inside, type Metrics } from "../zones";
 import { COLORS, COLOR_NAMES, colorVar, type RelColor } from "../relationModel";
 import { ask } from "../ui/Confirm";
@@ -86,18 +87,19 @@ export function useZoneFold() {
 
 /**
  * What a folded area's chip says it holds, as one string (so the store selector that reads it stays the same until
- * it changes): [blocks, questions still waiting for an answer, the agents in it (their folders)]. Areas inside
- * aren't counted.
+ * it changes): [blocks, questions still waiting for an answer, the agents in it]. Areas inside aren't counted. An
+ * agent is [its key, whether its block stands for the whole worktree]: a card on the Lead's canvas (`card_`) does,
+ * the other agents of its folder are rows inside it; an agent's block on its own canvas is that agent alone.
  */
 const heldBy = (ns: CanvasNode[], id: string) => {
   const kids = inside(ns, id);
   let count = 0, waiting = 0;
-  const agents: string[] = [];
+  const agents: [string, boolean][] = [];
   for (const n of ns) {
     if (!kids.has(n.id) || n.type === "zone") continue;
     count++;
     if (n.type === "question_block" && !n.data.answer && !n.data.mine) waiting++;
-    if (n.type === "pty_terminal_node" || n.type === "worktree_card") agents.push(n.data.worktreePath);
+    if (n.type === "pty_terminal_node" || n.type === "worktree_card") agents.push([n.data.worktreePath, n.id.startsWith("card_")]);
   }
   return JSON.stringify([count, waiting, agents]);
 };
@@ -111,10 +113,17 @@ export function ZoneFrame({ id, data, selected }: NodeProps<ZoneNode>) {
   const fold = useZoneFold();
   const { getNodes, getInternalNode, setNodes } = useReactFlow<CanvasNode>();
   const held = useFlowStore((s) => (data.folded ? heldBy(s.nodes as CanvasNode[], id) : ""));
-  const [count, waiting, agents] = (held ? JSON.parse(held) : [0, 0, []]) as [number, number, string[]];
+  const [count, waiting, agents] = (held ? JSON.parse(held) : [0, 0, []]) as [number, number, [string, boolean][]];
   // agents folded away with it that wait for the user (a tool approval, a merge request): said on the chip, so
-  // nothing stalls unseen behind it
-  const asking = useStore((s) => (agents.length ? agents.filter((p) => waitsAt(selectAttention(s), p)).length : 0));
+  // nothing stalls unseen behind it. A worktree's card hides every agent of its folder, so each of those counts
+  const asking = useStore((s) => {
+    if (!agents.length) return 0;
+    const items = selectAttention(s);
+    const hidden = new Set(agents.map(([p]) => normPath(p)));
+    const folders = new Set(agents.filter(([, wide]) => wide).map(([p]) => folderKey(p)));
+    for (const w of s.worktrees) if (folders.has(folderKey(w.path))) hidden.add(normPath(w.path));
+    return [...hidden].filter((p) => waitsAt(items, p)).length;
+  });
   // its steps or states, and the one showing (zones.ts): the control in its head moves it
   const phases = data.mode ? (data.phases ?? []) : [];
   const cur = phases.find((p) => p.id === data.at) ?? phases[0];

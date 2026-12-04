@@ -1,15 +1,18 @@
 // The new agent and agent settings dialogs' pure parts (src/agentForm.ts). Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { agentPatch, branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch, type AgentFields } from "../src/agentForm.ts";
+import { agentPatch, branchPrefix, branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch, type AgentFields } from "../src/agentForm.ts";
 import type { Branch } from "../src/types.ts";
 
 const br = (name: string, remote = false): Branch => ({ name, remote, inUse: false });
 
-// nextAgentBranch: the first agent-N from `from` up that no branch has, local or remote
-equal(nextAgentBranch(null, 3), "agent-3", "branches not read yet: the count's guess");
-equal(nextAgentBranch([], 0), "agent-1", "never below 1");
-equal(nextAgentBranch([br("main"), br("agent-3"), br("agent-4", true)], 3), "agent-5", "local and remote-only names are both taken");
-equal(nextAgentBranch([br("agent-1"), br("agent-3")], 1), "agent-2", "a gap is used");
+// branchPrefix: the agent's name, its first word in lower case
+equal(branchPrefix("Claude Code"), "claude");
+equal(branchPrefix("Codex"), "codex");
+equal(branchPrefix(""), "agent", "no name: agent");
+// nextAgentBranch: the first <prefix>-N from 1 up that no branch has, local or remote
+equal(nextAgentBranch(null, "codex"), "codex-1", "branches not read yet");
+equal(nextAgentBranch([br("main"), br("codex-1"), br("codex-2", true), br("claude-3")], "codex"), "codex-3", "local and remote-only names are both taken");
+equal(nextAgentBranch([br("claude-1"), br("claude-3")], "claude"), "claude-2", "a gap is used");
 
 // branchTaken: a typed new branch name the repo has
 equal(branchTaken([br("main"), br("feature", true)], "main"), true);

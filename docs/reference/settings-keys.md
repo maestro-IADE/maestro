@@ -4,7 +4,7 @@ area: reference
 status: done
 files: [src/settings.ts, src/palette.ts, src/settingsMigrate.ts, src/ui/useOsNotify.ts, scripts/view-check.ts, src/App.tsx, src/store.ts, src/StageTabs.tsx, src/UpdateNotice.tsx, src/Sidebar.tsx, src/RightPanel.tsx, src/nodes/PrCard.tsx, src/rightPanelModel.ts, src/ui/ProjectForm.tsx]
 related: [reference/storage-layout.md, architecture/overview.md]
-updated: 2026-11-30
+updated: 2026-12-05
 ---
 
 # 설정 키 목록
@@ -43,11 +43,12 @@ updated: 2026-11-30
 | `defaultAgent` | `string` | `"auto"` | 새 에이전트의 기본 에이전트 CLI id. `"auto"`는 쓸 수 있는 첫 에이전트. 설정 → 에이전트 → 기본값 카드 한 곳에서만 골라요 |
 | `defaultPermission` | `string` | `"bypassPermissions"` | 새 에이전트가 시작할 권한 모드(설정 → 에이전트 "새 에이전트의 권한"). 기본은 모두 허용(`bypassPermissions`)이에요(Orca와 같아요, 2026-11-30). 설정 v7까지의 기본값은 `"acceptEdits"`였어요(아래 v8). 고른 에이전트가 받지 않는 값이면 새 에이전트 창이 `acceptEdits`(없으면 그 에이전트의 첫 모드)로 바꿔 시작해요(`permissionFor`, agents.tsx). 이미 있는 에이전트는 에이전트 설정 창에서 바꿔요 |
 | `disabledAgents` | `string[]` | `[]` | 설치돼 있지만 꺼 둔 에이전트(설정 → 에이전트 행의 스위치). 새 에이전트 창에서 고를 수 없어요 |
-| `agentModels` | `Record<string, string>` | `{}` | 에이전트별 새 에이전트의 기본 `--model`(설정 → 에이전트 → 관리 → 기본 모델). 없으면 CLI 기본값 |
+| `projectIcons` | `Record<string, { image?: string; color?: string }>` | `{}` | 프로젝트 폴더별 이미지(설정 → 프로젝트 → 이미지): 고른 이미지 파일 경로나 색. 없으면 GitHub 조직의 프로필 이미지, 아니면 폴더에서 정한 색. 기본값으로 되돌리기에도 남아요 → [사이드 패널](../features/ui/side-panels.md) "프로젝트 이미지" |
+| `agentModels` | `Record<string, string>` | `{}` | 에이전트별 새 에이전트의 기본 `--model`(설정 → 에이전트 → 관리 → 모델). 없으면 CLI가 정한 모델 |
 | `assistantAgent` | `string` | `"claude-code"` | 가벼운 백그라운드 작업(프로젝트 캔버스 요약)에 쓸 에이전트 CLI, 또는 `"off"` |
 | `assistantModel` | `string` | `""` | 보조 모델. `""`은 그 에이전트의 싼 기본값(Claude는 Haiku) |
-| `agentLayout` | `"full"` / `"canvas"` | `"full"` | Lead가 아닌 에이전트의 새 탭이 처음 여는 화면(전체 화면 또는 블록이 있는 캔버스). 탭 줄의 전환 버튼은 그 탭만 바꾸고 이 값을 쓰지 않아요(예전에는 마지막으로 고른 값이 여기 남았어요). 설정 → 일반 → "열 때 화면 — 에이전트" → [2단계 캔버스](../features/canvas/two-level-canvas.md) |
-| `maestroLayout` | `"full"` / `"canvas"` | `"canvas"` | Lead의 새 탭이 처음 여는 화면. 새 키라 저장 형식 버전은 그대로예요(없으면 기본값). 설정 → 일반 → "열 때 화면 — Lead" |
+| `agentLayout` | `"full"` / `"canvas"` | `"full"` | 더는 읽지 않아요(2026-12-05). 예전에는 Lead가 아닌 에이전트의 새 탭이 처음 여는 화면이었어요. 이제 에이전트의 탭은 채팅, 워크트리의 탭은 캔버스예요. 설정 창의 "열 때 화면 — 에이전트"도 없어요. → [2단계 캔버스](../features/canvas/two-level-canvas.md) |
+| `maestroLayout` | `"full"` / `"canvas"` | `"canvas"` | 더는 읽지 않아요(2026-12-05). 예전에는 Lead의 새 탭이 처음 여는 화면이었어요. 설정 창의 "열 때 화면 — Lead"도 없어요. |
 | `agentView` | `"chat"` / `"cli"` (`AgentView`) | `"chat"` | 에이전트 보기: 전체 화면, 캔버스 블록, 분리 창이 모두 쓰는 채팅/터미널. 바꾸면 다음에 여는 대화부터 이 보기로 열리고(열린 패널은 보기만 바뀌고 돌고 있는 대화는 터미널 위 띠로 넘겨요), "이 에이전트만" 예외(스토어 `viewOverride`, 저장 안 함)가 모두 없어져요. 메인 창이 `set_view_default`로 백엔드에 알려 화면 없는 시작도 이 값을 따라요. 설정 → 일반 → "에이전트 보기"에서만 써요(헤더 아이콘·메뉴·"터미널에서 답하기"는 쓰지 않아요). 저장 형식 v3에서 `fullView`의 값을 이어받았어요 → [채팅 뷰](../features/agents/chat-view.md) |
 | `awayMinutes` | `number` (선택지 `5`, `15`, `60`, `0`) | `0` | 떠난 지 이 분이 지난 프로젝트의 쉬는 에이전트를 멈춰요. `0`은 끄지 않음. 예전 기본값 `15`는 v7에서 한 번 `0`으로 바뀌어요. `ipc.setAway`로 백엔드에 전달. 설정 → 일반 → 자리 비움 |
 | `sidebarDensity` | `"two"` / `"one"` | `"two"` | 사이드바 세션 행: 두 줄(40px, 이름 + 브랜치·PR 또는 기다리는 일) / 한 줄(28px, 둘째 줄은 툴팁). 새 키라 저장 형식 버전은 그대로예요(없으면 기본값). 설정 → 일반 → "사이드바 줄" → [사이드바](../features/ui/side-panels.md) |
@@ -68,7 +69,7 @@ updated: 2026-11-30
 | `maestro.prMethod.<프로젝트>` | `"merge"` / `"squash"` | 없음(허용된 첫 방식: 병합 커밋 → squash) | `nodes/PrCard.tsx` (`prMethodKey`, `pickPrMethod`) | 그 프로젝트에서 마지막으로 고른 PR 병합 방식. `<프로젝트>`는 프로젝트 폴더 경로를 소문자·`/`로 맞추고 끝 `/`를 뗀 것(예: `maestro.prMethod.c:/repo/maestro`). 접힌 PR 카드의 `PR 병합`이 이 방식으로 바로 합쳐요. 저장소가 그 방식을 막았으면 허용된 첫 방식을 써요 → [PR 모드](../features/orchestration/pr-mode.md) |
 | `maestro.foldedProjects` | JSON 문자열 배열(프로젝트 root) | `[]` (모두 펼침) | `Sidebar.tsx` `useFolded` (`FOLD_KEY`) | 사이드바에서 접힌 프로젝트. 저장할 때 목록에 없는 root는 빠져요. Ctrl+Shift+↑/↓도 이 값을 읽어 접힌 프로젝트를 건너뛰어요(`readFolded`) → [사이드바](../features/ui/side-panels.md) |
 | `maestro.foldedGroups` | JSON 문자열 배열(그룹 폴더) | `[]` (모두 펼침) | `Sidebar.tsx` `useFoldedGroups` (`GROUP_FOLD_KEY`) | 사이드바에서 접힌 그룹. 저장할 때 목록에 없는 그룹은 빠져요. Ctrl+Shift+↑/↓가 접힌 그룹의 프로젝트를 건너뛰어요(`readFoldedGroups`) → [사이드바](../features/ui/side-panels.md) |
-| `maestro.foldedAgents` | JSON 문자열 배열(에이전트 폴더, 슬래시 통일·소문자) | `[]` (모두 펼침) | `Sidebar.tsx` `useAgentFold` (`AGENT_FOLD_KEY`) | 사이드바에서 워커를 접은 에이전트(워커 개수 칩). 저장할 때 목록에 없는 에이전트는 빠져요. Ctrl+Shift+↑/↓가 접힌 워커를 건너뛰어요 → [사이드바](../features/ui/side-panels.md) |
+| `maestro.foldedAgents` | JSON 문자열 배열(에이전트 폴더, 슬래시 통일·소문자) | `[]` (모두 펼침) | `Sidebar.tsx` `useAgentFold` (`AGENT_FOLD_KEY`) | 사이드바에서 에이전트를 접은 에이전트(에이전트 개수 칩). 저장할 때 목록에 없는 에이전트는 빠져요. Ctrl+Shift+↑/↓가 접힌 에이전트를 건너뛰어요 → [사이드바](../features/ui/side-panels.md) |
 | `maestro.projectParent` | 폴더 경로 문자열 | 없음(`~/maestro/projects`: `defaultParent(homeDir())`, 처음 쓸 때 백엔드가 만들어요) | `ui/ProjectForm.tsx` (`PARENT_KEY`, `savedParent`) | 저장소 클론·새 프로젝트 창의 "위치"로 마지막에 성공한 폴더. 위치 칸에 `~`로 썼어도 홈 폴더를 넣은 전체 경로로 저장해요(`expandHome`). 두 창이 같이 써요 → [프로젝트 추가 메뉴](../features/ui/add-project.md) |
 | `maestro.projectsShut` | `"1"` / `"0"` | 없음 | `Sidebar.tsx` (`OLD_SHUT_KEY`, 이행만) | 옛 키(프로젝트 목록 전체 접기). 목록을 처음 읽을 때 지워요. `"1"`이고 `maestro.foldedProjects`가 없으면 그때의 모든 프로젝트를 접힌 것으로 옮겨요 |
 | `maestro.location` | JSON `{ root, path }` | `{}` | `store.ts` (`LOCATION_KEY`) | 마지막으로 연 프로젝트(`activeRoot`)와 에이전트(`selectedPath`). 새로 고침 후 그 자리로 돌아가요 |
@@ -82,7 +83,7 @@ updated: 2026-11-30
 
 ## 결정 기록
 
-- 2026-11-30 (사용자: "Orca처럼 바꿔줘", "새 에이전트의 기본 권한도 Orca처럼 '묻지 않기'로 바꿀까요?"에 답하며): `defaultPermission`의 기본값을 `"acceptEdits"`에서 `"bypassPermissions"`(모두 허용)로 바꾸고 `SETTINGS_VERSION`을 8로 올렸어요. Orca는 에이전트를 처음부터 모든 권한으로 띄워요(Claude는 `--dangerously-skip-permissions`). 옛 기본값을 그대로 저장해 둔 사람도 새 기본을 받도록 v8에서 한 번 옮겨요(v6·v7과 같은 방식). 이미 있는 에이전트, Lead가 만드는 워커가 Lead의 권한을 물려받는 규칙(`not_looser`), 받지 않는 권한일 때의 대체(`permissionFor`의 `acceptEdits`)는 그대로예요. Claude가 이 모드를 처음 쓸 때 띄우는 확인 창은 Maestro가 대신 답하지 않아요 → [에이전트 설정](../features/agents/agent-settings.md)
+- 2026-11-30 (사용자: "Orca처럼 바꿔줘", "새 에이전트의 기본 권한도 Orca처럼 '묻지 않기'로 바꿀까요?"에 답하며): `defaultPermission`의 기본값을 `"acceptEdits"`에서 `"bypassPermissions"`(모두 허용)로 바꾸고 `SETTINGS_VERSION`을 8로 올렸어요. Orca는 에이전트를 처음부터 모든 권한으로 띄워요(Claude는 `--dangerously-skip-permissions`). 옛 기본값을 그대로 저장해 둔 사람도 새 기본을 받도록 v8에서 한 번 옮겨요(v6·v7과 같은 방식). 이미 있는 에이전트, Lead가 만드는 에이전트가 Lead의 권한을 물려받는 규칙(`not_looser`), 받지 않는 권한일 때의 대체(`permissionFor`의 `acceptEdits`)는 그대로예요. Claude가 이 모드를 처음 쓸 때 띄우는 확인 창은 Maestro가 대신 답하지 않아요 → [에이전트 설정](../features/agents/agent-settings.md)
 - 2026-11-24: `osNotify`를 더했어요(OS 알림). `showBareWorktrees`처럼 새 키라서 `SETTINGS_VERSION`은 올리지 않았어요. zustand `persist`가 저장된 값을 기본값 위에 얹어서, 키가 없는 옛 설정은 기본값 `"all"`을 받아요. → [OS 알림](../features/ui/os-notifications.md)
 - 2026-11-24 (프로젝트 추가 메뉴): `maestro.projectParent`를 더했어요. 복제·새 프로젝트는 보통 같은 폴더(예: `~/code`)에 쌓이니, 마지막 위치를 기억하면 창을 열고 URL만 붙여 넣으면 돼요. 실패한 위치는 저장하지 않아요. → [프로젝트 추가 메뉴](../features/ui/add-project.md)
 - 2026-11-24 (사용자가 Orca의 새 프로젝트 창을 보여 주며: "orca는 보이는 이미지와 같이 적절한 기본값으로 만들어 준다는데 그것도 우리가 해줘야 하지 않을까?"): `maestro.projectParent`가 없을 때의 위치를 목록 맨 끝 프로젝트가 있는 폴더(없으면 홈 폴더)에서 `~/maestro/projects`(Orca의 `~/orca/projects`와 같은 꼴)로 바꿨어요. 키 이름과 값 형식, 성공했을 때만 저장하는 것은 그대로예요. 위 기록의 "복제"는 지금 이름으로 저장소 클론이에요. → [프로젝트 추가 메뉴](../features/ui/add-project.md)

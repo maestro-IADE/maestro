@@ -5,9 +5,9 @@ import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
 import { ChevronDown, GitBranch, Plus, X } from "./icons";
-import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, useCliDefault, useModels } from "./agents";
+import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, ModelSelect } from "./agents";
 import { Switch } from "./settings/parts";
-import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
+import { branchPrefix, branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
 
 /**
@@ -27,7 +27,6 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   onClose: () => void;
 }) {
   const maestro = mode === "maestro";
-  const count = useStore((s) => s.worktrees.filter((w) => w.root === repo.root && !w.isMaestro).length);
   const parentName = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.name : undefined));
   // a worker starts with its parent's auto and 정보량, as `maestro worktree create` gives them
   const parentSuggest = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.suggest : undefined));
@@ -39,17 +38,17 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [task, setTask] = useState("");
   const [agent, setAgentState] = useState(() => defaultAgentOf(defaultAgent, cli, disabledAgents));
   const [perm, setPerm] = useState(() => permissionFor(agent, defaultPermission));
-  const [model, setModel] = useState(""); // "" = the default (settings' model for this agent, else the CLI's)
+  // the model picked here, else the settings' one for this agent ("" = the CLI's own)
+  const [chosen, setModel] = useState<string | null>(null);
+  const model = chosen ?? agentModels[agent] ?? "";
   // auto: "auto" = on, "" = off
   const [suggest, setSuggest] = useState(() => (autoOn(parentSuggest) ? "auto" : ""));
   const [infoLevel, setInfoLevel] = useState(() => infoOf(parentInfo));
   const setAgent = (id: string) => {
     setAgentState(id);
     setPerm((p) => permissionFor(id, p));
-    setModel("");
+    setModel(null);
   };
-  const models = useModels(agent);
-  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const blocker = cli ? agentBlocker(agent, cli, disabledAgents) : ""; // cli null = still checking
   const login = !blocker && cli?.agents.find((c) => c.id === agent)?.status === "loginRequired";
@@ -60,9 +59,9 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [description, setDescription] = useState("");
   const [branches, setBranches] = useState<Branch[] | null>(null);
   useEffect(() => void ipc.listBranches(repo.root).then(setBranches).catch(() => setBranches([])), [repo.root]);
-  // the next free agent-N until the user types their own
+  // the next free <agent>-N ("codex-2") until the user types their own
   const [typedBranch, setTypedBranch] = useState<string | null>(null);
-  const branch = typedBranch ?? nextAgentBranch(branches, count + 1);
+  const branch = typedBranch ?? nextAgentBranch(branches, branchPrefix(agentLabel(agent)));
   const [existing, setExisting] = useState(""); // "" = a new branch
   // workers branch off the Maestro's base branch unless picked otherwise
   const maestroBase = useStore((s) => s.worktrees.find((w) => w.root === repo.root && w.isMaestro)?.baseBranch);
@@ -99,8 +98,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
     const s = useStore.getState();
     const todo = task.trim();
     try {
-      // the dialog's own model, else the settings' default for this agent, else the CLI's
-      const chosenModel = model || (agentModels[agent] ?? "");
+      const chosenModel = model;
       let info;
       if (maestro) {
         info = await ipc.createMaestro({ projectRoot: repo.root, adapterId: agent, permissionMode: perm, model: chosenModel, baseBranch: maestroBaseArg(base, repo.defaultBranch), suggest, infoLevel });
@@ -127,7 +125,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         });
         s.upsert(repo.root, info);
         if (parentPath) {
-          // made as a worker (its menu, the canvas's + 워커, a line dragged out of a card): linked under its parent
+          // made as a worker (its menu, the canvas's + 에이전트, a line dragged out of a card): linked under its parent
           await ipc.linkWorktrees(repo.root, parentPath, info.path);
           await s.refreshWorktrees(repo.root);
         }
@@ -159,7 +157,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   useBodyKeys(onKey);
 
   const permNow = perms.find((p) => p.id === perm) ?? permissionOf(perm);
-  const title = maestro ? `Lead 만들기 · ${repo.name}` : parentPath ? `새 워커 · ${parentName ?? repo.name}` : `새 에이전트 · ${repo.name}`;
+  const title = maestro ? `Lead 만들기 · ${repo.name}` : parentPath ? `새 워크트리 · ${parentName ?? repo.name} 아래` : `새 워크트리 · ${repo.name}`;
   const settingsLink = blocker === "꺼 둠" ? "설정에서 켜기" : blocker === "준비 중" ? "" : "설정에서 설치";
 
   return (
@@ -174,7 +172,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         </h3>
         {maestro && (
           <p className="dialog-lead">
-            프로젝트 폴더에서 바로 일하는 지휘 에이전트예요. 일을 나눠 워커에게 맡기고, 끝난 결과를 기준 브랜치에 합쳐 달라고 요청해요
+            프로젝트 폴더에서 바로 일하는 지휘 에이전트예요. 일을 나눠 에이전트에게 맡기고, 끝난 결과를 기준 브랜치에 합쳐 달라고 요청해요
           </p>
         )}
         {existingMaestro ? (
@@ -228,18 +226,15 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
               </div>
               <label className="field">
                 <span className="field-label">모델</span>
-                <select value={model} disabled={busy || !models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
-                  {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                </select>
+                <ModelSelect agent={agent} value={model} disabled={busy} onChange={setModel} />
               </label>
             </div>
             <p className="field-hint" data-warn={permNow.warn || undefined}>{permNow.hint}</p>
-            {maestro && perm === "bypassPermissions" && <p className="field-hint" data-warn>Lead가 만드는 워커도 이 권한을 물려받아요</p>}
+            {maestro && perm === "bypassPermissions" && <p className="field-hint" data-warn>Lead가 만드는 에이전트도 이 권한을 물려받아요</p>}
             {maestro ? (
               <div className="field-row">
                 <label className="field">
-                  <span className="field-label">워커 기준 브랜치</span>
+                  <span className="field-label">워크트리 기준 브랜치</span>
                   <BranchSelect branches={branches} value={base} onChange={setBase} disabled={busy} />
                 </label>
                 <div className="field">

@@ -2,24 +2,15 @@ import { AWAY_CHOICES, useSettings } from "../settings";
 import { Group, Row, Seg, Switch } from "./parts";
 
 /**
- * 일반: how agents show (chat or terminal, the first screen of a new tab by role), the sidebar's rows, OS
- * notifications, the away stop and the editor's auto save. Every value is `useSettings` (`maestro.settings`), under
+ * 일반: the sidebar's rows, OS notifications, the away stop and the editor's auto save (how agents show, chat or
+ * terminal, is 에이전트's). Every value is `useSettings` (`maestro.settings`), under
  * its old key.
  */
 export function GeneralSection() {
   const s = useSettings();
   return (
     <>
-      <Group title="화면">
-        <Row label="에이전트 보기" desc="다음에 여는 대화부터 적용돼요">
-          <Seg value={s.agentView} options={[["chat", "채팅"], ["cli", "터미널"]]} onChange={(v) => s.set({ agentView: v })} />
-        </Row>
-        <Row label="열 때 화면 — 에이전트">
-          <Seg value={s.agentLayout} options={[["full", "전체 화면"], ["canvas", "캔버스"]]} onChange={(v) => s.set({ agentLayout: v })} />
-        </Row>
-        <Row label="열 때 화면 — Lead">
-          <Seg value={s.maestroLayout} options={[["canvas", "캔버스"], ["full", "전체 화면"]]} onChange={(v) => s.set({ maestroLayout: v })} />
-        </Row>
+      <Group title="사이드바">
         <Row label="사이드바 줄">
           <Seg value={s.sidebarDensity} options={[["two", "두 줄"], ["one", "한 줄"]]} onChange={(v) => s.set({ sidebarDensity: v })} />
         </Row>

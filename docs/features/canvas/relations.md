@@ -2,9 +2,9 @@
 title: 관계 (선의 종류를 선언하고 쓰기)
 area: canvas
 status: done
-files: [src/relationModel.ts, src/relations.ts, src/relationsUi.tsx, scripts/relations-check.ts, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/nodes/StructNodes.tsx, src/drawing.ts, src/types.ts, src/styles.css, src/ipc.ts, src-tauri/src/relations.rs, src-tauri/src/control.rs, src-tauri/src/main.rs]
+files: [src/relationModel.ts, src/relations.ts, src/relationsUi.tsx, scripts/relations-check.ts, src/Canvas.tsx, src/ProjectMap.tsx, src/worktreeModel.ts, src/nodes/AgentNode.tsx, src/nodes/StructNodes.tsx, src/drawing.ts, src/types.ts, src/styles.css, src/ipc.ts, src-tauri/src/relations.rs, src-tauri/src/control.rs, src-tauri/src/main.rs]
 related: [features/canvas/structure-drawing.md, features/canvas/canvas-controls.md, features/canvas/two-level-canvas.md, features/orchestration/maestro-cli.md]
-updated: 2026-11-15
+updated: 2026-12-04
 ---
 
 # 관계
@@ -23,7 +23,7 @@ updated: 2026-11-15
   - 관계: 이름, 설명(뜻), 패턴, 머리, 색, 상속(`extends`, 선택).
   - 선: 관계, 라벨(짧은 제목, 선택), 본문(긴 글, 선택).
 - **내장 관계**는 동작이 있어요. 사용자 관계는 그림의 뜻만 가져요.
-  - `지휘`(orchestrates, 실선 →): Lead → 워커. 실제 워커 관계예요.
+  - `지휘`(orchestrates, 실선 →): Lead → 에이전트. 실제 에이전트 관계예요.
   - `지시`(command_pipe, 실선 →): 프롬프트 블록 → 에이전트. 실제로 프롬프트를 보내요.
   - `참조`(reference, 긴 점선 →): 문서 → 에이전트. 실제로 문서를 읽혀요.
   - `기본 관계`(plain, 실선 →): 구조 블록·영역 사이에 그냥 그린 선. 동작 없음.
@@ -32,7 +32,7 @@ updated: 2026-11-15
 - **범위는 프로젝트예요.** 관계 목록은 프로젝트의 모든 캔버스와 에이전트가 함께 써요. 관계 도구의 목록에는 줄마다 지금 캔버스에서 그 관계로 그린 선의 개수가 보여요.
 - **선언을 강제하지 않아요.** 그냥 그린 선은 기본 관계예요. 에이전트가 선언하지 않은 관계 이름을 쓰면 기본 모양으로 자동 선언돼요. 관계를 지우면 그 관계로 그린 선은 지워지지 않고 기본 관계(동작 있는 선은 그 내장 관계)로 돌아가요. 라벨과 본문은 남아요.
 - **관계가 개념이 되면 블록으로 꺼내요.** 관계에 다른 선이 이어져야 할 때, 셋 이상이 얽힐 때, 본문을 늘 펼쳐 두고 싶을 때. A→B가 A→[블록]→B로 바뀌고 라벨이 블록 이름, 본문이 블록 내용이 돼요. 들어오는 선과 나가는 선이 하나씩인 블록은 다시 선으로 합칠 수 있어요.
-- **에이전트에게는 문장으로 가요.** 선을 선택하면 선택 칩과 `maestro selection`에 `선 A —관계: 라벨→ B`(본문 포함, kind `line`)로 가요. 블록을 선택하면 그 블록에서 나가는 화살표가 `B (관계: 라벨)`로 붙어요(기본 관계면 관계 이름은 빠져요).
+- **에이전트에게는 문장으로 가요.** 선을 선택하면 선택 칩과 `maestro selection`에 `선 A —관계: 라벨→ B`(본문 포함, kind `line`)로 가요. 블록을 선택하면 그 블록에서 나가는 화살표가 `B (관계: 라벨)`로 붙어요(기본 관계면 관계 이름은 빠져요). Lead 캔버스의 워크트리 카드에 그려진 선은 카드의 이름이 아니라 선이 말하는 진짜 에이전트의 이름으로 가요(카드 안 에이전트 줄에 있는 에이전트의 선일 때 달라요).
 
 ## 동작
 
@@ -58,7 +58,7 @@ updated: 2026-11-15
 ## 구현
 
 - 모델(src/relationModel.ts, 순수 함수라 `scripts/relations-check.ts`가 Node로 검사): `Relation { id, name, description?, pattern?, head?, color?, extends? }`. `relationOfLine`(선의 관계: 자기 관계가 있고 그 선의 동작과 맞으면 그것, 아니면 기본), `choicesFor`(선이 바꿀 수 있는 관계), `lookalike`(모양이 같은 관계). 저장소(src/relations.ts): 프로젝트별 zustand, 처음 쓸 때 읽고 `maestro://relations`에 다시 읽어요. 내장 4개(`plain`, `orchestrates`, `command_pipe`, `reference`)는 코드에 있고, 파일에는 사용자 관계와 내장 관계의 색만 저장해요. `resolve(list, id)`가 상속을 따라 빈 칸을 채우고 `behavior`(뿌리 내장 관계의 동작)를 붙여요. 없는 id는 그 선의 기본 관계로 풀어요.
-- 선(src/types.ts `CanvasEdge.data`): `relation?`(관계 id, 기본이면 비워요), `label?`, `body?`. 지휘·참조 선은 에이전트 목록에서 다시 만들어지므로, 선의 라벨·본문·관계를 연결점처럼 선 id별로 따로 기억해 캔버스 파일 `lines`에 저장해요(Canvas.tsx `notes`, `LineNote`). 펜이 지휘·참조의 자식이면, 선이 생기기 전에 그 선 id(`orch_<부모>><워커>`, `ref_<문서 블록 id>><에이전트>`)로 note를 넣어 둬요.
+- 선(src/types.ts `CanvasEdge.data`): `relation?`(관계 id, 기본이면 비워요), `label?`, `body?`. 지휘·참조 선은 에이전트 목록에서 다시 만들어지므로, 선의 라벨·본문·관계를 연결점처럼 선 id별로 따로 기억해 캔버스 파일 `lines`에 저장해요(Canvas.tsx `notes`, `LineNote`). 펜이 지휘·참조의 자식이면, 선이 생기기 전에 그 선 id(`orch_<부모>><에이전트>`, `ref_<문서 블록 id>><에이전트>`)로 note를 넣어 둬요. 라벨은 선 id에 붙어 있어요: Lead 캔버스가 워크트리마다 카드 하나를 그려서 에이전트 줄에 있는 에이전트의 선이 그 폴더의 카드에 그려져도(끝만 `card_<첫 에이전트>`로 옮겨요), id는 진짜 에이전트의 키 그대로라 라벨·본문·관계·연결점이 그대로 따라가요. 프로젝트 지도도 같은 id(`orch_` + `<부모>><에이전트>`)로 `lines`를 읽어요. → [캔버스 구성](two-level-canvas.md) "워크트리 카드와 에이전트 줄"
 - 저장(Rust `relations.rs`): 프로젝트 폴더의 `relations.json`(`durable`, 버전 1). 모든 변경은 `update`가 한 잠금 아래 "지금 파일 읽기(`read_for_write`: 손상이면 빈 것에서, 새 버전이면 거절) → 바꾸기 → `check` → 쓰기"로 해요. 앱은 파일 전체를 쓰지 않고 변경 하나씩 보내요(`change_relations`: `upsert` 관계 하나 · `remove` · 내장의 `color`). 그래서 앱이 읽은 뒤 에이전트가 선언한 것이 앱의 저장에 덮이지 않아요. 바뀌면 `maestro://relations`로 열린 캔버스가 다시 읽어요. 프론트 저장소는 읽기마다 번호를 매겨 늦게 도착한 옛 읽기를 버리고, 읽기에 실패하면 다음에 다시 읽어요.
 - 그리기: 캔버스가 ReactFlow에 넘기는 선(`shownEdges`)에 관계 모양을 입혀요: `className`의 `rel-solid|rel-dashed|rel-dotted`, `style`의 `--rel`(색, styles.css가 `stroke: var(--rel, var(--mae-edge))`로 읽어요), 머리에 맞춘 `markerEnd`/`markerStart`(색 포함). 선 컴포넌트(`LinkEdge`, `ArrowEdge`)는 `<g>`의 마우스 진입으로 호버를 알고, 공용 `LineLabel`로 네 단계 보기를 그려요. 관계 목록과 편집 창 열기는 `LineCtx`(relationsUi.tsx)로 내려가요.
 - UI(src/relationsUi.tsx): `Swatch`(견본 선), `LineLabel`, `LineEditor`, `RelationPanel`(목록·펜·캔버스별 선 개수·라벨 토글), `RelationEditor`(선언·고치기·지우기, 모양이 같은 관계 알림, 상속 고르기: 자기 자신과 자기를 잇는 관계는 빠져요).
@@ -85,7 +85,7 @@ updated: 2026-11-15
   - 선으로 합치기가 선의 글을 말없이 버리던 것 → 자기 글 없는 같은 관계의 선일 때만.
   - `draw`의 `as`에 동작 있는 관계를 주면 성공처럼 보이던 것 → 오류.
   - 문서와 달리 선이 에이전트에게 안 가던 것 → 선택한 선을 `line`으로 보냄.
-  - 지운 선의 note가 파일에 쌓이던 것 → 캔버스가 가진 선의 note는 저장 때 정리, 손으로 끊은 선은 잊음, 워커 옮기기를 취소하면 펜 note도 안 남김.
+  - 지운 선의 note가 파일에 쌓이던 것 → 캔버스가 가진 선의 note는 저장 때 정리, 손으로 끊은 선은 잊음, 에이전트 옮기기를 취소하면 펜 note도 안 남김.
   - 지운 관계를 가리키는 펜 → 기본 관계로 보여요.
   - 사라진 선의 편집 창이 선이 돌아오면 다시 뜨던 것 → 닫음.
   - 영역 안에서 꺼낸 블록이 영역 밖에 놓이던 것 → 같은 영역에.
@@ -102,6 +102,7 @@ updated: 2026-11-15
 - 색은 뜻을 담는 칸이지만 관계를 선언할 때만 써요(옅은 6색). 색으로 상태를 나타내지 않아요(상태는 강조색 선택, 흐르는 점).
 - 2026-11-14: 선 라벨 보이기를 토글로 했어요(사용자 요청: "클릭 시 보일지 그냥 상태에서도 보일지 선택"). 설정 하나(`lineLabels`)를 설정 창과 범례 두 곳에서 바꿔요(범례를 뺀 뒤로는 관계 도구에서).
 - 2026-11-15: 마우스를 올린 선과 선택한 선을 맨 위로 올렸어요(사용자: "호버나 선택된 선은 z 인덱스 최상위여야"). 선이 블록 밑으로 지나가면 끝의 연결점이 블록에 가려 잡히지 않았고, 다른 선의 라벨이 선을 가렸어요. React Flow는 선마다 따로 `<svg>`를 그리고 인라인 z-index를 주므로, styles.css에서 선택된 선(`.selected`)과 호버 중인 선(`line-hot`, 선 컴포넌트가 붙임)의 svg를 2000으로, 그 라벨(`data-up`)을 2001로 올려요(선택된 블록이 1000). React Flow의 `elevateEdgesOnSelect`는 선택만 올리고 높이가 블록과 같아서 쓰지 않았어요.
-- 2026-11-15: 범례를 뺐어요(사용자: "그냥 선 속성이 있으면 되는 기능", "도구에 선 도구에서 보여주면 되는 거 아니냐"). 범례는 이 캔버스에 쓰인 관계 종류를 늘 띄워 뒀는데, Lead→워커 지휘선만 있어도 떠서 거의 모든 캔버스에 "지휘" 한 줄이 상시로 보였어요. 선의 뜻은 호버 카드와 선택 막대로 이미 보이고, 관계 목록은 관계 도구에 있어서 겹쳤어요. 범례만 하던 두 가지(이 캔버스에 쓰인 것, 라벨 토글)는 관계 도구로 옮겼어요: 줄마다 선 개수, 패널 아래 라벨 토글. "직접 만든 관계가 있을 때만 범례" 안은 캔버스마다 있다 없다 해서 헷갈린다고 버렸어요. 프로젝트 지도에는 관계 도구가 없어서 지도의 범례는 그냥 없어졌어요(지도 선은 거의 다 지휘선이에요).
+- 2026-11-15: 범례를 뺐어요(사용자: "그냥 선 속성이 있으면 되는 기능", "도구에 선 도구에서 보여주면 되는 거 아니냐"). 범례는 이 캔버스에 쓰인 관계 종류를 늘 띄워 뒀는데, Lead→에이전트 지휘선만 있어도 떠서 거의 모든 캔버스에 "지휘" 한 줄이 상시로 보였어요. 선의 뜻은 호버 카드와 선택 막대로 이미 보이고, 관계 목록은 관계 도구에 있어서 겹쳤어요. 범례만 하던 두 가지(이 캔버스에 쓰인 것, 라벨 토글)는 관계 도구로 옮겼어요: 줄마다 선 개수, 패널 아래 라벨 토글. "직접 만든 관계가 있을 때만 범례" 안은 캔버스마다 있다 없다 해서 헷갈린다고 버렸어요. 프로젝트 지도에는 관계 도구가 없어서 지도의 범례는 그냥 없어졌어요(지도 선은 거의 다 지휘선이에요).
 - 모델을 relationModel.ts로 따로 둔 건 Node로 바로 검사하려고요(저장소는 React·Tauri를 불러서 Node에서 못 돌아요).
 - 사용자 관계의 동작은 상속으로만 얻어요. 새 동작(예: 이 선이 생기면 에이전트에게 알리기)은 만들 수 없어요: 그림과 실제 동작이 어긋나는 걸 막으려고요.
+- 2026-12-04 (워크트리 그릇 여섯째 단계): Lead 캔버스와 지도가 워크트리마다 카드 하나를 그리게 되면서 선의 끝이 카드로 옮겨졌어요. 라벨과 관계는 선 id로 기억하는 그대로 두었어요. id를 카드 기준으로 바꾸면 저장된 `lines`·`handles`를 옮겨야 하고, 한 카드의 두 에이전트가 같은 워크트리를 이끌 때 두 선의 라벨이 하나로 합쳐져요.

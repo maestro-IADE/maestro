@@ -15,8 +15,10 @@ type Open = { line: number; quote: string; text: string; x: number; y: number };
 const GUTTER = new Set([monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN, monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS, monaco.editor.MouseTargetType.GUTTER_LINE_DECORATIONS]);
 
 /**
- * Comments on the diff's right side (`editor`, once mounted) of file `rel` of agent `agent` (null: not an agent's
- * folder, nothing to comment on). Returns the popup to render.
+ * Comments on the diff's right side (`editor`, once mounted) of file `rel`, kept for agent `agent`: the agent the
+ * notes go to, by its key (not the file's folder: each agent working in a folder has its own notes on the folder's
+ * files; CodeView picks it, worktreeModel.ts `commentAgent`). null: not an agent's folder, nothing to comment on.
+ * Returns the popup to render.
  */
 export function useDiffCommenting(editor: monaco.editor.ICodeEditor | null, agent: string | null, rel: string) {
   const all = useAgentComments(agent ?? "");
@@ -127,8 +129,8 @@ function CommentPop({ at, onSave, onClose }: { at: Open; onSave: (text: string) 
 }
 
 /**
- * The header's 코멘트 N개 보내기: every note on agent `agent` (all its files) as one message, then they're gone;
- * the ✕ throws them away. Nothing when there are none.
+ * The header's 코멘트 N개 보내기: every note kept for agent `agent` (on all files) sent to it as one message, then
+ * they're gone; the ✕ throws them away. Nothing when there are none.
  */
 export function SendComments({ agent, root }: { agent: string; root: string }) {
   const list = useAgentComments(agent);

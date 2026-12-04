@@ -1,6 +1,7 @@
 // The right panel's change rows and the PR card's remembered merge method (src/rightPanelModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { changeCode, parseRightTab, pickPrMethod, prMethodKey, splitPath, splitStaged, conflictPrompt, finishLabel } from "../src/rightPanelModel.ts";
+import { changeCode, folderMerges, parseRightTab, pickPrMethod, prMethodKey, splitPath, splitStaged, conflictPrompt, finishLabel } from "../src/rightPanelModel.ts";
+import { folderKey } from "../src/worktreeModel.ts";
 
 // parseRightTab: only "changes" is kept, anything else is the files tab
 equal(parseRightTab("changes"), "changes");
@@ -65,5 +66,15 @@ equal(pickPrMethod("squash", { merge: true, squash: false }), "merge", "the repo
 equal(pickPrMethod("merge", { merge: false, squash: true }), "squash", "merge commits not allowed");
 equal(pickPrMethod("rebase", both), "merge", "an unknown stored value is ignored");
 equal(pickPrMethod("squash", { merge: false, squash: false }), "squash", "nothing allowed: keep what was remembered, GitHub says why");
+
+// folderMerges: PR 만들기 and 병합 are a worktree's, whichever of its agents is on screen; never the project folder's
+equal(folderMerges("C:/p/wt", "C:/p"), true);
+equal(folderMerges("C:/p/wt|Codex", "C:/p"), folderMerges("C:/p/wt", "C:/p"), "an agent beside the first answers as its folder");
+equal(folderMerges("c:\\P\\wt\\|리뷰", "C:/p"), true);
+equal(folderMerges("C:/p", "C:/p"), false, "the project folder: its branch is the base");
+equal(folderMerges("c:\\P\\", "C:/p"), false, "however it is spelled");
+equal(folderMerges("C:/p|Codex", "C:/p"), false, "an agent added to the project folder");
+// (its private copy of the folder rule agrees with worktreeModel.ts)
+for (const [f, r] of [["C:/p/wt|Codex", "C:/p"], ["c:\\P\\|x", "C:/p/"], ["C:/p/wt", "c:/P/WT"]]) equal(folderMerges(f, r), folderKey(f) !== folderKey(r), f);
 
 console.log("right-panel-check: ok");

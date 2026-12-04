@@ -11,7 +11,7 @@ updated: 2026-11-13
 
 ## 요약
 
-에이전트 대화의 한 걸음을 런타임과 상관없이 같은 모양으로 나타낸 타입이에요(PRD R3). 두 런타임 모두 durable 이벤트는 CLI 트랜스크립트에서 만들어요. ACP 런타임(R4)은 여기에 `session/update`의 실시간 글(`delta`)과, 트랜스크립트가 말하지 않은 턴 끝을 더해요. 채팅 뷰, `maestro read`, 워커 완료 메모, 카드 요약이 모두 이것만 읽어요. Rust 정의는 `src-tauri/src/events.rs`의 `pub enum RuntimeEvent`, TS 정의는 `src/types.ts`의 `RuntimeEvent`예요.
+에이전트 대화의 한 걸음을 런타임과 상관없이 같은 모양으로 나타낸 타입이에요(PRD R3). 두 런타임 모두 durable 이벤트는 CLI 트랜스크립트에서 만들어요. ACP 런타임(R4)은 여기에 `session/update`의 실시간 글(`delta`)과, 트랜스크립트가 말하지 않은 턴 끝을 더해요. 채팅 뷰, `maestro read`, 에이전트 완료 메모, 카드 요약이 모두 이것만 읽어요. Rust 정의는 `src-tauri/src/events.rs`의 `pub enum RuntimeEvent`, TS 정의는 `src/types.ts`의 `RuntimeEvent`예요.
 
 ## 구현
 
@@ -125,13 +125,13 @@ updated: 2026-11-13
 | 런타임 | `history()` 소스 | 비고 |
 |---|---|---|
 | PTY | CLI 트랜스크립트를 처음부터 다시 읽은 것(`transcript_history`, `Runtime::history()` = `None`) | 꼬리(`LiveTail`)가 같은 `Normalize`로 같은 순서를 만들고 `prime(n)`으로 이어 붙여요 |
-| ACP | epoch가 시작될 때 트랜스크립트 전체로 채운 기록(`Emitter::reset_seeded`, `LiveTail::start_seeded`), 그 뒤 tail이 읽은 이벤트와 런타임이 만든 이벤트(트랜스크립트에 없는 프롬프트, 턴 끝, 알림)를 붙인 것. `Runtime::history()` = `Some((epoch, events))`, 스트림의 epoch와 같을 때만 써요. `Emitter::with_record`가 seq를 매기는 잠금 안에서 쌓아요 | 기록 길이 = seq. 채운 이벤트는 observer(상태 점, 워커 완료)를 지나지 않고 `reset` 하나만 나가요 |
+| ACP | epoch가 시작될 때 트랜스크립트 전체로 채운 기록(`Emitter::reset_seeded`, `LiveTail::start_seeded`), 그 뒤 tail이 읽은 이벤트와 런타임이 만든 이벤트(트랜스크립트에 없는 프롬프트, 턴 끝, 알림)를 붙인 것. `Runtime::history()` = `Some((epoch, events))`, 스트림의 epoch와 같을 때만 써요. `Emitter::with_record`가 seq를 매기는 잠금 안에서 쌓아요 | 기록 길이 = seq. 채운 이벤트는 observer(상태 점, 에이전트 완료)를 지나지 않고 `reset` 하나만 나가요 |
 
 실행 중인 런타임이 없으면 트랜스크립트를 읽어요. ACP 에이전트가 꺼져 있을 때도 같아요: 트랜스크립트가 기록이에요. 런타임이 만든 이벤트는 다음 시작부터 보이지 않아요(PTY의 TUI 전용 명령이 기록에 안 남는 것과 같아요).
 
 ### 읽는 쪽의 upsert
 
-`agentText`가 같은 `itemId`로 다시 오면(ACP: 빈 글로 열고 경계에서 전체 글) 블록 하나예요. 처음 자리에 마지막 글을 둬요. chatFold.ts(`reduceChat`), `events::last_answer`(`maestro read`), `events::turn_answer`(워커 완료/실패 메모, 그 턴만), `events::recent_turn_text`(카드 요약)가 모두 이렇게 읽어요. Claude·agy는 `itemId`를 되풀이하지 않아 결과가 R3 이전과 같아요.
+`agentText`가 같은 `itemId`로 다시 오면(ACP: 빈 글로 열고 경계에서 전체 글) 블록 하나예요. 처음 자리에 마지막 글을 둬요. chatFold.ts(`reduceChat`), `events::last_answer`(`maestro read`), `events::turn_answer`(에이전트 완료/실패 메모, 그 턴만), `events::recent_turn_text`(카드 요약)가 모두 이렇게 읽어요. Claude·agy는 `itemId`를 되풀이하지 않아 결과가 R3 이전과 같아요.
 
 ### 화면 모델(chatFold.ts)
 

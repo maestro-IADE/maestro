@@ -66,6 +66,8 @@ export type WorktreeInfo = {
   here: boolean;
   /** a same-folder worker that reported and closed: off the sidebar until it is sent something */
   closed: boolean;
+  /** an agent the user added to a worktree that already had one: here is true too; nobody's worker, never closes */
+  peer: boolean;
 };
 
 /** "acp": the chat runtime (Claude Agent over ACP) · "pty": the agent's own terminal (TUI) */
@@ -250,7 +252,12 @@ export type CanvasNode = PromptFlowNode | TerminalFlowNode | WorktreeCardNode | 
  */
 /** `when`, `whenZone`: the line shows only in these steps or states of that area (the one both its ends are in); none = always */
 /** `flow`: the way of the layout an arrow was drawn in (a tree: down, a flow: across): its sides keep to it (lineSides.ts) */
-export type CanvasEdge = Edge<{ kind: "command_pipe" | "orchestrates" | "reference" | "arrow"; relation?: string; label?: string; body?: string; editing?: boolean; child?: string; when?: string[]; whenZone?: string; flow?: "down" | "across" }>;
+/**
+ * `parent`, `child`, `agent`: the real agent keys of a line whose end is drawn on a card several agents share (the hub
+ * canvas draws one card per worktree): a hierarchy line's two agents, the agent a reference line or a prompt line is
+ * for. Without them the line's ends are the cards' own agents.
+ */
+export type CanvasEdge = Edge<{ kind: "command_pipe" | "orchestrates" | "reference" | "arrow"; relation?: string; label?: string; body?: string; editing?: boolean; parent?: string; child?: string; agent?: string; when?: string[]; whenZone?: string; flow?: "down" | "across" }>;
 /** A line's own part kept apart from the line (Canvas.tsx `notes`): lines rebuilt from the agents come back with it. */
 export type LineNote = { relation?: string; label?: string; body?: string };
 
@@ -371,8 +378,8 @@ export type MemoryReport = {
 };
 
 export type UsageReport = { claude: UsageSource; codex: UsageSource };
-/** `listed`: offered in the pickers (one that isn't, an older version or a second name, is still named) */
-export type ModelChoice = { id: string; label: string; listed: boolean };
+/** `listed`: offered in the pickers (one that isn't, an older version or a second name, is still named). `default`: what the CLI runs when given no model (at most one; `cli.rs` `ModelChoice`). `effort`: the reasoning effort it runs at when given none, when known. */
+export type ModelChoice = { id: string; label: string; listed: boolean; default: boolean; effort?: string | null };
 /** Why an agent's TUI didn't come up (agent.rs `LaunchFailure`). */
 export type LaunchFailure = { kind: "loginRequired" | "exited" | "timeout"; message: string };
 /**

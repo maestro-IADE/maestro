@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AGENTS, AgentLogo, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionsFor, useCliDefault, useModels } from "../agents";
+import { AGENTS, AgentLogo, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionsFor, ModelSelect } from "../agents";
 import { useSettings } from "../settings";
 import { useStore } from "../store";
 import { X } from "../icons";
@@ -80,18 +80,18 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
   const [role, setRole] = useState<AttachAgent["role"]>("maestro");
   const [agent, setAgentState] = useState(() => defaultAgentOf(defaultAgent, cli, disabledAgents));
   const [perm, setPerm] = useState(() => permissionFor(agent, defaultPermission));
-  const [model, setModel] = useState(""); // "" = the default (settings' model for this agent, else the CLI's)
+  // the model picked here, else the settings' one for this agent ("" = the CLI's own)
+  const [chosen, setModel] = useState<string | null>(null);
+  const model = chosen ?? agentModels[agent] ?? "";
   const setAgent = (id: string) => {
     setAgentState(id);
     setPerm((p) => permissionFor(id, p));
-    setModel("");
+    setModel(null);
   };
-  const models = useModels(agent);
-  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const attaching = attach && picked.length > 0;
   const blocker = attaching && cli ? agentBlocker(agent, cli, disabledAgents) : "";
-  const attachArg: AttachAgent | null = attaching ? { role, adapterId: agent, permissionMode: perm, model: model || (agentModels[agent] ?? "") } : null;
+  const attachArg: AttachAgent | null = attaching ? { role, adapterId: agent, permissionMode: perm, model } : null;
 
   useEffect(() => {
     if (allBox.current) allBox.current.indeterminate = picked.length > 0 && !allOn;
@@ -188,10 +188,7 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
               </label>
               <label className="field">
                 <span className="field-label">모델</span>
-                <select value={model} disabled={!models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
-                  {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                </select>
+                <ModelSelect agent={agent} value={model} onChange={setModel} />
               </label>
             </div>
             {blocker && (

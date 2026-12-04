@@ -13,7 +13,10 @@ import type { CanvasStateSchema, LineNote } from "./types";
 import { CanvasBackground } from "./nodes/AgentNode";
 import { AgentLogo, agentLabel } from "./agents";
 import { AgentGlyph, WorkerDots } from "./status";
-import { useStore, useWaiting, useWorktree, type Worktree } from "./store";
+import { selectAttention, useStore, useWaiting, useWorktree, type Worktree } from "./store";
+import { waitsAt } from "./attention";
+import { cardsOf, cardTree, orchLines } from "./worktreeModel";
+import { AgentRows, useCardAgents } from "./nodes/AgentRows";
 import { isLightTheme, useSettings } from "./settings";
 
 // 11 × 7 grid cells
@@ -22,7 +25,10 @@ type StructNode = Node<{ worktreePath: string }, "structure_card">;
 type Folder = Awaited<ReturnType<typeof ipc.libraryList>>[number];
 const SHOWN = 3; // reference chips on a card before "+N"
 
-/** One agent on the project map: who it is and what it refers to. Double-click goes in. */
+/**
+ * One worktree on the project map: who its first agent is and what it refers to, and, once the folder has more than
+ * one open agent, a row per agent (AgentRows.tsx). Double-click goes into the first agent; a row opens its own.
+ */
 /** Where each project's map was left, for this window's session (a visit comes back to it). */
 const mapViews = new Map<string, { x: number; y: number; zoom: number }>();
 
@@ -31,15 +37,19 @@ function StructureCard({ data }: NodeProps<StructNode>) {
   const repoDefault = useStore((s) => s.repos.find((r) => r.root === wt?.root)?.defaultBranch);
   const [picking, setPicking] = useState(false);
   const waiting = useWaiting(data.worktreePath);
-  const agentMenu = useAgentMenu(wt);
+  const rows = useCardAgents(data.worktreePath);
+  // (the card says so while any agent in it waits for the user)
+  const rowWaiting = useStore((s) => rows.some((a) => waitsAt(selectAttention(s), a.path)));
+  // the card stands for the worktree: its menu is the worktree's (with one agent in the folder, the one menu it
+  // always had; each row opens its own agent's). An agent beside nobody listed has a card, and a menu, of its own
+  const agentMenu = useAgentMenu(wt, wt?.here ? "agent" : "worktree");
   if (!wt) return null;
   const chips = [...wt.personas.map((title) => ({ title, persona: true })), ...wt.docs.map((title) => ({ title, persona: false }))];
   return (
-    <>
     <div
       className="node struct-card"
       data-maestro={wt.isMaestro || undefined}
-      data-waiting={waiting || undefined}
+      data-waiting={waiting || rowWaiting || undefined}
       title="더블클릭해서 들어가기 · 우클릭하면 메뉴"
       onContextMenu={(e) => {
         e.preventDefault();
@@ -55,7 +65,7 @@ function StructureCard({ data }: NodeProps<StructNode>) {
         <span title={agentLabel(wt.adapterId)}><AgentLogo id={wt.adapterId} size={14} /></span>
       </header>
       <div className="struct-desc small">
-        {wt.description || <span className="muted">{wt.isMaestro ? "워커에게 일을 나누는 Lead" : "설명 없음"}</span>}
+        {wt.description || <span className="muted">{wt.isMaestro ? "에이전트에게 일을 나누는 Lead" : "설명 없음"}</span>}
       </div>
       <div className="struct-refs">
         {chips.slice(0, SHOWN).map((c) => (
@@ -74,18 +84,17 @@ function StructureCard({ data }: NodeProps<StructNode>) {
         </button>
       </div>
       {picking && createPortal(<RefPicker wt={wt} onClose={() => setPicking(false)} />, document.body)}
+      <AgentRows agents={rows} />
       <div className="struct-foot muted small">
         <span className="ellipsis" title={wt.isMaestro ? undefined : wt.branch}>
           {wt.isMaestro ? `기준 ${wt.baseBranch ?? repoDefault}${wt.mergeMode === "pr" ? " · PR" : ""}` : wt.branch}
-          {wt.workers.length ? ` · 워커 ${wt.workers.length}` : ""}
+          {wt.workers.length ? ` · 에이전트 ${wt.workers.length}` : ""}
         </span>
         {/* the Maestro's workers at a glance: their rows aren't on the map */}
         {wt.isMaestro && wt.workers.length > 0 && <WorkerDots paths={wt.workers} />}
       </div>
       <Handle type="source" id="bottom" position={Position.Bottom} className="struct-handle" isConnectable={false} />
     </div>
-    {agentMenu.dialog}
-    </>
   );
 }
 
@@ -190,20 +199,21 @@ export function ProjectMap({ root, onNewAgent, onNewMaestro }: {
   const rels = useMemo(() => allOf(relFile), [relFile]);
   const [notes, setNotes] = useState<Record<string, LineNote>>({});
 
-  // relaid only when the structure changes; each card reads its own details from the store
-  const shape = worktrees.map((w) => `${w.path}>${w.workers.join(",")}`).join("\n");
+  // relaid only when the structure changes; each card reads its own details from the store. One card per worktree
+  // (worktreeModel.ts `cardsOf`): the agents beside a folder's first one are rows in its card, so who is open counts
+  // as structure too (a helper that reports and closes leaves its row, and the card is a row shorter)
+  const shape = worktrees.map((w) => `${w.path}>${w.workers.join(",")}${w.closed ? "|closed" : ""}`).join("\n");
   useEffect(() => {
-    const pos = treeLayout(worktrees, () => STRUCT_SIZE);
-    setNodes(worktrees.map((w) => ({ id: `s_${w.path}`, type: "structure_card", position: pos.get(w.path)!, ...STRUCT_SIZE, data: { worktreePath: w.path } })));
-    const byPath = new Map(worktrees.map((w) => [w.path.toLowerCase(), w.path]));
-    setEdges(
-      worktrees.flatMap((w) =>
-        w.workers.flatMap((c) => {
-          const child = byPath.get(c.toLowerCase());
-          return child ? [{ id: `${w.path}>${child}`, source: `s_${w.path}`, target: `s_${child}`, sourceHandle: "bottom", targetHandle: "top", className: "orch" }] : [];
-        }),
-      ),
-    );
+    const cards = cardsOf(worktrees);
+    // a card is a grid cell taller per agent row, five at most (four agents and the `+N` row)
+    const tall = new Map(cards.map((c) => [c.primary.path, STRUCT_SIZE.height + Math.min(c.agents.length, 5) * 24]));
+    const sizeOf = (w: { path: string }) => ({ width: STRUCT_SIZE.width, height: tall.get(w.path) ?? STRUCT_SIZE.height });
+    // the tree of cards: a card's children are the workers of every agent in its folder
+    const pos = treeLayout(cardTree(worktrees), sizeOf);
+    setNodes(cards.map(({ primary: w }) => ({ id: `s_${w.path}`, type: "structure_card", position: pos.get(w.path)!, ...sizeOf(w), data: { worktreePath: w.path } })));
+    // a line per Lead → worker pair in different cards, drawn between the cards; its id names the two agents, as on
+    // the Lead's canvas (`orch_<id>`), so the label and relation kept there are still found
+    setEdges(orchLines(worktrees).map((l) => ({ id: `${l.parent}>${l.child}`, source: `s_${l.from}`, target: `s_${l.to}`, sourceHandle: "bottom", targetHandle: "top", className: "orch" })));
     // the map remembers where you left it (per project, this window); only a first visit frames every card
     const seen = mapViews.get(root);
     if (seen) setViewport(seen);
@@ -283,18 +293,18 @@ export function ProjectMap({ root, onNewAgent, onNewMaestro }: {
           </button>
           {maestro ? (
             // its own first view (the canvas by default: settings → 일반 → 열 때 화면)
-            <button className="ct-icon" title="Lead 열기 · 워커들이 보이는 캔버스" aria-label="Lead 열기" onClick={() => select(maestro.path, true)}>
+            <button className="ct-icon" title="Lead 열기 · 에이전트들이 보이는 캔버스" aria-label="Lead 열기" onClick={() => select(maestro.path, true)}>
               <Network size={16} />
             </button>
           ) : (
-            <button className="ct-icon" title="Lead 만들기 · 프로젝트 폴더에서 일하며 워커에게 일을 나눠요" aria-label="Lead 만들기" onClick={onNewMaestro}>
+            <button className="ct-icon" title="Lead 만들기 · 프로젝트 폴더에서 일하며 에이전트에게 일을 나눠요" aria-label="Lead 만들기" onClick={onNewMaestro}>
               <Network size={16} />
             </button>
           )}
           <span className="canvas-tools-sep" />
           <Guide
             key={root}
-            lines={["프로젝트 구조만 보여 주는 지도예요", "카드를 더블클릭하면 그 에이전트로 들어가요", "누가 누구를 이끄는지는 Lead 캔버스에서, 참조는 카드의 +로 바꿔요", ...MENU_LINES]}
+            lines={["프로젝트 구조만 보여 주는 지도예요", "카드를 더블클릭하면 그 에이전트로 들어가요", "카드 안의 에이전트 줄을 누르면 그 에이전트가 열려요", "누가 누구를 이끄는지는 Lead 캔버스에서, 참조는 카드의 +로 바꿔요", ...MENU_LINES]}
           />
         </ToolStrip>
       </Panel>

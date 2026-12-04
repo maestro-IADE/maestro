@@ -4,14 +4,14 @@ area: ui
 status: partial
 files: [src/shortcuts.ts, src/ui/useShortcuts.ts, src/QuickSwitch.tsx, src/settings/AboutSection.tsx, src/store.ts, src/Sidebar.tsx, src/sidebarModel.ts, src/attention.ts, src/nodes/Attention.tsx, src/App.tsx, src/Workspace.tsx, src/ime.ts, scripts/chrome-check.ts, scripts/sidebar-check.ts, scripts/attention-check.ts]
 related: [features/ui/attention.md, features/ui/side-panels.md, features/ui/window-frame.md, features/ui/settings-dialog.md, features/ui/stage-tabs.md, features/ui/split-and-windows.md, features/ui/quick-switch.md]
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 # 단축키
 
 ## 요약
 
-앱 전체 단축키는 표 하나(`src/shortcuts.ts`)와 가드 하나로 정해요. 지금 동작하는 키는 Ctrl+, (설정), Alt+← / Alt+→ (뒤로 / 앞으로), Ctrl+J (다음 확인할 일), Ctrl+Shift+↑ / ↓ (이전 / 다음 에이전트), Ctrl+1…9 (N번째 탭), F2 (에이전트 설정), Ctrl+K (빠른 이동)예요. 표의 키는 모두 동작하고, 설정 → 정보에 같은 표가 보여요. 터미널, 코드 편집기, 입력칸에서 쓰는 키는 가로채지 않아요.
+앱 전체 단축키는 표 하나(`src/shortcuts.ts`)와 가드 하나로 정해요. 지금 동작하는 키는 Ctrl+, (설정), Alt+← / Alt+→ (뒤로 / 앞으로), Ctrl+J (다음 확인할 일), Ctrl+Shift+↑ / ↓ (이전 / 다음 에이전트), Ctrl+1…9 (N번째 탭), F2 (에이전트 설정), Ctrl+K (빠른 이동)예요. 표의 키는 모두 동작하고, 설정 → 단축키에 같은 표가 보여요. 터미널, 코드 편집기, 입력칸에서 쓰는 키는 가로채지 않아요.
 
 ## 동작
 
@@ -20,9 +20,9 @@ updated: 2026-12-01
 | Ctrl+, | 설정 창 열기 | 어디서든(입력칸·편집기 안, 대화상자 위에서도). 터미널 안은 빼고 | 동작 |
 | Alt+← / Alt+→ | 뒤로 / 앞으로(위쪽 막대 ← → 와 같아요) | 입력칸·편집기·터미널 밖, 대화상자가 없을 때 | 동작 |
 | Ctrl+J | 다음 확인할 일을 고정 탭으로 열기. 지금 보는 에이전트의 항목 다음 것, 끝이면 처음으로 돌아요 | 같음 | 동작 |
-| Ctrl+Shift+↑ / ↓ | 사이드바 순서로 이전 / 다음 에이전트를 미리보기 탭으로 열기. 접힌 프로젝트와 접힌 워커는 건너뛰고 끝에서 멈춰요 | 같음 | 동작 |
-| Ctrl+1…9 | 포커스된 묶음의 N번째 탭(탭 줄에 보이는 순서, 프로젝트 탭이 1번). 탭이 그보다 적으면 아무 일도 없어요 | 같음 | 동작 |
-| F2 | 에이전트 설정(이름 칸) | 사이드바 목록에 포커스가 있을 때(에이전트가 붙은 세션 행에서만) | 동작 |
+| Ctrl+Shift+↑ / ↓ | 사이드바 순서로 이전 / 다음 에이전트를 미리보기 탭으로 열기. 워크트리가 아니라 에이전트를 한 걸음씩 가요: 한 워크트리의 에이전트를 첫 에이전트부터 차례로, 그다음 그 아래 워크트리. 접힌 프로젝트, 접힌 워크트리 아래, 목록에 없는 에이전트(닫힌 도우미)는 건너뛰고 끝에서 멈춰요 | 같음 | 동작 |
+| Ctrl+1…9 | 포커스된 묶음의 탭 줄 N번째(프로젝트 탭이 1번, 그 뒤는 워크트리 단위로 세요. 탭 줄이 한 줄이 되기 전 세는 법이라 줄의 N번째 탭과 어긋날 수 있어요 → 가운데 화면 탭 "제약"). 워크트리 칸이면 그 워크트리가 마지막에 보여 준 탭. 탭이 그보다 적으면 아무 일도 없어요 | 같음 | 동작 |
+| F2 | 에이전트 설정(이름 칸) | 사이드바 목록에 포커스가 있을 때(에이전트가 붙은 세션 행과 에이전트 줄에서만). 에이전트 줄에서는 그 에이전트, 에이전트가 여럿인 워크트리 카드의 머리에서는 그 폴더의 첫 에이전트 | 동작 |
 | Ctrl+K | 빠른 이동 열기(열려 있으면 닫기) | 입력칸 안(채팅 입력창 등)에서도. 터미널·코드 편집기 안은 빼고(편집기의 Ctrl+K 묶음 키), 대화상자가 없을 때 | 동작 → [빠른 이동](quick-switch.md) |
 
 - macOS에서는 Ctrl 대신 ⌘도 돼요.
@@ -39,9 +39,9 @@ updated: 2026-12-01
   - 글자·숫자 키는 `e.code`(`KeyJ`, `Digit1`, `Comma`)로 맞춰요. 한글 입력 상태에서는 `e.key`가 자모("ㅓ")라서예요. 화살표와 F2는 `e.key`.
   - `matchShortcut(e)`: 눌린 키에 맞는 항목. `tip(id)`: "이름 (키)". `keysOf(id)`: 키 글만("Ctrl+J"), 확인할 일 버튼처럼 툴팁 문장을 따로 짤 때.
   - `guardAllows(s, target, dialogOpen)`: 포커스가 `.xterm` 안이면 늘 거절. `"anywhere"`면 허락. 대화상자가 떠 있거나(`dialogOpen`) 포커스가 `.monaco-editor`, `input`, `textarea`, `select`, `[contenteditable]` 안이면 거절. `"outside-code"`는 편집기 안만 거절하고 입력칸은 허락해요(편집기의 글 상자도 textarea라 편집기를 먼저 봐요). `"sidebar"`는 `.sb-body` 안일 때만.
-- `src/ui/useShortcuts.ts`: `useShortcuts()`가 `window`에 `keydown`(버블 단계, 캡처 아님)을 하나 달아요. 이미 `defaultPrevented`거나 `isImeComposing(e)`(ime.ts)면 넘어가요. 대화상자 여부는 `.modal-backdrop`이 있는지로 봐요(확인 창도 이 클래스를 써요). 허락되면 `preventDefault()` 후 `ACTIONS[id]`를 불러요. 지금 `ACTIONS`에는 `settings`(`openSettings()`, 이미 열려 있으면 그대로), `back`/`forward`(`goNav(-1 | 1)`), `prevAgent`/`nextAgent`(`stepAgent(-1 | 1)`, Sidebar.tsx: `flatAgentOrder` + `stepPath`, 순수 함수는 `src/sidebarModel.ts`), `nextAttention`(`nextItem(selectAttention(s), selectedPath)` → `select(path, true)`, 순수 함수는 `src/attention.ts`), `tabN`(`tabNumber(e)`로 1~9를 읽고 `barTabs(포커스된 묶음)`의 그 자리를 `openTab`, store.ts), `rename`(포커스된 요소에서 `closest("[data-agent-path]")`의 경로로 `openAgentSettings({ path, focus: "name" })`), `quickSwitch`(확인할 일 팝오버를 닫고 `setQuickOpen(true)`)가 있어요. 표의 모든 id에 동작이 있어서 `ACTIONS`는 `Record<ShortcutId, …>`예요. 동작 함수는 키 이벤트를 받아요(`tabN`, `rename`이 써요). → [에이전트 설정](../agents/agent-settings.md) → [확인할 일](attention.md), [가운데 화면 탭](stage-tabs.md)
+- `src/ui/useShortcuts.ts`: `useShortcuts()`가 `window`에 `keydown`(버블 단계, 캡처 아님)을 하나 달아요. 이미 `defaultPrevented`거나 `isImeComposing(e)`(ime.ts)면 넘어가요. 대화상자 여부는 `.modal-backdrop`이 있는지로 봐요(확인 창도 이 클래스를 써요). 허락되면 `preventDefault()` 후 `ACTIONS[id]`를 불러요. 지금 `ACTIONS`에는 `settings`(`openSettings()`, 이미 열려 있으면 그대로), `back`/`forward`(`goNav(-1 | 1)`), `prevAgent`/`nextAgent`(`stepAgent(-1 | 1)`, Sidebar.tsx: `flatAgentOrder` + `stepPath`, 목록에 보이는 에이전트만 서게 `isListed`를 넘겨요. 순수 함수는 `src/sidebarModel.ts`), `nextAttention`(`nextItem(selectAttention(s), selectedPath)` → `select(path, true)`, 순수 함수는 `src/attention.ts`), `tabN`(`tabNumber(e)`로 1~9를 읽고 `barEntries(포커스된 묶음)`(store.ts, 위 탭 줄)의 그 자리를 `openTab`. 워크트리 항목이면 `innerToShow(tabs, rememberedInner(…))`, tabModel.ts), `rename`(포커스된 요소에서 `closest("[data-agent-path]")`(세션 행 `.sess-row`와 에이전트 줄 `.sess-agent`가 가져요)의 경로로 `openAgentSettings({ path, focus: "name" })`), `quickSwitch`(확인할 일 팝오버를 닫고 `setQuickOpen(true)`)가 있어요. 표의 모든 id에 동작이 있어서 `ACTIONS`는 `Record<ShortcutId, …>`예요. 동작 함수는 키 이벤트를 받아요(`tabN`, `rename`이 써요). → [에이전트 설정](../agents/agent-settings.md) → [확인할 일](attention.md), [가운데 화면 탭](stage-tabs.md)
 - 창마다 한 번: 메인 창 `App`(App.tsx), 분리 창 `WorkspaceWindow`(Workspace.tsx).
-- 설정 → 정보의 "단축키" 묶음(`AboutSection.tsx`)이 `SHORTCUTS`를 그대로 행으로 그려요(이름, 키캡, F2만 "사이드바 목록에서" 설명). 표에 키를 더하면 거기에도 저절로 보여요.
+- 설정 → 단축키(`AboutSection.tsx` `ShortcutsSection`)가 `SHORTCUTS`를 그대로 행으로 그려요(이름, 키캡, F2만 "사이드바 목록에서" 설명). 표에 키를 더하면 거기에도 저절로 보여요.
 - 시험: `scripts/chrome-check.ts`(`npm test`)가 키 맞추기, 툴팁, 가드(터미널·편집기·입력칸·대화상자·사이드바, Ctrl+K의 입력칸 허락과 편집기 거절)를 확인해요. 에이전트 순서와 한 걸음은 `scripts/sidebar-check.ts`.
 - 사이드바 목록 안의 ↑/↓·Enter·Shift+F10은 이 표 밖에서 `Sidebar.tsx`가 처리해요(포커스 이동, 열기, 메뉴). → [사이드바](side-panels.md)
 
@@ -54,6 +54,9 @@ updated: 2026-12-01
 
 ## 결정 기록
 
+- 2026-12-04: Ctrl+1…9는 위 탭 줄(프로젝트, 워크트리, 주인 없는 탭)을 세요. 탭 줄이 두 줄이 되면서 안쪽 탭까지 한 줄로 세면 보이는 것과 숫자가 어긋나요. 탭 줄과 같은 함수(`barEntries`, 같은 인자)로 세서, 화면에만 보이는 닫힌 도우미의 탭 때문에 번호가 밀리지 않아요. → [가운데 화면 탭](stage-tabs.md)
+
+- 2026-12-04 (워크트리 그릇): 사이드바가 워크트리 카드가 된 뒤에도 Ctrl+Shift+↑/↓는 에이전트를 한 걸음씩 가요. 이름이 "이전 / 다음 에이전트"이고, 워크트리마다 한 걸음이면 한 폴더의 둘째 에이전트에 이 키로 닿을 수 없어요. 순서는 한 워크트리의 에이전트를 붙여서(첫 에이전트부터) 지나가요. 같이, 목록이 숨기는 에이전트(보고하고 닫힌 도우미)에 서던 것을 고쳤어요: 목록과 같은 규칙(`isListed`)으로 걸러요. F2는 에이전트 줄에서도 되고, 에이전트가 여럿인 카드의 머리에서는 첫 에이전트(그 이름이 워크트리 이름)의 설정을 열어요.
 - 2026-11-13 (UI 구조 재구성 단계 2): 전역 단축키가 하나도 없던 상태에서 표 하나와 가드 하나로 시작했어요. 단축키를 컴포넌트마다 흩어 달면 터미널·편집기와 겹치는 키를 막는 규칙도 흩어져요. Ctrl+,만 입력칸 안에서도 받는 것은 VS Code와 같아요(입력칸에서 쓰는 키가 아니에요). 뒤 단계 키를 미리 표에 적어 둔 것은 툴팁 글(`tip`)과 키 겹침을 한곳에서 보려는 것이에요.
 - 표와 가드를 React 훅과 다른 파일로 나눴어요. 훅은 스토어와 `ime.ts`(창 리스너를 다는 모듈)를 가져와서 Node 시험에서 불러올 수 없어요.
 - 2026-11-13 (UI 구조 재구성 단계 4): Ctrl+Shift+↑/↓를 연결했어요. 순서는 사이드바에 보이는 순서(프로젝트 목록 순, 그 안은 계층 순)이고 접힌 프로젝트는 건너뛰어요. 보이지 않는 에이전트로 건너가면 어디 있는지 놓치기 쉬워서예요. 끝에서는 돌지 않고 멈춰요. 미리보기 탭으로 열어 넘기는 동안 탭이 쌓이지 않게 했어요.

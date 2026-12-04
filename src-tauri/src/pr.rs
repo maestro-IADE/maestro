@@ -428,14 +428,14 @@ fn note_pr(host: &dyn Host, r: &PrRecord, text: &str) {
 }
 
 /// A pushed branch is never rewritten: the app never force-pushes, so the next approval would be refused.
-const NO_REWRITE: &str = "PR이 열린(푸시된) 워커 브랜치는 rebase·amend·reset으로 다시 쓰지 말고, 기준 브랜치는 merge로 받게 하세요. 앱은 강제 푸시를 하지 않아서 다음 승인이 거절돼요.";
+const NO_REWRITE: &str = "PR이 열린(푸시된) 에이전트 브랜치는 rebase·amend·reset으로 다시 쓰지 말고, 기준 브랜치는 merge로 받게 하세요. 앱은 강제 푸시를 하지 않아서 다음 승인이 거절돼요.";
 
 /// "[maestro] PR 생성 …" or, for a PR found and carried on with, "[maestro] 기존 PR #N을 찾아 이어 썼어요 …".
 pub fn note_opened(rec: &PrRecord, commits: usize, how: &str) -> String {
     let draft = if rec.is_draft { ", 초안" } else { "" };
-    let tail = "CI 실패와 병합·닫힘은 [maestro] 메모로 알려요 (리뷰는 알리지 않아요). 병합은 사용자가 앱에서 해요. 워커가 더 고치면 커밋하게 한 뒤 다시 maestro merge-request로 요청하세요 (같은 PR이 갱신돼요).";
+    let tail = "CI 실패와 병합·닫힘은 [maestro] 메모로 알려요 (리뷰는 알리지 않아요). 병합은 사용자가 앱에서 해요. 에이전트가 더 고치면 커밋하게 한 뒤 다시 maestro merge-request로 요청하세요 (같은 PR이 갱신돼요).";
     let tail = format!("{tail} {NO_REWRITE}");
-    let what = format!("워커 '{}' ({} → {}) PR #{} {}{draft}. 커밋 {commits}개.", rec.worker_name, rec.branch, rec.base, rec.number, rec.url);
+    let what = format!("에이전트 '{}' ({} → {}) PR #{} {}{draft}. 커밋 {commits}개.", rec.worker_name, rec.branch, rec.base, rec.number, rec.url);
     match how {
         "pr" => format!("[maestro] PR 생성: {what} {tail}"),
         "pr-updated" => format!("[maestro] PR 갱신: {what} {tail}"),
@@ -446,7 +446,7 @@ pub fn note_opened(rec: &PrRecord, commits: usize, how: &str) -> String {
 pub fn note_ci_failed(rec: &PrRecord) -> String {
     let jobs: Vec<&str> = rec.checks.failed_jobs.iter().map(|j| j.name.as_str()).collect();
     format!(
-        "[maestro] PR #{} CI 실패 (head {}): 작업 {}. 사용자가 실패 로그를 붙여 주거나 지시할 때까지 기다리세요. 고친 뒤 워커가 커밋하면 maestro merge-request로 다시 요청하세요 (같은 PR이 갱신돼요). {NO_REWRITE}",
+        "[maestro] PR #{} CI 실패 (head {}): 작업 {}. 사용자가 실패 로그를 붙여 주거나 지시할 때까지 기다리세요. 고친 뒤 에이전트가 커밋하면 maestro merge-request로 다시 요청하세요 (같은 PR이 갱신돼요). {NO_REWRITE}",
         rec.number,
         sha7(&rec.checks.head_sha),
         if jobs.is_empty() { "(이름 없음)".to_string() } else { jobs.join(", ") }
@@ -474,14 +474,14 @@ pub fn note_merged(rec: &PrRecord, method: &str, commit: Option<&str>, folder: &
         "프로젝트 폴더는 아직 이전 기준이에요: 사용자가 '기준 브랜치 받기'를 누른 뒤 빌드·테스트하세요."
     };
     let mut s = format!(
-        "[maestro] PR #{} 병합 완료 ({method}, 커밋 {}): 워커 '{}' → {}. 프로젝트 폴더: {folder}. {check}",
+        "[maestro] PR #{} 병합 완료 ({method}, 커밋 {}): 에이전트 '{}' → {}. 프로젝트 폴더: {folder}. {check}",
         rec.number,
         commit.map(sha7).unwrap_or("?"),
         rec.worker_name,
         rec.base
     );
     if method == "squash" {
-        s.push_str(" squash라 워커 브랜치 커밋은 기준에 그대로 있지 않아요. 이 워커를 계속 쓰려면 원격 기준을 받아 합치거나 새 워커로 시작하세요.");
+        s.push_str(" squash라 에이전트 브랜치 커밋은 기준에 그대로 있지 않아요. 이 에이전트를 계속 쓰려면 원격 기준을 받아 합치거나 새 에이전트로 시작하세요.");
     }
     s
 }
@@ -758,7 +758,7 @@ pub fn draft(tools: &Tools, req: &MergeRequest, home: &Path) -> PrDraft {
         s.push_str("- 충돌 검사를 하지 못했어요 (git 2.38 미만).\n");
     }
     if p.worker_untracked > 0 {
-        s.push_str(&format!("- 워커의 추적하지 않는 파일 {}개는 포함되지 않았어요.\n", p.worker_untracked));
+        s.push_str(&format!("- 에이전트의 추적하지 않는 파일 {}개는 포함되지 않았어요.\n", p.worker_untracked));
     }
     let body = match template(tools, Path::new(&req.root), &p.tip_sha) {
         Some(t) => format!("{}\n\n{s}", t.trim_end()),
@@ -903,7 +903,7 @@ fn file_mismatch(head: Option<&str>, got: &[String], want: &[String]) -> Option<
         parts.push(format!("빠진 파일: {}", crate::worktree::short_list(&missing)));
     }
     Some(format!(
-        "앱 커밋({})의 파일이 카드와 달라요 (커밋 훅이 바꿨을 수 있어요). {}. 이 커밋은 푸시하지 않아요: 거부하고, 워커가 커밋을 확인한 뒤 다시 요청하게 하세요",
+        "앱 커밋({})의 파일이 카드와 달라요 (커밋 훅이 바꿨을 수 있어요). {}. 이 커밋은 푸시하지 않아요: 거부하고, 에이전트가 커밋을 확인한 뒤 다시 요청하게 하세요",
         head.map(sha7).unwrap_or(""),
         parts.join(" / ")
     ))
@@ -1010,14 +1010,14 @@ fn run_approve(host: &dyn Host, merges: &Merges, prs: &Prs, req: &MergeRequest, 
     }
     let remote = ready.remote.clone().unwrap_or_default();
     if head_branch(&tools, worker).as_deref() != Some(p.branch.as_str()) {
-        return Err(format!("워커가 다른 브랜치로 옮겼어요 (요청 때 {})", p.branch));
+        return Err(format!("에이전트가 다른 브랜치로 옮겼어요 (요청 때 {})", p.branch));
     }
     // one record per worker: a PR of another branch still open (or waiting to merge) is never replaced by this one,
     // which would stop it being polled and noted. Read once more first: it may be merged or closed by now
     if let Some(old) = prs.get(&req.worker_path).filter(|r| r.branch != p.branch && r.state == "OPEN") {
         refresh_record(host, prs, &tools, &old)?;
         if let Some(old) = prs.get(&req.worker_path).filter(|r| r.branch != p.branch && r.state == "OPEN") {
-            return Err(format!("이 워커의 다른 브랜치({})에 열린 PR #{}이 있어요. 그 PR이 병합되거나 닫힌 뒤 다시 요청하게 하세요", old.branch, old.number));
+            return Err(format!("이 에이전트의 다른 브랜치({})에 열린 PR #{}이 있어요. 그 PR이 병합되거나 닫힌 뒤 다시 요청하게 하세요", old.branch, old.number));
         }
     }
     let locals = local_paths(&req.root, &req.worker_path, &host.home());
@@ -1146,7 +1146,7 @@ fn run_approve(host: &dyn Host, merges: &Merges, prs: &Prs, req: &MergeRequest, 
         return Err(format!("원격에 기준 브랜치({})가 없어요", p.base));
     }
     if p.branch.eq_ignore_ascii_case(&p.base) {
-        return Err("워커 브랜치가 기준 브랜치와 같아요".into());
+        return Err("에이전트 브랜치가 기준 브랜치와 같아요".into());
     }
     // a create ran (in this request or the one it replaced) and its PR wasn't found yet
     let attempted = prog.create_unresolved();
@@ -1309,10 +1309,10 @@ fn commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &MergeRequest, o
     let worker = Path::new(&req.worker_path);
     let n = p.worker_dirty.len();
     let message = opts.commit_message.as_deref().map(|m| merge::clean_text(m, 2000)).filter(|m| !m.is_empty()).ok_or_else(|| {
-        format!("워커에 커밋하지 않은 변경이 {n}개 있어요: 카드에서 '커밋하고 진행'을 고르고 메시지를 적거나, 워커가 커밋한 뒤 다시 요청하게 하세요")
+        format!("에이전트에 커밋하지 않은 변경이 {n}개 있어요: 카드에서 '커밋하고 진행'을 고르고 메시지를 적거나, 에이전트가 커밋한 뒤 다시 요청하게 하세요")
     })?;
     if rev(tools, worker, &format!("refs/heads/{}", p.branch)).as_deref() != Some(p.tip_sha.as_str()) {
-        return Err("요청 뒤 워커 브랜치에 새 커밋이 생겼어요: 다시 요청하게 하세요".into());
+        return Err("요청 뒤 에이전트 브랜치에 새 커밋이 생겼어요: 다시 요청하게 하세요".into());
     }
     let now = dirty_paths(tools, worker)?;
     let mut want = p.worker_dirty.clone();
@@ -1321,10 +1321,10 @@ fn commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &MergeRequest, o
         return Err(format!("카드에 보인 뒤 변경 파일이 달라졌어요: {}", crate::worktree::short_list(&now)));
     }
     if let Some(what) = in_progress(tools, worker)? {
-        return Err(format!("워커에서 다른 git 작업({what})이 진행 중이에요"));
+        return Err(format!("에이전트에서 다른 git 작업({what})이 진행 중이에요"));
     }
     if host.worker_busy(&req.worker_path) {
-        return Err("워커가 작업 중이에요. 끝난 뒤 누르세요".into());
+        return Err("에이전트가 작업 중이에요. 끝난 뒤 누르세요".into());
     }
     progress(host, merges, req.id, |g| {
         g.step = Step::Committing;
@@ -1413,7 +1413,7 @@ fn reconcile_commit(host: &dyn Host, merges: &Merges, tools: &Tools, req: &Merge
     } else {
         progress(host, merges, req.id, |x| {
             x.step = Step::None;
-            x.error = Some("워커 브랜치가 바뀌었어요: 다시 요청하게 하세요".into());
+            x.error = Some("에이전트 브랜치가 바뀌었어요: 다시 요청하게 하세요".into());
         })
     }
 }
@@ -2190,9 +2190,9 @@ pub struct MergeAck {
 /// the result back. Merged in this click: the project folder is fast-forwarded when it can be (`sync_base`).
 pub fn merge_pr(host: &dyn Host, merges: &Merges, prs: &Prs, worker: &str, method: &str, seen_head: &str, ack: &MergeAck) -> Result<PrRecord, String> {
     let tools = host.tools();
-    prs.get(worker).ok_or("이 워커의 PR 기록이 없어요")?;
+    prs.get(worker).ok_or("이 에이전트의 PR 기록이 없어요")?;
     let _one = merges.lock_pr(worker)?;
-    let rec = prs.get(worker).ok_or("이 워커의 PR 기록이 없어요")?;
+    let rec = prs.get(worker).ok_or("이 에이전트의 PR 기록이 없어요")?;
     // a click sent moments ago: a second `gh pr merge` could fail ("already queued") before GitHub shows the queue
     // entry and erase the first one
     if rec.merge_attempt.as_ref().is_some_and(|a| host.now().saturating_sub(a.at) <= ATTEMPT_GRACE) {
@@ -2458,7 +2458,7 @@ pub fn sync_base(tools: &Tools, merges: &Merges, rec: &PrRecord) -> Result<Strin
 
 /// "기준 브랜치 받기" on the PrCard, after a merge the app didn't fast-forward (queue, GitHub, a dirty folder then).
 pub fn pr_sync_base(host: &dyn Host, merges: &Merges, prs: &Prs, worker: &str) -> Result<String, String> {
-    let rec = prs.get(worker).ok_or("이 워커의 PR 기록이 없어요")?;
+    let rec = prs.get(worker).ok_or("이 에이전트의 PR 기록이 없어요")?;
     if rec.state != "MERGED" {
         return Err("PR이 아직 합쳐지지 않았어요".into());
     }
@@ -2637,7 +2637,7 @@ fn rest_name(s: &str) -> bool {
 /// The text the log dialog starts from (never stored): the failed jobs' trimmed logs, each in its own fence. Each
 /// job's log comes from `gh api …/actions/jobs/{id}/logs` first, else `gh run view --log-failed`.
 pub fn failed_log(host: &dyn Host, prs: &Prs, worker: &str, job_id: Option<u64>) -> Result<String, String> {
-    let rec = prs.get(worker).ok_or("이 워커의 PR 기록이 없어요")?;
+    let rec = prs.get(worker).ok_or("이 에이전트의 PR 기록이 없어요")?;
     let tools = host.tools();
     let jobs: Vec<_> = rec.checks.failed_jobs.iter().filter(|j| job_id.is_none_or(|id| j.job_id == Some(id))).filter(|j| j.job_id.is_some() || j.run_id.is_some()).take(5).cloned().collect();
     if jobs.is_empty() {
@@ -2694,7 +2694,7 @@ pub fn failed_log(host: &dyn Host, prs: &Prs, worker: &str, job_id: Option<u64>)
 
 /// Opens the recorded PR in the browser, only a URL of that PR's own form.
 pub fn open_pr(prs: &Prs, worker: &str) -> Result<(), String> {
-    let rec = prs.get(worker).ok_or("이 워커의 PR 기록이 없어요")?;
+    let rec = prs.get(worker).ok_or("이 에이전트의 PR 기록이 없어요")?;
     if !valid_pr_url(&rec) {
         return Err("PR 주소가 올바르지 않아요".into());
     }
@@ -2726,7 +2726,7 @@ pub fn valid_pr_url(rec: &PrRecord) -> bool {
 pub const PR_UNRESOLVED: &str = "PR 작업 중이거나, 앱이 만든 PR을 아직 찾지 못한 병합 요청이 있어요. 병합 요청 카드에서 '다시 확인'으로 PR을 찾거나 요청을 거부한 뒤 다시 해 주세요";
 /// A worker whose PR waits to merge (the user's merge click under way, or in a merge queue / auto-merge): discarding
 /// it would drop the record before GitHub merges, and nothing would note the merge.
-pub const PR_MERGE_PENDING: &str = "이 워커의 PR이 병합을 기다리고 있어요(병합 중이거나 병합 대기열·자동 병합). 병합되거나 대기열에서 빠진 뒤 지워 주세요";
+pub const PR_MERGE_PENDING: &str = "이 에이전트의 PR이 병합을 기다리고 있어요(병합 중이거나 병합 대기열·자동 병합). 병합되거나 대기열에서 빠진 뒤 지워 주세요";
 
 impl PrRecord {
     /// The user's merge click is under way, or GitHub will merge it later (merge queue, auto-merge).
