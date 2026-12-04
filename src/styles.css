@@ -839,8 +839,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .wt-agents > .sess-agent[data-selected] .sess-name { color: var(--mae-strong); }
 /* the name and the model on one line: a narrow sidebar drops the model (it wraps to a clipped second line) before
    the name starts to shorten */
-.sess-agent .sess-text { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; height: 20px; overflow: hidden; }
-.sess-agent .sess-text > .sess-name { flex: 0 1 auto; min-width: 0; line-height: 20px; }
+.sess-agent .sess-line { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; height: 20px; overflow: hidden; }
+.sess-agent .sess-line > .sess-name { flex: 0 1 auto; min-width: 0; line-height: 20px; }
 .sess-agent .sess-model { flex: none; margin-left: auto; padding-left: 8px; line-height: 20px; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-muted); white-space: nowrap; }
 .wt-agents-shut { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px 2px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); cursor: pointer; }
 .wt-agents-shut:hover { background: var(--mae-hover); color: var(--mae-text-2); }

@@ -1040,7 +1040,7 @@ function AgentRow({ w, shown, selected, hang }: { w: Worktree; shown: number; se
         </>
       ) : (
         // the model wraps out of sight (a second line, clipped) before the name has to shorten
-        <span className="sess-text">
+        <span className="sess-line">
           <span className="sess-name ellipsis">{w.name}</span>
           {w.model && <span className="sess-model">{w.model}</span>}
         </span>
