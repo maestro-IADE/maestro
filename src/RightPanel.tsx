@@ -1,13 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ipc } from "./ipc";
 import { FileIcon } from "./fileIcons";
-import { arrange, FILE_SORTS, FIND_IN_FILES, type DirItem } from "./fileFindModel";
+import { arrange, FILE_SORTS, FIND_IN_FILES, findInFiles, type DirItem, type FindInFiles } from "./fileFindModel";
 import { NO_SEARCH_OPTS, SearchBox, SearchResults, type SearchBoxHandle, type SearchOpts, type SearchResultsHandle } from "./SearchPanel";
 import { useSettings } from "./settings";
 import { fileKey, SYSTEM_ROOT, usePr, useStore } from "./store";
 import { MD_MIME } from "./LibraryPanel";
 import { VIEW_MIME, viewKind } from "./nodes/ViewBlock";
-import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, Ellipsis, FilePlus, Files, FileText, Folder, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Trash2 } from "./icons";
+import { ArrowDown, ArrowUp, Bot, CaretIcon, Check, X, Copy, Ellipsis, FilePlus, Files, FileText, Folder, FolderPlus, GitBranch, GitCompare, GitMerge, GitPullRequest, ListCollapse, Minus, Pencil, Plus, RefreshIcon, RotateCcw, Search, Trash2 } from "./icons";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { ask } from "./ui/Confirm";
 import { copyText } from "./agentActions";
@@ -82,8 +82,11 @@ export function RightPanel({ visible }: { visible: boolean }) {
   const searching = !!q.trim();
   useEffect(() => {
     const go = (e: Event) => {
+      const { query, under } = (e as CustomEvent<FindInFiles>).detail ?? {};
       setTab("files");
-      search.current?.focus((e as CustomEvent<{ query?: string }>).detail?.query);
+      // 폴더에서 찾기: the search narrowed to that folder (cleared with the chip's ×)
+      if (under !== undefined) setSearchOpts((o) => ({ ...o, under }));
+      search.current?.focus(query);
     };
     window.addEventListener(FIND_IN_FILES, go);
     return () => window.removeEventListener(FIND_IN_FILES, go);
@@ -365,6 +368,7 @@ function TreeItem({ base, rel, name, isDir, ignored, depth }: { base: string; re
     openMenu(at, [
       { label: "새 파일…", icon: <FilePlus size={14} />, onSelect: () => tree.setNaming({ make: "file", dir }) },
       { label: "새 폴더…", icon: <FolderPlus size={14} />, onSelect: () => tree.setNaming({ make: "folder", dir }) },
+      ...(isDir ? [{ label: "폴더에서 찾기", icon: <Search size={14} />, onSelect: () => findInFiles(undefined, rel) }] : []),
       "sep",
       { label: "이름 바꾸기", icon: <Pencil size={14} />, shortcut: "F2", onSelect: () => tree.setNaming({ rename: rel }) },
       { label: "경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(`${base.replace(/\\/g, "/")}/${rel}`) },
