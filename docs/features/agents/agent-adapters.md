@@ -116,9 +116,10 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - Antigravity는 승인 훅이 없어서 권한 확인을 CLI 뷰에서 답해야 해요. `maestro` 명령 자동 허용 규칙도 넘기지 못해요.
 - 브리프 규칙 폴더를 대화형 실행(TUI)에서 읽는지, 그 폴더에 신뢰 확인을 묻는지는 실제로 확인하지 않았어요. 확인한 건 `-p` 실행뿐이에요.
 - Antigravity의 `login_hints`는 실제로 로그아웃된 상태에서 본 문구가 아니에요. 확인 안 됨.
-- `maestro worktree create`의 도움말(`control.rs` `ROUTES`)에는 `--agent claude-code|antigravity`가 글자로 적혀 있어요. 기본값은 `catalog::default_id()`를 써요.
+- `maestro worktree create`의 도움말(`control.rs` `ROUTES`)에는 `--agent claude-code|antigravity|codex|opencode|pi`가 글자로 적혀 있어요(에이전트를 더하면 같이 고쳐요). 기본값은 `catalog::default_id()`를 써요.
 - `features.image_input`은 모두 `false`예요. 채팅에 이미지 입력이 아직 없어요.
 - OpenCode·pi 로고는 공식 로고가 아니라 Maestro가 그린 단순한 마크예요.
+- pi는 "모두 허용" 하나뿐이라, 매번 묻기·수정 허용으로 도는 Lead는 `--agent pi` 워커를 만들 수 없어요(`not_looser`가 더 느슨한 모드를 주지 않아요).
 - OpenCode의 터미널 보기에서 새로 연 세션은 Maestro가 id를 모르고(파일이 없어요), 채팅 보기는 따로 새 세션을 열어요. 채팅 보기에서 연 세션을 터미널로 열면(`--session`) 같은 세션이에요.
 - pi는 `/tree`로 가지를 나누면 두 가지가 파일 순서대로 다 보여요. 지금 가지만 고르지 않아요.
 - pi는 로그인 없이 확인했어요: 실행 인자(`--append-system-prompt`, `--session`)를 받아 로그인 안내까지 가는 것과 세션 파일 읽기(단위)만 확인했고, 실제 답을 받는 것은 확인하지 못했어요.
