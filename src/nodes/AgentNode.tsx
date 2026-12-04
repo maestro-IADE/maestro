@@ -1020,8 +1020,19 @@ function useStickyScroll(chat: ChatState, running: boolean) {
 function Messages({ chat, running, agent }: { chat: ChatState; running: boolean; agent?: string | null }) {
   return (
     <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
-      {/* nothing said yet: the agent's logo alone (Maestro's when it has no kind), no words */}
-      {!hasDrawn(chat) && <div className="empty-chat" aria-hidden>{agent ? <AgentLogo id={agent} size={56} /> : <LogoMotion height={64} className="logo" />}</div>}
+      {/* nothing said yet: the agent's logo and one line under it (Maestro's logo alone when it has no kind) */}
+      {!hasDrawn(chat) && (
+        <div className="empty-chat">
+          {agent ? (
+            <>
+              <AgentLogo id={agent} size={56} />
+              <p className="muted">{agentLabel(agent)}와 무슨 작업을 해볼까요?</p>
+            </>
+          ) : (
+            <LogoMotion height={64} className="logo" />
+          )}
+        </div>
+      )}
       {/* the tail keeps its key (its index) when it becomes an earlier turn */}
       {chat.turns.map((items, k) => <Turn key={k} items={items} />)}
       <Turn key={chat.turns.length} items={chat.tail} last={running ? undefined : lastSaid(chat.tail)} />
