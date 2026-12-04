@@ -58,7 +58,7 @@ updated: 2026-12-04
   - 설정 → 프로젝트의 그 프로젝트 줄 "Lead 설정…"(Lead가 있을 때. 설정 창을 닫고 이 창을 열어요, `settings/ProjectsSection.tsx`).
 - **창**(폭 480, 안쪽 24, 필드 사이 16):
   - 제목: `Settings2` + "<이름> 설정". Lead는 "Lead 설정".
-  - 바꿀 수 있는 것: 이름 [선택](Lead는 숨김, 최대 60자, 비우면 브랜치 이름. 폴더의 첫 에이전트가 아닌 에이전트는 비워도 원래 이름이 남아요), 설명 [선택], 권한(그 에이전트가 받는 모드만, `permissionsFor`) · 정보량(텍스트 · 시각 · 텍스트+시각 · 시각 max → [정보량](info-level.md)) · auto(켜기/끄기 스위치, 툴팁 "Maestro 방식을 묻지 않고 바로 써요" → [auto](auto-toggle.md)) · 모델("기본" + 그 에이전트의 모델 목록, 이름만) · 추론 수준("기본" + 낮음 · 중간 · 높음 · 매우 높음 · 최대, 추론 수준이 있는 에이전트만) 한 줄, 권한 설명 한 줄(모두 허용은 warn 색), (Lead만) 에이전트 기준 브랜치.
+  - 바꿀 수 있는 것: 이름 [선택](Lead는 숨김, 최대 60자, 비우면 브랜치 이름. 폴더의 첫 에이전트가 아닌 에이전트는 비워도 원래 이름이 남아요), 설명 [선택], 권한(그 에이전트가 받는 모드만, `permissionsFor`) · 정보량(텍스트 · 시각 · 텍스트+시각 · 시각 max → [정보량](info-level.md)) · auto(켜기/끄기 스위치, 툴팁 "Maestro 방식을 묻지 않고 바로 써요" → [auto](auto-toggle.md)) · 모델(그 에이전트의 모델 목록, 이름만. 모델을 주지 않았으면 CLI가 돌리는 모델이 골라져 있어요, `ModelSelect`) · 추론 수준("기본" + 낮음 · 중간 · 높음 · 매우 높음 · 최대, 추론 수준이 있는 에이전트만) 한 줄, 권한 설명 한 줄(모두 허용은 warn 색), (Lead만) 에이전트 기준 브랜치.
   - 읽기 전용 두 칸 표(12px): 에이전트 종류(로고 + 이름), 브랜치, 폴더(그 에이전트가 일하는 폴더, 복사 버튼), 상위(에이전트면 부모 이름).
   - 바닥 위 안내 12px muted: "다시 시작하면 적용돼요". Lead의 권한을 바꾸고 있으면 "새로 만드는 에이전트부터 이 권한을 물려받아요".
   - 버튼: [취소] [저장]. 쉬는 중(IDLE)이고 다시 시작이 필요한 것(권한·정보량·auto·모델·추론 수준·Lead 기준 브랜치. 채팅 런타임으로 도는 에이전트는 권한·모델·추론 수준을 바로 바꿔서 정보량·auto·기준 브랜치만)을 바꿨으면 [저장하고 다시 시작](주)이 더해지고 [저장]은 보조가 돼요. 작업 중(RUNNING)이고 그런 것을 바꿨으면 바닥 왼쪽에 "작업이 끝나면 다시 시작할 수 있어요". 바뀐 것이 없으면 [저장]이 꺼져 있어요.
@@ -84,7 +84,7 @@ updated: 2026-12-04
 - 다시 시작 버튼은 `wt.status === "IDLE"`일 때만(스토어 상태라 창이 열린 동안 바뀌면 따라가요). 실제 거절 판단은 백엔드 `can_restart`와 `Agent::restart`가 해요.
 - 스토어: `agentSettings: { path, focus?: "name" | "permission" | "model" } | null`, `openAgentSettings`, `closeAgentSettings`. 호스트는 `Workspace.tsx` `AgentSettingsHost`(키 = 경로 + 포커스라 다른 입구에서 다시 열면 새로 그려요).
 - F2: 단축키 표의 `rename`(`shortcuts.ts`, 범위 `sidebar` = 사이드바 목록 안에서만). `ui/useShortcuts.ts`가 포커스된 요소에서 `[data-agent-path]`(에이전트가 붙은 세션 행만 가짐)를 찾아 `openAgentSettings({ path, focus: "name" })`.
-- 헤더 칩: `nodes/AgentNode.tsx` `HeadChips`. 권한 칩(`permissionOf`의 짧은 이름, 모두 허용은 warn, 누르면 권한 | 정보량 팝업, 정보량 아래 auto 스위치), 모델 칩(모노, 값 없으면 "기본 모델", 최대 160px 말줄임, 누르면 모델 | 추론 수준 팝업), Lead 병합 칩(누르면 `openSettings({ section: "projects", root })`), 폴백 칩. 블록 폭 420px 미만이면 모두 숨겨요(컨테이너 쿼리).
+- 헤더 칩: `nodes/AgentNode.tsx` `HeadChips`. 권한 칩(`permissionOf`의 짧은 이름, 모두 허용은 warn, 누르면 권한 | 정보량 팝업, 정보량 아래 auto 스위치), 모델 칩(모노, 값 없으면 CLI가 돌리는 모델 이름, 최대 160px 말줄임, 누르면 모델 | 추론 수준 팝업), Lead 병합 칩(누르면 `openSettings({ section: "projects", root })`), 폴백 칩. 블록 폭 420px 미만이면 모두 숨겨요(컨테이너 쿼리).
 - 창 순서: `WindowLayers`는 새 에이전트 창 → 에이전트 설정 창 → 설정 창 순으로 그려서, 대화상자 안의 "설정에서 설치" 같은 링크로 연 설정 창이 위에 떠요.
 - 백엔드: `update_agent`(시작 잠금 안에서 `Files::update_meta` 하나로: 읽기 → `AgentMeta::patched`(모델은 `check_model`, auto는 `suggest_level`, 정보량은 `info_level`) → 바뀐 권한만 `validate_permission`, 바뀐 기준 브랜치만 존재 확인 → 쓰기 → `applied`), `restart_agent`(`can_restart` → `Agent::restart`) → [Tauri 명령](../../reference/tauri-commands.md).
 - meta 잠금: meta를 읽고-고쳐-쓰는 곳(턴의 대화 id·트랜스크립트 위치, 요약, 에이전트 연결, 참조, 폐기 정리, 이 창)은 모두 `Files::update_meta`로 파일마다 하나인 잠금 안에서 해요. 저장한 권한이 돌던 턴의 쓰기에 덮여 되돌아가거나, 이 창의 저장이 그 사이 바뀐 대화 id를 지우지 않아요. → [저장 위치](../../reference/storage-layout.md)

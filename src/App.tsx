@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RightPanel } from "./RightPanel";
 import { addProjectMenu, Sidebar } from "./Sidebar";
-import { LogoLoading } from "./LogoMotion";
+import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { ipc } from "./ipc";
@@ -162,7 +162,8 @@ export default function App() {
             // per tab group: nothing selected → the project map; an agent (the Maestro too) → its full view or its canvas
             <Workspace inWindow={false} />
           ) : (
-            <div className="empty stage-empty">
+            <div className="empty stage-empty logo-hello">
+              <LogoMotion height={88} className="logo" />
               <p>프로젝트 폴더를 추가하면 에이전트마다 따로 된 작업 폴더에서 일해요</p>
               <button className="primary" aria-haspopup="menu" onClick={(e) => addProjectMenu(e.currentTarget)}>
                 <FolderPlus size={14} />

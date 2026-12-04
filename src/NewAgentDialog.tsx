@@ -5,7 +5,7 @@ import { useBodyKeys } from "./ui/useBodyKeys";
 import { useSettings } from "./settings";
 import { useStore, type NewAgentTarget } from "./store";
 import { ChevronDown, GitBranch, Plus, X } from "./icons";
-import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, useCliDefault, useModels } from "./agents";
+import { AGENTS, AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, STATUS_LABEL, agentBlocker, agentLabel, defaultAgentOf, permissionFor, permissionOf, permissionsFor, autoOn, infoOf, ModelSelect } from "./agents";
 import { Switch } from "./settings/parts";
 import { branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch } from "./agentForm";
 import type { Branch, MergeMode, Repo } from "./types";
@@ -39,17 +39,17 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [task, setTask] = useState("");
   const [agent, setAgentState] = useState(() => defaultAgentOf(defaultAgent, cli, disabledAgents));
   const [perm, setPerm] = useState(() => permissionFor(agent, defaultPermission));
-  const [model, setModel] = useState(""); // "" = the default (settings' model for this agent, else the CLI's)
+  // the model picked here, else the settings' one for this agent ("" = the CLI's own)
+  const [chosen, setModel] = useState<string | null>(null);
+  const model = chosen ?? agentModels[agent] ?? "";
   // auto: "auto" = on, "" = off
   const [suggest, setSuggest] = useState(() => (autoOn(parentSuggest) ? "auto" : ""));
   const [infoLevel, setInfoLevel] = useState(() => infoOf(parentInfo));
   const setAgent = (id: string) => {
     setAgentState(id);
     setPerm((p) => permissionFor(id, p));
-    setModel("");
+    setModel(null);
   };
-  const models = useModels(agent);
-  const cliDefault = useCliDefault(agent);
   const perms = permissionsFor(agent);
   const blocker = cli ? agentBlocker(agent, cli, disabledAgents) : ""; // cli null = still checking
   const login = !blocker && cli?.agents.find((c) => c.id === agent)?.status === "loginRequired";
@@ -99,8 +99,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
     const s = useStore.getState();
     const todo = task.trim();
     try {
-      // the dialog's own model, else the settings' default for this agent, else the CLI's
-      const chosenModel = model || (agentModels[agent] ?? "");
+      const chosenModel = model;
       let info;
       if (maestro) {
         info = await ipc.createMaestro({ projectRoot: repo.root, adapterId: agent, permissionMode: perm, model: chosenModel, baseBranch: maestroBaseArg(base, repo.defaultBranch), suggest, infoLevel });
@@ -228,10 +227,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
               </div>
               <label className="field">
                 <span className="field-label">모델</span>
-                <select value={model} disabled={busy || !models} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">기본 ({agentModels[agent] ? (models?.find(([v]) => v === agentModels[agent])?.[1] ?? agentModels[agent]) : (cliDefault ?? "CLI 기본값")})</option>
-                  {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                </select>
+                <ModelSelect agent={agent} value={model} disabled={busy} onChange={setModel} />
               </label>
             </div>
             <p className="field-hint" data-warn={permNow.warn || undefined}>{permNow.hint}</p>

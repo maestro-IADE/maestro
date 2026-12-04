@@ -1750,6 +1750,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .logo { flex: none; color: var(--mae-text); }
 /* a whole stage loading (a canvas, the project list): the moving logo, large, above the text */
 .logo-loading { gap: 16px; justify-items: center; }
+/* nothing open (no tab, no project): the still logo above a line */
+.logo-hello { display: grid; gap: 16px; justify-items: center; }
+.logo-hello > p { margin: 0; }
 /* every other wait: a plain ring at text size, in the text's own colour, on the text line */
 .spinner { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
 

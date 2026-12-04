@@ -31,7 +31,7 @@ Lead 캔버스의 워크트리 카드(`WorktreeCard`)는 에이전트의 가장 
 - 출력은 R3 이전과 바이트까지 같아요(요약 캐시 키가 이 글이라, 달라지면 모든 카드가 다시 요약돼요). `events::oracle` 테스트와 로컬 기록 비교로 확인해요.
 
 **모델 호출:** `summarize(conversation, agent, model)`
-- 카탈로그 `features.assistant`가 있는 에이전트만 돼요(Codex는 안 됨). 모델이 비면 그 값이 기본 모델이에요(Claude `haiku`, Antigravity는 CLI 기본값). 설정의 보조 모델 목록도 이 값으로 걸러요.
+- 카탈로그 `features.assistant`가 있는 에이전트만 돼요(Codex는 안 됨). 모델이 비면 그 값이 기본 모델이에요(Claude `haiku`, Antigravity는 CLI 기본값). 설정의 보조 모델 목록에서는 이 모델이 골라져 보여요(`ModelSelect`의 `base`).
 - 실행 파일은 `cli::command`가 찾은 경로로 실행해요(`cmd.exe /c claude`가 아님).
 - Claude:
   `claude -p --model <m> --no-session-persistence --setting-sources local --strict-mcp-config --disable-slash-commands --tools "" --output-format json --system-prompt SUMMARY_PROMPT`

@@ -378,8 +378,8 @@ export type MemoryReport = {
 };
 
 export type UsageReport = { claude: UsageSource; codex: UsageSource };
-/** `listed`: offered in the pickers (one that isn't, an older version or a second name, is still named) */
-export type ModelChoice = { id: string; label: string; listed: boolean };
+/** `listed`: offered in the pickers (one that isn't, an older version or a second name, is still named). `default`: what the CLI runs when given no model (at most one; `cli.rs` `ModelChoice`). */
+export type ModelChoice = { id: string; label: string; listed: boolean; default: boolean };
 /** Why an agent's TUI didn't come up (agent.rs `LaunchFailure`). */
 export type LaunchFailure = { kind: "loginRequired" | "exited" | "timeout"; message: string };
 /**

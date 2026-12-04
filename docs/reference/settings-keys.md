@@ -43,7 +43,7 @@ updated: 2026-12-05
 | `defaultAgent` | `string` | `"auto"` | 새 에이전트의 기본 에이전트 CLI id. `"auto"`는 쓸 수 있는 첫 에이전트. 설정 → 에이전트 → 기본값 카드 한 곳에서만 골라요 |
 | `defaultPermission` | `string` | `"bypassPermissions"` | 새 에이전트가 시작할 권한 모드(설정 → 에이전트 "새 에이전트의 권한"). 기본은 모두 허용(`bypassPermissions`)이에요(Orca와 같아요, 2026-11-30). 설정 v7까지의 기본값은 `"acceptEdits"`였어요(아래 v8). 고른 에이전트가 받지 않는 값이면 새 에이전트 창이 `acceptEdits`(없으면 그 에이전트의 첫 모드)로 바꿔 시작해요(`permissionFor`, agents.tsx). 이미 있는 에이전트는 에이전트 설정 창에서 바꿔요 |
 | `disabledAgents` | `string[]` | `[]` | 설치돼 있지만 꺼 둔 에이전트(설정 → 에이전트 행의 스위치). 새 에이전트 창에서 고를 수 없어요 |
-| `agentModels` | `Record<string, string>` | `{}` | 에이전트별 새 에이전트의 기본 `--model`(설정 → 에이전트 → 관리 → 기본 모델). 없으면 CLI 기본값 |
+| `agentModels` | `Record<string, string>` | `{}` | 에이전트별 새 에이전트의 기본 `--model`(설정 → 에이전트 → 관리 → 모델). 없으면 CLI가 정한 모델 |
 | `assistantAgent` | `string` | `"claude-code"` | 가벼운 백그라운드 작업(프로젝트 캔버스 요약)에 쓸 에이전트 CLI, 또는 `"off"` |
 | `assistantModel` | `string` | `""` | 보조 모델. `""`은 그 에이전트의 싼 기본값(Claude는 Haiku) |
 | `agentLayout` | `"full"` / `"canvas"` | `"full"` | 더는 읽지 않아요(2026-12-05). 예전에는 Lead가 아닌 에이전트의 새 탭이 처음 여는 화면이었어요. 이제 에이전트의 탭은 채팅, 워크트리의 탭은 캔버스예요. 설정 창의 "열 때 화면 — 에이전트"도 없어요. → [2단계 캔버스](../features/canvas/two-level-canvas.md) |

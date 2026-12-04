@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AGENTS, AgentLogo, agentLabel, agentUsable, defaultAgentOf, permissionFor, permissionsFor, useModels } from "./agents";
+import { AGENTS, AgentLogo, agentLabel, agentUsable, defaultAgentOf, permissionFor, permissionsFor, ModelSelect } from "./agents";
 import { addAgentNow } from "./agentActions";
 import { Check } from "./icons";
 import { isImeComposing } from "./ime";
@@ -20,7 +20,7 @@ import { place } from "./ui/Menu";
  */
 export function AddAgentPopup({ target, onClose }: { target: AddAgentTarget; onClose: () => void }) {
   const cli = useStore((s) => s.cli);
-  const { defaultAgent, defaultPermission, disabledAgents } = useSettings();
+  const { agentModels, defaultAgent, defaultPermission, disabledAgents } = useSettings();
   const kinds = AGENTS.filter((a) => agentUsable(a.id, cli, disabledAgents));
   // the kind: the one picked here or by the "+", else the one new agents start with when it can share a folder, else
   // the first. Worked out on every render: which kinds can be used is known only once the CLIs were looked up
@@ -28,16 +28,17 @@ export function AddAgentPopup({ target, onClose }: { target: AddAgentTarget; onC
   const usual = defaultAgentOf(defaultAgent, cli, disabledAgents);
   const offered = (id: string) => kinds.some((a) => a.id === id);
   const agent = offered(picked) ? picked : offered(usual) ? usual : (kinds[0]?.id ?? "");
-  const [model, setModel] = useState(""); // "" = the default (settings' model for this kind, else the CLI's)
+  // the model picked here, else the settings' one for this kind ("" = the CLI's own)
+  const [chosen, setModel] = useState<string | null>(null);
+  const model = chosen ?? agentModels[agent] ?? "";
   // (the mode picked, as far as this kind takes it)
   const [wanted, setWanted] = useState(defaultPermission);
   const perm = permissionFor(agent, wanted);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const models = useModels(agent);
   const setAgent = (id: string) => {
     setPicked(id);
-    setModel("");
+    setModel(null);
   };
 
   const box = useRef<HTMLDivElement>(null);
@@ -123,10 +124,7 @@ export function AddAgentPopup({ target, onClose }: { target: AddAgentTarget; onC
           <hr className="menu-sep" />
           <label className="add-agent-field">
             <span>모델</span>
-            <select value={model} disabled={busy || !models} onChange={(e) => setModel(e.target.value)}>
-              <option value="">기본</option>
-              {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
+            <ModelSelect agent={agent} value={model} disabled={busy} onChange={setModel} />
           </label>
           <label className="add-agent-field">
             <span>권한</span>

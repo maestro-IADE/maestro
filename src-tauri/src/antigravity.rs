@@ -26,6 +26,12 @@ fn data_dir(home: &Path) -> PathBuf {
     home.join(".gemini").join("antigravity-cli")
 }
 
+/// The model agy runs when it is given none: `model` in its settings (a name, "Gemini 4 Argon (Medium)").
+pub fn configured_model(home: &Path) -> Option<String> {
+    let v: Value = serde_json::from_slice(&std::fs::read(data_dir(home).join("settings.json")).ok()?).ok()?;
+    v["model"].as_str().map(str::trim).filter(|m| !m.is_empty()).map(String::from)
+}
+
 pub fn transcript(home: &Path, conversation: &str) -> PathBuf {
     data_dir(home).join("brain").join(conversation).join(".system_generated").join("logs").join("transcript.jsonl")
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
-import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, effortLabel, infoOf, permissionOf, permissionsFor, useCliDefault, useModels } from "./agents";
+import { AgentLogo, AUTO_TITLE, BranchSelect, INFO_LEVELS, INFO_NAMES, agentDef, agentLabel, autoOn, effortLabel, infoOf, permissionOf, permissionsFor, ModelSelect } from "./agents";
 import { Switch } from "./settings/parts";
 import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
@@ -65,8 +65,6 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   useEffect(() => {
     if (maestro) ipc.listBranches(wt.root).then(setBranches).catch(() => setBranches([]));
   }, [maestro, wt.root]);
-  const models = useModels(wt.adapterId ?? "");
-  const cliDefault = useCliDefault(wt.adapterId ?? "");
   const perms = permissionsFor(wt.adapterId);
   const [busy, setBusy] = useState<"" | "save" | "restart">("");
   const [err, setErr] = useState("");
@@ -196,11 +194,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
           </div>
           <label className="field">
             <span className="field-label">모델</span>
-            <select ref={modelRef} value={model} disabled={!models || locked} onChange={(e) => setModel(e.target.value)}>
-              <option value="">{cliDefault ? `기본 · ${cliDefault}` : "기본"}</option>
-              {model && !models?.some(([v]) => v === model) && <option value={model}>{model}</option>}
-              {models?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
+            <ModelSelect agent={wt.adapterId ?? ""} value={model} disabled={locked} onChange={setModel} selectRef={modelRef} />
           </label>
           {efforts.length > 0 && (
             <label className="field">

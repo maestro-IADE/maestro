@@ -133,7 +133,6 @@ export const agentBlocker = (id: string, cli: CliStatus | null, disabled: string
   return st === "missing" ? "설치 필요" : st === "tooOld" ? "버전 낮음" : "";
 };
 
-/** (value, label) models an agent offers (catalog: Claude's aliases, or Antigravity's live list). null while loading. */
 /**
  * An agent's models, asked once per run of the app (the message box's chip: it may not start a CLI on every mount).
  * All of them, also the ones the pickers don't offer (`listed` false): a chip names whatever the agent was given.
@@ -150,43 +149,63 @@ export const modelsOnce = (id: string): Promise<ModelChoice[]> => {
   return p;
 };
 
-/**
- * The model the CLI runs when it is given none: its `default` entry, which the backend names by that model
- * (`claude::models_in`: the user's own setting, else what the account's default resolves to). None when the CLI
- * didn't say (an older CLI's "Default (recommended)", another agent).
- */
-export const defaultName = (list: ModelChoice[] | null | undefined): string | undefined => {
-  const label = list?.find((m) => m.id === "default")?.label;
-  return label && !/^default\b/i.test(label) ? label : undefined;
-};
+/** A model picker of an agent: `list` (value, name) as offered, `now` the one shown picked, `name` for a chip. */
+export type ModelPick = { list: Array<[string, string]>; now: string; name: string; pick: (v: string) => string };
 
-/** `defaultName` of an agent's models, once they are known (asked once per run of the app, `modelsOnce`). */
-export function useCliDefault(id: string): string | undefined {
-  const [name, setName] = useState<string>();
-  useEffect(() => {
-    setName(undefined);
-    let live = true;
-    void modelsOnce(id).then((m) => live && setName(defaultName(m))).catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [id]);
-  return name;
+/**
+ * `saved` ("" = no model given: the CLI runs its own default) in a picker of `names` (null while loading). There is
+ * no "기본" entry: the model the CLI runs then is shown picked. Choosing it again saves "" (it keeps following the
+ * CLI), `pick`. When it isn't one of the offered models it comes first under its own name, "자동" when the CLI
+ * doesn't say which it is. `base`: the model "" stands for when not the CLI's (the 보조 모델's own).
+ */
+export function modelPick(names: ModelChoice[] | null, saved: string, base?: string): ModelPick {
+  const all = names ?? [];
+  const d = base ? (all.find((m) => m.id === base) ?? { id: base, label: base, listed: false, default: true }) : all.find((m) => m.default);
+  // (a model saved from before that the list doesn't offer is still listed, as what is picked)
+  const list = all.filter((m) => m.listed || (saved !== "" && m.id === saved)).map((m): [string, string] => [m.id, m.label]);
+  if (saved && !all.some((m) => m.id === saved)) list.unshift([saved, saved]);
+  const inList = !!d && list.some(([v]) => v === d.id);
+  if (names && !inList) list.unshift(["", d?.label ?? "자동"]);
+  return {
+    list,
+    now: saved || (inList ? d.id : ""),
+    name: saved ? (all.find((m) => m.id === saved)?.label ?? saved) : (d?.label ?? (names ? "자동" : "…")),
+    pick: (v) => (inList && v === d.id ? "" : v),
+  };
 }
 
-export function useModels(id: string) {
-  const [models, setModels] = useState<Array<[string, string]> | null>(null);
+/** An agent's models, asked afresh (a dialog: the CLI's own setting may have changed). null while loading. */
+export function useModelChoices(id: string) {
+  const [models, setModels] = useState<ModelChoice[] | null>(null);
   useEffect(() => {
     setModels(null);
     if (!agentDef(id)) return setModels([]);
     let live = true;
-    // (the ones offered: the newest of each family, as the CLI names them)
-    ipc.agentModels(id).then((m) => live && setModels(m.filter((x) => x.listed).map((x) => [x.id, x.label]))).catch(() => live && setModels([]));
+    ipc.agentModels(id).then((m) => live && setModels(m)).catch(() => live && setModels([]));
     return () => {
       live = false;
     };
   }, [id]);
   return models;
+}
+
+/** The model select of the dialogs and settings (`modelPick`): `value` "" = the CLI's own (or `base`). */
+export function ModelSelect({ agent, value, onChange, base, disabled, label, selectRef }: {
+  agent: string;
+  value: string;
+  onChange: (model: string) => void;
+  base?: string;
+  disabled?: boolean;
+  label?: string;
+  selectRef?: React.Ref<HTMLSelectElement>;
+}) {
+  const names = useModelChoices(agent);
+  const p = modelPick(names, value, base);
+  return (
+    <select ref={selectRef} aria-label={label} value={p.now} disabled={disabled || !names} onChange={(e) => onChange(p.pick(e.target.value))}>
+      {p.list.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+    </select>
+  );
 }
 
 /**

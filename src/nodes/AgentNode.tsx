@@ -444,12 +444,12 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
         ? (peek > 0 || shutIsland) && (
             <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
               {gripEl}
-              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} />}
+              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />}
             </div>
           )
         : peek > 0 && (
             <div className="agent-bar-peek" style={{ height: peek }}>
-              <Messages chat={chat} running={wt.status === "RUNNING"} />
+              <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />
             </div>
           )}
       <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
@@ -963,7 +963,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
   if (boot === "ready")
     return (
       <>
-        <Messages chat={chat} running={running} />
+        <Messages chat={chat} running={running} agent={wt?.adapterId} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
         <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
@@ -1017,11 +1017,11 @@ function useStickyScroll(chat: ChatState, running: boolean) {
  * drawn again (`Turn` and `Row` are memo'd). Rows are keyed by item, so a tool row stays open when a live text
  * above it goes. Only what `isDrawn` says draws (the look before I1); the other kinds wait for I2's cards.
  */
-function Messages({ chat, running }: { chat: ChatState; running: boolean }) {
+function Messages({ chat, running, agent }: { chat: ChatState; running: boolean; agent?: string | null }) {
   return (
     <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
-      {/* nothing said yet: the logo alone, no words */}
-      {!hasDrawn(chat) && <div className="empty-chat" aria-hidden><LogoMotion height={64} className="logo" /></div>}
+      {/* nothing said yet: the agent's logo alone (Maestro's when it has no kind), no words */}
+      {!hasDrawn(chat) && <div className="empty-chat" aria-hidden>{agent ? <AgentLogo id={agent} size={56} /> : <LogoMotion height={64} className="logo" />}</div>}
       {/* the tail keeps its key (its index) when it becomes an earlier turn */}
       {chat.turns.map((items, k) => <Turn key={k} items={items} />)}
       <Turn key={chat.turns.length} items={chat.tail} last={running ? undefined : lastSaid(chat.tail)} />

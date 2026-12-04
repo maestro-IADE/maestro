@@ -104,7 +104,8 @@ export function openInWindow(w: Worktree) {
 /**
  * One more agent in `folder` (the 에이전트 추가 popup's 추가, AddAgentPopup.tsx). Without `opts` it gets the defaults:
  * the kind's name, the default permission and model, and always the folder's first agent's auto and info level. Opens
- * it pinned. `opts`: what the popup picked instead (an empty name or model is still the default); a caller that
+ * it pinned. `opts`: what the popup picked instead (an empty name is still the default; a model given, "" too, is
+ * the one: "" = the CLI's own); a caller that
  * passes them shows the error itself (it is thrown again).
  */
 export async function addAgentNow(root: string, folder: string, adapterId: string, opts?: { name?: string; model?: string; permissionMode?: string }): Promise<void> {
@@ -117,7 +118,7 @@ export async function addAgentNow(root: string, folder: string, adapterId: strin
       folder,
       adapterId,
       permissionMode: opts?.permissionMode ?? permissionFor(adapterId, defaultPermission),
-      model: opts?.model || (agentModels[adapterId] ?? ""),
+      model: opts?.model ?? (agentModels[adapterId] ?? ""),
       name: opts?.name ?? "",
       suggest: autoOn(primary?.suggest) ? "auto" : "",
       infoLevel: infoOf(primary?.infoLevel),

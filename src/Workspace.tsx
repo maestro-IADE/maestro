@@ -25,7 +25,7 @@ import { tip } from "./shortcuts";
 import { AgentFull } from "./AgentFull";
 import { StageTabs } from "./StageTabs";
 import { SystemDashboard } from "./LibraryPanel";
-import { LogoLoading, Spinner } from "./LogoMotion";
+import { LogoLoading, LogoMotion, Spinner } from "./LogoMotion";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
 import { WHOLE } from "./tabModel";
@@ -408,7 +408,15 @@ function GroupView({ group, focused, inWindow, alone = false }: { group: Group; 
             <SystemDashboard view={systemView} />
           ) : loading || !root ? (
             <div className="empty">
-              {!root && !loading ? <p className="muted">왼쪽에서 프로젝트를 고르세요</p> : <LogoLoading text="프로젝트와 에이전트를 읽는 중…" />}
+              {/* no tab: the Maestro logo with a line under it */}
+              {!root && !loading ? (
+                <div className="logo-hello">
+                  <LogoMotion height={88} className="logo" />
+                  <p className="muted">왼쪽에서 프로젝트를 고르세요</p>
+                </div>
+              ) : (
+                <LogoLoading text="프로젝트와 에이전트를 읽는 중…" />
+              )}
             </div>
           ) : scope && !group.zone ? (
             <AgentFull key={scope} path={scope} />
