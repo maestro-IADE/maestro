@@ -1628,6 +1628,8 @@ button.danger-fill:hover:not(:disabled) { background: var(--mae-err); filter: br
 .set-head h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .set-head p { margin: 4px 0 0; font-size: var(--fs-body); color: var(--mae-muted); }
 .set-close { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+/* 확대: over the whole window, square, no frame (the backdrop stays under it) */
+.modal.settings[data-full] { width: 100vw; height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
 .set-group { display: flex; flex-direction: column; gap: 8px; }
 .set-group-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
 .set-group-head h4 { margin: 0; font-size: var(--fs-title); font-weight: 600; }

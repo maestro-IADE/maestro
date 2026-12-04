@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "../ime";
 import { useStore, type SettingsTarget } from "../store";
-import { Bot, FolderGit2, Frame, Info, Keyboard, MessageSquare, Palette, Settings2, X } from "../icons";
+import { Bot, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, Settings2, X } from "../icons";
 import { sectionOf, type SectionId } from "./agentState";
 import { GeneralSection } from "./GeneralSection";
 import { AgentsSection } from "./AgentsSection";
@@ -10,6 +10,9 @@ import { CanvasSection } from "./CanvasSection";
 import { ChatSection } from "./ChatSection";
 import { LookSection } from "./LookSection";
 import { AboutSection, ShortcutsSection } from "./AboutSection";
+
+/** localStorage: "1" while the dialog is 확대'd (over the whole window) */
+const FULL_KEY = "maestro.settingsFull";
 
 const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
   general: { label: "일반", icon: <Settings2 /> },
@@ -95,13 +98,32 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // 확대: the dialog over the whole window, remembered on this computer (localStorage, may be unavailable)
+  const [full, setFull] = useState(() => {
+    try {
+      return localStorage.getItem(FULL_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleFull = () => {
+    const next = !full;
+    setFull(next);
+    try {
+      localStorage.setItem(FULL_KEY, next ? "1" : "0");
+    } catch {}
+  };
+
   const cur = SECTIONS[sec];
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal settings" role="dialog" aria-labelledby="settings-title">
+      <div className="modal settings" data-full={full || undefined} role="dialog" aria-labelledby="settings-title">
         {/* a fixed top bar across the whole dialog: the title, and close on the right; the nav and the page scroll under it */}
         <header className="set-top">
           <h2 id="settings-title">설정</h2>
+          <button className="icon set-close" title={full ? "축소" : "확대"} aria-label={full ? "축소" : "확대"} aria-pressed={full} onClick={toggleFull}>
+            {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
           <button className="icon set-close" title="닫기 (Esc)" aria-label="닫기" autoFocus onClick={onClose}><X /></button>
         </header>
         <nav className="set-nav">
