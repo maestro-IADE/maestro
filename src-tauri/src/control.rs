@@ -312,7 +312,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
         }
         "erase" => {
             let canvas = std::fs::read_to_string(crate::canvas_path(app, &root, &canvas_key(&me))?).ok();
-            let spec = erasing(&me.path, input, canvas.as_deref())?;
+            // relative paths are the caller's folder's: an agent beside another one has a key, not a folder
+            let spec = erasing(&me.folder, input, canvas.as_deref())?;
             let counts = erased(&spec, canvas.as_deref());
             enqueue(app, &state, &me.path, &say, &tag, json!({ "erase": spec }));
             Ok(json!({ "erased": counts }))
@@ -1161,11 +1162,12 @@ fn canvas_key(me: &WorktreeInfo) -> String {
 /// silently erasing nothing). `--question` takes a question block, by the id `ask` answered with or by the question
 /// itself: how an agent clears a question once it has used the answer. `--all` takes everything an agent can put on
 /// the canvas: every drawn block, area and arrow, every question block (one still waiting too) and every view block.
-fn erasing(caller: &str, input: &Value, canvas: Option<&str>) -> Result<Value, String> {
+/// `folder`: the caller's folder, which `--file` and a relative `--view` are read against.
+fn erasing(folder: &str, input: &Value, canvas: Option<&str>) -> Result<Value, String> {
     let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
     let all = matches!(arg("all").as_str(), "true" | "1" | "yes");
     let mut spec = if !arg("file").is_empty() {
-        let p = Path::new(caller).join(arg("file"));
+        let p = Path::new(folder).join(arg("file"));
         let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", worktree::norm(&p)))?;
         serde_json::from_str::<Value>(&text).map_err(|e| format!("지울 것 JSON을 읽지 못했어요: {e}"))?
     } else {
@@ -1213,7 +1215,7 @@ fn erasing(caller: &str, input: &Value, canvas: Option<&str>) -> Result<Value, S
     let mut views: Vec<String> = vec![];
     for v in &shown {
         let given = worktree::norm(Path::new(v));
-        let mine = worktree::norm(&Path::new(caller).join(v));
+        let mine = worktree::norm(&Path::new(folder).join(v));
         let hit: Vec<String> = nodes
             .iter()
             .filter(|n| n["type"] == "view_block")
@@ -1607,6 +1609,11 @@ mod tests {
         assert!(e(json!({"all":"true","view":"out/chart.png"})).is_err(), "--all alone");
         assert_eq!(erased(&e(json!({"all":"true"})).unwrap(), Some(canvas))["views"], json!(2), "--all takes what is shown too");
         assert_eq!(erased(&e(json!({"view":"응답 시간"})).unwrap(), Some(canvas)), json!({ "areas": 0, "blocks": 0, "arrows": 0, "questions": 0, "views": 1, "all": false }));
+        // read against the folder: the route passes `me.folder`, since an agent beside another one has the key
+        // "<folder>|<slug>", where a relative path names nothing
+        let beside = "C:/w|리뷰";
+        assert!(erasing(beside, &json!({"view":"out/chart.png"}), Some(canvas)).is_err(), "a key is no folder");
+        assert_eq!(erasing(crate::util::folder_of(beside), &json!({"view":"out/chart.png"}), Some(canvas)).unwrap()["views"], json!(["view_1"]));
     }
 
     #[test]

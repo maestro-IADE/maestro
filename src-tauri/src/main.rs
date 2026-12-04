@@ -1776,6 +1776,10 @@ pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq
     let name = req.name.trim().to_string();
     let key = util::here_key(folder, &name);
     let f = files(app, &req.project_root, &key)?;
+    // the name is checked and its meta written under the key's start lock: two creations of one name at once (a
+    // double click on 추가, two agents asking for the same helper) can't both pass the check and both spawn
+    let lock = state.start_lock(&key);
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     if f.meta.exists() {
         return Err(here_taken(&kind, f.read_meta().is_some_and(|m| m.peer), &name));
     }
@@ -1792,8 +1796,6 @@ pub(crate) fn create_here(app: &AppHandle, state: &AppState, req: CreateAgentReq
         peer: matches!(kind, HereKind::Peer),
         ..Default::default()
     };
-    let lock = state.start_lock(&key);
-    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     let want = start_want(None, *state.view_default.lock().unwrap());
     if let Some((caller, prompt)) = &req.first_prompt {
         control::keep_prompt(&f.notes(), caller, prompt);
@@ -2379,7 +2381,8 @@ async fn merge_file(app: AppHandle, id: u64, path: String) -> Result<merge::Merg
 /// added.
 #[tauri::command]
 async fn list_slash_commands(app: AppHandle, state: State<'_, AppState>, worktree_path: String, adapter_id: String) -> Result<Vec<commands::SlashCommand>, String> {
-    let list = commands::list(catalog::require(&adapter_id)?, &home(&app)?, Path::new(&worktree_path));
+    // the project's commands and skills are its folder's `.claude`: an agent beside another one has a key, not a folder
+    let list = commands::list(catalog::require(&adapter_id)?, &home(&app)?, Path::new(util::folder_of(&worktree_path)));
     let live = state.get(&worktree_path).filter(|a| a.alive()).and_then(|a| a.commands());
     Ok(commands::with_runtime(list, live))
 }
