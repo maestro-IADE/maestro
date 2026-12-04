@@ -12,7 +12,8 @@ import { openProjectForm } from "./ui/ProjectForm";
 import { maestroBaseArg, nextAgentBranch } from "./agentForm";
 import { keysOf, tip } from "./shortcuts";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { selectAttention, SYSTEM_ROOT, usePr, useStore, type NewAgentTarget, type SystemView, type Worktree } from "./store";
+import { activeTab, groupView, selectAttention, SYSTEM_ROOT, usePr, useStore, type NewAgentTarget, type SystemView, type Worktree } from "./store";
+import { knownFolders, spaceOf } from "./tabModel";
 import { sidebarDrag } from "./Workspace";
 import { useSettings } from "./settings";
 import { UsageButton } from "./UsageButton";
@@ -114,6 +115,21 @@ function toggleCardFold(folder: string) {
   try {
     localStorage.setItem(CARD_FOLD_KEY, JSON.stringify(next));
   } catch {}
+}
+
+/**
+ * What the focused group shows, for the sidebar's one highlight: the project (its space), a worktree (its space) or an
+ * agent (its chat on screen).
+ */
+function useScreen() {
+  return useStore(
+    useShallow((s) => {
+      const g = s.focus ? s.groups[s.focus] : undefined;
+      if (!g) return { root: null as string | null, space: null as string | null, chat: null as string | null };
+      const a = activeTab(groupView(g));
+      return { root: g.root, space: spaceOf(g, knownFolders(s.worktrees, g.root)), chat: a && a.kind === "wt" && !a.zone ? a.path : null };
+    }),
+  );
 }
 
 /** The folded projects and a setter that saves them (only roots still in the list). */
@@ -550,6 +566,8 @@ function useProjectSummary(root: string) {
 function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded: boolean; onFold: () => void; onMenu: (at: MenuAt, owner: Element) => void }) {
   const active = useStore((s) => s.activeRoot === r.root);
   const selectedPath = useStore((s) => s.selectedPath);
+  const screen = useScreen();
+  const projectOn = screen.root === r.root && screen.space === null;
   const allWts = useStore((s) => s.worktrees);
   // worktrees made outside the app with no agent attached stay off the list unless the setting shows them, and so
   // does a helper that reported and closed, unless it is the one on screen (`isListed`). Who leads whom is still
@@ -579,8 +597,10 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
         role="button"
         tabIndex={0}
         aria-expanded={!folded}
+        data-on={projectOn || undefined}
         title={`${r.name} · ${r.defaultBranch} · ${r.root}`}
-        onClick={() => setActive(r.root)}
+        // the project's space: its map, and the worktrees' canvases as its tabs
+        onClick={() => useStore.getState().openProjectSpace(r.root)}
         // dragged onto the stage: opens where it lands (an edge splits that way)
         {...sidebarDrag({ open: "project", root: r.root })}
         onKeyDown={(e) => {
@@ -667,7 +687,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
             const shut = foldedCards.includes(card.key);
             const hang = kids > 0 && !folded && card.depth < MAX_DEPTH;
             return (
-              <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined}>
+              <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined} data-on={(screen.root === r.root && screen.space === card.key && !(screen.chat && card.agents.some((a) => samePath(a.path, screen.chat!)))) || undefined}>
                 <SessionRow
                   row={card}
                   compact={compact}
@@ -694,7 +714,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
                         <ChevronDown size={14} />
                       </button>
                       {card.agents.map((a) => (
-                        <AgentRow key={a.path} w={a} shown={0} selected={!!selectedPath && samePath(a.path, selectedPath)} hang={hang} />
+                        <AgentRow key={a.path} w={a} shown={0} selected={!!screen.chat && samePath(a.path, screen.chat)} hang={hang} />
                       ))}
                     </>
                   ))}
@@ -758,7 +778,8 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
   // the head stands for the worktree, whatever number of agents it holds (each has its own row under it)
   const multi = true;
   const selected = false;
-  const active = row.agents.some((a) => !!selectedPath && samePath(a.path, selectedPath));
+  // (the card around it is what is lit while its worktree is on screen: Sidebar `useScreen`)
+  const active = false;
   // the second line's reason comes from 확인할 일 (attention.ts), like the top bar and the window title
   const meta = useStore(useShallow((s) => rowMeta(w, selectAttention(s))));
   // read only when `multi` (a boolean: a one-agent card redraws no more often for it)

@@ -82,7 +82,12 @@ type Editor = { base: string; rel: string; diff: boolean; against?: string };
  * A tab group: one project (`root`), its tabs, and what it shows (`path`: the agent under the stage, null = the
  * project; `editor`: the file over it). Groups sit in a window's split layout; layouts are not a project's.
  */
-export type Group = { id: string; root: string | null; tabs: StageTab[]; path: string | null; editor: Editor | null; zone?: string | null; term?: string | null };
+/**
+ * `space`: the worktree (folder key) whose space the group is in while a worktree's canvas is on screen: its tab bar
+ * then shows that worktree's tabs, with its canvas as the main tab (tabModel.ts `spaceOf`). None: the project's
+ * space, the project's map as its main tab and the worktrees' canvases beside it.
+ */
+export type Group = { id: string; root: string | null; tabs: StageTab[]; path: string | null; editor: Editor | null; zone?: string | null; term?: string | null; space?: string | null };
 /** A project's tabs while no group shows it, so going back to it brings them back. */
 type Parked = Pick<Group, "tabs" | "path" | "editor" | "term">;
 type Win = { layout: Layout; focus: string };
@@ -225,6 +230,10 @@ type Store = {
   term: string | null;
   /** a project, on its own tab: in the group already showing it, else in the focused group */
   setActive: (root: string) => void;
+  /** the project's space in the focused group: its map on screen (the sidebar's project row) */
+  openProjectSpace: (root: string) => void;
+  /** group `groupId` into worktree `folder`'s space (a folder key), or back to the project's (null) */
+  setSpace: (groupId: string, folder: string | null) => void;
   /** a project in a split of its own beside the focused group (or the group already showing it) */
   openProject: (root: string) => void;
   /** `root` dropped on group `target` (from the sidebar): an edge splits it off that way, the centre of its own group
@@ -968,6 +977,19 @@ export const useStore = create<Store>((set, get) => ({
   term: null,
   // the open file belongs to the worktree on screen, so going elsewhere takes it off the stage (its tab stays).
   // A project coming back from its remembered tabs opens as it was left instead.
+  openProjectSpace: (root) => {
+    get().setActive(root);
+    apply((ws) => {
+      const id = mine(ws)?.focus;
+      const g = id ? ws.groups[id] : undefined;
+      return g && g.root === root ? putGroup(ws, { ...g, path: null, editor: null, term: null, zone: null, space: null }) : ws;
+    });
+  },
+  setSpace: (groupId, folder) =>
+    apply((ws) => {
+      const g = ws.groups[groupId];
+      return g && (g.space ?? null) !== folder ? putGroup(ws, { ...g, space: folder }) : ws;
+    }),
   setActive: (root) => {
     apply((ws) => {
       const f = focused(ws);
@@ -1172,8 +1194,11 @@ export const useStore = create<Store>((set, get) => ({
     // (in its real spelling: the key is lower case)
     const first = s.worktrees.find((w) => isPrimaryKey(w.path) && folderKey(w.path) === folder) ?? s.worktrees.find((w) => folderKey(w.path) === folder);
     if (!first) return;
-    // a worktree's tab: its whole canvas, an area tab of its folder (the first agent's key) with the area `WHOLE`
+    // a worktree's space, its canvas (the main tab: an area tab of its folder, the first agent's key, with the area
+    // `WHOLE`) on screen
     s.openArea(first.path.split("|")[0], WHOLE, first.name, true);
+    const id = mine(get().ws)?.focus;
+    if (id) get().setSpace(id, folderKey(first.folder));
   },
   closeFolder: (groupId, folder) => {
     const g = get().groups[groupId];

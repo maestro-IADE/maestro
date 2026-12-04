@@ -786,7 +786,11 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sess-agent:is(:hover, :focus-within, [data-menu-open]) .sess-more { opacity: 1; pointer-events: auto; }
 /* a worktree card (Sidebar.tsx): its head (the worktree: a branch, its name, a house for the project folder), then
    "에이전트 N개" and its agents, or folded, one row of their logos */
-.wt-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid var(--mae-border); border-radius: 12px; background: color-mix(in srgb, var(--mae-text) 3%, transparent); }
+.wt-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 12px; }
+/* only what is on screen is lit: the worktree whose space it is (its card), or the agent whose chat it is (its row) */
+.wt-card[data-on] { border-color: var(--mae-line-strong); background: var(--mae-selected); }
+.repo-head[data-on] { background: var(--mae-selected); }
+.repo-head[data-on] .repo-name { color: var(--mae-text); }
 .wt-card .sess-row { height: auto; min-height: 32px; align-items: center; }
 .wt-card .sess-lane { color: var(--mae-text-2); }
 .wt-card .sess-lane[data-warn] { color: var(--mae-warn, var(--mae-accent)); }
@@ -796,7 +800,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .wt-agents-head:hover { background: var(--mae-hover); color: var(--mae-text-2); }
 .wt-card .sess-agent { padding-left: 14px; }
 .sess-agent .sess-model { flex: 0 1 auto; margin-left: auto; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-muted); }
-.wt-agents-shut { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 0 4px 2px; padding: 0 6px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); background: color-mix(in srgb, var(--mae-text) 4%, transparent); color: var(--mae-muted); cursor: pointer; }
+.wt-agents-shut { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 4px 2px; padding: 0 6px 0 12px; border: 0; border-radius: var(--mae-r-control); background: none; color: var(--mae-muted); cursor: pointer; }
 .wt-agents-shut:hover { background: var(--mae-hover); color: var(--mae-text-2); }
 .wt-agents-logos { display: inline-flex; align-items: center; gap: 4px; }
 /* one 1px guide per level, under the lane of the agent it hangs from, through the gap above */

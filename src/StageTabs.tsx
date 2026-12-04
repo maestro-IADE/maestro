@@ -8,7 +8,7 @@ import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, File, FileText, Folder, Frame, GitBranch, GitCompare, Plus, Settings2, SquareTerminal, X } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
-import { folderOfTab, isCanvasTab, knownFolders, pickUrgent } from "./tabModel";
+import { folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf } from "./tabModel";
 import { agentsIn, primaryOf, visibleIn } from "./worktreeModel";
 import { dragging, dropOn, TAB_MIME, type TabDrag } from "./Workspace";
 import { useSettings } from "./settings";
@@ -112,7 +112,19 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   const mine = worktrees.filter((w) => w.root === root);
   // the tabs the row draws (an agent's whose worktree is gone, or whose helper closed and isn't on screen, are not)
   const visible = tabShows({ worktrees }, (t) => isActiveTab(t, view));
-  const shown = group.tabs.map((t, index) => ({ t, index })).filter(({ t }) => visible(t));
+  // the space the group is in: a worktree's (its canvas is the main tab, then its chats, files and terminals) or the
+  // project's (the map is the main tab, then the worktrees' canvases, and any tab no worktree owns)
+  const space = spaceOf(group, known);
+  const inSpace = (t: StageTab) => {
+    const f = folderOfTab(t, known);
+    return space === null ? isCanvasTab(t) || f === null : f === space && !isCanvasTab(t);
+  };
+  const shown = group.tabs.map((t, index) => ({ t, index })).filter(({ t }) => visible(t) && inSpace(t));
+  // the worktree whose space this is: its first agent (its name is the worktree's)
+  const spaceAgent = space === null ? undefined : (mine.find((w) => w.folder.toLowerCase().replace(/\\/g, "/") === space && samePath(w.path, w.folder)) ?? mine.find((w) => w.folder.toLowerCase().replace(/\\/g, "/") === space));
+  const spaceAgents = spaceAgent ? mine.filter((w) => !w.closed && samePath(w.folder, spaceAgent.folder)) : [];
+  const spaceUrgent = spaceAgent ? pickUrgent(spaceAgents, (p) => waitsAt(attention, p)) : null;
+  const canvasOn = !!onScreen && isCanvasTab(onScreen);
   // the worktree on screen: the one "+" adds to
   const active = onScreen ? folderOfTab(onScreen, known) : null;
 
@@ -292,7 +304,11 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
         data-insert={insert}
         title={`${what}${t.preview ? "\n미리보기 탭 · 더블클릭하면 고정" : ""}`}
         {...(root ? dragProps({ tab: t, root, from: group.id }, (at) => void popOutTab(t, group.id, at), folderOfTab(t, known)) : {})}
-        onClick={() => openTab(t)}
+        onClick={() => {
+          openTab(t);
+          // a worktree's canvas opened from the project's space stays in the project's space
+          if (canvas) useStore.getState().setSpace(group.id, null);
+        }}
         onDoubleClick={() => pinTab(t, group.id)}
         // middle click closes, as in browsers and editors
         onAuxClick={(e) => e.button === 1 && close(t)}
@@ -378,7 +394,45 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           dropOn(raw, group.id, "center", at);
         }}
       >
-        {home && root && (
+        {spaceAgent && space && root ? (
+          // a worktree's space: its canvas is the main tab (× closes the worktree's tabs and goes back to the project's)
+          <div
+            className="stage-tab home"
+            role="tab"
+            aria-selected={canvasOn}
+            data-on={canvasOn || undefined}
+            data-kind="worktree"
+            title={`${spaceAgent.name}\n브랜치 ${spaceAgent.branch}`}
+            onClick={() => useStore.getState().openFolder(space)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const at = pointOf(e);
+              openMenu(at, sections(worktreeItems(spaceAgent, at, { skip: TAB_SKIP }), worktreeItems(spaceAgent, at, { only: ["discard"] })), { owner: e.currentTarget, minWidth: 220 });
+            }}
+          >
+            {spaceUrgent ? (
+              <AgentTabIcon w={spaceUrgent} />
+            ) : (
+              <span className="tab-icon" aria-hidden>
+                <GitBranch size={14} />
+              </span>
+            )}
+            <span className="tab-label ellipsis">{spaceAgent.name}</span>
+            <button
+              className="stage-tab-x"
+              title="닫기"
+              aria-label={`${spaceAgent.name} 닫기`}
+              onClick={(e) => {
+                e.stopPropagation();
+                const st = useStore.getState();
+                st.closeFolder(group.id, space);
+                st.setSpace(group.id, null);
+              }}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ) : home && root && (
           <div
             className="stage-tab home"
             role="tab"
@@ -411,7 +465,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           </div>
         )}
         {shown.map(({ t, index }, n) => renderTab(t, index, dropAt === index ? "before" : dropAt === group.tabs.length && n === shown.length - 1 ? "after" : undefined))}
-        {active && (
+        {space !== null && active && (
           <button className="icon inner-add" title="추가" aria-label="추가" aria-haspopup="menu" onClick={(e) => addMenu(e.currentTarget, active)}>
             <Plus size={14} />
           </button>

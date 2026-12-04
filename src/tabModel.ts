@@ -169,6 +169,21 @@ export function pickUrgent<W extends { path: string; status: string; unread: boo
 // ---------- what a group shows ----------
 
 type Shown = Pick<Group, "tabs" | "path" | "editor" | "zone" | "term">;
+
+/**
+ * The space a group is in (docs/features/ui/stage-tabs.md): a worktree's (its folder key) or the project's (null).
+ * The project's map on screen: the project's. A worktree's chat, file, terminal or area: that worktree's. A worktree's
+ * canvas: that worktree's when the group went into its space (`space`: the sidebar's worktree row, its main tab),
+ * else the project's (one of the project's worktree tabs).
+ */
+export function spaceOf(g: Shown & { space?: string | null }, known: Folders): string | null {
+  const a = activeTab(groupView(g));
+  if (!a) return null;
+  const t = a.kind === "term" ? (g.tabs.find((x) => sameTab(x, a)) ?? a) : a;
+  const f = folderOfTab(t, known);
+  if (t.kind === "wt" && t.zone === WHOLE) return f !== null && g.space === f ? f : null;
+  return f;
+}
 type View = { editor: Group["editor"]; selectedPath: string | null; zone?: string | null; term?: string | null };
 const NONE: Folders = new Set();
 
