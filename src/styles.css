@@ -697,9 +697,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sidebar:has(.repo[data-active]) .repo:not([data-active]) .repo-name { color: var(--mae-text-2); }
 /* and the whole project, its head and everything under it, on a darker band (14% black, on every theme) from edge
    to edge of the list, square: where it ends. Its margins give back what its padding takes, so nothing moves */
-.repo { transition: background-color var(--mae-color) var(--mae-color-ease); }
-.repo[data-active] { margin-inline: -8px; padding-inline: 8px; background: color-mix(in srgb, #000 14%, transparent); }
-.rgroup-body .repo[data-active] { margin-left: -20px; padding-left: 20px; }
+.repo { margin-inline: -8px; padding-inline: 8px; transition: background-color var(--mae-color) var(--mae-color-ease); }
+.repo[data-active] { background: color-mix(in srgb, #000 14%, transparent); }
+.rgroup-body .repo { margin-left: -20px; padding-left: 20px; }
 /* a project head is a square row from edge to edge of the list, like the band: its hover is a square band too, and
    its content sits 8 from the list's edge (the list's padding given back). On the band it lays no fill of its own */
 .repo-head, .rgroup-head { margin-inline: -8px; padding-inline: 8px; border-radius: 0; }
