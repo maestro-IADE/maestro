@@ -2,9 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { RelFile, Relation } from "./relations";
-import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
+import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrChecks, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
+/** a PR as the chat's PR card shows it (github.rs `PrGlance`) */
+export type PrGlance = { number: number; url: string; title: string; state: "OPEN" | "CLOSED" | "MERGED"; isDraft: boolean; additions: number; deletions: number; checks: PrChecks };
 
 export const b64ToBytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
@@ -239,6 +241,8 @@ export const ipc = {
   savePasteImage: (dataB64: string, ext: string) => invoke<string>("save_paste_image", { dataB64, ext }),
   /** an http(s) link opened in the default browser */
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** the chat's PR card: a PR an agent opened, read by its URL with the user's gh (rejects with gh's words) */
+  prGlance: (url: string) => invoke<PrGlance>("pr_glance", { url }),
   /** the code editors whose launcher is on PATH (openin.rs) */
   editors: () => invoke<Array<{ id: string; label: string }>>("editors"),
   /** a folder opened in the OS file manager (`app: "files"`) or an editor from `editors` */

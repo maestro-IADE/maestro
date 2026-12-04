@@ -2418,6 +2418,12 @@ fn open_link(url: String) -> Result<(), String> {
     termio::open_link(&url)
 }
 
+/// The chat's PR card: a PR an agent opened (`gh pr create`), read by its URL with the user's gh.
+#[tauri::command]
+async fn pr_glance(url: String) -> Result<github::PrGlance, String> {
+    tauri::async_runtime::spawn_blocking(move || github::glance(&github::Tools::system(), &url)).await.map_err(|e| e.to_string())?
+}
+
 /// The code editors found on PATH, for the "…로 열기" menu items (`openin::editors`).
 #[tauri::command]
 async fn editors() -> Vec<openin::Editor> {
@@ -3425,6 +3431,7 @@ fn main() {
             steer_prompt,
             save_paste_image,
             open_link,
+            pr_glance,
             editors,
             open_in,
             quit_app,
