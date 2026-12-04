@@ -3,8 +3,8 @@ title: CLI 뷰
 area: agents
 status: done
 files: [src/nodes/XTerm.tsx, src/nodes/termKeys.ts, src-tauri/src/termio.rs, scripts/term-keys-check.ts, src/nodes/AgentNode.tsx, src/settingsMigrate.ts, src/agentActions.ts, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/pty.rs, src-tauri/src/stream.rs, src-tauri/src/tui_wait.rs]
-related: [features/agents/chat-runtime.md, architecture/agent-runtime.md, features/agents/chat-view.md, features/agents/approvals.md]
-updated: 2026-12-01
+related: [features/agents/codex.md, features/agents/chat-runtime.md, architecture/agent-runtime.md, features/agents/chat-view.md, features/agents/approvals.md]
+updated: 2026-12-03
 ---
 
 # CLI 뷰
@@ -15,7 +15,7 @@ CLI 뷰(화면 글로는 "터미널")는 에이전트의 실제 터미널 화면
 
 ## 동작
 
-- 실제 Claude Code/Antigravity TUI가 그대로 보이고, 직접 타이핑할 수 있어요.
+- 실제 Claude Code/Antigravity/Codex TUI가 그대로 보이고, 직접 타이핑할 수 있어요. Codex의 시작 화면, 보내기, 준비 판단은 → [Codex](codex.md)
 - Claude Code는 늘 클래식 화면으로 떠요(`CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`). 전체 화면 렌더러가 기본인 설치에서도 마찬가지예요. Maestro가 화면을 읽는 규칙(입력창, 신뢰 창, 경고 창, 시작 창)을 모두 클래식 화면으로 확인했기 때문이에요. → [에이전트 실행 방식](../../architecture/agent-runtime.md)
 - 블록이나 창 크기를 바꾸면 터미널 크기도 맞춰 바뀌어요.
 - 에이전트가 다시 시작되면(종료 뒤 재개, 다시 시도) 터미널을 지우고 새 프로세스의 화면부터 그려요. 예전에는 새 프로세스의 `seq`가 0부터 다시 세어져서, 이전 출력 길이를 넘을 때까지 새 출력이 안 보였어요.

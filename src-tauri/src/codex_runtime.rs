@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const INIT_LIMIT: Duration = Duration::from_secs(30);
 const THREAD_LIMIT: Duration = Duration::from_secs(120);
@@ -36,6 +36,24 @@ const TICK: Duration = Duration::from_millis(250);
 const SETTLE_TICKS: [u64; 4] = [0, 300, 700, 1000];
 /// What a queued prompt dropped by the stop button says under its bubble.
 const STOPPED_UNSENT: &str = "멈춰서 보내지 않았어요";
+/// The thread is open somewhere else (the Codex app, a terminal running `codex resume`): Codex lets one writer at a
+/// time.
+const ACTIVE_WRITER: &str = "이 대화를 다른 곳(Codex 앱이나 다른 터미널)에서 열고 있어요. 그쪽을 닫고 다시 시도해 주세요";
+/// How often a running command's output is shown, and how much of its end.
+const OUTPUT_EVERY: Duration = Duration::from_millis(300);
+const OUTPUT_MAX: usize = 8 * 1024;
+
+/// The last `max` bytes of `s`, cut at a character boundary.
+fn tail_of(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut i = s.len() - max;
+    while !s.is_char_boundary(i) {
+        i += 1;
+    }
+    s[i..].to_string()
+}
 
 pub struct CodexCtx {
     pub home: PathBuf,
@@ -69,6 +87,17 @@ struct Queued {
     kept: Vec<(String, String)>,
     raw: String,
     files: Vec<String>,
+    /// attached images, as absolute paths: sent as `localImage` inputs, so Codex sees the picture itself
+    images: Vec<String>,
+}
+
+impl Queued {
+    /// The turn's input: the text, then each image.
+    fn input(&self) -> Value {
+        let mut v = vec![json!({ "type": "text", "text": self.text })];
+        v.extend(self.images.iter().map(|p| json!({ "type": "localImage", "path": p })));
+        Value::Array(v)
+    }
 }
 
 impl Queued {
@@ -108,6 +137,8 @@ pub struct CodexRuntime {
     live: Arc<Mutex<LiveText>>,
     /// itemId → (tool name, input), from `item/started`, for the approval cards
     items: Mutex<HashMap<String, (String, Value)>>,
+    /// a running command's output so far (`item/commandExecution/outputDelta`), and when it was last shown
+    outputs: Mutex<HashMap<String, (String, Instant)>>,
     send: Mutex<SendState>,
     send_cv: Condvar,
     n: AtomicU64,
@@ -143,6 +174,7 @@ impl CodexRuntime {
                 push_to.push(ev);
             })))),
             items: Mutex::default(),
+            outputs: Mutex::default(),
             send: Mutex::default(),
             send_cv: Condvar::new(),
             n: AtomicU64::new(0),
@@ -370,13 +402,43 @@ impl CodexRuntime {
                         None => ("?".to_string(), item.clone()),
                     };
                     self.items.lock().unwrap().insert(id.into(), (name, input));
+                    // the rollout records a command only once it ended: shown now, as the card it becomes
+                    if item["type"] == "commandExecution" {
+                        if let Some(t) = self.tail.lock().unwrap().as_mut() {
+                            t.tick();
+                            t.live_tool(id, "Bash", json!({ "command": codex::live_command(item) }));
+                        }
+                    }
                 }
                 if item["type"] != "agentMessage" && item["type"] != "reasoning" && item["type"] != "userMessage" {
                     self.live.lock().unwrap().boundary();
                 }
                 self.wake();
             }
-            "item/completed" => self.wake(),
+            "item/commandExecution/outputDelta" => {
+                let Some(id) = p["itemId"].as_str() else { return };
+                let shown = {
+                    let mut o = self.outputs.lock().unwrap();
+                    let e = o.entry(id.into()).or_insert_with(|| (String::new(), Instant::now() - OUTPUT_EVERY));
+                    e.0.push_str(p["delta"].as_str().unwrap_or(""));
+                    // at most a few times a second: a chatty command doesn't flood the chat
+                    (e.1.elapsed() >= OUTPUT_EVERY).then(|| {
+                        e.1 = Instant::now();
+                        tail_of(&e.0, OUTPUT_MAX)
+                    })
+                };
+                if let Some(out) = shown {
+                    if let Some(t) = self.tail.lock().unwrap().as_mut() {
+                        t.live_tool_output(id, out);
+                    }
+                }
+            }
+            "item/completed" => {
+                if let Some(id) = p["item"]["id"].as_str() {
+                    self.outputs.lock().unwrap().remove(id);
+                }
+                self.wake()
+            }
             "turn/started" => *self.turn.lock().unwrap() = p["turn"]["id"].as_str().map(String::from),
             "turn/completed" => {
                 if let Some(id) = p["turn"]["id"].as_str() {
@@ -471,12 +533,12 @@ impl CodexRuntime {
 
     /// The turn's parameters from the agent's settings now: a model, reasoning level or mode changed while it ran
     /// (`apply_live`) goes with the next turn.
-    fn turn_params(&self, thread: &str, text: &str) -> Value {
+    fn turn_params(&self, thread: &str, input: Value) -> Value {
         let meta = self.ctx.files.read_meta().unwrap_or_default();
         let (approval, sandbox, reviewer) = codex::policy(&meta.permission_mode);
         let mut p = json!({
             "threadId": thread,
-            "input": [{ "type": "text", "text": text }],
+            "input": input,
             "approvalPolicy": approval,
             "approvalsReviewer": reviewer,
             "sandboxPolicy": codex::sandbox_policy(sandbox),
@@ -493,7 +555,7 @@ impl CodexRuntime {
     /// `turn/start`, then its `turn/completed`: Ok(the turn as it ended), Err(why it never ran).
     fn run_turn(&self, q: &Queued) -> Result<Value, String> {
         let (Some(c), Some(tid)) = (self.client(), self.thread_id()) else { return Err("세션이 없어요".into()) };
-        let r = c.request("turn/start", self.turn_params(&tid, &q.text), Some(CALL_LIMIT)).map_err(|e| e.message)?;
+        let r = c.request("turn/start", self.turn_params(&tid, q.input()), Some(CALL_LIMIT)).map_err(|e| e.message)?;
         let turn = r["turn"]["id"].as_str().unwrap_or("").to_string();
         *self.turn.lock().unwrap() = Some(turn.clone()).filter(|t| !t.is_empty());
         self.wake();
@@ -613,7 +675,7 @@ impl CodexRuntime {
             back(q);
             return Ok(());
         };
-        match c.request("turn/steer", json!({ "threadId": tid, "expectedTurnId": turn, "input": [{ "type": "text", "text": q.text }] }), Some(CALL_LIMIT)) {
+        match c.request("turn/steer", json!({ "threadId": tid, "expectedTurnId": turn, "input": q.input() }), Some(CALL_LIMIT)) {
             Ok(_) => {
                 self.wake();
                 Ok(())
@@ -649,6 +711,7 @@ pub fn turn_end(result: &Result<Value, String>, error: Option<String>) -> (TurnO
             }
             _ => (TurnOutcome::Done { stop_reason: "end_turn".into() }, None),
         },
+        Err(e) if e.to_lowercase().contains("active writer") => (TurnOutcome::Failed { error: "codex".into(), message: ACTIVE_WRITER.into() }, None),
         Err(e) => (TurnOutcome::Failed { error: "codex".into(), message: e.clone() }, None),
     }
 }
@@ -658,6 +721,9 @@ fn start_error(message: &str, stderr: &str) -> String {
     let low = format!("{message} {stderr}").to_lowercase();
     if low.contains("not logged in") || low.contains("unauthorized") || low.contains("401") {
         return "Codex 로그인이 필요해요. 설정 → 에이전트에서 로그인해 주세요".into();
+    }
+    if low.contains("active writer") {
+        return ACTIVE_WRITER.into();
     }
     if low.contains("unexpected argument 'app-server'") || low.contains("unrecognized subcommand") {
         return "이 Codex는 app-server를 몰라요. Codex를 업데이트해 주세요".into();
@@ -696,17 +762,22 @@ impl Runtime for CodexRuntime {
         if p.text.trim_start().starts_with('!') {
             return Err("셸 명령(!)은 채팅에서 실행할 수 없어요".into());
         }
-        // attachments as paths after the text: Codex reads them itself
+        // images as images (`localImage`), the other attachments as paths after the text: Codex reads them itself
         let mut text = p.text.clone();
+        let mut images = vec![];
         for f in &p.files {
-            text.push_str(&format!(" @{f}"));
+            if codex::is_image(f) {
+                images.push(codex::absolute(&self.ctx.cwd, f));
+            } else {
+                text.push_str(&format!(" @{f}"));
+            }
         }
         let mut s = self.send.lock().unwrap();
         if !matches!(self.phase(), Phase::Ready) {
             return Err("에이전트가 꺼져 있어요".into());
         }
         let n = self.n.fetch_add(1, Ordering::SeqCst) + 1;
-        let q = Queued { n, text, kept: p.kept.clone(), raw: p.text.clone(), files: p.files.clone() };
+        let q = Queued { n, text, kept: p.kept.clone(), raw: p.text.clone(), files: p.files.clone(), images };
         if p.steer && p.kept.is_empty() && s.inflight.is_some() && s.queue.is_empty() {
             drop(s);
             return self.steer_now(q).map(|_| Sent::Turn);
@@ -918,6 +989,30 @@ mod live {
         if std::env::var("MAESTRO_CODEX_MODE").as_deref() == Ok("default") {
             assert!(!asked.lock().unwrap().is_empty(), "read-only asked before writing");
         }
+        // each command shown once, while it ran (`item/started`), and finished by the rollout
+        let starts: Vec<&str> = hist.iter().filter_map(|e| if let RuntimeEvent::ToolStarted { tool_call_id, .. } = e { Some(tool_call_id.as_str()) } else { None }).collect();
+        let mut unique = starts.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(starts.len(), unique.len(), "a command shown twice: {starts:?}");
+        let live_start = got.lock().unwrap().iter().position(|e| matches!(&e.event, RuntimeEvent::ToolStarted { name, .. } if name == "Bash"));
+        let live_end = got.lock().unwrap().iter().position(|e| matches!(&e.event, RuntimeEvent::ToolFinished { .. }));
+        assert!(matches!((live_start, live_end), (Some(s), Some(f)) if s < f), "the command showed before it finished");
+        // an attached image goes as a picture (`localImage`), not a path in the text
+        let png = folder.join("red.png");
+        use base64::Engine;
+        std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAAAjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC").unwrap()).unwrap();
+        let p = Prompt { text: "What single colour fills the attached image? Answer with one English word, without running any command.".into(), files: vec![png.to_string_lossy().into()], kept: vec![], steer: false };
+        rt.prompt(&p).unwrap();
+        let start = std::time::Instant::now();
+        thread::sleep(Duration::from_secs(2));
+        while !(rt.settled() && start.elapsed() > Duration::from_secs(4)) && start.elapsed() < Duration::from_secs(180) {
+            thread::sleep(Duration::from_millis(300));
+        }
+        let hist = rt.history().unwrap().1;
+        let last = hist.iter().rev().find_map(|e| if let RuntimeEvent::AgentText { text, .. } = e { Some(text.clone()) } else { None }).unwrap_or_default();
+        println!("image answer: {last}");
+        assert!(last.to_lowercase().contains("red"), "it saw the picture: {last}");
         // the same record when nothing runs: the rollout read alone
         let file = runtime::transcript_path(&codex::CODEX, &files.read_meta().unwrap(), &home, &cwd, &tid);
         let cold = Tail::read_all(file.clone(), &codex::CODEX);
