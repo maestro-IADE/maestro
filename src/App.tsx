@@ -138,6 +138,8 @@ export default function App() {
         </div>
         {/* the tabs, in 와이드 with one group (Workspace.tsx `TabSlot`); else an empty stretch that drags the window */}
         <TabSlot />
+        {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
+        <div className="tb-trail">
         {/* 확인할 일 and the memory warning sit at the sidebar's foot by 사용량; up here only while it is hidden */}
         {!showLeft && <AttentionButton />}
         {!showLeft && <MemoryNotice />}
@@ -148,6 +150,7 @@ export default function App() {
           {showRight ? <PanelRightFilled /> : <PanelRight />}
         </button>
         <WindowControls />
+        </div>
       </header>
       <div className="shell">
         <Sidebar />

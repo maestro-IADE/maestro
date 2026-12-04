@@ -355,10 +355,15 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 .topbar { flex: none; height: var(--h-chrome); display: flex; align-items: center; gap: 4px; padding-left: 12px; user-select: none; }
 .tb-lead { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* 와이드: the left controls as wide as the sidebar, so the tabs in the bar start over the stage */
-:root[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 12px); }
+:root[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 17px); }
+.tb-trail { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+/* 와이드: the right controls as wide as the right panel, so the tabs end over the stage */
+:root[data-panels="full"] .app:not([data-hide-right]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) - 5px); }
 /* the tab row's place in the bar (Workspace.tsx TabSlot): fills the middle, the tabs along its bottom */
 .tb-tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
 .tb-tabs > .stage-tabs { flex: 1; min-width: 0; background: none; border-bottom: 0; }
+/* the tabs up in the bar: a line on each side, over the panels' own edges below */
+.tb-tabs:has(> .stage-tabs) { border-left: 1px solid var(--mae-border); border-right: 1px solid var(--mae-border); }
 /* dev builds only (App.tsx, Workspace.tsx): a small amber tag next to the left controls */
 .dev-badge { flex: none; margin-left: 8px; padding: 0 8px; height: 20px; display: inline-flex; align-items: center; border-radius: var(--mae-r-badge); border: 1px solid color-mix(in srgb, var(--mae-warn) 45%, var(--mae-frame-bg, var(--mae-bg))); color: var(--mae-warn); font: 500 11px/1 var(--mae-mono); }
 /* it is a button: pressed, it lists the developer tests (DevTools.tsx) */
