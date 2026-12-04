@@ -216,6 +216,19 @@ export function withoutTabs<G extends Shown>(g: G, gone: StageTab[], known: Fold
 }
 
 /**
+ * One tab closed or moved away. It was the last tab of its worktree the bar draws: the worktree's hidden tabs (a
+ * helper that reported and closed) go with it, as they do when a worktree's own tab closes. Left behind they would
+ * keep a split pane or a pop-out window open with nothing in it. A closed helper's tab that is on screen counts as
+ * drawn (`visible` alone does not know what is on screen): closing the tab beside it must not take it away.
+ */
+export function withoutTab<G extends Shown>(g: G, tab: StageTab, known: Folders = NONE, visible?: (t: StageTab) => boolean): G {
+  const folder = folderOfTab(tab, known);
+  const drawn = (t: StageTab) => !visible || visible(t) || isActiveTab(t, groupView(g));
+  const rest = folder === null ? [] : folderTabs(g.tabs, folder, known).filter((t) => !sameTab(t, tab));
+  return withoutTabs(g, rest.some(drawn) ? [tab] : [tab, ...rest], known, visible);
+}
+
+/**
  * A worktree tab closed: `withoutTabs` for every tab of `folder` (hidden ones too); then an agent of that folder no
  * longer stays under what is left (a file of another folder was on screen over it).
  */

@@ -24,6 +24,7 @@ import {
   underFor,
   withBlock,
   withoutFolder,
+  withoutTab,
   withoutTabs,
 } from "../src/tabModel.ts";
 import { folderKey } from "../src/worktreeModel.ts";
@@ -267,6 +268,50 @@ equal(sameTab(wt(A), file(A, "x.ts")), false);
     equal(t.path, B);
     equal(t.term, "tb");
     equal(showing(g, loose, KNOWN).path, A, "a loose file: nothing under it moves");
+  }
+}
+
+// k2: one tab closed or moved away (the x of a tab, a drag to another group, a pop-out)
+{
+  const helper = wt(`${A}|도우미`);
+  const hidden = (t: StageTab) => !sameTab(t, helper);
+  const NOTHING = { tabs: [], path: null, editor: null, zone: null, term: null };
+  // the worktree's last drawn tab: its hidden tabs go with it, so the group is left empty (and closes)
+  deepStrictEqual(withoutTab(group([helper, a1], a1), a1, KNOWN, hidden), NOTHING);
+  deepStrictEqual(withoutTab(group([a1, helper], a1), a1, KNOWN, hidden), NOTHING);
+  // (a file or a terminal as the last drawn tab too)
+  deepStrictEqual(withoutTab(group([helper, a2], a2, null), a2, KNOWN, hidden), NOTHING);
+  // (not on screen: only the list changes, and the hidden tab still goes)
+  {
+    const g = group([helper, a1, b1], b1);
+    deepStrictEqual(withoutTab(g, a1, KNOWN, hidden), { ...g, tabs: [b1] });
+  }
+  // another worktree's tab is next: it shows, nothing hidden is left behind
+  {
+    const left = withoutTab(group([helper, a1, b1], a1), a1, KNOWN, hidden);
+    deepStrictEqual(ids(left.tabs), ids([b1]));
+    equal(left.path, B);
+  }
+  // the closed helper's tab is the one on screen: it is drawn, so closing the agent tab beside it leaves it there
+  {
+    const g = group([a1, helper], helper);
+    const left = withoutTab(g, a1, KNOWN, hidden);
+    deepStrictEqual(ids(left.tabs), ids([helper]));
+    equal(left.path, `${A}|도우미`, "what is on screen stays");
+  }
+  // another drawn tab of the worktree is left: the hidden one stays in the list (a close never lands on it)
+  {
+    const left = withoutTab(group([helper, a1, a2], a1), a1, KNOWN, hidden);
+    deepStrictEqual(ids(left.tabs), ids([helper, a2]));
+    deepStrictEqual(left.editor, { base: A, rel: "x.ts", diff: false });
+  }
+  // the hidden tabs of another worktree are not touched
+  deepStrictEqual(ids(withoutTab(group([helper, a1, b1], b1), b1, KNOWN, hidden).tabs), ids([helper, a1]));
+  // a loose tab takes nothing with it; and with nothing hidden it is `withoutTabs` for the one tab (I1)
+  deepStrictEqual(ids(withoutTab(group([helper, loose], loose), loose, KNOWN, hidden).tabs), ids([helper]));
+  for (const on of [a1, a2, b1, loose]) {
+    const g = group([a1, a2, loose, b1], on, on.kind !== "wt" ? A : null);
+    for (const t of g.tabs) deepStrictEqual(withoutTab(g, t, KNOWN), withoutTabs(g, [t], KNOWN), `closing ${tabId(t)} over ${tabId(on)}`);
   }
 }
 

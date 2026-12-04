@@ -10,7 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
-import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
+import { activeTab, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, type Folders, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -553,9 +553,12 @@ function leaveWith(ws: WS, from: string, change: (g: Group) => Group, spare: str
   const left = change(g);
   return !left.tabs.length && closesWhenEmpty(ws, from) ? removeGroup(ws, from, spare) : putGroup(ws, left);
 }
-/** Group `from` without `tab` (moved or copied elsewhere); emptied, it closes. */
+/**
+ * Group `from` without `tab` (closed, or moved elsewhere), and without its worktree's hidden tabs when `tab` was the
+ * last one of it the bar drew (`withoutTab`); emptied, it closes.
+ */
 const leaveTab = (ws: WS, from: string, tab: StageTab, spare: string, known: Folders = NO_FOLDERS, visible?: (t: StageTab) => boolean): WS =>
-  leaveWith(ws, from, (g) => withoutTabs(g, [tab], known, visible), spare);
+  leaveWith(ws, from, (g) => withoutTab(g, tab, known, visible), spare);
 
 /** `tab` dropped on `target`: joins it in the centre (same project), else a new group `id` beside it. */
 /** `list` with `tab` (already in it or not) placed before position `index` of the list as it was. */
