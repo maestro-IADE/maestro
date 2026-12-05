@@ -136,6 +136,8 @@ pub struct SearchOpts {
     pub exclude: String,
     pub hidden: bool,
     pub ignored: bool,
+    /// 폴더에서 찾기: only under this folder (a path from the root, `/` between parts); empty = everywhere
+    pub under: String,
 }
 
 /// The query as a regular expression: escaped unless `use_regex`, bounded by word edges with `whole_word`.
@@ -223,7 +225,9 @@ pub fn search(root: &Path, query: &str, o: &SearchOpts) -> Result<SearchResult, 
     let re = matcher(query, o)?;
     let (include, exclude) = (globs(&o.include)?, globs(&o.exclude)?);
     let began = Instant::now();
-    let mut walk = walker(root, o.hidden, o.ignored);
+    let under = o.under.trim_matches('/');
+    let top = if under.is_empty() { root.to_path_buf() } else { root.join(under) };
+    let mut walk = walker(&top, o.hidden, o.ignored);
     walk.sort_by_file_path(|a, b| a.cmp(b));
     for e in walk.build().flatten() {
         if began.elapsed() > MAX_TIME || total >= MAX_HITS {
@@ -351,6 +355,9 @@ mod tests {
         assert_eq!(paths("src", ""), vec!["src/app.ts", "src/words.md"]);
         assert_eq!(paths("", "node_modules, *.log"), vec!["src/app.ts", "src/words.md"]);
         assert_eq!(paths("*.{ts,js}", "src/**"), vec!["node_modules/pkg/index.js"]);
+        // 폴더에서 찾기: only under the folder, paths still from the root
+        let under = search(&root, "hello", &SearchOpts { under: "src".into(), ..o.clone() }).unwrap().files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        assert_eq!(under, vec!["src/app.ts", "src/words.md"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

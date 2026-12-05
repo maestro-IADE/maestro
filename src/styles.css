@@ -971,6 +971,14 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .search-head[role="button"]:hover { color: var(--mae-text-2); }
 .search-head > .caret { align-self: center; margin-right: -4px; }
 .search-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-spin { align-self: center; margin: 0 0 0 auto; }
+/* 폴더에서 찾기's folder, under the box: its text where the query's starts */
+.search-scope { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 3px 0 8px; color: var(--mae-text-2); font-size: var(--fs-meta); }
+.search-scope > svg { flex: none; margin-right: 3px; color: var(--mae-muted); }
+.search-scope > .ellipsis { flex: 1; }
+/* N개 더 보기: under the names, its words where theirs start */
+.search-more { padding-left: 30px; color: var(--mae-muted); font-size: var(--fs-meta); }
+.search-more:hover { color: var(--mae-text); }
 .search-glass { flex: none; color: var(--mae-muted); }
 .search-box:focus-within { border-color: var(--mae-accent); }
 .search-box input { flex: 1; min-width: 0; width: 0; padding: 0 4px; border: 0; outline: none; background: none; color: var(--mae-text); font-size: var(--fs-body); }
