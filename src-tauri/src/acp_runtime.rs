@@ -1,4 +1,7 @@
-//! The ACP runtime: Claude Code driven through its ACP adapter (`claude-agent-acp`, node) for the chat view.
+//! The ACP runtime: an agent driven over ACP for the chat view: Claude Code through its adapter (`claude-agent-acp`,
+//! node), Antigravity and OpenCode as their own ACP servers (`agy acp`, `opencode acp`). What differs per agent is
+//! its `catalog::Dialect`: the brief's way in, the trust, the modes, and the durable record (OpenCode's is Maestro's
+//! own log of the stream, acp_log.rs). The rest of this note says "the transcript" for that record.
 //! - the transcript stays the durable record: the CLI the adapter starts writes the same
 //!   `~/.claude/projects/<slug>/<id>.jsonl`, read by the same tail and normalizer as under the PTY runtime, so the
 //!   chat, `maestro read`, worker-done notes and summaries see the same items whichever runtime ran a turn
@@ -9,10 +12,11 @@
 //! - anything wrong before the session is up falls back to the PTY runtime (`on_boot_failed`, the facade's)
 
 use crate::acp::{Client, Incoming, RpcError, RpcErrorKind};
+use crate::acp_log::{self, AcpLog};
 use crate::acp_setup::{self, AcpPlan, FallbackReason};
 use crate::agent::Files;
 use crate::approval::{ApprovalReq, Choice};
-use crate::catalog;
+use crate::catalog::{self, Dialect};
 use crate::claude;
 use crate::events::{DeltaChannel, NoticeKind, ResetReason, RuntimeEvent, TurnOutcome};
 use crate::runtime::{self, LaunchFailure, LiveChange, Prompt, QueuedPrompt, Readiness, Runtime, Sent, ToolMatch};
@@ -144,6 +148,12 @@ pub struct AcpRuntime {
     stop_upto: AtomicU64,
     /// the adapter said nobody is logged in (`_auth/status_update` kind none)
     logged_out: AtomicBool,
+    /// Maestro's own record of the session (`Dialect::own_log`): what the stream said, written as it comes
+    log: Mutex<Option<AcpLog>>,
+    /// bypassPermissions on an agent with no such mode (`Acp::bypass`): every permission prompt is allowed here
+    auto_allow: AtomicBool,
+    /// a new session of an agent that takes the brief only in its first prompt (`Dialect::Generic`): not sent yet
+    brief_pending: AtomicBool,
     on_boot_failed: OnBootFailed,
     on_exit: Box<dyn Fn() + Send + Sync>,
 }
@@ -182,6 +192,9 @@ impl AcpRuntime {
             steers: AtomicBool::new(false),
             stop_upto: AtomicU64::new(0),
             logged_out: AtomicBool::new(false),
+            log: Mutex::new(None),
+            auto_allow: AtomicBool::new(false),
+            brief_pending: AtomicBool::new(false),
             on_boot_failed,
             on_exit,
         })
@@ -199,6 +212,21 @@ impl AcpRuntime {
 
     pub fn agent_id(&self) -> &'static str {
         self.ctx.agent_id
+    }
+
+    fn acp(&self) -> Option<&'static catalog::Acp> {
+        catalog::get(self.ctx.agent_id).and_then(|d| d.acp_adapter())
+    }
+
+    fn dialect(&self) -> Dialect {
+        self.acp().map_or(Dialect::Claude, |a| a.dialect)
+    }
+
+    /// Writes to Maestro's own record, when the agent has one.
+    fn log_do(&self, f: impl FnOnce(&mut AcpLog)) {
+        if let Some(l) = self.log.lock().unwrap().as_mut() {
+            f(l);
+        }
     }
 
     fn set_phase(&self, p: Phase) {
@@ -261,7 +289,7 @@ impl AcpRuntime {
     fn boot(self: &Arc<Self>) -> Result<(), Option<FallbackReason>> {
         let ctx = &self.ctx;
         let meta = ctx.files.read_meta().unwrap_or_default();
-        let cmd = acp_setup::adapter_command(&ctx.plan.node, &ctx.plan.entry, Path::new(&ctx.cwd), &ctx.env);
+        let cmd = acp_setup::plan_command(&ctx.plan, Path::new(&ctx.cwd), &ctx.env);
         let (w1, w2) = (self.me.clone(), self.me.clone());
         let client = Client::spawn(
             cmd,
@@ -283,7 +311,9 @@ impl AcpRuntime {
             return Err(None);
         }
         let init = client.request("initialize", acp_setup::initialize_params(), Some(INIT_LIMIT)).map_err(|e| self.start_error(&e))?;
-        if init["protocolVersion"] != 1 || init["agentCapabilities"]["loadSession"] != true {
+        // an agent of no known dialect may not reopen a session: each start is a new one then
+        let can_load = init["agentCapabilities"]["loadSession"] == true;
+        if init["protocolVersion"] != 1 || (!can_load && self.dialect() != Dialect::Generic) {
             return Err(Some(FallbackReason::StartFailed { message: "프로토콜이 맞지 않아요".into() }));
         }
         self.steers.store(init["_meta"]["steering"]["supported"] == true, Ordering::SeqCst);
@@ -291,7 +321,8 @@ impl AcpRuntime {
         // headless, Claude Code never asks and runs the folder's own hooks and settings: Maestro asks instead, once per
         // project (Claude keeps a repository's trust for all its worktrees too). Trusted already: this agent, its
         // project in Maestro (`project::trusted_in`), or the repository in Claude's own config.
-        let trusted = meta.acp_trusted || crate::project::trusted_in(&ctx.files.project_dir()) || trusted_worktree(&claude_json(&ctx.home), &ctx.cwd);
+        let dialect = self.dialect();
+        let trusted = meta.acp_trusted || crate::project::trusted_in(&ctx.files.project_dir()) || (dialect == Dialect::Claude && trusted_worktree(&claude_json(&ctx.home), &ctx.cwd));
         if !trusted {
             // under the lock `accept_trust` takes: an answer that came first leaves no NeedsTrust behind
             let mut p = self.phase.lock().unwrap();
@@ -334,16 +365,24 @@ impl AcpRuntime {
         let meta = ctx.files.read_meta().unwrap_or(meta);
         // the reasoning level rides in Maestro's settings layer (Claude Code's `effortLevel`): the chat runtime has
         // no flag for it
-        let settings = effort_settings(meta.effort.as_deref());
-        let session_meta = session_meta(&ctx.brief, meta.model.as_deref(), settings.as_ref());
+        let settings = if dialect == Dialect::Claude { effort_settings(meta.effort.as_deref()) } else { None };
+        let session_meta = session_meta_for(dialect, &ctx.brief, meta.model.as_deref(), settings.as_ref());
         let pa = runtime::pty_agent(ctx.agent_id);
-        let saved = meta.cli_session_id.clone().filter(|id| runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, id).is_file());
+        // Maestro's own record is written from the session's replay: any saved session will do
+        let own_log = dialect.own_log();
+        let saved = meta.cli_session_id.clone().filter(|id| can_load && (own_log || runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, id).is_file()));
         let (sid, resp) = match saved {
             Some(id) => {
                 *self.session.lock().unwrap() = Some(id.clone());
+                if own_log {
+                    let mut log = AcpLog::new(runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, &id));
+                    log.restart();
+                    *self.log.lock().unwrap() = Some(log);
+                }
                 self.replaying.store(true, Ordering::SeqCst);
                 let r = client.request("session/load", json!({ "sessionId": id, "cwd": ctx.cwd, "mcpServers": [], "_meta": session_meta }), Some(SESSION_LIMIT));
                 self.replaying.store(false, Ordering::SeqCst);
+                self.log_do(AcpLog::replay_done);
                 // never a new session instead: the PTY runtime resumes the file
                 let r = r.map_err(|e| match self.start_error(&e) {
                     Some(FallbackReason::StartFailed { message }) => Some(FallbackReason::LoadFailed { message }),
@@ -354,8 +393,14 @@ impl AcpRuntime {
             None => {
                 let r = client.request("session/new", json!({ "cwd": ctx.cwd, "mcpServers": [], "_meta": session_meta }), Some(SESSION_LIMIT)).map_err(|e| self.start_error(&e))?;
                 let id = r["sessionId"].as_str().filter(|s| !s.is_empty()).ok_or(Some(FallbackReason::StartFailed { message: "세션 id가 없어요".into() }))?.to_string();
+                if own_log {
+                    let mut log = AcpLog::new(runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, &id));
+                    log.restart();
+                    *self.log.lock().unwrap() = Some(log);
+                }
                 *self.session.lock().unwrap() = Some(id.clone());
                 self.update_meta(|m| m.cli_session_id = Some(id.clone()));
+                self.brief_pending.store(dialect == Dialect::Generic, Ordering::SeqCst);
                 (id, r)
             }
         };
@@ -365,9 +410,21 @@ impl AcpRuntime {
 
         // always the worktree's own mode: the adapter's default may allow more
         let want = meta.permission_mode.clone();
-        if !want.is_empty() && resp["modes"]["currentModeId"].as_str() != Some(want.as_str()) {
-            let offered = resp["modes"]["availableModes"].as_array().is_none_or(|a| a.iter().any(|m| m["id"].as_str() == Some(want.as_str())));
-            let set = offered && client.request("session/set_mode", json!({ "sessionId": sid, "modeId": want }), Some(CALL_LIMIT)).is_ok();
+        if !want.is_empty() {
+            let (target, auto_allow) = mode_target(self.acp(), &want);
+            self.auto_allow.store(auto_allow, Ordering::SeqCst);
+            let set = match target {
+                None => false,
+                // "": the agent has no mode for it, its session runs as it starts (catalog `Acp::modes`)
+                Some(t) if t.is_empty() || current_mode(&resp) == Some(t.as_str()) => true,
+                Some(t) => {
+                    let (offered, method, params) = match mode_choices(&resp) {
+                        ModeChoices::Modes(ids) => (ids.is_empty() || ids.contains(&t), "session/set_mode", json!({ "sessionId": sid, "modeId": t })),
+                        ModeChoices::Option(ids) => (ids.contains(&t), "session/set_config_option", json!({ "sessionId": sid, "configId": "mode", "value": t })),
+                    };
+                    offered && client.request(method, params, Some(CALL_LIMIT)).is_ok()
+                }
+            };
             if !set {
                 let _ = client.request("session/close", json!({ "sessionId": sid }), Some(Duration::from_secs(5)));
                 return Err(Some(FallbackReason::ModeRejected { mode: want }).filter(|_| !self.killed.load(Ordering::SeqCst)));
@@ -378,7 +435,11 @@ impl AcpRuntime {
         if let Some(want) = meta.model.clone().filter(|m| !m.is_empty()) {
             if current_model(&resp) != Some(want.as_str()) {
                 let r = client.request("session/set_config_option", json!({ "sessionId": sid, "configId": "model", "value": want }), Some(CALL_LIMIT));
-                if let Err(e) = r {
+                // another agent's ids may not be its session's (agy lists models apart from its config option): its
+                // own model runs, as the CLI view's `--model` would fail too
+                if let (Err(e), false) = (&r, dialect == Dialect::Claude) {
+                    log(&format!("model {want} not taken: {}", e.message));
+                } else if let Err(e) = r {
                     log(&format!("model {want} rejected: {}", e.message));
                     let _ = client.request("session/close", json!({ "sessionId": sid }), Some(Duration::from_secs(5)));
                     return Err(Some(FallbackReason::ModelRejected { model: want }).filter(|_| !self.killed.load(Ordering::SeqCst)));
@@ -469,9 +530,15 @@ impl AcpRuntime {
             }
             return;
         }
-        if !mine || self.replaying.load(Ordering::SeqCst) {
+        if !mine {
             return;
         }
+        if self.replaying.load(Ordering::SeqCst) {
+            // the transcript has the conversation already; Maestro's own record is written from the replay
+            self.log_do(|l| record(l, u, true));
+            return;
+        }
+        self.log_do(|l| record(l, u, false));
         match kind {
             "agent_message_chunk" | "agent_thought_chunk" if u["content"]["type"] == "text" => {
                 let channel = if kind == "agent_message_chunk" { DeltaChannel::Text } else { DeltaChannel::Thinking };
@@ -517,6 +584,11 @@ impl AcpRuntime {
     /// `session/request_permission` → an approval card. Answered on its own thread; whatever happens there, a
     /// reply goes back (`Reply`'s drop guard rejects), and silence never allows.
     fn permission(&self, c: &Arc<Client>, id: Value, params: Value) {
+        if self.auto_allow.load(Ordering::SeqCst) {
+            // bypassPermissions on an agent with no such mode: allowed once, here, without a card
+            let options = params["options"].as_array().cloned().unwrap_or_default();
+            return c.respond(&id, choose(Some(Choice::Allow), false, &options));
+        }
         let Some(me) = self.me.upgrade() else { return c.respond(&id, choose(None, false, &[])) };
         let key = id.to_string();
         let withdrawn = Arc::new(AtomicBool::new(false));
@@ -574,10 +646,13 @@ impl AcpRuntime {
                 }
             };
             self.live.lock().unwrap().begin_prompt(q.n);
+            self.log_do(|l| l.user(&q.text));
             let result = match (self.client(), self.session_id()) {
                 (Some(c), Some(sid)) => {
                     self.responding.store(true, Ordering::SeqCst);
-                    let r = match c.start_request("session/prompt", json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": q.text }] })) {
+                    // the brief at the head of a new session's first prompt (the log keeps the prompt alone)
+                    let text = if self.brief_pending.swap(false, Ordering::SeqCst) { crate::acp_log::with_brief(&self.ctx.brief, &q.text) } else { q.text.clone() };
+                    let r = match c.start_request("session/prompt", json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": text }] })) {
                         Ok((_, rx)) => {
                             self.wake();
                             rx.recv().unwrap_or_else(|_| Err(RpcError { kind: RpcErrorKind::Exited { code: None }, message: "에이전트 프로세스가 끝났어요".into() }))
@@ -589,6 +664,10 @@ impl AcpRuntime {
                 }
                 _ => Err(RpcError { kind: RpcErrorKind::Io, message: "세션이 없어요".into() }),
             };
+            self.log_do(|l| match &result {
+                Ok(v) => l.end(Ok(v["stopReason"].as_str().unwrap_or("end_turn"))),
+                Err(e) => l.end(Err(&e.message)),
+            });
             let (user_seen, cancelled) = self.settle(&q, result);
             if cancelled {
                 self.drop_queued();
@@ -1063,6 +1142,80 @@ pub fn session_meta(brief: &str, model: Option<&str>, settings: Option<&Value>) 
     json!({ "systemPrompt": { "append": brief }, "claudeCode": { "options": options } })
 }
 
+/// `_meta` for an agent's dialect: Claude's as `session_meta`; agy takes the brief the same way
+/// (`_meta.antigravity.systemPrompt.append` in its `initialize`); OpenCode gets it from its config instead.
+pub fn session_meta_for(dialect: Dialect, brief: &str, model: Option<&str>, settings: Option<&Value>) -> Value {
+    match dialect {
+        Dialect::Claude => session_meta(brief, model, settings),
+        Dialect::Antigravity => json!({ "systemPrompt": { "append": brief } }),
+        Dialect::OpenCode | Dialect::Generic => json!({}),
+    }
+}
+
+/// The session mode for Maestro's permission mode `want` (`Acp::modes`, the same id when it maps none), and whether
+/// Maestro allows every prompt itself (`Acp::bypass`). None: the agent can't run that mode under ACP.
+pub fn mode_target(acp: Option<&catalog::Acp>, want: &str) -> (Option<String>, bool) {
+    let Some(acp) = acp else { return (Some(want.into()), false) };
+    if want == "bypassPermissions" {
+        if let Some(b) = acp.bypass {
+            return (Some(b.into()), true);
+        }
+    }
+    if acp.modes.is_empty() {
+        return (Some(want.into()), false);
+    }
+    (acp.modes.iter().find(|(m, _)| *m == want).map(|(_, id)| id.to_string()), false)
+}
+
+/// The mode a session/new or load response says it runs: `modes.currentModeId`, else the `mode` config option's.
+pub fn current_mode(resp: &Value) -> Option<&str> {
+    resp["modes"]["currentModeId"].as_str().or_else(|| resp["configOptions"].as_array()?.iter().find(|o| o["id"] == "mode")?["currentValue"].as_str())
+}
+
+/// How a session's mode is chosen, with the ids it offers.
+#[derive(Debug, PartialEq)]
+pub enum ModeChoices {
+    /// `session/set_mode` (an empty list: not said, tried anyway)
+    Modes(Vec<String>),
+    /// the `mode` config option (OpenCode)
+    Option(Vec<String>),
+}
+
+pub fn mode_choices(resp: &Value) -> ModeChoices {
+    let ids = |a: &Value, k: &str| a.as_array().map(|l| l.iter().filter_map(|m| m[k].as_str().map(String::from)).collect()).unwrap_or_default();
+    if resp["modes"].is_object() {
+        return ModeChoices::Modes(ids(&resp["modes"]["availableModes"], "id"));
+    }
+    match resp["configOptions"].as_array().and_then(|a| a.iter().find(|o| o["id"] == "mode")) {
+        Some(o) => ModeChoices::Option(ids(&o["options"], "value")),
+        None => ModeChoices::Modes(vec![]),
+    }
+}
+
+/// One `session/update` into Maestro's own record. `replay`: from `session/load`, whose prompts come as updates too
+/// (a live prompt is written as it is sent).
+pub fn record(l: &mut AcpLog, u: &Value, replay: bool) {
+    match u["sessionUpdate"].as_str().unwrap_or("") {
+        "user_message_chunk" if replay => l.user_chunk(u["content"]["text"].as_str().unwrap_or("")),
+        "agent_message_chunk" if u["content"]["type"] == "text" => l.chunk(DeltaChannel::Text, u["content"]["text"].as_str().unwrap_or("")),
+        "agent_thought_chunk" if u["content"]["type"] == "text" => l.chunk(DeltaChannel::Thinking, u["content"]["text"].as_str().unwrap_or("")),
+        kind @ ("tool_call" | "tool_call_update") => {
+            let id = u["toolCallId"].as_str().unwrap_or("");
+            if kind == "tool_call" {
+                l.tool(id, tool_name(u).unwrap_or("?"), &u["rawInput"]);
+            } else if !u["rawInput"].is_null() {
+                l.tool_input(id, &u["rawInput"]);
+            }
+            match u["status"].as_str() {
+                Some("in_progress") => l.tool_started(id),
+                Some(s @ ("completed" | "failed")) => l.tool_end(id, &acp_log::tool_output(u), s == "failed"),
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Maestro's settings for a session: the agent's reasoning level (`effortLevel`), when it has one.
 pub fn effort_settings(effort: Option<&str>) -> Option<Value> {
     effort.filter(|e| !e.is_empty()).map(|e| json!({ "effortLevel": e }))
@@ -1408,7 +1561,7 @@ impl LiveText {
 /// A new conversation with the history of `session_id` (`session/fork` in a fresh adapter): for a switch whose old
 /// side wouldn't stop, after the user agreed. Returns the new id.
 pub fn fork_session(plan: &AcpPlan, env: &(Vec<String>, Vec<(String, String)>), cwd: &str, session_id: &str, brief: &str, model: Option<&str>) -> Result<String, String> {
-    let cmd = acp_setup::adapter_command(&plan.node, &plan.entry, Path::new(cwd), env);
+    let cmd = acp_setup::plan_command(plan, Path::new(cwd), env);
     let (client, _) = acp_setup::handshake(cmd, INIT_LIMIT)?;
     // runs no tools: the session's next load carries the settings
     let r = client.request("session/fork", json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [], "_meta": session_meta(brief, model, None) }), Some(SESSION_LIMIT));
@@ -1810,7 +1963,7 @@ mod live {
             files.write_meta(&AgentMeta { adapter_id: "claude-code".into(), permission_mode: "default".into(), model: Some("haiku".into()), acp_trusted: true, ..Default::default() }).unwrap();
             let cwd = crate::worktree::norm(&work);
             println!("adapter {version}, node {node_version}, cli {}", cli_exe.display());
-            Some(Live { work, home, cwd, files, plan: AcpPlan { node, entry, cli_exe, adapter_version: version, dev: true } })
+            Some(Live { work, home, cwd, files, plan: AcpPlan { node, entry, cli_exe, adapter_version: version, dev: true, native: None } })
         }
 
         /// As the app sets it, except `maestro` on PATH is a shim that only prints: cargo puts `target/debug` (the
@@ -2169,5 +2322,163 @@ mod live {
         assert!(answer.contains("kiwi-42"));
         rt.shutdown();
         l.cleanup();
+    }
+}
+
+/// Against the user's own `agy` and `opencode` (network, a tiny prompt each; agy must be logged in, OpenCode runs a
+/// free model): `cargo test -- --ignored native_acp_live --nocapture --test-threads=1`. A turn, then a second start
+/// on the same session (`session/load`), read back from the record each keeps.
+#[cfg(test)]
+mod native_live {
+    use super::*;
+    use crate::agent::AgentMeta;
+    use crate::events::Envelope;
+    use crate::transcript::Tail;
+
+    fn run(id: &'static str, mode: &str) {
+        let def = catalog::get(id).unwrap();
+        let home = PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap());
+        let work = std::env::temp_dir().join(format!("maestro-native-acp-{id}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(work.join("repo")).unwrap();
+        let cwd = crate::worktree::norm(&work.join("repo"));
+        let plan = match acp_setup::plan_for(def, &home, &cwd, acp_setup::Want::Auto) {
+            Ok(p) => p,
+            Err(why) => return println!("skipped {id}: {why:?}"),
+        };
+        let files = Files { meta: work.join("agents").join("m.json") };
+        let meta = AgentMeta { adapter_id: id.into(), permission_mode: mode.into(), acp_trusted: true, ..Default::default() };
+        files.write_meta(&meta).unwrap();
+        let mut env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &[], None);
+        if id == crate::opencode::ID {
+            env.1.extend(crate::opencode::env(&home, &meta, &files, &cwd).unwrap());
+        }
+        let start = || {
+            let got: Arc<Mutex<Vec<Envelope>>> = Arc::new(Mutex::new(vec![]));
+            let g = got.clone();
+            let emitter = Emitter::with_record(&cwd, move |e: &Envelope| g.lock().unwrap().push(e.clone()), |_| {});
+            let ask: Ask = Arc::new(|_, _| Some(Choice::Allow));
+            let ctx = AcpCtx { home: home.clone(), cwd: cwd.clone(), files: files.clone(), plan: plan.clone(), reason: ResetReason::Restart, env: env.clone(), brief: "Maestro test.".into(), agent_id: id, ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}), on_queue: Box::new(|_| {}) };
+            let rt = AcpRuntime::new(ctx, emitter, Box::new(|_, why| Some(format!("fallback {why:?}"))), Box::new(|| {}));
+            rt.begin();
+            (rt, got)
+        };
+        let ended = |got: &Arc<Mutex<Vec<Envelope>>>| got.lock().unwrap().iter().any(|e| matches!(e.event, RuntimeEvent::TurnEnded { .. }));
+
+        let (rt, got) = start();
+        assert!(matches!(rt.ready(), Ok(Readiness::Ready)), "{id} not ready: {:?}", rt.phase());
+        rt.prompt(&Prompt { text: "Reply with just the word PONG and nothing else.".into(), files: vec![], kept: vec![], steer: false }).unwrap();
+        let t0 = std::time::Instant::now();
+        while !ended(&got) && t0.elapsed() < Duration::from_secs(180) {
+            thread::sleep(Duration::from_millis(300));
+        }
+        assert!(ended(&got), "{id}: no turn end");
+        let sid = files.read_meta().unwrap().cli_session_id.unwrap();
+        let pa = runtime::pty_agent(id);
+        let record = || Tail::read_all(pa.transcript(&home, &cwd, &sid), pa);
+        let said = |evs: &[RuntimeEvent]| evs.iter().filter_map(|e| if let RuntimeEvent::AgentText { text, .. } = e { Some(text.clone()) } else { None }).collect::<Vec<_>>().join(" ");
+        let first = record();
+        println!("{id} record: {first:?}");
+        assert!(first.iter().any(|e| matches!(e, RuntimeEvent::UserMessage { text, .. } if text.contains("PONG"))), "{id}: no prompt in the record");
+        // a brief sent in the first prompt (`Dialect::Generic`) never shows
+        assert!(!first.iter().any(|e| matches!(e, RuntimeEvent::UserMessage { text, .. } if text.contains("maestro-brief"))), "{id}: the brief shows");
+        assert!(said(&first).to_uppercase().contains("PONG"), "{id}: no answer in the record");
+        rt.shutdown();
+        thread::sleep(Duration::from_millis(500));
+
+        // the same session again: loaded, not new; the record still has the turn
+        let (rt, _got) = start();
+        assert!(matches!(rt.ready(), Ok(Readiness::Ready)), "{id} reload not ready: {:?}", rt.phase());
+        assert_eq!(files.read_meta().unwrap().cli_session_id.as_deref(), Some(sid.as_str()));
+        let again = record();
+        assert!(said(&again).to_uppercase().contains("PONG"), "{id}: the reload lost the turn: {again:?}");
+        rt.shutdown();
+        let _ = std::fs::remove_dir_all(&work);
+        if def.acp_adapter().is_some_and(|a| a.dialect.own_log()) {
+            let _ = std::fs::remove_file(pa.transcript(&home, &cwd, &sid));
+        }
+    }
+
+    /// A chat-only agent (acp_agent.rs) once its CLI is installed and logged in: `cargo test -- --ignored
+    /// native_acp_live_generic --nocapture` with `MAESTRO_LIVE_AGENT=copilot` (default copilot) and
+    /// `MAESTRO_LIVE_MODE` (default bypassPermissions).
+    #[test]
+    #[ignore]
+    fn native_acp_live_generic() {
+        let id = std::env::var("MAESTRO_LIVE_AGENT").unwrap_or_else(|_| "copilot".into());
+        let mode = std::env::var("MAESTRO_LIVE_MODE").unwrap_or_else(|_| "bypassPermissions".into());
+        run(catalog::get(&id).expect("a catalog id").id, &mode);
+    }
+
+    #[test]
+    #[ignore]
+    fn native_acp_live_opencode() {
+        run(crate::opencode::ID, "bypassPermissions");
+    }
+
+    /// OpenCode in 매번 묻기: a command it runs comes as a permission prompt (Maestro's config says `ask`), and the
+    /// tool's run and output land in the record.
+    #[test]
+    #[ignore]
+    fn native_acp_live_opencode_asks() {
+        asks(crate::opencode::ID);
+    }
+
+    /// A chat-only agent in 매번 묻기 (`MAESTRO_LIVE_AGENT`, default copilot): the same as OpenCode's.
+    #[test]
+    #[ignore]
+    fn native_acp_live_generic_asks() {
+        let id = std::env::var("MAESTRO_LIVE_AGENT").unwrap_or_else(|_| "copilot".into());
+        asks(catalog::get(&id).expect("a catalog id").id);
+    }
+
+    fn asks(id: &'static str) {
+        let def = catalog::get(id).unwrap();
+        let home = PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap());
+        let work = std::env::temp_dir().join(format!("maestro-native-asks-{id}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(work.join("repo")).unwrap();
+        let cwd = crate::worktree::norm(&work.join("repo"));
+        let Ok(plan) = acp_setup::plan_for(def, &home, &cwd, acp_setup::Want::Auto) else { return println!("skipped") };
+        let files = Files { meta: work.join("agents").join("m.json") };
+        let meta = AgentMeta { adapter_id: id.into(), permission_mode: "default".into(), acp_trusted: true, ..Default::default() };
+        files.write_meta(&meta).unwrap();
+        let mut env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &[], None);
+        if id == crate::opencode::ID {
+            env.1.extend(crate::opencode::env(&home, &meta, &files, &cwd).unwrap());
+        }
+        let got: Arc<Mutex<Vec<Envelope>>> = Arc::new(Mutex::new(vec![]));
+        let g = got.clone();
+        let emitter = Emitter::with_record(&cwd, move |e: &Envelope| g.lock().unwrap().push(e.clone()), |_| {});
+        let asked = Arc::new(Mutex::new(vec![]));
+        let a = asked.clone();
+        let ask: Ask = Arc::new(move |req, _| {
+            a.lock().unwrap().push(req.tool_name.clone());
+            Some(Choice::Allow)
+        });
+        let ctx = AcpCtx { home: home.clone(), cwd: cwd.clone(), files: files.clone(), plan, reason: ResetReason::Restart, env, brief: "Maestro test.".into(), agent_id: id, ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}), on_queue: Box::new(|_| {}) };
+        let rt = AcpRuntime::new(ctx, emitter, Box::new(|_, why| Some(format!("fallback {why:?}"))), Box::new(|| {}));
+        rt.begin();
+        assert!(matches!(rt.ready(), Ok(Readiness::Ready)));
+        rt.prompt(&Prompt { text: "Use your shell tool to run exactly: git init -q . && echo maestro-ok . Then reply with the output only.".into(), files: vec![], kept: vec![], steer: false }).unwrap();
+        let t0 = std::time::Instant::now();
+        while !got.lock().unwrap().iter().any(|e| matches!(e.event, RuntimeEvent::TurnEnded { .. })) && t0.elapsed() < Duration::from_secs(240) {
+            thread::sleep(Duration::from_millis(300));
+        }
+        let sid = files.read_meta().unwrap().cli_session_id.unwrap();
+        let pa = runtime::pty_agent(id);
+        let record = Tail::read_all(pa.transcript(&home, &cwd, &sid), pa);
+        println!("asked: {:?}\nrecord: {record:?}", asked.lock().unwrap());
+        assert!(!asked.lock().unwrap().is_empty(), "no permission prompt");
+        assert!(record.iter().any(|e| matches!(e, RuntimeEvent::ToolFinished { output, .. } if output.contains("maestro-ok"))), "no tool output in the record");
+        rt.shutdown();
+        let _ = std::fs::remove_file(pa.transcript(&home, &cwd, &sid));
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    #[ignore]
+    fn native_acp_live_antigravity() {
+        run(crate::antigravity::ID, "bypassPermissions");
     }
 }

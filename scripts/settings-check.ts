@@ -1,10 +1,10 @@
 // The settings dialog's pure parts (src/settings/agentState.ts). Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { acpAction, acpShort, agentRowState, chatRuntimeNeeded, sectionOf } from "../src/settings/agentState.ts";
+import { acpAction, acpLine, acpShort, agentRowState, chatRuntimeNeeded, sectionOf } from "../src/settings/agentState.ts";
 import type { AcpStatus, CliAgent } from "../src/types.ts";
 
 const acp = (state: AcpStatus["state"], mode: AcpStatus["mode"] = "auto", message = ""): AcpStatus => ({
-  state, message, node: "24.1.0", nodeMin: "22.0.0", adapterVersion: state === "ready" ? "0.102.0" : null, pinned: "0.102.0", dev: false, mode,
+  state, message, node: "24.1.0", nodeMin: "22.0.0", adapterVersion: state === "ready" ? "0.102.0" : null, pinned: "0.102.0", dev: false, mode, native: false,
 });
 const cli = (status: CliAgent["status"], a: AcpStatus | null = null): CliAgent => ({
   id: "claude-code", status, installed: status !== "missing", path: null, version: "2.1.302", minVersion: null, loggedIn: null, installCmd: "", message: "", acp: a,
@@ -54,3 +54,7 @@ equal(sectionOf("style"), "general");
 equal(sectionOf("run"), "general");
 
 console.log("ok settings");
+
+// a CLI that serves ACP itself (agy, OpenCode): its own version, no adapter or Node.js
+equal(acpLine({ ...acp("ready"), native: true, adapterVersion: "1.19.6", pinned: null, node: null, nodeMin: "" }), "준비됨 · CLI 자체 ACP · 1.19.6");
+equal(acpLine(acp("ready")), "준비됨 · 어댑터 0.102.0 · Node.js 24.1.0");

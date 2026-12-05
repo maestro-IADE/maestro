@@ -229,6 +229,8 @@ pub struct Launch {
     pub transcript: Option<PathBuf>,
     /// started on an existing conversation (`--resume`, `--conversation`)
     pub resumed: bool,
+    /// set for the CLI besides Maestro's own (OpenCode's config)
+    pub env: Vec<(String, String)>,
 }
 
 /// What differs per CLI under the PTY runtime.
@@ -260,6 +262,12 @@ pub fn pty_agent(id: &str) -> &'static dyn PtyAgent {
         &antigravity::AGY
     } else if id == crate::codex::ID {
         &crate::codex::CODEX
+    } else if id == crate::opencode::ID {
+        &crate::opencode::OPENCODE
+    } else if id == crate::pi::ID {
+        &crate::pi::PI
+    } else if let Some(a) = crate::acp_agent::get(id) {
+        a
     } else {
         &claude::CLAUDE
     }

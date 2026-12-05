@@ -121,6 +121,8 @@ export type AcpStatus = {
   /** the MAESTRO_ACP_CLAUDE_DIR folder is used, not the managed install */
   dev: boolean;
   mode: "auto" | "pty";
+  /** the CLI serves ACP itself (agy, OpenCode): no adapter, no Node.js */
+  native: boolean;
 };
 /** "acp://install": one npm output line, or the end */
 export type AcpInstallEvent = { id: string; kind: "line" | "done" | "failed"; text: string };
