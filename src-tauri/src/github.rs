@@ -909,6 +909,49 @@ pub fn live_from_view(v: &Value) -> PrLive {
     }
 }
 
+/// The chat's PR card (docs/features/agents/chat-pr-card.md): a PR an agent opened with `gh pr create`, as GitHub has
+/// it now. Not one the app tracks (no record, no CI notes): just what the card shows.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PrGlance {
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    /// OPEN | CLOSED | MERGED
+    pub state: String,
+    pub is_draft: bool,
+    pub additions: u64,
+    pub deletions: u64,
+    pub checks: Checks,
+}
+
+const GLANCE_FIELDS: &str = "number,url,title,state,isDraft,additions,deletions,headRefOid,statusCheckRollup";
+
+/// `gh pr view` output as a PrGlance.
+pub fn glance_from(v: &Value) -> PrGlance {
+    let live = live_from_view(v);
+    PrGlance {
+        number: live.number,
+        url: live.url,
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        state: live.state,
+        is_draft: live.is_draft,
+        additions: v["additions"].as_u64().unwrap_or(0),
+        deletions: v["deletions"].as_u64().unwrap_or(0),
+        checks: live.checks,
+    }
+}
+
+/// One PR by its URL (only a PR URL is passed to gh, never other text), read with the user's gh.
+pub fn glance(tools: &Tools, url: &str) -> Result<PrGlance, String> {
+    let Some((url, _)) = pr_url_in(url) else { return Err("PR 주소가 아니에요".into()) };
+    let out = tools.gh_read(&["pr", "view", &url, "--json", GLANCE_FIELDS], tools.t.gh_read);
+    if !out.ok() {
+        return Err(out.tail());
+    }
+    serde_json::from_str::<Value>(out.text()).map(|v| glance_from(&v)).map_err(|_| "gh pr view의 답을 읽지 못했어요".to_string())
+}
+
 /// `2026-11-11T12:34:56Z` (or with an offset / fraction) → ms since the epoch.
 pub fn parse_iso_ms(s: &str) -> Option<u64> {
     let s = s.trim();
@@ -1095,6 +1138,20 @@ mod tests {
         for bad in ["--delete-branch", "-d", "--auto", "--admin", "--rebase", "-r"] {
             assert!(!m.iter().any(|a| a == bad) && !merge_args("o/r", 3, false, "abc").iter().any(|a| a == bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_glance_reads_the_cards_fields_and_refuses_what_isnt_a_pr_url() {
+        let v = json!({ "number": 50, "url": "https://github.com/o/r/pull/50", "title": "feat: x", "state": "OPEN", "isDraft": false,
+            "additions": 12, "deletions": 3, "headRefOid": "abc",
+            "statusCheckRollup": [{ "__typename": "CheckRun", "status": "COMPLETED", "conclusion": "FAILURE", "name": "test" }, { "__typename": "CheckRun", "status": "IN_PROGRESS", "conclusion": "", "name": "lint" }] });
+        let g = glance_from(&v);
+        assert_eq!((g.number, g.title.as_str(), g.state.as_str(), g.additions, g.deletions), (50, "feat: x", "OPEN", 12, 3));
+        assert_eq!((g.checks.state.as_str(), g.checks.failed, g.checks.pending), ("failure", 1, 1));
+        // never handed to gh: anything that isn't a PR URL (a flag, an issue)
+        let tools = Tools { gh: None, ssh: None, path_var: None, t: Timeouts::default() };
+        assert_eq!(glance(&tools, "--web").unwrap_err(), "PR 주소가 아니에요");
+        assert_eq!(glance(&tools, "https://github.com/o/r/issues/5").unwrap_err(), "PR 주소가 아니에요");
     }
 
     #[test]

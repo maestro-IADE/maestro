@@ -15,6 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ipc, type DocFile } from "../ipc";
+import { OpenedPrs } from "./ChatPrCard";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
 import { XTerm } from "./XTerm";
@@ -1062,6 +1063,8 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
       {items.map((it) =>
         isDrawn(it) ? <Row key={it.key} it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow key={it.key} it={it} /> : null,
       )}
+      {/* a PR this turn's own gh pr create opened: its state and CI, live */}
+      <OpenedPrs items={items} />
     </>
   );
 });

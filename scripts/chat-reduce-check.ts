@@ -198,3 +198,23 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   deepStrictEqual(said(two).at(-1), ["a3", 9100]);
   console.log("ok times: a message knows when it was said");
 }
+
+// the chat's PR card (src/chatPrs.ts): PRs a turn's own `gh pr create` printed
+{
+  const { prsOpened, runsPrCreate } = await import("../src/chatPrs.ts");
+  const bash = (command: string, result?: string) => ({ kind: "tool", key: command, turnId: "t", id: command, name: "Bash", input: { command }, result }) as any;
+  ok(runsPrCreate("gh pr create --title x --body-file b.md"));
+  ok(runsPrCreate("git push -u origin x && gh pr create --fill"));
+  ok(runsPrCreate("GH_HOST=github.com gh pr create"));
+  ok(!runsPrCreate('echo "gh pr create"'), "quoted text is carried, not run");
+  ok(!runsPrCreate("# gh pr create later\ngit status"), "a comment");
+  ok(!runsPrCreate("cat <<'EOF' > notes.md\ngh pr create\nEOF\ngit status"), "a heredoc's body");
+  ok(!runsPrCreate("gh pr view 5"), "another gh pr command");
+  const url = "https://github.com/o/r/pull/50";
+  deepStrictEqual(prsOpened([bash("gh pr create --fill", `Creating pull request for x into main\n\n${url}\n`)]), [{ url, number: 50 }]);
+  // a URL in a list or a view isn't one this turn opened; nor is one inside a sentence; a still-running call has no result
+  deepStrictEqual(prsOpened([bash("gh pr list", `${url}\n`), bash("gh pr create", `see ${url} for it`), bash("gh pr create")]), []);
+  // the same PR twice (create, then a retry that says it exists) is one card
+  deepStrictEqual(prsOpened([bash("gh pr create", `${url}\n`), bash("gh pr create", `a pull request already exists:\n${url}\n`)]).length, 1);
+  console.log("ok chat PRs: a turn's own gh pr create, by the URL it printed");
+}
