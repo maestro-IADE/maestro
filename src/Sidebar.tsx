@@ -751,8 +751,9 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
 /**
  * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then the worktree on screen (the
  * focused tab's) as a branch icon with its state. A click opens its card beside the rail, the same card as the
- * sidebar's, where its head and agents open as they do there. With no worktree on screen the icon picks one: the
- * projects, then the picked one's worktree cards. At the foot, 확인할 일 and the settings gear (the
+ * sidebar's, where its head and agents open as they do there; the row over it ("‹ 프로젝트") goes up to that
+ * project's worktrees, and from there to every project. With no worktree on screen the icon starts at the projects.
+ * At the foot, 확인할 일 and the settings gear (the
  * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
  */
 export function SideRail() {
@@ -860,7 +861,15 @@ export function SideRail() {
             }}
           >
             {current ? (
-              <WorktreeCard card={current.card} rows={current.rows} root={current.r.root} flat />
+              <>
+                {/* up one level: this project's worktrees (and from there, every project) */}
+                <button type="button" className="rail-pick-back" onClick={() => (setPick(current.r.root), setOpen({ ...open, key: null }))}>
+                  <ChevronRight size={14} className="rail-back-icon" />
+                  <ProjectIcon root={current.r.root} name={current.r.name} size={16} />
+                  <span className="ellipsis">{current.r.name}</span>
+                </button>
+                <WorktreeCard card={current.card} rows={current.rows} root={current.r.root} flat />
+              </>
             ) : picked ? (
               <>
                 <button type="button" className="rail-pick-back" onClick={() => setPick(null)}>
