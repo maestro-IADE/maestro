@@ -934,7 +934,7 @@ export function SideRail() {
                       }}
                     >
                       {treeLines(rows, i).map((l, k) => (
-                        <span key={k} className={l.h ? "rail-tree-h" : "rail-tree"} style={l.h ? { left: l.x } : { left: l.x, top: l.top, bottom: l.bottom }} aria-hidden />
+                        <span key={k} className="rail-tree" style={{ left: l.x }} aria-hidden />
                       ))}
                       <GitBranch size={14} />
                       <span className="ellipsis">{w.name}</span>
@@ -971,30 +971,11 @@ const TREE_PAD = 8;
 const TREE_STEP = 16;
 
 /**
- * The tree lines of row `i` of a worktree list (the rail's picker), like a file tree's: one vertical line per level
- * above it that goes on below (to a later child of that level), its own line from the parent ending halfway at its
- * last sibling, a short stub into its icon, and a line down out of it when the next row is its child. Lines run
- * through the centre of the icon of the level they hang from.
+ * The guide lines of row `i` of a worktree list (the rail's picker), as the sidebar draws them between cards: one plain
+ * vertical line per level it is stepped in, through the centre of that level's icon. No elbows or stubs.
  */
-function treeLines(rows: CardRow[], i: number): Array<{ x: number; top?: number | string; bottom?: number | string; h?: boolean }> {
-  const d = rows[i].shown;
-  const x = (k: number) => TREE_PAD + k * TREE_STEP + 7;
-  // a later row at `depth` comes before the rows under it end
-  const more = (depth: number) => {
-    for (let j = i + 1; j < rows.length; j++) {
-      if (rows[j].shown < depth) return false;
-      if (rows[j].shown === depth) return true;
-    }
-    return false;
-  };
-  const out: Array<{ x: number; top?: number | string; bottom?: number | string; h?: boolean }> = [];
-  for (let k = 0; k < d - 1; k++) if (more(k + 1)) out.push({ x: x(k), top: 0, bottom: 0 });
-  if (d > 0) {
-    out.push({ x: x(d - 1), top: 0, bottom: more(d) ? 0 : "50%" });
-    out.push({ x: x(d - 1), h: true });
-  }
-  if ((rows[i + 1]?.shown ?? 0) > d) out.push({ x: x(d), top: "calc(50% + 8px)", bottom: 0 });
-  return out;
+function treeLines(rows: CardRow[], i: number): Array<{ x: number }> {
+  return Array.from({ length: rows[i].shown }, (_, k) => ({ x: TREE_PAD + k * TREE_STEP + 7 }));
 }
 
 /** What a card knows of the cards under it: the worktrees right under it on the list, whether they are folded away,

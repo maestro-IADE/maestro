@@ -681,9 +681,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* the picked project's worktrees: rows with no gap, so the tree lines run on from row to row */
 .rail-tree-list { display: flex; flex-direction: column; }
 .rail-tree-list > .rail-pick { position: relative; }
-.rail-tree, .rail-tree-h { position: absolute; background: var(--mae-line-strong); pointer-events: none; }
-.rail-tree { width: 1px; }
-.rail-tree-h { top: 50%; width: 7px; height: 1px; }
+.rail-tree { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mae-line); pointer-events: none; }
 .rail-pick-title { display: flex; align-items: center; gap: 8px; height: var(--h-head); padding: 0 8px; font-size: var(--fs-title); font-weight: 600; color: var(--mae-text); }
 .rail-pick-title > .ellipsis { flex: 1; min-width: 0; }
 .rail-back-icon { flex: none; transform: rotate(180deg); color: var(--mae-muted); }
