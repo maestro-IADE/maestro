@@ -25,6 +25,26 @@ pub fn path(home: &Path, agent_id: &str, session: &str) -> PathBuf {
     home.join(".maestro").join("acp-log").join(agent_id).join(format!("{safe}.jsonl"))
 }
 
+/// The brief at the head of a session's first prompt, for an agent with no other way to take it (`Dialect::Generic`):
+/// the agent reads it with the prompt, the chat shows the prompt without it (`without_brief`).
+pub fn with_brief(brief: &str, text: &str) -> String {
+    if brief.trim().is_empty() {
+        return text.to_string();
+    }
+    format!("{BRIEF_OPEN}\n{brief}\n{BRIEF_CLOSE}\n\n{text}")
+}
+
+const BRIEF_OPEN: &str = "<maestro-brief>";
+const BRIEF_CLOSE: &str = "</maestro-brief>";
+
+/// A prompt as the user wrote it: a brief at its head (`with_brief`, met again in a replay) taken off.
+pub fn without_brief(text: &str) -> &str {
+    match text.trim_start().strip_prefix(BRIEF_OPEN).and_then(|r| r.split_once(BRIEF_CLOSE)) {
+        Some((_, rest)) => rest.trim_start_matches(['\r', '\n']),
+        None => text,
+    }
+}
+
 /// The block being collected: a replayed prompt (its chunks), or a block of the reply on its channel.
 enum Block {
     User(String),
@@ -75,7 +95,7 @@ impl AcpLog {
                 if self.in_turn {
                     self.write(json!({ "t": "end", "stop": "end_turn" }));
                 }
-                self.write(json!({ "t": "user", "text": text }));
+                self.write(json!({ "t": "user", "text": without_brief(&text) }));
                 self.in_turn = true;
             }
             Some(Block::Agent(channel, text)) if !text.trim().is_empty() => {
@@ -325,6 +345,25 @@ mod tests {
         let ev = events(&p);
         assert!(ev.iter().any(|e| matches!(e, RuntimeEvent::TurnEnded { outcome: TurnOutcome::Failed { message, .. }, .. } if message == "rate limit")));
         assert!(matches!(ev.last(), Some(RuntimeEvent::TurnEnded { outcome: TurnOutcome::Cancelled, .. })));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_brief_rides_the_first_prompt_and_never_shows() {
+        let p = with_brief("규칙", "고쳐 줘");
+        assert!(p.starts_with("<maestro-brief>\n규칙\n</maestro-brief>"));
+        assert_eq!(without_brief(&p), "고쳐 줘");
+        assert_eq!(without_brief("그냥"), "그냥");
+        assert_eq!(with_brief(" ", "a"), "a");
+        // a replayed first prompt is written without it
+        let dir = crate::util::unique_temp_dir("maestro-acp-brief");
+        let f = path(&dir, "kimi", "s1");
+        let mut log = AcpLog::new(f.clone());
+        log.restart();
+        log.user_chunk(&p[..10]);
+        log.user_chunk(&p[10..]);
+        log.replay_done();
+        assert_eq!(lines(&f)[0]["text"], "고쳐 줘");
         let _ = std::fs::remove_dir_all(dir);
     }
 

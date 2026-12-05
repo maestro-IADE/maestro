@@ -443,7 +443,10 @@ pub fn record_crash(id: &str) {
 
 /// `plan` for a real start: the saved choice, the cached checks, this run's failures.
 pub fn plan_for(def: &'static AgentDef, home: &Path, cwd: &str, want: Want) -> Result<AcpPlan, FallbackReason> {
-    let pref = pref(home, def.id);
+    // an agent with no terminal view (acp_agent.rs) has only this to run on: neither the CLI view nor 터미널 경유 apply
+    let chat_only = !def.runtimes.contains(&crate::catalog::Runtime::Pty);
+    let want = if chat_only { Want::Auto } else { want };
+    let pref = if chat_only { Pref::Auto } else { pref(home, def.id) };
     let acp = def.acp_adapter();
     // the cheap answers first, without running anything
     let probe = if pref == Pref::Pty || acp.is_none() || want == Want::Cli { Probe::default() } else { probe(def) };

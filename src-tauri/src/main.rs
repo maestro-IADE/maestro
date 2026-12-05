@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod acp;
+mod acp_agent;
 mod acp_log;
 mod acp_runtime;
 mod acp_setup;

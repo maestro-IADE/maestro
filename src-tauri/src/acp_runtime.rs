@@ -152,6 +152,8 @@ pub struct AcpRuntime {
     log: Mutex<Option<AcpLog>>,
     /// bypassPermissions on an agent with no such mode (`Acp::bypass`): every permission prompt is allowed here
     auto_allow: AtomicBool,
+    /// a new session of an agent that takes the brief only in its first prompt (`Dialect::Generic`): not sent yet
+    brief_pending: AtomicBool,
     on_boot_failed: OnBootFailed,
     on_exit: Box<dyn Fn() + Send + Sync>,
 }
@@ -192,6 +194,7 @@ impl AcpRuntime {
             logged_out: AtomicBool::new(false),
             log: Mutex::new(None),
             auto_allow: AtomicBool::new(false),
+            brief_pending: AtomicBool::new(false),
             on_boot_failed,
             on_exit,
         })
@@ -308,7 +311,9 @@ impl AcpRuntime {
             return Err(None);
         }
         let init = client.request("initialize", acp_setup::initialize_params(), Some(INIT_LIMIT)).map_err(|e| self.start_error(&e))?;
-        if init["protocolVersion"] != 1 || init["agentCapabilities"]["loadSession"] != true {
+        // an agent of no known dialect may not reopen a session: each start is a new one then
+        let can_load = init["agentCapabilities"]["loadSession"] == true;
+        if init["protocolVersion"] != 1 || (!can_load && self.dialect() != Dialect::Generic) {
             return Err(Some(FallbackReason::StartFailed { message: "프로토콜이 맞지 않아요".into() }));
         }
         self.steers.store(init["_meta"]["steering"]["supported"] == true, Ordering::SeqCst);
@@ -365,7 +370,7 @@ impl AcpRuntime {
         let pa = runtime::pty_agent(ctx.agent_id);
         // Maestro's own record is written from the session's replay: any saved session will do
         let own_log = dialect.own_log();
-        let saved = meta.cli_session_id.clone().filter(|id| own_log || runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, id).is_file());
+        let saved = meta.cli_session_id.clone().filter(|id| can_load && (own_log || runtime::transcript_path(pa, &meta, &ctx.home, &ctx.cwd, id).is_file()));
         let (sid, resp) = match saved {
             Some(id) => {
                 *self.session.lock().unwrap() = Some(id.clone());
@@ -395,6 +400,7 @@ impl AcpRuntime {
                 }
                 *self.session.lock().unwrap() = Some(id.clone());
                 self.update_meta(|m| m.cli_session_id = Some(id.clone()));
+                self.brief_pending.store(dialect == Dialect::Generic, Ordering::SeqCst);
                 (id, r)
             }
         };
@@ -409,7 +415,8 @@ impl AcpRuntime {
             self.auto_allow.store(auto_allow, Ordering::SeqCst);
             let set = match target {
                 None => false,
-                Some(t) if current_mode(&resp) == Some(t.as_str()) => true,
+                // "": the agent has no mode for it, its session runs as it starts (catalog `Acp::modes`)
+                Some(t) if t.is_empty() || current_mode(&resp) == Some(t.as_str()) => true,
                 Some(t) => {
                     let (offered, method, params) = match mode_choices(&resp) {
                         ModeChoices::Modes(ids) => (ids.is_empty() || ids.contains(&t), "session/set_mode", json!({ "sessionId": sid, "modeId": t })),
@@ -643,7 +650,9 @@ impl AcpRuntime {
             let result = match (self.client(), self.session_id()) {
                 (Some(c), Some(sid)) => {
                     self.responding.store(true, Ordering::SeqCst);
-                    let r = match c.start_request("session/prompt", json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": q.text }] })) {
+                    // the brief at the head of a new session's first prompt (the log keeps the prompt alone)
+                    let text = if self.brief_pending.swap(false, Ordering::SeqCst) { crate::acp_log::with_brief(&self.ctx.brief, &q.text) } else { q.text.clone() };
+                    let r = match c.start_request("session/prompt", json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": text }] })) {
                         Ok((_, rx)) => {
                             self.wake();
                             rx.recv().unwrap_or_else(|_| Err(RpcError { kind: RpcErrorKind::Exited { code: None }, message: "에이전트 프로세스가 끝났어요".into() }))
@@ -1139,7 +1148,7 @@ pub fn session_meta_for(dialect: Dialect, brief: &str, model: Option<&str>, sett
     match dialect {
         Dialect::Claude => session_meta(brief, model, settings),
         Dialect::Antigravity => json!({ "systemPrompt": { "append": brief } }),
-        Dialect::OpenCode => json!({}),
+        Dialect::OpenCode | Dialect::Generic => json!({}),
     }
 }
 

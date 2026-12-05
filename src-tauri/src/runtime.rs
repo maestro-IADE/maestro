@@ -266,6 +266,8 @@ pub fn pty_agent(id: &str) -> &'static dyn PtyAgent {
         &crate::opencode::OPENCODE
     } else if id == crate::pi::ID {
         &crate::pi::PI
+    } else if let Some(a) = crate::acp_agent::get(id) {
+        a
     } else {
         &claude::CLAUDE
     }

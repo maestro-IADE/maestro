@@ -33,12 +33,15 @@ pub enum Dialect {
     /// `opencode acp`: no transcript Maestro reads, so Maestro keeps its own record of the session (acp_log.rs);
     /// the brief and the permissions go in `OPENCODE_CONFIG_CONTENT` (opencode.rs)
     OpenCode,
+    /// any other CLI that serves ACP itself, in the chat view only (acp_agent.rs): Maestro's own record, and the brief
+    /// rides at the head of the session's first prompt (`acp_log::with_brief`), the one way every agent takes it
+    Generic,
 }
 
 impl Dialect {
     /// The session's durable record is Maestro's own log of the ACP stream (acp_log.rs), not the CLI's transcript.
     pub fn own_log(self) -> bool {
-        self == Dialect::OpenCode
+        matches!(self, Dialect::OpenCode | Dialect::Generic)
     }
 }
 
@@ -48,7 +51,8 @@ impl Dialect {
 pub struct Acp {
     pub dialect: Dialect,
     /// Maestro's permission mode -> the session mode (or `mode` config option) the agent takes for it. Empty: the
-    /// same ids. A mode missing here doesn't run under ACP (the terminal takes it), unless `bypass` covers it.
+    /// same ids. A mode missing here doesn't run under ACP (the terminal takes it), unless `bypass` covers it. An
+    /// empty id: no mode is set, the session runs as it starts (an agent with no modes, which asks every time).
     pub modes: &'static [(&'static str, &'static str)],
     /// `bypassPermissions` for an agent with no such mode: this mode, with every permission prompt allowed by Maestro
     /// without a card
@@ -84,6 +88,9 @@ pub enum Login {
     None,
     /// pi: a provider in `~/.pi/agent/auth.json`, or a provider's API key in the environment
     Pi,
+    /// logged in when one of these env vars is set or one of these files (relative to home) exists and isn't empty;
+    /// neither: unknown (the agent may keep its login where Maestro doesn't read)
+    Files { files: &'static [&'static str], env: &'static [&'static str] },
 }
 
 /// Where the chat's `/` menu comes from, beyond `slash_builtins`.
@@ -169,7 +176,7 @@ const OPENS_IN_CLI: Option<&str> = Some("터미널에서 열려요");
 const CLAUDE_MODES: &[&str] = &["default", "acceptEdits", "auto", "bypassPermissions", "plan"];
 
 /// The order is the frontend's (pickers, settings tiles); the first is the fallback default.
-pub static AGENTS: [AgentDef; 5] = [
+pub static AGENTS: [AgentDef; 11] = [
     AgentDef {
         id: "claude-code",
         name: "Claude Code",
@@ -365,6 +372,236 @@ pub static AGENTS: [AgentDef; 5] = [
         efforts: &[],
         features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
     },
+    // ---- chat view only (acp_agent.rs): CLIs that serve ACP themselves, with Maestro's own record ----
+    AgentDef {
+        id: "copilot",
+        name: "GitHub Copilot CLI",
+        logo: "copilot.svg",
+        bin: "copilot",
+        // npm's global folder; winget's links
+        dirs: &["AppData/Roaming/npm", "AppData/Local/Microsoft/WinGet/Links"],
+        install: Install::Npm { package: "@github/copilot" },
+        login_cmd: "copilot login",
+        runtimes: &[Runtime::Acp],
+        // its session modes are URLs (bare `plan` is refused); allow-all is a flag or a config option, not a mode,
+        // so 모두 허용 is the agent mode with every prompt allowed by Maestro
+        acp: Some(Acp {
+            dialect: Dialect::Generic,
+            modes: &[("default", "https://agentclientprotocol.com/protocol/session-modes#agent"), ("plan", "https://agentclientprotocol.com/protocol/session-modes#plan")],
+            bypass: Some("https://agentclientprotocol.com/protocol/session-modes#agent"),
+            package: None,
+            version: None,
+            args: &["--acp", "--stdio"],
+            executable_env: None,
+            // `--acp` 0.0.397, session/load 0.0.410; allow_all and effort fixes 1.0.60
+            min_version: "1.0.60",
+            entry: "",
+            node_min: "",
+            dev_dir_env: None,
+        }),
+        version_args: &["--version"],
+        min_version: Some("1.0.60"),
+        // a token in the environment, else `copilot login`'s (Credential Manager, or config.json without a keychain)
+        login: Login::Files { files: &[".copilot/config.json"], env: &["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] },
+        login_hints: &[],
+        slash: Slash::None,
+        slash_builtins: &[],
+        // no list command: the session's `model` config option
+        models: None,
+        permission_modes: &["default", "bypassPermissions", "plan"],
+        efforts: &[],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
+    },
+    AgentDef {
+        id: "grok",
+        name: "Grok Build",
+        logo: "grok.svg",
+        // xAI's CLI (Cursor became Grok Build in Nov 2026; its 2.x CLI installs as `grok` too)
+        bin: "grok",
+        dirs: &[".grok/bin", "AppData/Roaming/npm"],
+        install: Install::Guide { url: "https://docs.grok.com/build/overview", text: "PowerShell에서 irm https://x.ai/cli/unified/install.ps1 | iex" },
+        login_cmd: "grok login",
+        runtimes: &[Runtime::Acp],
+        // modes default (asks as its own config says), plan, ask; 2.x may not list them, so 매번 묻기 sets none
+        acp: Some(Acp {
+            dialect: Dialect::Generic,
+            modes: &[("default", ""), ("plan", "plan")],
+            bypass: Some(""),
+            package: None,
+            version: None,
+            args: &["agent", "stdio"],
+            executable_env: None,
+            // the ACP registry's pin
+            min_version: "1.0.100",
+            entry: "",
+            node_min: "",
+            dev_dir_env: None,
+        }),
+        version_args: &["--version"],
+        min_version: Some("1.0.100"),
+        login: Login::Files { files: &[".grok/auth.json"], env: &["XAI_API_KEY"] },
+        login_hints: &[],
+        slash: Slash::None,
+        slash_builtins: &[],
+        models: None,
+        permission_modes: &["default", "bypassPermissions", "plan"],
+        efforts: &[],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
+    },
+    AgentDef {
+        id: "kimi",
+        name: "Kimi Code",
+        logo: "kimi.svg",
+        // Moonshot's Kimi Code CLI (the TypeScript one, `~/.kimi-code`; the archived Python kimi-cli is not it)
+        bin: "kimi",
+        // its installer's folder, npm's global folder
+        dirs: &[".kimi-code/bin", "AppData/Roaming/npm"],
+        install: Install::Npm { package: "@moonshot-ai/kimi-code" },
+        login_cmd: "kimi login",
+        runtimes: &[Runtime::Acp],
+        // modes default (asks), plan, yolo (routine work without asking: Maestro's auto), auto (never asks)
+        acp: Some(Acp {
+            dialect: Dialect::Generic,
+            modes: &[("default", "default"), ("auto", "yolo"), ("bypassPermissions", "auto"), ("plan", "plan")],
+            bypass: None,
+            package: None,
+            version: None,
+            args: &["acp"],
+            executable_env: None,
+            // `kimi acp` 0.9.0, Windows workspaces 0.14.1, API-key logins 0.28.1
+            min_version: "0.29.0",
+            entry: "",
+            node_min: "",
+            dev_dir_env: None,
+        }),
+        version_args: &["--version"],
+        min_version: Some("0.29.0"),
+        // an OAuth login in credentials/ (an API key in config.toml isn't read: unknown then)
+        login: Login::Files { files: &[".kimi-code/credentials"], env: &[] },
+        login_hints: &[],
+        slash: Slash::None,
+        slash_builtins: &[],
+        models: None,
+        permission_modes: &["default", "auto", "bypassPermissions", "plan"],
+        efforts: &[],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
+    },
+    AgentDef {
+        id: "mistral-vibe",
+        name: "Mistral Vibe",
+        logo: "mistral-vibe.svg",
+        // the ACP server is its own executable next to `vibe`
+        bin: "vibe-acp",
+        // uv's tool folder
+        dirs: &[".local/bin"],
+        install: Install::Guide { url: "https://docs.mistral.ai/vibe/code/cli/install-setup", text: "uv tool install --python 3.14 mistral-vibe" },
+        login_cmd: "vibe-acp --setup",
+        runtimes: &[Runtime::Acp],
+        // its modes are its approval policies (3.1.4): ask, accept-edits, smart-approve, auto-approve. No plan mode.
+        acp: Some(Acp {
+            dialect: Dialect::Generic,
+            modes: &[("default", "ask"), ("acceptEdits", "accept-edits"), ("auto", "smart-approve"), ("bypassPermissions", "auto-approve")],
+            bypass: None,
+            package: None,
+            version: None,
+            args: &[],
+            executable_env: None,
+            min_version: "3.1.4",
+            entry: "",
+            node_min: "",
+            dev_dir_env: None,
+        }),
+        version_args: &["--version"],
+        min_version: Some("3.1.4"),
+        // the key in the environment or ~/.vibe/.env, or a browser sign-in (a key kept in the keyring isn't read)
+        login: Login::Files { files: &[".vibe/.env", ".vibe/oidc_tokens.json"], env: &["MISTRAL_API_KEY"] },
+        login_hints: &[],
+        slash: Slash::None,
+        slash_builtins: &[],
+        models: None,
+        permission_modes: &["default", "acceptEdits", "auto", "bypassPermissions"],
+        efforts: &[],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
+    },
+    AgentDef {
+        id: "droid",
+        name: "Factory Droid",
+        logo: "droid.svg",
+        bin: "droid",
+        // its Windows installer's `~/bin`, the shell one's `~/.local/bin`, npm's global folder
+        dirs: &["bin", ".local/bin", "AppData/Roaming/npm"],
+        install: Install::Npm { package: "droid" },
+        // no login subcommand: `/login` in its TUI
+        login_cmd: "droid",
+        runtimes: &[Runtime::Acp],
+        // its autonomy is a config option whose ids differ between reports, and an ACP session starts at its highest:
+        // only 모두 허용 is offered, its session as it starts with every prompt allowed by Maestro
+        acp: Some(Acp {
+            dialect: Dialect::Generic,
+            modes: &[],
+            bypass: Some(""),
+            package: None,
+            version: None,
+            args: &["exec", "--output-format", "acp"],
+            executable_env: None,
+            // sessions leaked into each other before 1.12.1
+            min_version: "1.12.1",
+            entry: "",
+            node_min: "",
+            dev_dir_env: None,
+        }),
+        version_args: &["--version"],
+        min_version: Some("1.12.1"),
+        login: Login::Files { files: &[".factory/auth.v2.keyring", ".factory/auth.v2.file", ".factory/auth.json"], env: &["FACTORY_API_KEY"] },
+        login_hints: &[],
+        slash: Slash::None,
+        slash_builtins: &[],
+        models: None,
+        permission_modes: &["bypassPermissions"],
+        efforts: &[],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
+    },
+    AgentDef {
+        id: "hermes",
+        name: "Hermes Agent",
+        logo: "hermes.svg",
+        bin: "hermes",
+        // its installer's launcher folder (Windows), else pipx/uv's
+        dirs: &["AppData/Local/hermes/bin", ".local/bin"],
+        install: Install::Guide { url: "https://hermes-agent.nousresearch.com/docs/user-guide/windows-native", text: "PowerShell에서 iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1)" },
+        login_cmd: "hermes setup",
+        runtimes: &[Runtime::Acp],
+        // its modes govern file edits only (default asks, accept_edits, dont_ask); shell commands ask when it finds
+        // them dangerous. 모두 허용 = dont_ask with every prompt allowed by Maestro. No plan mode.
+        acp: Some(Acp {
+            dialect: Dialect::Generic,
+            modes: &[("default", "default"), ("acceptEdits", "accept_edits")],
+            bypass: Some("dont_ask"),
+            package: None,
+            version: None,
+            args: &["acp"],
+            executable_env: None,
+            min_version: "0.20.0",
+            entry: "",
+            node_min: "",
+            dev_dir_env: None,
+        }),
+        version_args: &["--version"],
+        min_version: Some("0.20.0"),
+        // a provider key in its .env or the environment, or an OAuth login in auth.json (Windows home
+        // %LOCALAPPDATA%\hermes, elsewhere ~/.hermes)
+        login: Login::Files {
+            files: &["AppData/Local/hermes/auth.json", "AppData/Local/hermes/.env", ".hermes/auth.json", ".hermes/.env"],
+            env: &["OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY", "KIMI_API_KEY"],
+        },
+        login_hints: &[],
+        slash: Slash::None,
+        slash_builtins: &[],
+        models: None,
+        permission_modes: &["default", "acceptEdits", "bypassPermissions"],
+        efforts: &[],
+        features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
+    },
 ];
 
 pub fn get(id: &str) -> Option<&'static AgentDef> {
@@ -459,15 +696,23 @@ mod tests {
         assert!(get(crate::antigravity::ID).is_some_and(|a| a.launchable())); // the PTY runtime's own branch
 
         assert!(require("nope").is_err());
-        // Claude Code, Antigravity and OpenCode run under ACP; every agent can still fall back to its terminal
+        // Claude Code, Antigravity, OpenCode and the chat-only ones run under ACP
         let acp: Vec<_> = AGENTS.iter().filter(|a| a.acp_adapter().is_some()).map(|a| a.id).collect();
-        assert_eq!(acp, ["claude-code", "antigravity", "opencode"]);
+        assert_eq!(acp, ["claude-code", "antigravity", "opencode", "copilot", "grok", "kimi", "mistral-vibe", "droid", "hermes"]);
         // every Maestro mode with an ACP mode is one of its permission modes; bypass only where it has no such mode
         for (def, acp) in AGENTS.iter().filter_map(|a| a.acp_adapter().map(|acp| (a, acp))) {
             assert!(acp.modes.iter().all(|(m, _)| def.permission_modes.contains(m)), "{}", def.id);
             assert!(acp.bypass.is_none() || !acp.modes.iter().any(|(m, _)| *m == "bypassPermissions"), "{}", def.id);
         }
         assert!(AGENTS.iter().filter(|a| a.acp_adapter().is_some()).all(|a| a.launchable()));
+        // an agent with no terminal has a chat that runs every mode it lists
+        for def in AGENTS.iter().filter(|a| !a.runtimes.contains(&Runtime::Pty)) {
+            if def.id == "codex" {
+                continue;
+            }
+            let acp = def.acp_adapter().unwrap();
+            assert!(def.permission_modes.iter().all(|m| acp.modes.iter().any(|(x, _)| x == m) || (*m == "bypassPermissions" && acp.bypass.is_some())), "{}", def.id);
+        }
     }
 
     #[test]

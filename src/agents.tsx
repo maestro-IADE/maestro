@@ -26,7 +26,7 @@ export const chatOnly = (id?: string) => {
 };
 
 /** What runs an agent's chat, for tooltips ("채팅: …"). */
-export const chatEngine = (id?: string) => (id === "codex" ? "Codex app-server" : "Claude Agent(ACP)");
+export const chatEngine = (id?: string) => (id === "codex" ? "Codex app-server" : id === "claude-code" ? "Claude Agent(ACP)" : `${agentLabel(id)}(ACP)`);
 
 export const agentLabel = (id?: string) => agentDef(id)?.name ?? id ?? "";
 

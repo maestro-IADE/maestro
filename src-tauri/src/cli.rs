@@ -274,7 +274,20 @@ pub fn logged_in(login: Login) -> Option<bool> {
         Login::Antigravity => antigravity_logged_in(&home),
         Login::None => Some(true),
         Login::Pi => pi_logged_in(&home, &env_set),
+        Login::Files { files, env } => files_logged_in(&home, files, env, &env_set),
     }
+}
+
+/// An agent whose login is a file under home or a key in the environment (`Login::Files`): whether one is there,
+/// never what it holds. A file may be a folder too (a token store). None found is unknown, not logged out: these
+/// agents also keep logins where Maestro doesn't read (a keyring, a key in their config), and their chat says so
+/// itself when it needs one (ACP `authRequired`).
+fn files_logged_in(home: &Path, files: &[&str], env: &[&str], env_set: &dyn Fn(&str) -> bool) -> Option<bool> {
+    let there = |f: &&str| {
+        let p = home.join(f);
+        std::fs::metadata(&p).is_ok_and(|m| if m.is_dir() { std::fs::read_dir(&p).is_ok_and(|mut d| d.next().is_some()) } else { m.len() > 0 })
+    };
+    (env.iter().any(|k| env_set(k)) || files.iter().any(there)).then_some(true)
 }
 
 /// The status decision. An unknown version or login state doesn't block: only what is known to be wrong does.
@@ -504,9 +517,24 @@ mod tests {
     }
 
     #[test]
+    fn a_login_file_or_key_counts_and_none_is_unknown() {
+        let home = temp("files-login");
+        let none = |_: &str| false;
+        assert_eq!(files_logged_in(&home, &[".x/auth.json", ".x/creds"], &["X_KEY"], &none), None);
+        assert_eq!(files_logged_in(&home, &[], &["X_KEY"], &|k| k == "X_KEY"), Some(true));
+        // an empty file or folder isn't a login
+        std::fs::create_dir_all(home.join(".x/creds")).unwrap();
+        std::fs::write(home.join(".x/auth.json"), "").unwrap();
+        assert_eq!(files_logged_in(&home, &[".x/auth.json", ".x/creds"], &[], &none), None);
+        std::fs::write(home.join(".x/creds/a.json"), "{}").unwrap();
+        assert_eq!(files_logged_in(&home, &[".x/auth.json", ".x/creds"], &[], &none), Some(true));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
     fn status_lists_catalog_agents() {
         let s = status(false);
-        assert_eq!(s.agents.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "antigravity", "codex", "opencode", "pi"]);
+        assert_eq!(s.agents.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "antigravity", "codex", "opencode", "pi", "copilot", "grok", "kimi", "mistral-vibe", "droid", "hermes"]);
         assert_eq!(s.agents[0].install_cmd, "npm install -g @anthropic-ai/claude-code");
         assert_eq!(s.agents[1].install_cmd, "");
         assert!(s.agents.iter().all(|a| (a.status == Status::Missing) != a.installed));
