@@ -655,12 +655,15 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-wrap { position: relative; flex: none; display: flex; min-height: 0; }
 .rail-wrap[data-hidden] { margin-right: -12px; } /* nothing in it: swallow the shell gap */
 :root:is([data-panels="lines"], [data-panels="full"]) .rail-wrap[data-hidden] { margin-right: 0; }
-.rail-edge { position: absolute; z-index: 0; left: 100%; top: 50%; width: 36px; height: 140px; transform: translateY(-50%); display: flex; align-items: center; }
+.rail-edge { position: absolute; z-index: 0; left: calc(100% + 1px); top: 50%; width: 36px; height: 140px; transform: translateY(-50%); display: flex; align-items: center; }
 .rail-wrap[data-hidden] .rail-edge { left: -12px; width: 48px; }
+/* no gap (lines, full): in front, starting one pixel past the line between the panels so it never covers it */
 :root:is([data-panels="lines"], [data-panels="full"]) .rail-edge { z-index: 6; }
-:root[data-panels="full"] .rail-wrap[data-hidden] .rail-edge { left: 0; }
-.rail-edge-tab { display: grid; place-items: center; width: 18px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--mae-panel) 38%, transparent); backdrop-filter: blur(8px); color: var(--mae-muted); opacity: 0; transition: opacity var(--mae-fast) var(--mae-ease), background-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease); }
-.rail-wrap:hover .rail-edge-tab, .rail-edge-tab:focus-visible { opacity: 1; }
+:root:is([data-panels="lines"], [data-panels="full"]) .rail-wrap[data-hidden] .rail-edge { left: 1px; }
+.rail-edge-tab { display: grid; place-items: center; width: 18px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--mae-panel) 38%, transparent); backdrop-filter: blur(8px); color: var(--mae-muted); opacity: 0; transform: translateX(-6px); transition: opacity .45s var(--mae-ease), transform .45s var(--mae-ease), background-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease); }
+/* in at once, out slowly (a slide back and a fade) */
+.rail-wrap:hover .rail-edge-tab, .rail-edge-tab:focus-visible { opacity: 1; transform: none; transition-duration: var(--mae-fast), var(--mae-fast), var(--mae-color), var(--mae-color); }
+@media (prefers-reduced-motion: reduce) { .rail-edge-tab { transform: none; } }
 .rail-edge-tab:hover { background: color-mix(in srgb, var(--mae-hover) 60%, transparent); color: var(--mae-text); }
 /* the foot: 확인할 일 (its count on the bell's corner) and the gear; their popover opens to the rail's right */
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
