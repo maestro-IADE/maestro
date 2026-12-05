@@ -765,8 +765,10 @@ export function SideRail() {
   const sys = useStore((s) => (s.activeRoot === SYSTEM_ROOT ? s.systemView : undefined));
   const screen = useScreen();
   // the pop-out: the card on screen (`key`), or with nothing on screen the picker (`key` null): the projects, then
-  // the worktrees of the one picked (`pick`)
-  const [open, setOpen] = useState<{ key: string | null; top: number; left: number } | null>(null);
+  // the worktrees of the one picked (`pick`). Hovering the icon shows it while the pointer stays on the icon or the
+  // pop-out; a click (on the icon, or anywhere in the pop-out) pins it until a press outside or Esc
+  const [open, setOpen] = useState<{ key: string | null; top: number; left: number; pinned: boolean } | null>(null);
+  const leave = useRef<number | undefined>(undefined);
   const [pick, setPick] = useState<string | null>(null);
   const pop = useRef<HTMLDivElement>(null);
   const rowsOf = (root: string) => cardRows(worktrees.filter((w) => w.root === root), (w) => isListed(w, showBare, selectedPath));
@@ -778,9 +780,17 @@ export function SideRail() {
   const current = open?.key ? cards.find((c) => c.card.key === open.key) : undefined;
   const picked = pick ? repos.find((r) => r.root === pick) : undefined;
   const close = () => {
+    window.clearTimeout(leave.current);
     setOpen(null);
     setPick(null);
   };
+  // the pointer left the icon or the pop-out: an unpinned pop-out goes after a moment (time to cross the gap)
+  const away = () => {
+    window.clearTimeout(leave.current);
+    leave.current = window.setTimeout(() => setOpen((o) => (o && !o.pinned ? (setPick(null), null) : o)), 220);
+  };
+  const stay = () => window.clearTimeout(leave.current);
+  useEffect(() => () => window.clearTimeout(leave.current), []);
 
   // the pop-out closes on a press outside it and the rail, on Escape, and once something in it opened
   useEffect(() => {
@@ -800,11 +810,23 @@ export function SideRail() {
   // another tab came on screen: the card open is not its card
   useEffect(() => void (open?.key && !current && close()), [open, current]);
 
-  const toggle = (key: string | null, el: Element) => {
+  const at = (el: Element) => {
     const b = el.getBoundingClientRect();
-    if (open && open.key === key) return close();
-    setPick(null);
-    setOpen({ key, top: b.top, left: b.right + 8 });
+    return { top: b.top, left: b.right + 8 };
+  };
+  // a click pins it (or, pinned already, closes it)
+  const toggle = (key: string | null, el: Element) => {
+    stay();
+    if (open && open.key === key && open.pinned) return close();
+    if (!open || open.key !== key) setPick(null);
+    setOpen({ key, ...at(el), pinned: true });
+  };
+  // hovering shows it unpinned (a pinned one stays as it is)
+  const peek = (key: string | null, el: Element) => {
+    stay();
+    if (open?.pinned) return;
+    if (!open || open.key !== key) setPick(null);
+    setOpen({ key, ...at(el), pinned: false });
   };
 
   const navButton = (view: SystemView, label: string, icon: React.ReactNode) => (
@@ -826,8 +848,9 @@ export function SideRail() {
             key={card.key}
             className="rail-wt"
             aria-expanded={open?.key === card.key}
-            title={`${r.name} · ${w.name}`}
             aria-label={`${r.name} · ${w.name}`}
+            onMouseEnter={(e) => peek(card.key, e.currentTarget)}
+            onMouseLeave={away}
             onClick={(e) => toggle(card.key, e.currentTarget)}
           >
             <GitBranch size={18} />
@@ -839,7 +862,15 @@ export function SideRail() {
       })}
       {/* no worktree on screen: the same icon, quieter, picks one (project, then worktree) */}
       {!cards.length && repos.length > 0 && (
-        <button className="rail-wt" data-empty aria-expanded={!!open && open.key === null} title="워크트리 열기" aria-label="워크트리 열기" onClick={(e) => toggle(null, e.currentTarget)}>
+        <button
+          className="rail-wt"
+          data-empty
+          aria-expanded={!!open && open.key === null}
+          aria-label="워크트리 열기"
+          onMouseEnter={(e) => peek(null, e.currentTarget)}
+          onMouseLeave={away}
+          onClick={(e) => toggle(null, e.currentTarget)}
+        >
           <GitBranch size={18} />
         </button>
       )}
@@ -856,15 +887,18 @@ export function SideRail() {
             ref={pop}
             className="rail-flyout"
             style={{ top: Math.max(8, Math.min(open.top, window.innerHeight - 320)), left: open.left }}
-            // a row or an agent opened: done here (folding the agents list keeps it open)
+            onMouseEnter={stay}
+            onMouseLeave={away}
+            // a row or an agent opened: done here; any other click (back, a project, folding) pins it
             onClickCapture={(e) => {
               if ((e.target as Element).closest(".sess-row, .sess-agent")) setTimeout(close);
+              else setOpen((o) => (o ? { ...o, pinned: true } : o));
             }}
           >
             {current ? (
               <>
                 {/* up one level: this project's worktrees (and from there, every project) */}
-                <button type="button" className="rail-pick-back" onClick={() => (setPick(current.r.root), setOpen({ ...open, key: null }))}>
+                <button type="button" className="rail-pick-back" onClick={() => (setPick(current.r.root), setOpen({ ...open, key: null, pinned: true }))}>
                   <ChevronRight size={14} className="rail-back-icon" />
                   <ProjectIcon root={current.r.root} name={current.r.name} size={16} />
                   <span className="ellipsis">{current.r.name}</span>
