@@ -656,7 +656,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* the picker (nothing on screen): a project per row, then its worktrees under a row that goes back */
 .rail-pick, .rail-pick-back { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-head); padding: 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; font-size: var(--fs-title); color: var(--mae-text); text-align: left; }
 .rail-pick > .ellipsis, .rail-pick-back > .ellipsis { flex: 1; min-width: 0; }
-.rail-pick > svg:last-child { flex: none; color: var(--mae-muted); }
+.rail-pick > svg { flex: none; color: var(--mae-muted); }
 .rail-pick:hover, .rail-pick-back:hover { background: var(--mae-hover); }
 .rail-pick-back { color: var(--mae-text-2); }
 .rail-pick-title { display: flex; align-items: center; gap: 8px; height: var(--h-head); padding: 0 8px; font-size: var(--fs-title); font-weight: 600; color: var(--mae-text); }

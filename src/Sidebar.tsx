@@ -752,7 +752,8 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
  * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then the worktree on screen (the
  * focused tab's) as a branch icon with its state. A click opens its card beside the rail, the same card as the
  * sidebar's, where its head and agents open as they do there; the row over it ("‹ 프로젝트") goes up to that
- * project's worktrees, and from there to every project. With no worktree on screen the icon starts at the projects.
+ * project's worktrees (a row each, no agents), and from there to every project. With no worktree on screen the icon
+ * starts at the projects.
  * At the foot, 확인할 일 and the settings gear (the
  * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
  */
@@ -881,9 +882,28 @@ export function SideRail() {
                   <ProjectIcon root={picked.root} name={picked.name} size={16} />
                   <span className="ellipsis">{picked.name}</span>
                 </div>
-                {rowsOf(picked.root).map((card, _i, rows) => (
-                  <WorktreeCard key={card.key} card={card} rows={rows} root={picked.root} flat />
-                ))}
+                {/* its worktrees, one row each with no agents: a click opens the worktree's tab (its card is then the
+                    rail's icon) */}
+                {rowsOf(picked.root).map((card) => {
+                  const w = card.primary ?? card.agents[0];
+                  return (
+                    <button
+                      key={card.key}
+                      type="button"
+                      className="rail-pick"
+                      style={{ paddingLeft: 8 + card.shown * 12 }}
+                      title={w.name !== w.branch ? `${w.name}\n브랜치 ${w.branch}` : w.name}
+                      onClick={() => {
+                        close();
+                        useStore.getState().openFolder(folderKey(card.folder));
+                      }}
+                    >
+                      <GitBranch size={14} />
+                      <span className="ellipsis">{w.name}</span>
+                      <StatusGlyph {...cardStatus(card.agents)} size={10} />
+                    </button>
+                  );
+                })}
                 {!rowsOf(picked.root).length && (
                   <button type="button" className="wt-empty" onClick={() => (close(), newAgent(picked.root))}>
                     <Plus size={14} />
