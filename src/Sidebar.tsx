@@ -872,11 +872,15 @@ export function SideRail() {
               </>
             ) : picked ? (
               <>
+                {/* up to the list of every project; the project shown under it */}
                 <button type="button" className="rail-pick-back" onClick={() => setPick(null)}>
                   <ChevronRight size={14} className="rail-back-icon" />
+                  <span className="ellipsis">프로젝트</span>
+                </button>
+                <div className="rail-pick-title">
                   <ProjectIcon root={picked.root} name={picked.name} size={16} />
                   <span className="ellipsis">{picked.name}</span>
-                </button>
+                </div>
                 {rowsOf(picked.root).map((card, _i, rows) => (
                   <WorktreeCard key={card.key} card={card} rows={rows} root={picked.root} flat />
                 ))}
