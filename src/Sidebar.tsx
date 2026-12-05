@@ -749,9 +749,8 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
 }
 
 /**
- * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then one button per worktree
- * that has a live agent (working or waiting, not off), and the one on screen; a line between projects. A button is
- * its first agent's logo with its state; a click opens the worktree's card beside the rail, the same card as the
+ * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then the worktree on screen (the
+ * focused tab's) as a branch icon with its state. A click opens its card beside the rail, the same card as the
  * sidebar's, where its head and agents open as they do there. Docs: docs/features/ui/side-panels.md "레일".
  */
 export function SideRail() {
@@ -766,7 +765,7 @@ export function SideRail() {
   const cards = repos.flatMap((r) => {
     const rows = cardRows(worktrees.filter((w) => w.root === r.root), (w) => isListed(w, showBare, selectedPath));
     const lit = (c: CardRow) => screen.root === r.root && screen.space === c.key;
-    return rows.filter((c) => lit(c) || c.agents.some((a) => !!a.adapterId && a.status !== "TERMINATED")).map((card) => ({ r, rows, card, on: lit(card) }));
+    return rows.filter(lit).map((card) => ({ r, rows, card }));
   });
   const current = open ? cards.find((c) => c.card.key === open.key) : undefined;
 
@@ -785,7 +784,7 @@ export function SideRail() {
       window.removeEventListener("keydown", key);
     };
   }, [!!open]);
-  // its worktree went off the rail (its agents stopped): nothing to show
+  // another tab came on screen: its card is not the one open
   useEffect(() => void (open && !current && setOpen(null)), [open, current]);
 
   const navButton = (view: SystemView, label: string, icon: React.ReactNode) => (
@@ -799,33 +798,28 @@ export function SideRail() {
       {navButton("docs", "문서", <FileText />)}
       {navButton("playbooks", "런북", <BookOpen />)}
       <span className="rail-sep" aria-hidden />
-      <div className="rail-list">
-        {cards.map(({ r, card, on }, i) => {
-          const w = card.primary ?? card.agents[0];
-          const st = cardStatus(card.agents);
-          return (
-            <Fragment key={card.key}>
-              {i > 0 && cards[i - 1].r.root !== r.root && <span className="rail-sep" aria-hidden />}
-              <button
-                className="rail-wt"
-                data-on={on || undefined}
-                aria-expanded={open?.key === card.key}
-                title={`${r.name} · ${w.name}`}
-                aria-label={`${r.name} · ${w.name}`}
-                onClick={(e) => {
-                  const b = e.currentTarget.getBoundingClientRect();
-                  setOpen(open?.key === card.key ? null : { key: card.key, top: b.top, left: b.right + 8 });
-                }}
-              >
-                <AgentLogo id={w.adapterId} size={20} />
-                <span className="rail-state">
-                  <StatusGlyph status={st.status} unread={st.unread} noAgent={st.noAgent} size={10} />
-                </span>
-              </button>
-            </Fragment>
-          );
-        })}
-      </div>
+      {cards.map(({ r, card }) => {
+        const w = card.primary ?? card.agents[0];
+        const st = cardStatus(card.agents);
+        return (
+          <button
+            key={card.key}
+            className="rail-wt"
+            aria-expanded={open?.key === card.key}
+            title={`${r.name} · ${w.name}`}
+            aria-label={`${r.name} · ${w.name}`}
+            onClick={(e) => {
+              const b = e.currentTarget.getBoundingClientRect();
+              setOpen(open?.key === card.key ? null : { key: card.key, top: b.top, left: b.right + 8 });
+            }}
+          >
+            <GitBranch size={18} />
+            <span className="rail-state">
+              <StatusGlyph status={st.status} unread={st.unread} noAgent={st.noAgent} size={10} />
+            </span>
+          </button>
+        );
+      })}
       {open &&
         current &&
         createPortal(
