@@ -2,7 +2,7 @@
 title: CI와 릴리스
 area: reference
 status: done
-files: [.github/workflows/ci.yml, .github/workflows/release.yml, scripts/version.mjs, scripts/updater-manifest.mjs, cliff.toml, CONTRIBUTING.md, .github/pull_request_template.md]
+files: [.github/workflows/ci.yml, .github/workflows/pr-title.yml, .github/workflows/release.yml, scripts/version.mjs, scripts/updater-manifest.mjs, cliff.toml, CONTRIBUTING.md, .github/pull_request_template.md]
 related: [reference/storage-layout.md, features/ui/single-instance.md, features/ui/auto-update.md]
 updated: 2026-11-23
 ---
@@ -11,7 +11,7 @@ updated: 2026-11-23
 
 ## 요약
 
-PR과 `main` 푸시마다 Windows·macOS·Linux에서 빌드와 테스트가 돌고(`ci.yml`), PR 제목이 Conventional Commits 형식인지 검사해요. `vX.Y.Z` 태그를 푸시하면 네 가지 환경에서 설치 파일을 만들어 버전 없는 고정 이름으로 릴리스에 올리고, 모두 올라간 뒤에만 그 릴리스를 "latest"로 공개해요(`release.yml`). 그래서 README와 공식 사이트는 `releases/latest/download/<고정 이름>` 주소 하나로 늘 최신 설치 파일을 줘요.
+PR과 `main` 푸시마다 Windows·macOS·Linux에서 빌드와 테스트가 돌고(`ci.yml`), PR 제목이 Conventional Commits 형식인지 검사해요(`pr-title.yml`). `vX.Y.Z` 태그를 푸시하면 네 가지 환경에서 설치 파일을 만들어 버전 없는 고정 이름으로 릴리스에 올리고, 모두 올라간 뒤에만 그 릴리스를 "latest"로 공개해요(`release.yml`). 그래서 README와 공식 사이트는 `releases/latest/download/<고정 이름>` 주소 하나로 늘 최신 설치 파일을 줘요.
 
 ## 동작
 
@@ -23,8 +23,10 @@ PR과 `main` 푸시마다 Windows·macOS·Linux에서 빌드와 테스트가 돌
 **CI** (`.github/workflows/ci.yml`)
 - `test`: `windows-latest`, `macos-latest`, `ubuntu-22.04`에서 `npm ci` → `npm run build`(tsc + vite, Rust 빌드가 `dist/`를 넣기 때문에 먼저) → `npm test` → `cargo test`. 한 OS가 실패해도 나머지는 끝까지 돌아요(`fail-fast: false`).
 - 테스트가 임시 저장소에 커밋을 만들어서 git 사용자 이름을 `ci`로 정해 둬요.
-- PR 제목이나 본문만 고친 경우(`edited`)에는 `test`를 건너뛰어요. 이 실행은 동시 실행 묶음이 따로라(`ci-<ref>-edit`) 같은 커밋에서 돌고 있는 시험을 취소하지 않아요.
-- `pr-title`: PR 제목이 위 형식인지, 요약이 소문자로 시작하고 마침표로 끝나지 않는지 검사해요.
+- PR을 열거나 커밋을 올릴 때만 돌아요(`opened`, `synchronize`, `reopened`). 제목이나 본문만 고치면(`edited`) 돌지 않아요.
+
+**PR 제목** (`.github/workflows/pr-title.yml`)
+- `pr-title`: PR 제목이 위 형식인지, 요약이 소문자로 시작하고 마침표로 끝나지 않는지 검사해요. 제목·본문을 고칠 때도 돌아요. 필수 검사 이름(`pr-title`, `test (…)`)은 예전과 같아요.
 
 **릴리스** (`.github/workflows/release.yml`)
 1. 버전 올리기: `node scripts/version.mjs 0.2.0`이 다섯 파일(`package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`)의 버전을 한 번에 바꿔요. 이걸 `chore(release): v0.2.0` 커밋으로 `main`에 넣어요.
@@ -55,6 +57,7 @@ PR과 `main` 푸시마다 Windows·macOS·Linux에서 빌드와 테스트가 돌
 
 ## 결정 기록
 
+- 2026-12-05 (#42, 사용자: "작고 바로 끝나는 것 다 끝나고"): 묶음을 나눈 뒤에도 제목·본문을 고치면 막혔어요(#41). 고친 실행이 같은 `ci` 워크플로라서 `test`를 건너뛴 그 실행이 커밋의 검사로 잡히고, 필수 `test` 셋이 "기다림"으로 남았어요. `pr-title`을 `pr-title.yml`로 떼고 `ci.yml`은 `edited`에 돌지 않게 했어요. 이제 제목을 고치면 `pr-title`만 다시 돌고 `test` 결과는 그대로예요.
 - 2026-11-23: 동시 실행 묶음이 `ci-<ref>` 하나였을 때, PR 제목·본문을 고치면(`edited`) 같은 커밋에서 돌던 시험이 취소되고 그 실행은 시험을 건너뛰어 필수 검사가 꼬였어요. 다시 돌려 모두 통과해도 GitHub가 병합을 막았어요(#30, #32). `edited` 실행에 묶음을 따로 줬어요. 이미 꼬인 PR은 새 커밋을 올려야 풀려요.
 
 - **고정 이름 + `latest/download`**: 릴리스마다 사이트를 다시 배포하거나, 앱 저장소에서 사이트 저장소로 신호를 보내는 방법(저장소 사이 개인 토큰 필요)보다 움직이는 부분이 적어요.
