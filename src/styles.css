@@ -647,18 +647,18 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-btn[data-on], .rail-wt[aria-expanded="true"] { background: var(--mae-selected); color: var(--mae-text); }
 .rail-state { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; pointer-events: none; }
 .rail-sep { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--mae-line); }
-/* the rail's wrapper and its edge tab: a 28 × 120 hover zone out of the rail's right edge at its middle (from the
-   window's left edge when the rail is hidden) holding a 10 × 40 tab, a bar with a rounded right end ("|]") that shows
-   while the pointer is on the rail or the zone */
+/* the rail's wrapper and its edge tab: a 36 × 140 hover zone out of the rail's right edge at its middle (from the
+   window's left edge when the rail is hidden) holding an 18 × 56 tab: no line, a translucent blurred face with a
+   rounded right end and an arrow, shown while the pointer is on the rail or the zone */
 .rail-wrap { position: relative; flex: none; display: flex; min-height: 0; }
 .rail-wrap[data-hidden] { margin-right: -12px; } /* nothing in it: swallow the shell gap */
 :root:is([data-panels="lines"], [data-panels="full"]) .rail-wrap[data-hidden] { margin-right: 0; }
-.rail-edge { position: absolute; z-index: 6; left: 100%; top: 50%; width: 28px; height: 120px; transform: translateY(-50%); display: flex; align-items: center; pointer-events: auto; }
-.rail-wrap[data-hidden] .rail-edge { left: -12px; width: 40px; padding-left: 12px; }
+.rail-edge { position: absolute; z-index: 6; left: 100%; top: 50%; width: 36px; height: 140px; transform: translateY(-50%); display: flex; align-items: center; }
+.rail-wrap[data-hidden] .rail-edge { left: -12px; width: 48px; padding-left: 12px; }
 :root[data-panels="full"] .rail-wrap[data-hidden] .rail-edge { left: 0; padding-left: 0; }
-.rail-edge-tab { width: 10px; height: 40px; padding: 0; border: 1px solid var(--mae-border); border-left-width: 0; border-radius: 0 6px 6px 0; background: var(--mae-panel); box-shadow: inset 2px 0 0 var(--mae-line-strong); opacity: 0; transition: opacity var(--mae-fast) var(--mae-ease), background-color var(--mae-color) var(--mae-color-ease); }
+.rail-edge-tab { display: grid; place-items: center; width: 18px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--mae-panel) 62%, transparent); backdrop-filter: blur(8px); color: var(--mae-muted); opacity: 0; transition: opacity var(--mae-fast) var(--mae-ease), background-color var(--mae-color) var(--mae-color-ease), color var(--mae-color) var(--mae-color-ease); }
 .rail-wrap:hover .rail-edge-tab, .rail-edge-tab:focus-visible { opacity: 1; }
-.rail-edge-tab:hover { background: var(--mae-hover); }
+.rail-edge-tab:hover { background: color-mix(in srgb, var(--mae-hover) 80%, transparent); color: var(--mae-text); }
 /* the foot: 확인할 일 (its count on the bell's corner) and the gear; their popover opens to the rail's right */
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .rail-foot .tb-attn-btn { position: relative; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: var(--mae-r-item); }

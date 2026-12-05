@@ -9,7 +9,7 @@ import { UpdateNotice } from "./UpdateNotice";
 import { MemoryNotice } from "./MemoryNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
-import { FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
+import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
 import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
@@ -83,14 +83,17 @@ function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right"; wi
 }
 
 /**
- * The rail's edge tab ("|]"): out of the rail's right edge at its middle, seen only while the pointer is on the rail or
- * near the tab. A click hides the rail; hidden, the same spot at the window's left edge brings the tab back to show it.
+ * The rail's edge tab: out of the rail's right edge at its middle, a translucent tab with an arrow (‹ hides, › shows),
+ * seen only while the pointer is on the rail or near the tab. A click hides the rail; hidden, the same spot at the
+ * window's left edge brings the tab back to show it.
  */
 function RailEdge({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   const label = shown ? "레일 숨기기" : "레일 보이기";
   return (
     <div className="rail-edge">
-      <button className="rail-edge-tab" title={label} aria-label={label} onClick={onToggle} />
+      <button className="rail-edge-tab" title={label} aria-label={label} onClick={onToggle}>
+        {shown ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
+      </button>
     </div>
   );
 }
