@@ -82,11 +82,26 @@ function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right"; wi
   );
 }
 
+/**
+ * The rail's edge tab ("|]"): out of the rail's right edge at its middle, seen only while the pointer is on the rail or
+ * near the tab. A click hides the rail; hidden, the same spot at the window's left edge brings the tab back to show it.
+ */
+function RailEdge({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  const label = shown ? "레일 숨기기" : "레일 보이기";
+  return (
+    <div className="rail-edge">
+      <button className="rail-edge-tab" title={label} aria-label={label} onClick={onToggle} />
+    </div>
+  );
+}
+
 // Orca-style shell: repos/agents sidebar | agent canvas | files & changes panel.
 export default function App() {
   const { repos, loadRepos, setError } = useStore();
   const [showLeft, setShowLeft] = usePanelPref("maestro.showLeft");
   const [showRight, setShowRight] = usePanelPref("maestro.showRight");
+  // the rail left by the hidden sidebar can go too (its edge tab, `RailEdge`)
+  const [showRail, setShowRail] = usePanelPref("maestro.showRail");
   // 파일에서 검색 (Ctrl+Shift+F) shows the right panel; the panel itself goes to its 검색 tab
   useEffect(() => {
     const show = () => setShowRight(true);
@@ -157,8 +172,14 @@ export default function App() {
         </div>
       </header>
       <div className="shell">
-        {/* hidden, the sidebar leaves a rail of icons: 문서·런북 and the worktrees with a live agent */}
-        {!showLeft && <SideRail />}
+        {/* hidden, the sidebar leaves a rail of icons (문서·런북, the worktree on screen, 확인할 일, settings), which its
+            edge tab hides too; hidden, the tab comes back near the window's left edge */}
+        {!showLeft && (
+          <div className="rail-wrap" data-hidden={!showRail || undefined}>
+            {showRail && <SideRail />}
+            <RailEdge shown={showRail} onToggle={() => setShowRail(!showRail)} />
+          </div>
+        )}
         <Sidebar />
         <Resizer side="left" width={leftW} set={setLeftW} def={leftDef} onDrag={setResizing} />
         <main className="stage">
