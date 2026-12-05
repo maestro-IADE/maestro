@@ -673,7 +673,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-foot .tb-popover { position: fixed; top: auto; right: auto; left: 64px; bottom: 12px; }
 :root[data-panels="full"] .rail-foot .tb-popover { left: 52px; bottom: 4px; }
 /* the picker (nothing on screen): a project per row, then its worktrees under a row that goes back */
-.rail-pick, .rail-pick-back { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-head); padding: 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; font-size: var(--fs-title); color: var(--mae-text); text-align: left; }
+.rail-pick, .rail-pick-back { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-head); padding: 0 8px; border: 0; border-radius: 8px; /* the pop-out's 14 less its 6 */ background: none; font-size: var(--fs-title); color: var(--mae-text); text-align: left; }
 .rail-pick > .ellipsis, .rail-pick-back > .ellipsis { flex: 1; min-width: 0; }
 .rail-pick > svg { flex: none; color: var(--mae-muted); }
 .rail-pick:hover, .rail-pick-back:hover { background: var(--mae-hover); }
@@ -683,7 +683,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-back-icon { flex: none; transform: rotate(180deg); color: var(--mae-muted); }
 /* the pop-out is the card's box: the card draws no edge of its own inside it */
 .rail-flyout .wt-card, .rail-flyout .wt-card[data-on] { border-color: transparent; }
-.rail-flyout { position: fixed; z-index: 50; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 2px; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 14px; box-shadow: var(--mae-shadow); }
+.rail-flyout { position: fixed; z-index: 50; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 14px; box-shadow: var(--mae-shadow); }
 
 /* view-locked minimap (ViewMap.tsx): faint and small at rest, grows on hover / while held */
 .viewmap { display: block; width: var(--vm-w); height: var(--vm-h); background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 10px; opacity: .45; cursor: crosshair; transition: width var(--mae-dur) var(--mae-ease), height var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease); }
