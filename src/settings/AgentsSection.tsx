@@ -30,14 +30,7 @@ export function AgentsSection({ target }: { target: SettingsTarget }) {
           <Seg value={s.agentView} options={[["chat", "채팅"], ["cli", "터미널"]]} onChange={(v) => s.set({ agentView: v })} />
         </Row>
         <Row label="기본 에이전트">
-          <Seg
-            value={s.defaultAgent}
-            options={[
-              ["auto", "자동"],
-              ...AGENTS.filter((a) => agentUsable(a.id, cli, s.disabledAgents)).map((a) => [a.id, <><AgentLogo id={a.id} />{agentLabel(a.id)}</>] as const),
-            ]}
-            onChange={(v) => s.set({ defaultAgent: v })}
-          />
+          <DefaultAgentSelect />
         </Row>
         <DefaultPermissionRow />
         <AssistantRow />
@@ -50,6 +43,24 @@ export function AgentsSection({ target }: { target: SettingsTarget }) {
         {order.map((a) => <AgentRow key={a.id} id={a.id} target={target} />)}
       </Group>
     </>
+  );
+}
+
+/**
+ * 기본 에이전트 as a dropdown (자동 + every usable agent): a segmented row stopped fitting once there were five agents.
+ * A saved agent that isn't usable now (switched off, uninstalled) stays listed so the value doesn't silently change.
+ */
+function DefaultAgentSelect() {
+  const s = useSettings();
+  const cli = useStore((st) => st.cli);
+  const usable = AGENTS.filter((a) => agentUsable(a.id, cli, s.disabledAgents));
+  const stale = s.defaultAgent !== "auto" && !usable.some((a) => a.id === s.defaultAgent);
+  return (
+    <select aria-label="기본 에이전트" value={s.defaultAgent} onChange={(e) => s.set({ defaultAgent: e.target.value })}>
+      <option value="auto">자동</option>
+      {stale && <option value={s.defaultAgent}>{agentLabel(s.defaultAgent)}</option>}
+      {usable.map((a) => <option key={a.id} value={a.id}>{agentLabel(a.id)}</option>)}
+    </select>
   );
 }
 
