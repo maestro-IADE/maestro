@@ -640,17 +640,26 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 :root:is([data-panels="lines"], [data-panels="full"]) .shell > .side-rail { border-radius: var(--mae-frame-radius) 0 0 var(--mae-frame-radius); border-right-width: 0; }
 :root[data-panels="full"] .shell > .side-rail { border-radius: 0; border-left-width: 0; border-bottom-width: 0; }
 :root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-left]:has(.side-rail) .stage { border-left-width: 1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-.rail-btn, .rail-wt { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 36px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--mae-muted); }
+.rail-btn, .rail-wt { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--mae-r-item); background: none; color: var(--mae-muted); }
+.rail-wt[data-empty] { opacity: .6; }
+.rail-wt[data-empty]:hover, .rail-wt[data-empty][aria-expanded="true"] { opacity: 1; }
 .rail-btn:hover, .rail-wt:hover { background: var(--mae-hover); color: var(--mae-text); }
 .rail-btn[data-on], .rail-wt[aria-expanded="true"] { background: var(--mae-selected); color: var(--mae-text); }
-.rail-state { position: absolute; right: 8px; bottom: 5px; display: grid; place-items: center; pointer-events: none; }
+.rail-state { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; pointer-events: none; }
 .rail-sep { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--mae-line); }
 /* the foot: 확인할 일 (its count on the bell's corner) and the gear; their popover opens to the rail's right */
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.rail-foot .tb-attn-btn { position: relative; width: 44px; height: 36px; justify-content: center; border-radius: 0; }
-.rail-foot .tb-count { position: absolute; right: 6px; top: 4px; }
+.rail-foot .tb-attn-btn { position: relative; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: var(--mae-r-item); }
+.rail-foot .tb-count { position: absolute; right: -2px; top: 0; }
 .rail-foot .tb-popover { position: fixed; top: auto; right: auto; left: 64px; bottom: 12px; }
 :root[data-panels="full"] .rail-foot .tb-popover { left: 52px; bottom: 4px; }
+/* the picker (nothing on screen): a project per row, then its worktrees under a row that goes back */
+.rail-pick, .rail-pick-back { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-head); padding: 0 8px; border: 0; border-radius: var(--mae-r-item); background: none; font-size: var(--fs-title); color: var(--mae-text); text-align: left; }
+.rail-pick > .ellipsis, .rail-pick-back > .ellipsis { flex: 1; min-width: 0; }
+.rail-pick > svg:last-child { flex: none; color: var(--mae-muted); }
+.rail-pick:hover, .rail-pick-back:hover { background: var(--mae-hover); }
+.rail-pick-back { font-weight: 600; margin-bottom: 2px; }
+.rail-back-icon { flex: none; transform: rotate(180deg); color: var(--mae-muted); }
 /* the pop-out is the card's box: the card draws no edge of its own inside it */
 .rail-flyout .wt-card, .rail-flyout .wt-card[data-on] { border-color: transparent; }
 .rail-flyout { position: fixed; z-index: 50; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 2px; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 14px; box-shadow: var(--mae-shadow); }

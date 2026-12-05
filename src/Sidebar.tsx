@@ -751,7 +751,8 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
 /**
  * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then the worktree on screen (the
  * focused tab's) as a branch icon with its state. A click opens its card beside the rail, the same card as the
- * sidebar's, where its head and agents open as they do there. At the foot, 확인할 일 and the settings gear (the
+ * sidebar's, where its head and agents open as they do there. With no worktree on screen the icon picks one: the
+ * projects, then the picked one's worktree cards. At the foot, 확인할 일 and the settings gear (the
  * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
  */
 export function SideRail() {
@@ -761,23 +762,32 @@ export function SideRail() {
   const showBare = useSettings((s) => s.showBareWorktrees);
   const sys = useStore((s) => (s.activeRoot === SYSTEM_ROOT ? s.systemView : undefined));
   const screen = useScreen();
-  const [open, setOpen] = useState<{ key: string; top: number; left: number } | null>(null);
+  // the pop-out: the card on screen (`key`), or with nothing on screen the picker (`key` null): the projects, then
+  // the worktrees of the one picked (`pick`)
+  const [open, setOpen] = useState<{ key: string | null; top: number; left: number } | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
   const pop = useRef<HTMLDivElement>(null);
+  const rowsOf = (root: string) => cardRows(worktrees.filter((w) => w.root === root), (w) => isListed(w, showBare, selectedPath));
   const cards = repos.flatMap((r) => {
-    const rows = cardRows(worktrees.filter((w) => w.root === r.root), (w) => isListed(w, showBare, selectedPath));
+    const rows = rowsOf(r.root);
     const lit = (c: CardRow) => screen.root === r.root && screen.space === c.key;
     return rows.filter(lit).map((card) => ({ r, rows, card }));
   });
-  const current = open ? cards.find((c) => c.card.key === open.key) : undefined;
+  const current = open?.key ? cards.find((c) => c.card.key === open.key) : undefined;
+  const picked = pick ? repos.find((r) => r.root === pick) : undefined;
+  const close = () => {
+    setOpen(null);
+    setPick(null);
+  };
 
   // the pop-out closes on a press outside it and the rail, on Escape, and once something in it opened
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => {
       const t = e.target as Element;
-      if (!pop.current?.contains(t) && !t.closest?.(".side-rail")) setOpen(null);
+      if (!pop.current?.contains(t) && !t.closest?.(".side-rail")) close();
     };
-    const key = (e: KeyboardEvent) => void (e.key === "Escape" && setOpen(null));
+    const key = (e: KeyboardEvent) => void (e.key === "Escape" && close());
     window.addEventListener("mousedown", down);
     window.addEventListener("keydown", key);
     return () => {
@@ -785,8 +795,15 @@ export function SideRail() {
       window.removeEventListener("keydown", key);
     };
   }, [!!open]);
-  // another tab came on screen: its card is not the one open
-  useEffect(() => void (open && !current && setOpen(null)), [open, current]);
+  // another tab came on screen: the card open is not its card
+  useEffect(() => void (open?.key && !current && close()), [open, current]);
+
+  const toggle = (key: string | null, el: Element) => {
+    const b = el.getBoundingClientRect();
+    if (open && open.key === key) return close();
+    setPick(null);
+    setOpen({ key, top: b.top, left: b.right + 8 });
+  };
 
   const navButton = (view: SystemView, label: string, icon: React.ReactNode) => (
     <button className="icon rail-btn" data-on={sys === view || undefined} title={label} aria-label={label} onClick={() => useStore.getState().openSystem(view)}>
@@ -795,7 +812,7 @@ export function SideRail() {
   );
 
   return (
-    <nav className="side-rail" aria-label="활성 워크트리">
+    <nav className="side-rail" aria-label="워크트리">
       {navButton("docs", "문서", <FileText />)}
       {navButton("playbooks", "런북", <BookOpen />)}
       <span className="rail-sep" aria-hidden />
@@ -809,10 +826,7 @@ export function SideRail() {
             aria-expanded={open?.key === card.key}
             title={`${r.name} · ${w.name}`}
             aria-label={`${r.name} · ${w.name}`}
-            onClick={(e) => {
-              const b = e.currentTarget.getBoundingClientRect();
-              setOpen(open?.key === card.key ? null : { key: card.key, top: b.top, left: b.right + 8 });
-            }}
+            onClick={(e) => toggle(card.key, e.currentTarget)}
           >
             <GitBranch size={18} />
             <span className="rail-state">
@@ -821,6 +835,12 @@ export function SideRail() {
           </button>
         );
       })}
+      {/* no worktree on screen: the same icon, quieter, picks one (project, then worktree) */}
+      {!cards.length && repos.length > 0 && (
+        <button className="rail-wt" data-empty aria-expanded={!!open && open.key === null} title="워크트리 열기" aria-label="워크트리 열기" onClick={(e) => toggle(null, e.currentTarget)}>
+          <GitBranch size={18} />
+        </button>
+      )}
       <div className="rail-foot">
         <AttentionButton />
         <button className="icon rail-btn" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>
@@ -828,7 +848,7 @@ export function SideRail() {
         </button>
       </div>
       {open &&
-        current &&
+        (current || open.key === null) &&
         createPortal(
           <div
             ref={pop}
@@ -836,10 +856,37 @@ export function SideRail() {
             style={{ top: Math.max(8, Math.min(open.top, window.innerHeight - 320)), left: open.left }}
             // a row or an agent opened: done here (folding the agents list keeps it open)
             onClickCapture={(e) => {
-              if ((e.target as Element).closest(".sess-row, .sess-agent")) setTimeout(() => setOpen(null));
+              if ((e.target as Element).closest(".sess-row, .sess-agent")) setTimeout(close);
             }}
           >
-            <WorktreeCard card={current.card} rows={current.rows} root={current.r.root} flat />
+            {current ? (
+              <WorktreeCard card={current.card} rows={current.rows} root={current.r.root} flat />
+            ) : picked ? (
+              <>
+                <button type="button" className="rail-pick-back" onClick={() => setPick(null)}>
+                  <ChevronRight size={14} className="rail-back-icon" />
+                  <ProjectIcon root={picked.root} name={picked.name} size={16} />
+                  <span className="ellipsis">{picked.name}</span>
+                </button>
+                {rowsOf(picked.root).map((card, _i, rows) => (
+                  <WorktreeCard key={card.key} card={card} rows={rows} root={picked.root} flat />
+                ))}
+                {!rowsOf(picked.root).length && (
+                  <button type="button" className="wt-empty" onClick={() => (close(), newAgent(picked.root))}>
+                    <Plus size={14} />
+                    새 워크트리
+                  </button>
+                )}
+              </>
+            ) : (
+              repos.map((r) => (
+                <button key={r.root} type="button" className="rail-pick" onClick={() => setPick(r.root)}>
+                  <ProjectIcon root={r.root} name={r.name} size={16} />
+                  <span className="ellipsis">{r.name}</span>
+                  <ChevronRight size={14} />
+                </button>
+              ))
+            )}
           </div>,
           document.body,
         )}
