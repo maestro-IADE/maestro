@@ -11,7 +11,7 @@ updated: 2026-12-05
 
 ## 요약
 
-Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`), OpenCode(`opencode`), pi(`pi`), 그리고 채팅 보기로만 여는 GitHub Copilot CLI, Grok Build, Kimi Code, Mistral Vibe, Factory Droid, Hermes Agent예요. 채팅 보기는 Claude Code·Antigravity·OpenCode가 ACP로(Claude는 어댑터, 나머지 둘은 CLI 자체), Codex가 자기 서버로 돌고, pi는 터미널에서 돌면서 채팅 보기가 세션 파일을 읽어요. → [Codex](codex.md)
+Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`), OpenCode(`opencode`), pi(`pi`), 그리고 채팅 보기로만 여는 GitHub Copilot(CLI), Grok Build, Kimi Code, Mistral Vibe, Factory Droid, Hermes Agent예요. 채팅 보기는 Claude Code·Antigravity·OpenCode가 ACP로(Claude는 어댑터, 나머지 둘은 CLI 자체), Codex가 자기 서버로 돌고, pi는 터미널에서 돌면서 채팅 보기가 세션 파일을 읽어요. → [Codex](codex.md)
 
 ## 동작
 
@@ -22,7 +22,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 | Codex | `codex` | `codex` | 채팅(`codex app-server`), 터미널(Codex TUI) | 없음 | 상태는 훅 없이 rollout과 화면으로 알아요 → [Codex](codex.md) |
 | OpenCode | `opencode` | `opencode` | 채팅(`opencode acp`), 터미널(TUI) | 1.0.0 | 로그인 없이 무료 모델로 돌아요. 채팅 기록은 Maestro가 직접 남겨요(아래 "자기 기록") |
 | pi | `pi` | `pi` | 터미널(TUI), 채팅 보기는 세션 파일을 읽어요 | 0.70.0 | 도구를 묻지 않고 실행해서 권한 모드는 "모두 허용" 하나예요. 로그인(`/login`이나 제공자 API 키)이 있어야 답해요 |
-| GitHub Copilot CLI | `copilot` | `copilot` | 채팅만(`copilot --acp --stdio`) | 1.0.60 | 매번 묻기·모두 허용·계획. 로그인 `copilot login` |
+| GitHub Copilot | `copilot` | `copilot` | 채팅만(`copilot --acp --stdio`) | 1.0.60 | 매번 묻기·모두 허용·계획. 로그인 `copilot login` |
 | Grok Build | `grok` | `grok` | 채팅만(`grok agent stdio`) | 1.0.100 | 매번 묻기·모두 허용·계획. 로그인 `grok login` |
 | Kimi Code | `kimi` | `kimi` | 채팅만(`kimi acp`) | 0.29.0 | 매번 묻기·자동·모두 허용·계획. 로그인 `kimi login` |
 | Mistral Vibe | `mistral-vibe` | `vibe-acp` | 채팅만(`vibe-acp`) | 3.1.4 | 매번 묻기·수정 허용·자동·모두 허용. 로그인 `vibe-acp --setup` |
@@ -138,7 +138,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - Antigravity의 `login_hints`는 실제로 로그아웃된 상태에서 본 문구가 아니에요. 확인 안 됨.
 - `maestro worktree create`의 도움말(`control.rs` `ROUTES`)에는 `--agent claude-code|antigravity|codex|opencode|pi|copilot|grok|kimi|mistral-vibe|droid|hermes`가 글자로 적혀 있어요(에이전트를 더하면 같이 고쳐요). 기본값은 `catalog::default_id()`를 써요.
 - `features.image_input`은 모두 `false`예요. 채팅에 이미지 입력이 아직 없어요.
-- OpenCode·pi와 채팅 전용 여섯의 로고는 공식 로고가 아니라 Maestro가 그린 단순한 마크예요.
+- 로고 출처: Claude·OpenAI·GitHub Copilot·Mistral은 simple-icons(CC0), Grok·Kimi·OpenCode·pi는 LobeHub icons(MIT)의 마크예요. Factory Droid와 Hermes Agent는 쓸 만한 공개 마크를 찾지 못해 Maestro가 그린 단순한 마크예요(Nous Research 마크는 경로가 2만 자쯤이라 넣지 않았어요). Mistral만 브랜드 주황(`#FA520F`), 나머지 흰 마크는 타일 없이 쓰일 때 밝은 테마에서 어둡게 바뀌어요(`MONO`).
 - GitHub Copilot CLI(1.0.121)는 실제로 확인했어요(`MAESTRO_LIVE_AGENT=copilot cargo test -- --ignored native_acp_live_generic --nocapture`, `native_acp_live_generic_asks`): 한 턴, 같은 세션 다시 열기, 첫 프롬프트의 브리프가 기록에 안 보이는 것, 매번 묻기의 승인 질문과 실행, 계획 모드. 세션의 모드는 `modes`와 `mode` 설정 옵션 둘 다 줘요. Copilot은 매번 묻기에서도 `echo` 같은 안전한 명령은 묻지 않고 실행해요(쓰기 명령은 물어요). 권한은 `allow_all` 설정 옵션(off / auto / on)이 따로 있어서, Maestro의 "자동"을 `auto`(LLM이 안전하다고 본 것만 허용)에 맞출 수 있지만 아직 넣지 않았어요. npm이 만드는 `copilot.ps1`은 PowerShell 실행 정책에 막힐 수 있어요. Maestro는 `.cmd`를 찾아 실행해서 상관없고, 사용자가 직접 로그인할 때는 `copilot.cmd login`이에요.
 - 나머지 다섯(Grok, Kimi, Vibe, Droid, Hermes)은 실제로 돌려 보지 않았어요: 이 컴퓨터에 설치·로그인이 없어요. 명령, 모드 id, 로그인 파일 자리는 공식 문서와 소스를 조사한 대로예요(2026-12-05). 특히 Grok 2.x(Cursor 바탕)의 모드, Droid의 자율 수준, Vibe·Hermes의 실제 모드 목록은 첫 실행에서 확인해야 해요. 모드를 맞추지 못하면 시작이 그 이유로 실패해요(채팅 전용이라 터미널로 넘어가지 못해요).
 - 채팅 전용 여섯은 터미널 보기가 없어요. 넣으려면 에이전트마다 TUI 실행 인자와 자기 기록 파일 읽기가 필요해요.
@@ -158,6 +158,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 
 ## 결정 기록
 
+- 2026-12-05 (사용자: "로고가 제대로 매칭 안되어 있는 거 같은데? GitHub Copilot CLI 도 좀 생소한데"): 직접 그린 마크를 공개 아이콘 세트의 브랜드 마크로 바꾸고(simple-icons, LobeHub), 이름을 다른 앱들처럼 "GitHub Copilot"으로 줄였어요.
 - 2026-12-05 (사용자: "acp 를 사용하면서 파세오와 오르카, 파라데브 가 모두 지원하는 교집합" → Cursor 빼고 여섯 → "LEGGO"): 세 앱이 모두 지원하고 ACP 공식 목록에 있는 여섯을 채팅 보기 전용으로 넣었어요. 터미널 보기까지 넣으면 에이전트마다 TUI 인자·기록 파일 읽기를 따로 짜야 해서(하나에 반나절쯤), 공통 ACP 층 하나(`Dialect::Generic`)로 여섯을 한 번에 붙이는 쪽을 골랐어요. 브리프를 받는 길이 제각각이라 첫 프롬프트에 붙이는 한 가지로 통일했어요. Cursor CLI는 Grok Build로 합쳐지고 있어 뺐어요. Kimi는 보관된 Python kimi-cli가 아니라 그 뒤를 이은 Kimi Code CLI예요.
 - 2026-12-05 (#57, 사용자: "에이전트 지원을 좀더 늘리고 싶어. pi 랑 open code 등등" → 범위 "OpenCode, pi, 공통 ACP, Antigravity를 ACP로" → "다 알아서 해"): ACP 런타임을 Claude 전용에서 넓혔어요. Orca처럼 공통 ACP 층 하나에 에이전트별 차이(dialect)만 두었어요. OpenCode와 agy는 CLI가 스스로 ACP를 말해서 어댑터 설치가 없어요. OpenCode는 읽을 수 있는 대화 파일이 없어서 Maestro가 ACP 흐름을 직접 기록해요. 그 기록을 `session/load`의 재생으로 다시 쓰게 해서 터미널에서 한 턴도 놓치지 않아요. pi는 ACP가 아니라 자기 RPC를 쓰고 Orca도 RPC로 붙여요. 오늘은 터미널 + 세션 파일 읽기로 넣고, RPC 채팅 런타임은 남겼어요. Gemini CLI는 2026년 6월 서비스가 끝나 Antigravity로 넘어갔으므로 넣지 않았어요.
 - 2026-12-04 (사용자: "에이전트 추가를 할 때 왜 안티그래비티는 없는 거지 불가능 한 건가?" → "응, 해 봐"): 같은 폴더의 Antigravity를 허용했어요. 대화 폴더(`brain/`)에 새로 생긴 것을 잡는 길은 같은 폴더의 두 에이전트가 거의 같이 첫 메시지를 받으면 누구 것인지 갈리지 않아서 버렸어요. print 턴으로 id를 먼저 받는 길은 모델 호출 한 번이 들지만 늘 맞아요.

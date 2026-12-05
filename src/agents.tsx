@@ -5,7 +5,8 @@ import type { AgentDef, Branch, CliAgentStatus, CliStatus, ModelChoice } from ".
 // The agent catalog and the small pieces every screen that names or picks an agent shares (moved out of
 // NewAgentDialog.tsx so the sidebar, settings, cards and tabs don't import a dialog).
 
-// Brand marks: Claude and OpenAI from simple-icons, Antigravity from the gradient mark its app ships (no tile behind it).
+// Brand marks: Claude, OpenAI, GitHub Copilot and Mistral from simple-icons (CC0); Grok, Kimi, OpenCode and pi from
+// LobeHub icons (MIT); Antigravity from the gradient mark its app ships. Droid and Hermes: Maestro's own simple marks.
 const LOGOS = import.meta.glob<string>("./assets/agents/*", { eager: true, import: "default" });
 
 /** The backend's agent catalog (catalog.rs), loaded once before the first render (main.tsx). */
@@ -15,6 +16,9 @@ export async function loadAgents() {
 }
 
 export const agentDef = (id?: string) => AGENTS.find((a) => a.id === id);
+
+/** Agents whose mark is white: it turns dark on a light theme when it has no dark tile behind it. */
+const MONO = new Set(["codex", "opencode", "pi", "copilot", "grok", "kimi", "droid", "hermes"]);
 
 /** Can run as a worktree agent now (has a runtime). */
 export const agentLaunchable = (id?: string) => !!agentDef(id)?.runtimes.length;
@@ -39,7 +43,7 @@ export const AgentLogo = ({ id, size = 16, bare }: { id?: string; size?: number;
   const src = a && LOGOS[`./assets/agents/${a.logo}`];
   if (!src) return null;
   // a white mark (Codex) turns dark on a light theme when it has no dark tile behind it
-  if (bare) return <img className="agent-logo" data-mono={a.id === "codex" || undefined} src={src} width={size} height={size} alt="" />;
+  if (bare) return <img className="agent-logo" data-mono={MONO.has(a.id) || undefined} src={src} width={size} height={size} alt="" />;
   const mark = Math.round(size * 0.72);
   return (
     <span className="agent-logo agent-logo-tile" style={{ width: size, height: size }}>

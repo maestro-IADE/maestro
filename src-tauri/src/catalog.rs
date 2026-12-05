@@ -375,7 +375,7 @@ pub static AGENTS: [AgentDef; 11] = [
     // ---- chat view only (acp_agent.rs): CLIs that serve ACP themselves, with Maestro's own record ----
     AgentDef {
         id: "copilot",
-        name: "GitHub Copilot CLI",
+        name: "GitHub Copilot",
         logo: "copilot.svg",
         bin: "copilot",
         // npm's global folder; winget's links
