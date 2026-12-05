@@ -884,8 +884,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* only what is on screen is lit: the worktree whose space it is (its card), or the agent whose chat it is (its row) */
 /* the canvas node shares the class: no hover shadow or border here */
 .sidebar .wt-card, .sidebar .wt-card:hover, .rail-flyout .wt-card, .rail-flyout .wt-card:hover { cursor: default; box-shadow: none; border-color: transparent; }
-.sidebar .wt-card[data-on], .rail-flyout .wt-card[data-on] { border-color: var(--mae-line-strong); }
-.sidebar .wt-card[data-canvas], .rail-flyout .wt-card[data-canvas] { background: var(--mae-selected); }
+/* the worktree on screen: a quiet outline, a step under the panel lines (2026-12-05: was line-strong, read too strong) */
+.sidebar .wt-card[data-on], .rail-flyout .wt-card[data-on] { border-color: var(--mae-line); }
+.sidebar .wt-card[data-canvas], .rail-flyout .wt-card[data-canvas] { background: color-mix(in srgb, var(--mae-selected) 60%, transparent); }
 /* the worktree's head under the pointer: a faint face over the whole card, its agents too */
 .sidebar .wt-card { transition: background-color var(--mae-color) var(--mae-color-ease); }
 .sidebar .wt-card:not([data-canvas]):has(> .sess-row:hover), .rail-flyout .wt-card:not([data-canvas]):has(> .sess-row:hover) { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
@@ -905,9 +906,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
    that agent on a light fill in the strongest text and the others a step quieter; otherwise nothing is lit */
 .wt-agents { display: flex; flex-direction: column; gap: 2px; margin: 0 4px 2px; padding: 2px 0; border-radius: 10px; transition: background-color var(--mae-color) var(--mae-color-ease); }
 .wt-agents > .wt-agents-head, .wt-agents > .sess-agent { margin: 0 2px; }
-.wt-agents[data-chosen] { background: var(--mae-hover); }
+.wt-agents[data-chosen] { background: color-mix(in srgb, var(--mae-hover) 55%, transparent); }
 .wt-agents[data-chosen] > .wt-agents-head:hover, .wt-agents[data-chosen] > .sess-agent:is(:hover, :focus-within, [data-menu-open]) { background: var(--mae-selected); }
-.wt-agents > .sess-agent[data-selected] { box-shadow: none; }
+.wt-agents > .sess-agent[data-selected] { box-shadow: none; background: color-mix(in srgb, var(--mae-selected) 65%, transparent); }
 .wt-agents[data-chosen] > .sess-agent:not([data-selected]) :is(.sess-name, .sess-model) { color: var(--mae-muted); }
 .wt-agents > .sess-agent[data-selected] .sess-name { color: var(--mae-strong); }
 /* the name and the model on one line: a narrow sidebar drops the model (it wraps to a clipped second line) before
