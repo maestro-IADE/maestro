@@ -751,7 +751,8 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
 /**
  * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then the worktree on screen (the
  * focused tab's) as a branch icon with its state. A click opens its card beside the rail, the same card as the
- * sidebar's, where its head and agents open as they do there. Docs: docs/features/ui/side-panels.md "레일".
+ * sidebar's, where its head and agents open as they do there. At the foot, 확인할 일 and the settings gear (the
+ * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
  */
 export function SideRail() {
   const repos = useStore((s) => s.repos);
@@ -820,6 +821,12 @@ export function SideRail() {
           </button>
         );
       })}
+      <div className="rail-foot">
+        <AttentionButton />
+        <button className="icon rail-btn" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>
+          <Settings />
+        </button>
+      </div>
       {open &&
         current &&
         createPortal(

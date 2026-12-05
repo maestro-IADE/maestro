@@ -645,7 +645,15 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-btn[data-on], .rail-wt[aria-expanded="true"] { background: var(--mae-selected); color: var(--mae-text); }
 .rail-state { position: absolute; right: 8px; bottom: 5px; display: grid; place-items: center; pointer-events: none; }
 .rail-sep { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--mae-line); }
-.rail-flyout { position: fixed; z-index: 50; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 14px; box-shadow: var(--mae-shadow); }
+/* the foot: 확인할 일 (its count on the bell's corner) and the gear; their popover opens to the rail's right */
+.rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rail-foot .tb-attn-btn { position: relative; width: 44px; height: 36px; justify-content: center; border-radius: 0; }
+.rail-foot .tb-count { position: absolute; right: 6px; top: 4px; }
+.rail-foot .tb-popover { position: fixed; top: auto; right: auto; left: 64px; bottom: 12px; }
+:root[data-panels="full"] .rail-foot .tb-popover { left: 52px; bottom: 4px; }
+/* the pop-out is the card's box: the card draws no edge of its own inside it */
+.rail-flyout .wt-card, .rail-flyout .wt-card[data-on] { border-color: transparent; }
+.rail-flyout { position: fixed; z-index: 50; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 2px; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 14px; box-shadow: var(--mae-shadow); }
 
 /* view-locked minimap (ViewMap.tsx): faint and small at rest, grows on hover / while held */
 .viewmap { display: block; width: var(--vm-w); height: var(--vm-h); background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 10px; opacity: .45; cursor: crosshair; transition: width var(--mae-dur) var(--mae-ease), height var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease); }

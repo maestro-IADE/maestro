@@ -10,8 +10,7 @@ import { MemoryNotice } from "./MemoryNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
 import { FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
-import { dragWindow, NavButtons, SettingsButton, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
-import { AttentionButton } from "./nodes/Attention";
+import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
 import { FIND_IN_FILES } from "./fileFindModel";
@@ -147,12 +146,10 @@ export default function App() {
         <TabSlot />
         {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
         <div className="tb-trail">
-        {/* 확인할 일 and the memory warning sit at the sidebar's foot by 사용량; up here only while it is hidden */}
-        {!showLeft && <AttentionButton />}
+        {/* the memory warning sits at the sidebar's foot by 사용량; up here only while it is hidden (확인할 일 and the
+            gear go to the rail's foot then) */}
         {!showLeft && <MemoryNotice />}
         <UpdateNotice />
-        {/* the sidebar foot holds settings; with the sidebar hidden the gear comes up here so it is never out of reach */}
-        {!showLeft && <SettingsButton />}
         <button className="icon tb-icon" title="오른쪽 패널" aria-label="오른쪽 패널" aria-pressed={showRight} onClick={() => setShowRight(!showRight)}>
           {showRight ? <PanelRightFilled /> : <PanelRight />}
         </button>
