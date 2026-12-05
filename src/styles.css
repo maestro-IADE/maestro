@@ -655,7 +655,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-wrap { position: relative; flex: none; display: flex; min-height: 0; }
 .rail-wrap[data-hidden] { margin-right: -12px; } /* nothing in it: swallow the shell gap */
 :root:is([data-panels="lines"], [data-panels="full"]) .rail-wrap[data-hidden] { margin-right: 0; }
-.rail-edge { position: absolute; z-index: 0; left: calc(100% + 1px); top: 50%; width: 36px; height: 140px; transform: translateY(-50%); display: flex; align-items: center; }
+.rail-edge { position: absolute; z-index: 0; left: calc(100% + 1px); top: 50%; width: 36px; height: 140px; transform: translateY(-50%); display: flex; align-items: center; overflow: hidden; } /* the sliding tab is cut at its left edge, never over the line */
 .rail-wrap[data-hidden] .rail-edge { left: -12px; width: 48px; }
 /* no gap (lines, full): in front, starting one pixel past the line between the panels so it never covers it */
 :root:is([data-panels="lines"], [data-panels="full"]) .rail-edge { z-index: 6; }
