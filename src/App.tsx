@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { RightPanel } from "./RightPanel";
-import { addProjectMenu, Sidebar } from "./Sidebar";
+import { addProjectMenu, SideRail, Sidebar } from "./Sidebar";
 import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
@@ -160,6 +160,8 @@ export default function App() {
         </div>
       </header>
       <div className="shell">
+        {/* hidden, the sidebar leaves a rail of icons: 문서·런북 and the worktrees with a live agent */}
+        {!showLeft && <SideRail />}
         <Sidebar />
         <Resizer side="left" width={leftW} set={setLeftW} def={leftDef} onDrag={setResizing} />
         <main className="stage">

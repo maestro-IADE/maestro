@@ -634,6 +634,21 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 :root[data-panels="full"] .shell > .rightpanel, :root[data-panels="full"] .app[data-hide-right] .stage { border-right-width: 0; }
 :root[data-panels="full"] .app[data-hide-left] .stage, :root[data-panels="full"] .app[data-hide-right] .stage { border-radius: 0; }
 
+/* the sidebar folded to a rail (Sidebar.tsx SideRail): a 44px column of icons in the sidebar's place, 문서·런북 on
+   top, then the worktrees with a live agent (its first agent's logo, its state in the corner); a line between projects.
+   The one on screen is a square band, like a lit row; its card opens beside the rail (.rail-flyout) */
+.side-rail { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: var(--mae-frame-radius); overflow: hidden; }
+:root:is([data-panels="lines"], [data-panels="full"]) .shell > .side-rail { border-radius: var(--mae-frame-radius) 0 0 var(--mae-frame-radius); border-right-width: 0; }
+:root[data-panels="full"] .shell > .side-rail { border-radius: 0; border-left-width: 0; border-bottom-width: 0; }
+:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-left]:has(.side-rail) .stage { border-left-width: 1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.rail-list { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.rail-btn, .rail-wt { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 36px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--mae-muted); }
+.rail-btn:hover, .rail-wt:hover { background: var(--mae-hover); color: var(--mae-text); }
+.rail-btn[data-on], .rail-wt[data-on], .rail-wt[aria-expanded="true"] { background: var(--mae-selected); color: var(--mae-text); }
+.rail-state { position: absolute; right: 8px; bottom: 5px; display: grid; place-items: center; pointer-events: none; }
+.rail-sep { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--mae-line); }
+.rail-flyout { position: fixed; z-index: 50; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 14px; box-shadow: var(--mae-shadow); }
+
 /* view-locked minimap (ViewMap.tsx): faint and small at rest, grows on hover / while held */
 .viewmap { display: block; width: var(--vm-w); height: var(--vm-h); background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 10px; opacity: .45; cursor: crosshair; transition: width var(--mae-dur) var(--mae-ease), height var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease); }
 /* grown on hover: up to 300 × 214, same shape */
@@ -657,7 +672,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 
 /* ---------- left sidebar ---------- */
 /* rows are clicked and double-clicked, not read as text: no selection flashing on a double click */
-.sidebar .repo-head, .sidebar .sess-row, .sidebar .sess-agent { user-select: none; }
+.sidebar .repo-head, .sidebar .sess-row, .sidebar .sess-agent, .rail-flyout :is(.sess-row, .sess-agent) { user-select: none; }
 /* four parts: 문서·런북 on top, the 프로젝트 head, the list (scrolls), the foot (사용량, settings) */
 .sidebar { width: var(--mae-sidebar-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; }
 /* 8 over and under the two rows, so they sit in the middle above the 프로젝트 head's line */
@@ -826,12 +841,12 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .wt-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: 12px; }
 /* only what is on screen is lit: the worktree whose space it is (its card), or the agent whose chat it is (its row) */
 /* the canvas node shares the class: no hover shadow or border here */
-.sidebar .wt-card, .sidebar .wt-card:hover { cursor: default; box-shadow: none; border-color: transparent; }
-.sidebar .wt-card[data-on] { border-color: var(--mae-line-strong); }
-.sidebar .wt-card[data-canvas] { background: var(--mae-selected); }
+.sidebar .wt-card, .sidebar .wt-card:hover, .rail-flyout .wt-card, .rail-flyout .wt-card:hover { cursor: default; box-shadow: none; border-color: transparent; }
+.sidebar .wt-card[data-on], .rail-flyout .wt-card[data-on] { border-color: var(--mae-line-strong); }
+.sidebar .wt-card[data-canvas], .rail-flyout .wt-card[data-canvas] { background: var(--mae-selected); }
 /* the worktree's head under the pointer: a faint face over the whole card, its agents too */
 .sidebar .wt-card { transition: background-color var(--mae-color) var(--mae-color-ease); }
-.sidebar .wt-card:not([data-canvas]):has(> .sess-row:hover) { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
+.sidebar .wt-card:not([data-canvas]):has(> .sess-row:hover), .rail-flyout .wt-card:not([data-canvas]):has(> .sess-row:hover) { background: color-mix(in srgb, var(--mae-hover) 50%, transparent); }
 .repo-head[data-on] { background: var(--mae-selected); }
 .repo-head[data-on] .repo-name { color: var(--mae-text); }
 .wt-card .sess-row { height: auto; min-height: 32px; align-items: center; }
