@@ -2380,6 +2380,8 @@ mod native_live {
         let first = record();
         println!("{id} record: {first:?}");
         assert!(first.iter().any(|e| matches!(e, RuntimeEvent::UserMessage { text, .. } if text.contains("PONG"))), "{id}: no prompt in the record");
+        // a brief sent in the first prompt (`Dialect::Generic`) never shows
+        assert!(!first.iter().any(|e| matches!(e, RuntimeEvent::UserMessage { text, .. } if text.contains("maestro-brief"))), "{id}: the brief shows");
         assert!(said(&first).to_uppercase().contains("PONG"), "{id}: no answer in the record");
         rt.shutdown();
         thread::sleep(Duration::from_millis(500));
@@ -2392,9 +2394,20 @@ mod native_live {
         assert!(said(&again).to_uppercase().contains("PONG"), "{id}: the reload lost the turn: {again:?}");
         rt.shutdown();
         let _ = std::fs::remove_dir_all(&work);
-        if id == crate::opencode::ID {
+        if def.acp_adapter().is_some_and(|a| a.dialect.own_log()) {
             let _ = std::fs::remove_file(pa.transcript(&home, &cwd, &sid));
         }
+    }
+
+    /// A chat-only agent (acp_agent.rs) once its CLI is installed and logged in: `cargo test -- --ignored
+    /// native_acp_live_generic --nocapture` with `MAESTRO_LIVE_AGENT=copilot` (default copilot) and
+    /// `MAESTRO_LIVE_MODE` (default bypassPermissions).
+    #[test]
+    #[ignore]
+    fn native_acp_live_generic() {
+        let id = std::env::var("MAESTRO_LIVE_AGENT").unwrap_or_else(|_| "copilot".into());
+        let mode = std::env::var("MAESTRO_LIVE_MODE").unwrap_or_else(|_| "bypassPermissions".into());
+        run(catalog::get(&id).expect("a catalog id").id, &mode);
     }
 
     #[test]
@@ -2408,10 +2421,21 @@ mod native_live {
     #[test]
     #[ignore]
     fn native_acp_live_opencode_asks() {
-        let id = crate::opencode::ID;
+        asks(crate::opencode::ID);
+    }
+
+    /// A chat-only agent in 매번 묻기 (`MAESTRO_LIVE_AGENT`, default copilot): the same as OpenCode's.
+    #[test]
+    #[ignore]
+    fn native_acp_live_generic_asks() {
+        let id = std::env::var("MAESTRO_LIVE_AGENT").unwrap_or_else(|_| "copilot".into());
+        asks(catalog::get(&id).expect("a catalog id").id);
+    }
+
+    fn asks(id: &'static str) {
         let def = catalog::get(id).unwrap();
         let home = PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap());
-        let work = std::env::temp_dir().join(format!("maestro-native-asks-{}", std::process::id()));
+        let work = std::env::temp_dir().join(format!("maestro-native-asks-{id}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(work.join("repo")).unwrap();
         let cwd = crate::worktree::norm(&work.join("repo"));
@@ -2420,7 +2444,9 @@ mod native_live {
         let meta = AgentMeta { adapter_id: id.into(), permission_mode: "default".into(), acp_trusted: true, ..Default::default() };
         files.write_meta(&meta).unwrap();
         let mut env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &[], None);
-        env.1.extend(crate::opencode::env(&home, &meta, &files, &cwd).unwrap());
+        if id == crate::opencode::ID {
+            env.1.extend(crate::opencode::env(&home, &meta, &files, &cwd).unwrap());
+        }
         let got: Arc<Mutex<Vec<Envelope>>> = Arc::new(Mutex::new(vec![]));
         let g = got.clone();
         let emitter = Emitter::with_record(&cwd, move |e: &Envelope| g.lock().unwrap().push(e.clone()), |_| {});
@@ -2434,7 +2460,7 @@ mod native_live {
         let rt = AcpRuntime::new(ctx, emitter, Box::new(|_, why| Some(format!("fallback {why:?}"))), Box::new(|| {}));
         rt.begin();
         assert!(matches!(rt.ready(), Ok(Readiness::Ready)));
-        rt.prompt(&Prompt { text: "Use your bash tool to run exactly: echo maestro-ok . Then reply with the output only.".into(), files: vec![], kept: vec![], steer: false }).unwrap();
+        rt.prompt(&Prompt { text: "Use your shell tool to run exactly: git init -q . && echo maestro-ok . Then reply with the output only.".into(), files: vec![], kept: vec![], steer: false }).unwrap();
         let t0 = std::time::Instant::now();
         while !got.lock().unwrap().iter().any(|e| matches!(e.event, RuntimeEvent::TurnEnded { .. })) && t0.elapsed() < Duration::from_secs(240) {
             thread::sleep(Duration::from_millis(300));

@@ -139,7 +139,8 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - `maestro worktree create`의 도움말(`control.rs` `ROUTES`)에는 `--agent claude-code|antigravity|codex|opencode|pi|copilot|grok|kimi|mistral-vibe|droid|hermes`가 글자로 적혀 있어요(에이전트를 더하면 같이 고쳐요). 기본값은 `catalog::default_id()`를 써요.
 - `features.image_input`은 모두 `false`예요. 채팅에 이미지 입력이 아직 없어요.
 - OpenCode·pi와 채팅 전용 여섯의 로고는 공식 로고가 아니라 Maestro가 그린 단순한 마크예요.
-- 채팅 전용 여섯은 실제로 돌려 보지 않았어요: 이 컴퓨터에 설치·로그인이 없어요. 명령, 모드 id, 로그인 파일 자리는 공식 문서와 소스를 조사한 대로예요(2026-12-05). 특히 Grok 2.x(Cursor 바탕)의 모드, Droid의 자율 수준, Vibe·Hermes의 실제 모드 목록은 첫 실행에서 확인해야 해요. 모드를 맞추지 못하면 시작이 그 이유로 실패해요(채팅 전용이라 터미널로 넘어가지 못해요).
+- GitHub Copilot CLI(1.0.121)는 실제로 확인했어요(`MAESTRO_LIVE_AGENT=copilot cargo test -- --ignored native_acp_live_generic --nocapture`, `native_acp_live_generic_asks`): 한 턴, 같은 세션 다시 열기, 첫 프롬프트의 브리프가 기록에 안 보이는 것, 매번 묻기의 승인 질문과 실행, 계획 모드. 세션의 모드는 `modes`와 `mode` 설정 옵션 둘 다 줘요. Copilot은 매번 묻기에서도 `echo` 같은 안전한 명령은 묻지 않고 실행해요(쓰기 명령은 물어요). 권한은 `allow_all` 설정 옵션(off / auto / on)이 따로 있어서, Maestro의 "자동"을 `auto`(LLM이 안전하다고 본 것만 허용)에 맞출 수 있지만 아직 넣지 않았어요. npm이 만드는 `copilot.ps1`은 PowerShell 실행 정책에 막힐 수 있어요. Maestro는 `.cmd`를 찾아 실행해서 상관없고, 사용자가 직접 로그인할 때는 `copilot.cmd login`이에요.
+- 나머지 다섯(Grok, Kimi, Vibe, Droid, Hermes)은 실제로 돌려 보지 않았어요: 이 컴퓨터에 설치·로그인이 없어요. 명령, 모드 id, 로그인 파일 자리는 공식 문서와 소스를 조사한 대로예요(2026-12-05). 특히 Grok 2.x(Cursor 바탕)의 모드, Droid의 자율 수준, Vibe·Hermes의 실제 모드 목록은 첫 실행에서 확인해야 해요. 모드를 맞추지 못하면 시작이 그 이유로 실패해요(채팅 전용이라 터미널로 넘어가지 못해요).
 - 채팅 전용 여섯은 터미널 보기가 없어요. 넣으려면 에이전트마다 TUI 실행 인자와 자기 기록 파일 읽기가 필요해요.
 - pi는 "모두 허용" 하나뿐이라, 매번 묻기·수정 허용으로 도는 Lead는 `--agent pi` 워커를 만들 수 없어요(`not_looser`가 더 느슨한 모드를 주지 않아요).
 - OpenCode의 터미널 보기에서 새로 연 세션은 Maestro가 id를 모르고(파일이 없어요), 채팅 보기는 따로 새 세션을 열어요. 채팅 보기에서 연 세션을 터미널로 열면(`--session`) 같은 세션이에요.
