@@ -459,9 +459,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* a popover under a top bar button, right-aligned to it (the update's, 확인할 일's) */
 .tb-update { position: relative; flex: none; }
 .tb-text.tb-warn { color: var(--mae-warn); }
-/* the memory warning's mark: a small red dot on the chip's corner (no popover of its own; MemoryNotice.tsx) */
+/* the memory warning's mark: a small yellow dot on the chip's corner (red read as an alarm) (no popover of its own; MemoryNotice.tsx) */
 .mem-btn { position: relative; }
-.mem-dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--mae-err); box-shadow: 0 0 0 2px var(--mae-panel); pointer-events: none; }
+.mem-dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--mae-warn); box-shadow: 0 0 0 2px var(--mae-panel); pointer-events: none; }
 .tb-popover { position: absolute; top: calc(100% + 4px); right: 0; z-index: 45; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .shell { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 12px; }
 .shell > .sidebar, .shell > .stage, .shell > .rightpanel { border: 1px solid var(--mae-border); border-radius: var(--mae-frame-radius); overflow: hidden; }

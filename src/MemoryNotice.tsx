@@ -7,7 +7,7 @@ import type { MemoryReport } from "./types";
 
 // Memory warning (docs/features/agents/away-stop.md "메모리 경고"): the backend looks every 10 s (memory.rs) and says
 // when it changed ("maestro://memory"). While memory is low and agents are on, a button shows (the sidebar's foot, the
-// top bar while the sidebar is hidden) with a small red dot; it never opens by itself (it was a chore to close). A
+// top bar while the sidebar is hidden) with a small yellow dot; it never opens by itself (it was a chore to close). A
 // click opens its popover, which offers to turn the resting agents off. Main window only.
 
 const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
