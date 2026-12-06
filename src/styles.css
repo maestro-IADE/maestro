@@ -1819,8 +1819,11 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .set-project[data-open] > .set-project-bar { background: var(--mae-panel-2); }
 .set-project-acts { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px 0 8px; }
 .set-project-act { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: var(--mae-r-item); color: var(--mae-muted); }
-.set-project-act:hover { color: var(--mae-text); background: var(--mae-hover); }
-.set-project-del:hover { color: var(--mae-err); }
+/* coloured: the eye in the accent while shown, amber struck through while hidden; the trash red */
+.set-project-act { color: var(--mae-accent); }
+.set-project-act[aria-pressed="false"] { color: var(--mae-warn); }
+.set-project-del { color: var(--mae-err); }
+.set-project-act:hover { background: var(--mae-hover); }
 /* a hidden project: its card faded, the eye (to show it again) at full strength */
 .set-project[data-hidden] > .set-project-bar > .set-project-head, .set-project[data-hidden] > :not(.set-project-bar) { opacity: .45; }
 .set-project-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: 1; width: auto; min-height: 44px; padding: 0 16px; min-width: 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
