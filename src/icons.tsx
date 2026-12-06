@@ -6,6 +6,7 @@ import {
   ArrowUp as LArrowUp,
   ArrowRight as LArrowRight,
   Bell as LBell,
+  Eye as LEye,
   EyeOff as LEyeOff,
   BookOpen as LBookOpen,
   Bot as LBot,
@@ -149,6 +150,7 @@ export const ArrowDown = icon(LArrowDown);
 export const ArrowUp = icon(LArrowUp);
 export const ArrowRight = icon(LArrowRight);
 export const Bell = icon(LBell);
+export const Eye = icon(LEye);
 export const EyeOff = icon(LEyeOff);
 /** 승인 대기 (the status glyph, status.tsx) */
 export const MessageCircleQuestion = icon(LMessageCircleQuestion);
