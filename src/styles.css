@@ -672,6 +672,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-foot .tb-count { position: absolute; right: -2px; top: 0; }
 .rail-foot .tb-popover { position: fixed; top: auto; right: auto; left: 64px; bottom: 12px; }
 :root[data-panels="full"] .rail-foot .tb-popover { left: 52px; bottom: 4px; }
+/* 설정 → 프로젝트: a hidden project's head says so */
+.set-project-hidden { flex: none; font-size: var(--fs-meta); color: var(--mae-muted); }
 /* the picker (nothing on screen): a project per row, then its worktrees under a row that goes back */
 .rail-pick, .rail-pick-back { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-head); padding: 0 8px; border: 0; border-radius: 8px; /* the pop-out's 14 less its 6 */ background: none; font-size: var(--fs-title); color: var(--mae-text); text-align: left; }
 .rail-pick > .ellipsis, .rail-pick-back > .ellipsis { flex: 1; min-width: 0; }

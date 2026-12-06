@@ -7,15 +7,16 @@ import { useSettings } from "../settings";
 import { samePath } from "../attention";
 import { ipc } from "../ipc";
 import { MergeModeRow } from "../MergeModeRow";
-import { removeFromList } from "../Sidebar";
+import { removeFromList, setProjectHidden } from "../Sidebar";
 import { useStore, type SettingsTarget } from "../store";
 import type { ProjectPrep, Repo } from "../types";
-import { Group, Row } from "./parts";
+import { Group, Row, Seg } from "./parts";
 import { copyFilesChanged, copyFilesText, parseCopyFiles } from "./prepText";
 
 /**
  * 프로젝트: one card per project in the list, in the sidebar's order, folded to its name: opened, its merge mode (R6),
- * 워크트리 준비, its Maestro (a summary and Lead 설정…, or Lead 만들기) and 목록에서 제거…. `target.root` marks that
+ * 워크트리 준비, its Maestro (a summary and Lead 설정…, or Lead 만들기), 사이드바 (보이기 | 숨기기; a hidden one says
+ * 숨김 on its head) and 목록에서 제거…. `target.root` marks that
  * project's card for the deep link, and opens it.
  */
 export function ProjectsSection({ target }: { target: SettingsTarget }) {
@@ -40,6 +41,7 @@ export function ProjectsSection({ target }: { target: SettingsTarget }) {
  */
 function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
   const maestro = useStore((s) => s.worktrees.find((w) => w.isMaestro && w.root === repo.root));
+  const hidden = useSettings((s) => s.hiddenProjects.some((h) => samePath(h, repo.root)));
   const s = useStore.getState;
   // folded by default; the project a deep link points at opens
   const [open, setOpen] = useState(target);
@@ -60,6 +62,7 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
         <ChevronRight size={14} className="set-project-caret" />
         <ProjectIcon root={repo.root} name={repo.name} size={18} />
         <b>{repo.name}</b>
+        {hidden && <span className="set-project-hidden">숨김</span>}
         <code title={repo.root}>{repo.root}</code>
       </button>
       {open && (
@@ -89,6 +92,9 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
                 Lead 만들기
               </button>
             )}
+          </Row>
+          <Row label="사이드바">
+            <Seg value={hidden ? "hide" : "show"} options={[["show", "보이기"], ["hide", "숨기기"]]} onChange={(v) => setProjectHidden(repo.root, v === "hide")} />
           </Row>
           <Row label="목록에서 제거" desc="디스크의 파일은 그대로예요">
             <button className="set-danger" onClick={() => void removeFromList(repo)}>목록에서 제거…</button>

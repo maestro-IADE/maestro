@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { ipc } from "./ipc";
-import { Bot, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
+import { Bot, BookOpen, EyeOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
 import { AgentLogo, agentLabel } from "./agents";
 import { StatusGlyph } from "./status";
 import { ask } from "./ui/Confirm";
@@ -313,7 +313,7 @@ function newAgent(root: string, mode: NewAgentTarget["mode"] = "agent") {
  */
 export function stepAgent(dir: -1 | 1) {
   const s = useStore.getState();
-  const blocks = sidebarBlocks(s.repos, s.repoGroups);
+  const blocks = sidebarBlocks(shownRepos(s.repos, useSettings.getState().hiddenProjects), s.repoGroups);
   // a folded group hides its projects like a folded project does
   const shutGroups = readFoldedGroups();
   const hidden = blocks.flatMap((b) => (b.kind === "group" && shutGroups.includes(b.group.root) ? b.repos.map((r) => r.root) : []));
@@ -343,9 +343,23 @@ const isMenuKey = (e: React.KeyboardEvent) => (e.shiftKey && e.key === "F10") ||
  * The left sidebar: a 32px head (프로젝트, fold all, add a project), the projects with their agents (scrolls), and a
  * foot with the shared 문서 and 런북 (docs/features/ui/side-panels.md).
  */
+/** The projects the sidebar and the rail list: every one but those hidden (설정 → 프로젝트 shows them again). */
+export function shownRepos(repos: Repo[], hidden: string[]): Repo[] {
+  return hidden.length ? repos.filter((r) => !hidden.some((h) => samePath(h, r.root))) : repos;
+}
+
+/** Hides a project from the sidebar and the rail; it stays in the list (설정 → 프로젝트 → 사이드바 brings it back). */
+export function setProjectHidden(root: string, hide: boolean) {
+  const s = useSettings.getState();
+  const rest = s.hiddenProjects.filter((h) => !samePath(h, root));
+  s.set({ hiddenProjects: hide ? [...rest, root] : rest });
+}
+
 export function Sidebar() {
   const ready = useStore((s) => s.ready);
-  const repos = useStore((s) => s.repos);
+  const allRepos = useStore((s) => s.repos);
+  const hiddenProjects = useSettings((s) => s.hiddenProjects);
+  const repos = shownRepos(allRepos, hiddenProjects);
   const groups = useStore((s) => s.repoGroups);
   const [folded, setFolded] = useFolded(repos, ready);
   const [shutGroups, setShutGroups] = useFoldedGroups(groups);
@@ -376,6 +390,7 @@ export function Sidebar() {
         { label: "프로젝트 설정…", icon: <Settings size={14} />, onSelect: () => useStore.getState().openSettings({ section: "projects", root: r.root }) },
         { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(r.root) },
         "sep",
+        { label: "숨기기", icon: <EyeOff size={14} />, onSelect: () => setProjectHidden(r.root, true) },
         { label: "목록에서 제거…", icon: <X size={14} />, danger: true, onSelect: () => void removeProject(r) },
       ],
       { owner },
@@ -448,7 +463,17 @@ export function Sidebar() {
             </RepoGroupBlock>
           ),
         )}
-        {ready && !repos.length && (
+        {/* every project hidden: say so, and where they come back */}
+        {ready && !repos.length && allRepos.length > 0 && (
+          <div className="sb-empty">
+            <p className="muted small">숨긴 프로젝트 {allRepos.length}개</p>
+            <button className="sb-empty-btn" onClick={() => useStore.getState().openSettings({ section: "projects" })}>
+              <Settings size={14} />
+              설정에서 보이기
+            </button>
+          </div>
+        )}
+        {ready && !allRepos.length && (
           <div className="sb-empty">
             <p className="muted small">프로젝트 폴더를 추가하면 에이전트마다 따로 된 작업 폴더에서 일해요</p>
             <button className="sb-empty-btn" aria-haspopup="menu" onClick={(e) => addProjectMenu(e.currentTarget)}>
@@ -758,7 +783,11 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
  * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
  */
 export function SideRail() {
-  const repos = useStore((s) => s.repos);
+  const allRepos = useStore((s) => s.repos);
+  const hiddenProjects = useSettings((s) => s.hiddenProjects);
+  // the card on screen shows whatever project it is in; the picker lists the shown ones
+  const repos = allRepos;
+  const shown = shownRepos(allRepos, hiddenProjects);
   const worktrees = useStore((s) => s.worktrees);
   const selectedPath = useStore((s) => s.selectedPath);
   const showBare = useSettings((s) => s.showBareWorktrees);
@@ -951,7 +980,7 @@ export function SideRail() {
                 )}
               </>
             ) : (
-              repos.map((r) => (
+              shown.map((r) => (
                 <button key={r.root} type="button" className="rail-pick" onClick={() => setPick(r.root)}>
                   <ProjectIcon root={r.root} name={r.name} size={16} />
                   <span className="ellipsis">{r.name}</span>
