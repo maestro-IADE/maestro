@@ -144,8 +144,19 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   };
 
   const isDirty = (t: StageTab) => t.kind === "file" && dirtyFiles.includes(fileKey(t.base, t.rel));
-  const close = async (t: StageTab) => {
+  // `from`: the × or the tab a middle click closed. A terminal's tab then asks: the tab only (the terminal stays in
+  // the list, its shell running), or the terminal ended (endTerm) — a small menu at `from`, not a dialog
+  const close = async (t: StageTab, from?: Element) => {
     if (t.kind === "file" && isDirty(t) && !(await askDiscardEdits(t.rel))) return;
+    if (t.kind === "term" && !t.setup && from)
+      return openMenu(
+        from,
+        [
+          { label: "탭만 닫기", icon: <X size={14} />, onSelect: () => closeTab(t, group.id) },
+          { label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => useStore.getState().endTerm(t.id) },
+        ],
+        { owner: from, minWidth: 160 },
+      );
     closeTab(t, group.id);
   };
   // every tab but `keep` (null: every tab, the project stays): asks first only about unsaved edits
@@ -322,7 +333,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
         }}
         onDoubleClick={() => pinTab(t, group.id)}
         // middle click closes, as in browsers and editors
-        onAuxClick={(e) => e.button === 1 && close(t)}
+        onAuxClick={(e) => e.button === 1 && void close(t, e.currentTarget)}
         onContextMenu={(e) => {
           e.preventDefault();
           tabMenu(pointOf(e), t, e.currentTarget);
@@ -364,7 +375,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           aria-label={`${name} 닫기`}
           onClick={(e) => {
             e.stopPropagation();
-            close(t);
+            void close(t, e.currentTarget);
           }}
         >
           <X size={12} />

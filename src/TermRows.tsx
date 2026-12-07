@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import { ChevronRight, LayoutGrid, Play } from "./icons";
+import { ChevronRight, LayoutGrid, Pencil, Play, Power, Square, Trash2, X } from "./icons";
+import { openMenu, pointOf } from "./ui/Menu";
+import { useTermForm } from "./runs";
+import { ipc } from "./ipc";
 import type { Listed } from "./termList";
 import { RunButton, runTermsOf, termDot, termStatus, useRunControl } from "./TermDash";
 import { TermIcon, useTermRunning } from "./TermName";
@@ -10,13 +13,15 @@ import { useStore } from "./store";
 import { sameFolder } from "./termList";
 import type { ProjectRun } from "./ipc";
 
+const endTerm = (id: string) => useStore.getState().endTerm(id);
+
 /**
  * A folder's terminals and 예약 실행 as rows under their groups (cardLayout.ts: ▸ name count, a click shuts or opens
  * it, the same groups as the cards'), and 모두 보기 under them: the 유틸 panel's hover list of its 터미널 tab, and the
  * list beside the 유틸 panel docked at the bottom. A terminal: name, then what it runs or how it ended. A 예약 실행:
  * the same once started (its terminal), else its command; ▶ (■ while it runs) on the right. `on`: the one on screen
  * (selected; null: the cards, undefined: neither); `pick` shows a terminal, `all` the cards. A group with no row is
- * left out.
+ * left out. Right-click: the same menu as its card (TermDash.tsx), 터미널 종료 among it.
  */
 export function TermRows({ folder, terms, on, pick, all }: { folder: string; terms: Listed[]; on?: string | null; pick: (t: Listed) => void; all: () => void }) {
   const ended = useTermState((s) => s.ended);
@@ -31,14 +36,32 @@ export function TermRows({ folder, terms, on, pick, all }: { folder: string; ter
   if (root)
     for (const r of runs) {
       const t = ofRun.get(r.name) as Listed | undefined;
-      rows.set(`run:${r.name}`, <RunRow key={`run:${r.name}`} folder={folder} run={r} term={t} on={!!t && on === t.id} pick={pick} />);
+      rows.set(`run:${r.name}`, <RunRow key={`run:${r.name}`} root={root} folder={folder} run={r} term={t} on={!!t && on === t.id} pick={pick} />);
     }
   for (const t of terms) {
     if (claimed.has(t.id)) continue;
     const st = termStatus(t, ended[t.id]);
     rows.set(
       `term:${t.id}`,
-      <button key={t.id} role="option" aria-selected={on === t.id} className="terms-item" onClick={() => pick(t)}>
+      <button
+        key={t.id}
+        role="option"
+        aria-selected={on === t.id}
+        className="terms-item"
+        onClick={() => pick(t)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu(
+            pointOf(e),
+            [
+              { label: "열기", onSelect: () => pick(t) },
+              "sep",
+              st.running ? { label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => endTerm(t.id) } : { label: "닫기", icon: <X size={14} />, onSelect: () => endTerm(t.id) },
+            ],
+            { owner: e.currentTarget },
+          );
+        }}
+      >
         <TermIcon running={running[t.id]} size={14} />
         <span className="ellipsis">{t.name}</span>
         {/* running: what it runs (nothing at the prompt); else how it ended */}
@@ -70,12 +93,33 @@ export function TermRows({ folder, terms, on, pick, all }: { folder: string; ter
 }
 
 /** A 예약 실행's row: started, its terminal (a click shows it); else its command. ▶ / ■ on the right. */
-function RunRow({ folder, run, term, on, pick }: { folder: string; run: ProjectRun; term?: Listed; on: boolean; pick: (t: Listed) => void }) {
+function RunRow({ root, folder, run, term, on, pick }: { root: string; folder: string; run: ProjectRun; term?: Listed; on: boolean; pick: (t: Listed) => void }) {
   const ended = useTermState((s) => (term ? s.ended[term.id] : undefined));
   const { running, st, busy, start, stop } = useRunControl(folder, run, term, ended);
   const what = st ? (st.running && !term?.setup ? (running?.command ?? "") : st.text) : run.command;
   return (
-    <div role="option" aria-selected={on} className="terms-item terms-run" data-idle={term ? undefined : ""} onClick={() => term && pick(term)}>
+    <div
+      role="option"
+      aria-selected={on}
+      className="terms-item terms-run"
+      data-idle={term ? undefined : ""}
+      onClick={() => term && pick(term)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(
+          pointOf(e),
+          [
+            ...(term ? [{ label: "열기", onSelect: () => pick(term) }] : []),
+            busy ? { label: "중지", icon: <Square size={14} />, onSelect: stop } : { label: "실행", icon: <Play size={14} />, onSelect: start },
+            { label: "편집", icon: <Pencil size={14} />, onSelect: () => useTermForm.getState().open({ kind: "run", folder, root, run }) },
+            "sep",
+            ...(term ? [st?.running ? { label: "터미널 종료", icon: <Power size={14} />, onSelect: () => endTerm(term.id) } : { label: "닫기", icon: <X size={14} />, onSelect: () => endTerm(term.id) }] : []),
+            { label: "지우기", icon: <Trash2 size={14} />, danger: true, onSelect: () => void ipc.removeProjectRun(root, run.name).catch(useStore.getState().setError) },
+          ],
+          { owner: e.currentTarget },
+        );
+      }}
+    >
       {term ? <TermIcon running={running} size={14} /> : <Play size={14} className="muted" />}
       <span className="ellipsis">{run.name}</span>
       <span className={`ellipsis ${st?.bad ? "err" : "muted"}`}>{what}</span>
