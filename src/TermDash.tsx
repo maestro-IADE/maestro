@@ -1,13 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
 import { Bot, ChevronRight, Folder, FolderOpen, FolderPlus, Pencil, Play, Plus, Power, RotateCcw, SquareTerminal, Trash2, X } from "./icons";
-import { layout, useCardLayout, type CardFolder } from "./cardLayout";
+import { layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
 import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
 import { useStore, type TermTab } from "./store";
 import { TermIcon, TermName, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
-import { openMenu, pointOf } from "./ui/Menu";
+import { openMenu, pointOf, type MenuItem } from "./ui/Menu";
 
 /** the project `folder` (a worktree's, or the project's own) belongs to */
 const rootOf = (folder: string) => {
@@ -15,19 +15,19 @@ const rootOf = (folder: string) => {
   return s.worktrees.find((w) => sameFolder(w.folder, folder))?.root ?? s.repos.find((r) => sameFolder(r.root, folder))?.root ?? null;
 };
 
-/** [+] of the 유틸 panel's cards: a new terminal, a new 예약 실행 (each its popup), or a new folder of cards. */
-export function newMenu(owner: Element, folder: string) {
+/** What can be made among the 유틸 panel's cards: a new terminal, a new 예약 실행 (each its popup), or a new group of cards. */
+export function newItems(folder: string): MenuItem[] {
   const root = rootOf(folder);
   const form = useTermForm.getState().open;
-  openMenu(
-    owner,
-    [
-      { label: "새 터미널", icon: <SquareTerminal size={14} />, onSelect: () => form({ kind: "term", folder }) },
-      ...(root ? [{ label: "새 예약 실행", icon: <Play size={14} />, onSelect: () => form({ kind: "run", folder, root }) }] : []),
-      { label: "새 폴더", icon: <FolderPlus size={14} />, onSelect: () => useCardLayout.getState().addFolder(folder) },
-    ],
-    { owner },
-  );
+  return [
+    { label: "새 터미널", icon: <SquareTerminal size={14} />, onSelect: () => form({ kind: "term", folder }) },
+    ...(root ? [{ label: "새 예약 실행", icon: <Play size={14} />, onSelect: () => form({ kind: "run", folder, root }) }] : []),
+    { label: "새 그룹", icon: <FolderPlus size={14} />, onSelect: () => useCardLayout.getState().addFolder(folder) },
+  ];
+}
+
+export function newMenu(owner: Element, folder: string) {
+  openMenu(owner, newItems(folder), { owner });
 }
 
 const keyOf = (t: TermTab) => `term:${t.id.toLowerCase()}`;
@@ -39,93 +39,65 @@ export function termStatus(t: TermTab, end: { code: number | null } | undefined)
   return { text: `종료 코드 ${end.code ?? "?"}`, running: false, bad: end.code !== 0 };
 }
 
-/** a card dragged in the 유틸 panel: its key (cardLayout.ts), or "folder:<id>" */
+/** a card dragged in the 유틸 panel: its key (cardLayout.ts), or "folder:<id>" for a group */
 const CARD_MIME = "application/x-maestro-card";
-let dragging: string | null = null;
 
-/** Where a dragged card would land on this slot: before it (its left edge marked), or into a folder. */
-function useDrop(onDrop: (key: string) => void) {
-  const [over, setOver] = useState(false);
-  return {
-    over,
-    props: {
-      onDragOver: (e: React.DragEvent) => {
-        if (!e.dataTransfer.types.includes(CARD_MIME)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = "move";
-        setOver(true);
-      },
-      onDragLeave: (e: React.DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false),
-      onDrop: (e: React.DragEvent) => {
-        const key = e.dataTransfer.getData(CARD_MIME) || dragging;
-        setOver(false);
-        if (!key) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onDrop(key);
-      },
-    },
-  };
-}
-
-/** A card's place in the grid: dragged by itself (not from its boxes), a drop before it. */
-function Slot({ id, onDropBefore, children }: { id: string; onDropBefore: (key: string) => void; children: ReactNode }) {
-  const drop = useDrop((key) => key !== id && onDropBefore(key));
+/** A card's place in the grid, dragged by itself (not from its boxes). */
+function Slot({ id, dragging, start, over, children }: { id: string; dragging: boolean; start: (key: string) => void; over: () => void; children: ReactNode }) {
   return (
     <div
       className="card-slot"
-      data-drop={drop.over || undefined}
+      data-key={id}
+      data-dragging={dragging || undefined}
       draggable
       onDragStart={(e) => {
         // a box in it (a command being typed) keeps its own drag (selecting text)
         if ((e.target as HTMLElement).closest("input, textarea")) return e.preventDefault();
-        dragging = id;
         e.dataTransfer.setData(CARD_MIME, id);
         e.dataTransfer.effectAllowed = "move";
+        start(id);
       }}
-      onDragEnd={() => (dragging = null)}
-      {...drop.props}
+      onDragOver={over}
     >
       {children}
     </div>
   );
 }
 
-/** A folder of cards: ▸ name (count), a click opens or shuts it; a card dropped on its head goes in, at the end. */
-function FolderRow({ folder, entry, cards, render, onDropBefore, onDropInto }: {
+/** A group of cards: ▸ name (count), a click opens or shuts it. Cards dragged over its head or its empty room go in. */
+function FolderRow({ folder, entry, cards, render, dragging, holds, start, overHead, overRoom }: {
   folder: string;
   entry: CardFolder;
   cards: string[];
   render: (key: string, into: string) => ReactNode;
-  /** a folder dropped on its head: before it */
-  onDropBefore: (key: string) => void;
-  /** a card dropped on its head or its empty room: in it, at the end */
-  onDropInto: (key: string) => void;
+  /** the group itself is being dragged */
+  dragging: boolean;
+  /** the card being dragged would land in it */
+  holds: boolean;
+  start: (key: string) => void;
+  overHead: () => void;
+  overRoom: () => void;
 }) {
   const lay = useCardLayout.getState();
   const renaming = useCardLayout((s) => s.renaming === entry.id);
   const [name, setName] = useState(entry.name);
-  const self = `folder:${entry.id}`;
-  const head = useDrop((key) => key !== self && (key.startsWith("folder:") ? onDropBefore(key) : onDropInto(key)));
-  const room = useDrop((key) => !key.startsWith("folder:") && onDropInto(key));
   const done = (keep: boolean) => {
     if (keep) lay.renameFolder(folder, entry.id, name);
     else setName(entry.name);
     lay.setRenaming(null);
   };
   return (
-    <div className="card-folder" data-open={entry.open || undefined}>
+    <div className="card-folder" data-key={`folder:${entry.id}`} data-open={entry.open || undefined} data-dragging={dragging || undefined}>
       <div
         className="card-folder-head"
-        data-drop={head.over || undefined}
+        data-drop={holds || undefined}
         draggable={!renaming}
         onDragStart={(e) => {
-          dragging = `folder:${entry.id}`;
           e.dataTransfer.setData(CARD_MIME, `folder:${entry.id}`);
           e.dataTransfer.effectAllowed = "move";
+          start(`folder:${entry.id}`);
         }}
-        onDragEnd={() => (dragging = null)}
+        onDragOver={overHead}
         onClick={() => !renaming && lay.toggle(folder, entry.id)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -135,12 +107,11 @@ function FolderRow({ folder, entry, cards, render, onDropBefore, onDropInto }: {
               { label: entry.open ? "접기" : "펴기", onSelect: () => lay.toggle(folder, entry.id) },
               { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => lay.setRenaming(entry.id) },
               "sep",
-              { label: "폴더 풀기", icon: <X size={14} />, onSelect: () => lay.unfold(folder, entry.id) },
+              { label: "그룹 풀기", icon: <X size={14} />, onSelect: () => lay.unfold(folder, entry.id) },
             ],
             { owner: e.currentTarget },
           );
         }}
-        {...head.props}
       >
         <ChevronRight size={14} className="card-folder-caret" />
         {entry.open ? <FolderOpen size={14} /> : <Folder size={14} />}
@@ -167,7 +138,7 @@ function FolderRow({ folder, entry, cards, render, onDropBefore, onDropInto }: {
         <span className="muted">{cards.length}</span>
       </div>
       {entry.open && (
-        <div className="term-dash-grid card-folder-body" {...room.props}>
+        <div className="term-dash-grid card-folder-body" onDragOver={(e) => !(e.target as HTMLElement).closest(".card-slot") && overRoom()}>
           {cards.length ? cards.map((k) => render(k, entry.id)) : <p className="card-folder-empty muted">카드를 여기로 끌어 놓으세요</p>}
         </div>
       )}
@@ -175,11 +146,77 @@ function FolderRow({ folder, entry, cards, render, onDropBefore, onDropInto }: {
   );
 }
 
+/** where a card or group lies in the window, without the slide it is in now: `in` the group it sits in (its place then relative to it) */
+type Spot = { x: number; y: number; in: string | null };
+const shiftOf = (n: Element) => {
+  const t = getComputedStyle(n).transform;
+  const m = t && t !== "none" ? new DOMMatrixReadOnly(t) : null;
+  return { x: m?.m41 ?? 0, y: m?.m42 ?? 0 };
+};
+
+/**
+ * Cards that change places slide there (FLIP): each render measures where every `[data-key]` in `grid` lies; when
+ * `animate` says so, one that moved starts where it was and slides to its new place.
+ */
+function useSlide(grid: React.RefObject<HTMLDivElement | null>, animate: React.MutableRefObject<boolean>) {
+  const spots = useRef(new Map<string, Spot>());
+  const measure = (play: boolean) => {
+    const el = grid.current;
+    if (!el) return;
+    const next = new Map<string, Spot>();
+    const groups = new Map<string, { x: number; y: number }>();
+    for (const n of el.querySelectorAll<HTMLElement>("[data-key]")) {
+      const key = n.dataset.key!;
+      const group = n.parentElement?.closest<HTMLElement>(".card-folder") ?? null;
+      const own = shiftOf(n);
+      const up = group ? shiftOf(group) : { x: 0, y: 0 };
+      const r = n.getBoundingClientRect();
+      let x = r.left - own.x - up.x;
+      let y = r.top - own.y - up.y;
+      const gid = group?.dataset.key ?? null;
+      if (key.startsWith("folder:")) groups.set(key, { x, y });
+      else if (gid && groups.has(gid)) {
+        x -= groups.get(gid)!.x;
+        y -= groups.get(gid)!.y;
+      }
+      next.set(key, { x, y, in: gid });
+      const was = spots.current.get(key);
+      if (!play || !was) continue;
+      // in the same group: its place in it (the group slides on its own); else where it was in the window
+      const same = was.in === gid;
+      if (!same && (was.in || gid)) {
+        // moved into or out of a group: from where it was in the window
+        const wasAbs = was.in ? { x: was.x + (spots.current.get(was.in)?.x ?? 0), y: was.y + (spots.current.get(was.in)?.y ?? 0) } : was;
+        const nowAbs = gid ? { x: x + groups.get(gid)!.x, y: y + groups.get(gid)!.y } : { x, y };
+        slide(n, wasAbs.x - nowAbs.x + own.x, wasAbs.y - nowAbs.y + own.y);
+      } else slide(n, was.x - x + own.x, was.y - y + own.y);
+    }
+    spots.current = next;
+  };
+  useLayoutEffect(() => {
+    measure(animate.current);
+    animate.current = false;
+  });
+  return () => measure(false);
+}
+
+function slide(n: HTMLElement, dx: number, dy: number) {
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  n.style.transition = "none";
+  n.style.transform = `translate(${dx}px, ${dy}px)`;
+  void n.offsetWidth;
+  n.style.transition = "";
+  n.style.transform = "";
+}
+
 /**
  * The cards of a worktree in the 유틸 panel (docs/features/ui/util-panel.md): the project's 예약 실행 that don't run
  * here now (one that does is its terminal's card), its terminals, and what its agents run through their shells, in
- * the order the user dragged them, some in folders (cardLayout.ts). `open` says where a card opens its terminal.
+ * the order the user dragged them, some in groups (cardLayout.ts). `open` says where a card opens its terminal.
  * `empty`: what shows when there is nothing at all.
+ *
+ * Dragging draws the order it would make: the card takes its new place at once and the others slide out of its way
+ * (or back); dropping keeps it, Esc or a drop elsewhere puts it all back.
  */
 export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs: TermTab[]; open: (t: TermTab) => void; empty?: ReactNode }) {
   const ended = useTermState((s) => s.ended);
@@ -195,26 +232,95 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
   const byAgent = useAgentCommands(agents.map((w) => w.path));
   const agentCmds = agents.flatMap((w) => (byAgent[w.path] ?? []).map((c) => ({ ...c, path: w.path, who: w.name })));
   const items = useCardLayout((s) => s.items(folder));
-  const lay = useCardLayout.getState();
-  // dropped on the grid itself (past the last card): at the end, at the top
-  const end = useDrop((k) => move(k, null, null));
+  // the drag going on: what is dragged and the order it would make now
+  const [drag, setDragState] = useState<{ key: string; items: CardItem[] } | null>(null);
+  const dragNow = useRef<{ key: string; items: CardItem[] } | null>(null);
+  const overSeen = useRef(false);
+  const animate = useRef(false);
+  const grid = useRef<HTMLDivElement>(null);
+  const remeasure = useSlide(grid, animate);
+  const setDrag = (d: { key: string; items: CardItem[] } | null, slide = true) => {
+    dragNow.current = d;
+    animate.current = slide;
+    setDragState(d);
+  };
+  // the drag ends without a drop here (Esc, or let go elsewhere): all goes back. A card moved into a shut group is
+  // gone from the page, and so is its dragend: the first mouse move after the drag says it too.
+  useEffect(() => {
+    if (!drag) return;
+    const end = () => dragNow.current && setDrag(null);
+    const moved = () => overSeen.current && end();
+    window.addEventListener("dragend", end, true);
+    window.addEventListener("mousemove", moved, true);
+    return () => {
+      window.removeEventListener("dragend", end, true);
+      window.removeEventListener("mousemove", moved, true);
+    };
+  }, [!!drag]);
 
   const cards = new Map<string, ReactNode>();
   if (root) for (const r of idle) cards.set(`run:${r.name}`, <RunCard root={root} folder={folder} run={r} />);
   for (const t of tabs) cards.set(`term:${t.id}`, <TermCard tab={t} end={ended[t.id]} open={() => open(t)} close={() => useStore.getState().endTerm(t.id)} />);
   for (const c of agentCmds) cards.set(`agent:${c.path}#${c.pid}`, <AgentCommandCard {...c} />);
   const present = [...cards.keys()];
-  const entries = layout(items, present);
+  const entries = layout(drag?.items ?? items, present);
   if (!entries.length) return <>{empty ?? <p className="term-dash-empty muted">터미널이 없어요</p>}</>;
 
-  const move = (key: string, before: string | null, into: string | null) => lay.move(folder, present, key, before, into);
+  const top = entries.map((e) => ("card" in e ? e.card : `folder:${e.folder.id}`));
+  const order = entries.flatMap((e) => ("card" in e ? [e.card] : [`folder:${e.folder.id}`, ...e.cards]));
+  const groupOf = (key: string) => entries.find((e) => "folder" in e && e.cards.includes(key));
+  const start = (key: string) => {
+    remeasure();
+    overSeen.current = false;
+    dragNow.current = { key, items };
+    // the next frame: changing the dragged element now would spoil the picture the drag carries
+    requestAnimationFrame(() => dragNow.current?.key === key && setDrag({ key, items }, false));
+  };
+  /** the dragged card would go before `before` (null: at the end), at the top or in group `into` */
+  const aim = (before: string | null, into: string | null) => {
+    const d = dragNow.current;
+    if (!d) return;
+    const next = moved(d.items, present, d.key, before, into);
+    if (JSON.stringify(next) !== JSON.stringify(d.items)) setDrag({ key: d.key, items: next });
+  };
+  /** over card `key` (in group `into`): the dragged one takes its place, the card stepping toward where it came from */
+  const overCard = (key: string, into: string | null) => {
+    const d = dragNow.current;
+    if (!d || key === d.key || (d.key.startsWith("folder:") && into)) return;
+    if (order.indexOf(d.key) > order.indexOf(key)) return aim(key, into);
+    const row = into ? (groupOf(key) as { cards: string[] } | undefined)?.cards ?? [] : top;
+    aim(row[row.indexOf(key) + 1] ?? null, into);
+  };
+  const overGroup = (id: string, head: boolean) => {
+    const d = dragNow.current;
+    if (!d) return;
+    if (d.key.startsWith("folder:")) return head && overCard(`folder:${id}`, null);
+    const g = entries.find((e) => "folder" in e && e.folder.id === id);
+    if (g && "cards" in g && !g.cards.includes(d.key)) aim(null, id);
+  };
   const render = (key: string, into: string | null) => (
-    <Slot key={key} id={key} onDropBefore={(k) => !(k.startsWith("folder:") && into) && move(k, key, into)}>
+    <Slot key={key} id={key} dragging={drag?.key === key} start={start} over={() => overCard(key, into)}>
       {cards.get(key)}
     </Slot>
   );
   return (
-    <div className="term-dash-grid" {...end.props}>
+    <div
+      ref={grid}
+      className="term-dash-grid"
+      onDragOver={(e) => {
+        if (!dragNow.current || !e.dataTransfer.types.includes(CARD_MIME)) return;
+        overSeen.current = true;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+      }}
+      onDrop={(e) => {
+        const d = dragNow.current;
+        if (!d) return;
+        e.preventDefault();
+        useCardLayout.getState().place(folder, d.items);
+        setDrag(null);
+      }}
+    >
       {entries.map((e) =>
         "card" in e ? (
           render(e.card, null)
@@ -225,8 +331,11 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
             entry={e.folder}
             cards={e.cards}
             render={render}
-            onDropBefore={(k) => move(k, `folder:${e.folder.id}`, null)}
-            onDropInto={(k) => move(k, null, e.folder.id)}
+            dragging={drag?.key === `folder:${e.folder.id}`}
+            holds={!!drag && !drag.key.startsWith("folder:") && e.cards.includes(drag.key)}
+            start={start}
+            overHead={() => overGroup(e.folder.id, true)}
+            overRoom={() => overGroup(e.folder.id, false)}
           />
         ),
       )}

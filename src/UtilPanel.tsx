@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, ArrowLeft, ExternalLink, Folder, GitBranch, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
+import { ArrowLeft, Check, Ellipsis, ExternalLink, Plus, SquareTerminal } from "./icons";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
-import { newMenu, TermCards } from "./TermDash";
+import { newItems, newMenu, TermCards } from "./TermDash";
+import { openMenu } from "./ui/Menu";
 import { listen } from "@tauri-apps/api/event";
 import { TermIcon, TermName } from "./TermName";
 import { useTermState } from "./termState";
@@ -33,8 +34,6 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const here = folder ?? base;
   const mine = here ? termsIn(terms, here) : [];
   const shown = on ? (terms.find((t) => t.id === on) ?? null) : null;
-  const hereWt = here ? worktrees.find((w) => sameFolder(w.folder, here)) : undefined;
-  const hereRepo = here ? repos.find((r) => sameFolder(r.root, here)) : undefined;
   // an agent's `maestro run start` (control.rs): a terminal of the list in its folder, its command typed in, its card shown
   useEffect(() => {
     const un = listen<{ cwd: string; name: string; command: string; shell?: string | null; dir?: string | null }>("maestro://run", (e) => {
@@ -61,6 +60,24 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
     setPeek(null);
     if (here) show(here, id);
   };
+  // ⋯: make one, pop the shown terminal out, where a card opens its terminal, where the panel docks (the current one checked)
+  const more = (owner: Element) => {
+    const set = useSettings.getState().set;
+    const on = (yes: boolean) => (yes ? <Check size={14} /> : undefined);
+    openMenu(
+      owner,
+      [
+        ...(here ? [...newItems(here), "sep" as const] : []),
+        ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }, "sep" as const] : []),
+        { label: "카드를 유틸에서 열기", icon: on(!opensTab), onSelect: () => set({ termOpen: "util" }) },
+        { label: "카드를 탭에서 열기", icon: on(opensTab), onSelect: () => set({ termOpen: "tab" }) },
+        "sep",
+        { label: "아래에 붙이기", icon: on(dock === "bottom"), onSelect: () => set({ utilDock: "bottom" }) },
+        { label: "오른쪽에 붙이기", icon: on(dock === "right"), onSelect: () => set({ utilDock: "right" }) },
+      ],
+      { owner },
+    );
+  };
   const rows = <TermRows terms={mine} on={shown?.id ?? null} pick={(t) => pick(t.id)} all={() => pick(null)} />;
   const running = useTermState((s) => (shown ? s.running[shown.id] : undefined));
 
@@ -83,58 +100,27 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             <SquareTerminal size={16} />
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
-          {/* the same row says what shows: the terminal (← back to the cards, but at the bottom the list beside does
-              that), or the worktree's cards and [+] */}
-          {here && <span className="util-sep" aria-hidden />}
-          {shown ? (
-            <span className="util-crumb">
-              {dock !== "bottom" && (
-                <button className="icon rp-act" title="카드로" aria-label="카드로" onClick={() => show(here, null)}>
-                  <ArrowLeft size={14} />
-                </button>
-              )}
-              <TermIcon running={running} size={14} />
-              <TermName tab={shown} className="util-bar-name ellipsis" dblclick />
-              {ended && <span className={ended.code === 0 ? "muted" : "err"}>종료 {ended.code ?? "?"}</span>}
-            </span>
-          ) : (
-            here && (
+          {/* the same row: the terminal shown (← back to the cards, but at the bottom the list beside does that), and
+              the rest in ⋯ */}
+          {shown && (
+            <>
+              <span className="util-sep" aria-hidden />
               <span className="util-crumb">
-                <span className="rp-source-name" title={here}>
-                  {hereWt ? <GitBranch size={12} /> : <Folder size={12} />}
-                  <span className="ellipsis">{hereWt ? hereWt.branch : hereRepo ? `${hereRepo.name} · 원본` : ""}</span>
-                </span>
-                <button className="icon rp-act" title="새로 만들기" aria-label="새로 만들기" aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget, here)}>
-                  <Plus size={14} />
-                </button>
+                {dock !== "bottom" && (
+                  <button className="icon rp-act" title="카드로" aria-label="카드로" onClick={() => show(here, null)}>
+                    <ArrowLeft size={14} />
+                  </button>
+                )}
+                <TermIcon running={running} size={14} />
+                <TermName tab={shown} className="util-bar-name ellipsis" dblclick />
+                {ended && <span className={ended.code === 0 ? "muted" : "err"}>종료 {ended.code ?? "?"}</span>}
               </span>
-            )
+            </>
           )}
           <span className="spacer" />
-          {shown && (
-            <button className="icon rp-act" title="탭으로 꺼내기" aria-label="탭으로 꺼내기" onClick={() => useStore.getState().popOutSideTerm(shown.id)}>
-              <ExternalLink size={14} />
-            </button>
-          )}
-          {/* where a card opens its terminal: here (default), or pressed, a tab of the stage */}
-          <button
-            className="icon rp-act"
-            title={opensTab ? "카드를 누르면 탭에서 열기" : "카드를 누르면 유틸에서 열기"}
-            aria-label="카드를 누르면 탭에서 열기"
-            aria-pressed={opensTab}
-            onClick={() => useSettings.getState().set({ termOpen: opensTab ? "util" : "tab" })}
-          >
-            <AppWindow size={14} />
+          <button className="icon rp-act" title="더 보기" aria-label="더 보기" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}>
+            <Ellipsis size={14} />
           </button>
-          {/* where it docks, as a browser's developer tools offer it: the one it is in pressed */}
-          <span className="util-dock" role="group" aria-label="붙는 곳">
-            <button className="icon rp-act" title="아래에 붙이기" aria-label="아래에 붙이기" aria-pressed={dock === "bottom"} onClick={() => useSettings.getState().set({ utilDock: "bottom" })}>
-              <PanelBottom size={14} />
-            </button>
-            <button className="icon rp-act" title="오른쪽에 붙이기" aria-label="오른쪽에 붙이기" aria-pressed={dock === "right"} onClick={() => useSettings.getState().set({ utilDock: "right" })}>
-              <PanelRight size={14} />
-            </button>
-          </span>
         </div>
         <div className="util-body">
           <div className="util-main">

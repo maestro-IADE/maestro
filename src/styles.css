@@ -977,8 +977,6 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .util-crumb > .rp-source-name { flex: 0 1 auto; }
 .util-crumb > .rp-act.icon { flex: none; width: 22px; height: 22px; border-radius: var(--mae-r-badge); }
 .rp-head > .rp-act.icon { align-self: center; }
-.util-dock { align-self: center; display: flex; gap: 2px; }
-.util-dock > .rp-act[aria-pressed="true"] { color: var(--mae-accent); }
 .util-bar-name { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); color: var(--mae-text); }
 .util-crumb > .muted, .util-crumb > .err { flex: none; font-size: var(--fs-meta); }
 
@@ -1376,7 +1374,10 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* a card's place (TermDash.tsx Slot): dragged to reorder; a card dropped on it goes before it, marked by a line in the gap on its left (nothing moves) */
 .card-slot { position: relative; min-width: 0; }
 .card-slot > .term-card { height: 100%; }
-.card-slot[data-drop]::before { content: ""; position: absolute; left: -7px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--mae-focus); }
+/* a drag (TermDash.tsx): the dragged card or group stays in its new place, faded; the others slide out of its way */
+.card-slot, .card-folder { transition: transform 180ms var(--mae-ease); }
+.card-slot[data-dragging], .card-folder[data-dragging] { opacity: 0.4; }
+@media (prefers-reduced-motion: reduce) { .card-slot, .card-folder { transition: none; } }
 /* a folder of cards, one level (TermDash.tsx FolderRow): its own row; its head opens or shuts it, a card dropped on it goes in */
 .card-folder { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .card-folder-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; margin: 0 -8px; color: var(--mae-text-2); font-size: var(--fs-body); cursor: pointer; user-select: none; transition: background var(--mae-color) var(--mae-color-ease); }
@@ -1388,7 +1389,6 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .card-folder-name { flex: 0 1 auto; min-width: 0; color: var(--mae-text); }
 .card-folder-name-edit { width: 160px; min-width: 0; height: 22px; padding: 0 6px; font-size: inherit; }
 .card-folder-head > .muted { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.card-folder-body { padding-left: 20px; }
 .card-folder-empty { grid-column: 1 / -1; margin: 0; padding: 12px 0; font-size: var(--fs-meta); text-align: center; border: 1px dashed var(--mae-border); }
 .run-card > header > .muted.ellipsis { flex: 0 1 auto; min-width: 0; }
 .term-form .mono { font-family: var(--mae-mono); }

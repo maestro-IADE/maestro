@@ -86,7 +86,8 @@ type Layouts = {
   /** the folder whose name is being written (a new one, or 이름 바꾸기) */
   renaming: string | null;
   items: (folder: string) => CardItem[];
-  move: (folder: string, present: string[], key: string, before: string | null, into: string | null) => void;
+  /** the order a drag made (TermCards), kept */
+  place: (folder: string, items: CardItem[]) => void;
   addFolder: (folder: string) => void;
   renameFolder: (folder: string, id: string, name: string) => void;
   toggle: (folder: string, id: string) => void;
@@ -115,12 +116,12 @@ export const useCardLayout = create<Layouts>((set, get) => {
     byFolder: read(),
     renaming: null,
     items: (folder) => get().byFolder[fk(folder)] ?? NONE,
-    move: (folder, present, key, before, into) => put(folder, moved(get().items(folder), present, key, before, into)),
+    place: (folder, items) => put(folder, items),
     addFolder: (folder) => {
       const items = get().items(folder);
       const names = new Set(items.flatMap((i) => (typeof i === "string" ? [] : [i.name])));
-      let name = "새 폴더";
-      for (let n = 2; names.has(name); n++) name = `새 폴더 ${n}`;
+      let name = "새 그룹";
+      for (let n = 2; names.has(name); n++) name = `새 그룹 ${n}`;
       const id = Math.random().toString(36).slice(2, 10);
       put(folder, [...items, { id, name, open: true, keys: [] }]);
       set({ renaming: id });
