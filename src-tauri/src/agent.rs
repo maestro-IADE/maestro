@@ -1258,6 +1258,7 @@ impl Agent {
                 // Primed first so only lines written from now on are emitted live.
                 let live = LiveTail::start(pa, &ctx.home, path, ctx.files.meta.clone(), meta.cli_session_id.clone(), launch.transcript, emitter);
                 let mut env = maestro_env(&ctx.home, path, &approvals);
+                env.extend(launch.env.iter().cloned());
                 // Claude Code's classic renderer: what every screen reading in pty.rs (its prompt, the trust dialog, the
                 // bypass warning, startup dialogs, pickers) was checked against. Its fullscreen one, on by default for some
                 // installs, repaints rows out of order, so text after the prompt may be older rows
@@ -1281,7 +1282,11 @@ impl Agent {
             Target::Acp(plan) => {
                 let emitter = Emitter::with_record(path, self.sink(), self.observer());
                 let logs = (std::env::var("MAESTRO_ACP_LOGS").as_deref() == Ok("1")).then(|| acp_setup::app_data().map(|d| d.join("acp").join("logs").join(crate::worktree::path_id(path)))).flatten();
-                let env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &maestro_env(&ctx.home, path, &approvals), logs);
+                let mut env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &maestro_env(&ctx.home, path, &approvals), logs);
+                // OpenCode takes Maestro's brief and its permissions from its config (opencode.rs)
+                if def.id == crate::opencode::ID {
+                    env.1.extend(crate::opencode::env(&ctx.home, &meta, &ctx.files, path)?);
+                }
                 let (app, cwd) = (self.app.clone(), path.to_string());
                 // the agent's permission prompts go to the approval card
                 let ask: Ask = Arc::new(move |req, still| app.state::<Approvals>().request(&app, &cwd, req, still).1);
@@ -2007,7 +2012,10 @@ impl Agent {
         let plan = acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto).map_err(|_| "갈래를 만들 수 없어요 (채팅 런타임을 쓸 수 없어요)".to_string())?;
         let id = meta.cli_session_id.clone().ok_or("갈래를 만들 대화가 없어요")?;
         let approvals = self.app.state::<Approvals>();
-        let env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &maestro_env(&ctx.home, &self.worktree_path, &approvals), None);
+        let mut env = acp_setup::acp_env(std::env::vars().map(|(k, _)| k), &plan.cli_exe, &maestro_env(&ctx.home, &self.worktree_path, &approvals), None);
+        if def.id == crate::opencode::ID {
+            env.1.extend(crate::opencode::env(&ctx.home, &meta, &ctx.files, &self.worktree_path)?);
+        }
         let new_id = crate::acp_runtime::fork_session(&plan, &env, crate::util::folder_of(&self.worktree_path), &id, &system_brief(&ctx.home, &meta, &self.worktree_path), meta.model.as_deref())?;
         let _one = self.switching.lock().unwrap_or_else(|e| e.into_inner());
         // the copy took seconds: the stuck process may have exited meanwhile (it was sent a kill), and the agent is

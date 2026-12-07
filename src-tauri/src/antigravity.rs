@@ -162,7 +162,7 @@ impl PtyAgent for AgyAgent {
         }
         let id = meta.cli_session_id.clone();
         let argv = argv(exe, &meta.permission_mode, id.as_deref(), meta.model.as_deref(), &rules);
-        Ok(Launch { argv, transcript: id.as_ref().map(|id| transcript(ctx.home, id)), resumed: id.is_some() })
+        Ok(Launch { argv, transcript: id.as_ref().map(|id| transcript(ctx.home, id)), resumed: id.is_some(), env: vec![] })
     }
 
     fn transcript(&self, home: &Path, _cwd: &str, id: &str) -> PathBuf {
