@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ChevronRight, LayoutGrid, Play } from "./icons";
 import type { Listed } from "./termList";
-import { RunButton, runTermsOf, termStatus, useRunControl } from "./TermDash";
+import { RunButton, runTermsOf, termDot, termStatus, useRunControl } from "./TermDash";
 import { TermIcon, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { layout, useCardLayout } from "./cardLayout";
@@ -43,6 +43,7 @@ export function TermRows({ folder, terms, on, pick, all }: { folder: string; ter
         <span className="ellipsis">{t.name}</span>
         {/* running: what it runs (nothing at the prompt); else how it ended */}
         <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
+        <span className="term-dot" data-state={termDot(t, ended[t.id], running[t.id])} aria-hidden />
       </button>,
     );
   }
@@ -78,6 +79,8 @@ function RunRow({ folder, run, term, on, pick }: { folder: string; run: ProjectR
       {term ? <TermIcon running={running} size={14} /> : <Play size={14} className="muted" />}
       <span className="ellipsis">{run.name}</span>
       <span className={`ellipsis ${st?.bad ? "err" : "muted"}`}>{what}</span>
+      {/* not started: no dot, but its room kept so the rows' dots line up */}
+      <span className="term-dot" data-state={term ? termDot(term, ended, running) : "none"} aria-hidden />
       <RunButton name={run.name} busy={busy} start={start} stop={stop} className="terms-run-go" />
     </div>
   );

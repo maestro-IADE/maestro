@@ -1389,6 +1389,8 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-dot[data-state="bad"] { background: var(--mae-err); }
 /* at its prompt with no result to tell: no colour, the dot's outline only */
 .term-dot[data-state="idle"] { background: none; box-shadow: inset 0 0 0 1px var(--mae-muted); }
+.term-dot[data-state="none"] { visibility: hidden; }
+.terms-item > .term-dot { margin-left: 2px; }
 /* a worktree's terminals dashboard (TermDash.tsx): one card per terminal */
 .term-dash-empty { margin: 24px 0; text-align: center; }
 /* at least a third of the row each (so 3 columns at most), at least 260px, the whole row when narrower */

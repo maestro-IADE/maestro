@@ -6,7 +6,7 @@ import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
 import { useStore, type TermTab } from "./store";
 import { TermIcon, TermName, useTermRunning } from "./TermName";
-import { useTermState } from "./termState";
+import { useTermState, type TermRunning } from "./termState";
 import { openMenu, pointOf, type MenuItem } from "./ui/Menu";
 
 /** the project `folder` (a worktree's, or the project's own) belongs to */
@@ -71,6 +71,19 @@ export function RunButton({ name, busy, start, stop, className = "" }: { name: s
       <Play size={14} />
     </button>
   );
+}
+
+/**
+ * A terminal's dot (cards and list rows): the shell ended (ok, bad), a program running in it (on, blue; a setup
+ * always), or at its prompt the last command's result, kept until the next one (ok, bad); idle before the first (or
+ * where the shell can't say, cmd).
+ */
+export function termDot(t: TermTab, end: { code: number | null } | undefined, running: TermRunning | undefined): "on" | "ok" | "bad" | "idle" {
+  const st = termStatus(t, end);
+  if (!st.running) return st.bad ? "bad" : "ok";
+  if (t.setup || running?.program) return "on";
+  const last = running?.last;
+  return last ? (last.code === 0 ? "ok" : "bad") : "idle";
 }
 
 /** A terminal's state in words, and whether it still runs. */
@@ -488,7 +501,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
   const where = [run.shell && (shells.find((s) => s.id === run.shell)?.name ?? run.shell), run.dir].filter(Boolean).join(" · ");
   // as a terminal card's dot: a program running (blue), the last command's result (green, red), how the shell ended
   const last = st?.running && !running?.program ? running?.last : null;
-  const dot = !st ? null : !st.running ? (st.bad ? "bad" : "ok") : running?.program ? "on" : last ? (last.code === 0 ? "ok" : "bad") : "idle";
+  const dot = term ? termDot(term, end, running) : null;
   const failed = last && last.code !== 0 ? last.code : null;
   return (
     <section
@@ -546,7 +559,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
   // the dot: the shell ended (how), a program running in it (blue), or at its prompt the last command's result, kept
   // until the next one (green, red); colourless before the first (or where the shell can't say, cmd)
   const last = st.running && !tab.setup && !running?.program ? running?.last : null;
-  const dot = !st.running ? (st.bad ? "bad" : "ok") : tab.setup || running?.program ? "on" : last ? (last.code === 0 ? "ok" : "bad") : "idle";
+  const dot = termDot(tab, end, running);
   // the words beside the name: what runs now, else the last command (and its code when it failed)
   const command = st.running ? (running?.command ?? last?.command ?? null) : null;
   const failed = last && last.code !== 0 ? last.code : null;
