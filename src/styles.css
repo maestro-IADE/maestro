@@ -645,7 +645,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 :root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right]:not([data-hide-util]) .shell > .utilpanel { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
 /* a hidden panel takes its edge with it: the stage closes that side itself */
 :root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-left] .stage { border-left-width: 1px; border-top-left-radius: var(--mae-frame-radius); border-bottom-left-radius: var(--mae-frame-radius); }
-:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right]:is([data-hide-util], [data-util-dock="bottom"]) .stage { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
+/* lines only: in full the window edge is the edge (below); this selector outweighed full's square one */
+:root[data-panels="lines"] .app[data-hide-right]:is([data-hide-util], [data-util-dock="bottom"]) .stage { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
 :root:is([data-panels="lines"], [data-panels="full"]) .app:is([data-hide-left], [data-hide-right], [data-hide-util]) :is(.sidebar, .rightpanel, .utilpanel) { margin: 0; } /* no gap to swallow */
 /* the resize handle straddles the line: ±5px around it, taking no room */
 :root:is([data-panels="lines"], [data-panels="full"]) .resizer { margin: 0 -5px; }
