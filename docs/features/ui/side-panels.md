@@ -171,7 +171,7 @@ updated: 2026-12-05
     - 스테이지의 포인터를 막아서 캔버스나 터미널이 움직임을 가로채지 않게 해요.
 - 손잡이는 shell 틈(10px)에 놓인 flex 항목이에요. 음수 margin으로 늘어나는 틈을 상쇄해요.
 - 사이드바(Sidebar.tsx)
-  - `Sidebar`: 위 `.sb-top`(`.sb-nav` 줄 둘, 안쪽 사방 8), 머리 `.sb-head`(높이 `var(--h-bar)`, 위 경계), 목록 `.sb-body`(스크롤, 안쪽 4 8 8), 바닥 `.sb-foot`(위 경계, 양끝 정렬: 왼쪽 `.sb-foot-left`에 사용량 `UsageButton`, `AttentionButton`, `MemoryNotice`, 오른쪽 설정 톱니 `.sb-gear`. 두 팝오버 `.tb-popover`는 `.sb-foot` 안에서 `position: fixed`로 바닥 줄 위에 떠요(사이드바의 `overflow: hidden`에 잘리지 않게)). 단축키 가드는 `.sb-body`를 사이드바 목록으로 봐요(`shortcuts.ts`).
+  - `Sidebar`: 위 `.sb-top`(`.sb-nav` 줄 둘, 안쪽 사방 8), 머리 `.sb-head`(높이 `var(--h-bar)`, 위 경계), 목록 `.sb-body`(위아래로만 스크롤, `overflow-x: hidden`, 안쪽 4 8 8), 바닥 `.sb-foot`(위 경계, 양끝 정렬: 왼쪽 `.sb-foot-left`에 사용량 `UsageButton`, `AttentionButton`, `MemoryNotice`, 오른쪽 설정 톱니 `.sb-gear`. 두 팝오버 `.tb-popover`는 `.sb-foot` 안에서 `position: fixed`로 바닥 줄 위에 떠요(사이드바의 `overflow: hidden`에 잘리지 않게)). 단축키 가드는 `.sb-body`를 사이드바 목록으로 봐요(`shortcuts.ts`).
   - `ProjectGroup`: 프로젝트 하나. 머리 `.repo-head`(높이 `var(--h-head)`, `role="button"`), 쉐브론 `.repo-caret`, 요약 `.repo-sum[data-warn]`, 덮개 `.repo-actions`(`position: absolute; right: 4px`, 머리와 같은 `--mae-hover` 면, `opacity` 0→1). 덮개는 `:hover`, `:focus-within`, `[data-menu-open]`(메뉴가 열린 동안 `openMenu`가 머리에 붙임)일 때 보여요.
   - 머리 클릭은 `setActive(root)`를 바로 불러요. 쉐브론과 덮개 버튼은 `stopPropagation`해요.
   - 접기: `useFolded(repos, ready)`. localStorage `maestro.foldedProjects` = 접힌 프로젝트 root의 JSON 배열. 저장할 때 목록에 없는 root는 빼요(목록에서 제거하면 그 root도 빠져요).
@@ -283,3 +283,4 @@ updated: 2026-12-05
 - 2026-11-13 (UI 구조 재구성 단계 10): 오른쪽 패널 머리를 32px로 맞춰 세 패널(사이드바 머리, 탭 막대, 오른쪽 패널 머리) 위 선이 일직선이 됐어요. 변경 개수를 머리에 올리고, 탭을 기억하고, 작업 중에는 변경 목록을 4초마다 다시 읽어요. 자세한 이유는 [오른쪽 패널](../editor/file-explorer.md)의 결정 기록에 있어요.
 - 2026-11-13 (단계 3): 사이드바 기본 폭을 260 → 280, 최소를 180 → 220으로 올렸어요. 에이전트 이름이 넉넉히 보이게 하려는 단계 4의 두 줄 행 기준 폭이에요. 오른쪽 패널 기본은 300 → 320이에요.
 - 2026-11-13 (UI 구조 재구성 단계 8): 행 메뉴에 "에이전트 설정…"(F2)을 더했어요. 이름 바꾸기(흐름 F10b)는 행에 포커스를 두고 F2 → 입력 → 저장이에요. 행 안에서 바로 고치는 칸(인라인 편집)을 두지 않고 창 하나로 모았어요. 이름·설명·권한·모델을 한 곳에서 고치고, 44px 행 모양을 흔들지 않으려는 것이에요.
+- 2026-12-05 (사용자: "좌측 사이드창에 좌우 스크롤이 남아 있네"): 프로젝트 목록(`.sb-body`)의 가로 스크롤을 막았어요(`overflow-x: hidden`). `overflow-y: auto`만 주면 가로도 저절로 auto가 돼서, 끝에서 끝까지 깔리는 띠(음수 여백)나 넓은 줄이 조금만 넘쳐도 옆으로 밀렸어요. 줄 글자는 이미 …로 잘려요. 어느 요소가 넘쳤는지는 화면에서 보지 않고 코드로 짐작했어요(확인하지 않았어요). 파일 탭 검색 결과와 같은 처리예요.
