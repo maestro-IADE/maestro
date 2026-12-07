@@ -508,9 +508,8 @@ impl CodexRuntime {
                     if s.inflight.is_none() {
                         if let Some(q) = s.queue.pop_front() {
                             s.inflight = Some(q.n);
-                            let left = Self::listed(&s);
+                            (self.ctx.on_queue)(Self::listed(&s));
                             drop(s);
-                            (self.ctx.on_queue)(left);
                             break q;
                         }
                     }
@@ -571,6 +570,7 @@ impl CodexRuntime {
         }
     }
 
+    /// Told (`on_queue`) while `send` is held, every time (acp_runtime.rs `listed`).
     fn listed(s: &SendState) -> Vec<QueuedPrompt> {
         s.queue.iter().filter(|q| q.kept.is_empty()).map(Queued::shown).collect()
     }
@@ -582,12 +582,14 @@ impl CodexRuntime {
             let upto = self.stop_upto.load(Ordering::SeqCst);
             let (gone, stay): (Vec<Queued>, Vec<Queued>) = s.queue.drain(..).partition(|q| q.kept.is_empty() && q.n <= upto);
             s.queue.extend(stay);
+            if !gone.is_empty() {
+                (self.ctx.on_queue)(Self::listed(&s));
+            }
             gone
         };
         if dropped.is_empty() {
             return;
         }
-        (self.ctx.on_queue)(self.queued());
         if let Some(tail) = self.tail.lock().unwrap().as_mut() {
             for q in &dropped {
                 tail.synth_prompt(&format!("p:{}", q.n), &q.text);
@@ -666,10 +668,9 @@ impl CodexRuntime {
         let back = |q: Queued| {
             let mut s = self.send.lock().unwrap();
             s.queue.push_front(q);
-            let left = Self::listed(&s);
+            (self.ctx.on_queue)(Self::listed(&s));
             drop(s);
             self.send_cv.notify_all();
-            (self.ctx.on_queue)(left);
         };
         let (Some(c), Some(tid), Some(turn)) = (self.client(), self.thread_id(), self.turn.lock().unwrap().clone()) else {
             back(q);
@@ -783,13 +784,11 @@ impl Runtime for CodexRuntime {
             return self.steer_now(q).map(|_| Sent::Turn);
         }
         s.queue.push_back(q);
-        let user = p.kept.is_empty();
-        let left = Self::listed(&s);
+        if p.kept.is_empty() {
+            (self.ctx.on_queue)(Self::listed(&s));
+        }
         drop(s);
         self.send_cv.notify_all();
-        if user {
-            (self.ctx.on_queue)(left);
-        }
         Ok(Sent::Turn)
     }
 
@@ -855,9 +854,8 @@ impl Runtime for CodexRuntime {
         let mut s = self.send.lock().unwrap();
         let i = s.queue.iter().position(|q| q.n == n && q.kept.is_empty())?;
         let q = s.queue.remove(i)?;
-        let left = Self::listed(&s);
+        (self.ctx.on_queue)(Self::listed(&s));
         drop(s);
-        (self.ctx.on_queue)(left);
         Some(q.shown())
     }
 
@@ -866,9 +864,8 @@ impl Runtime for CodexRuntime {
             let mut s = self.send.lock().unwrap();
             let Some(i) = s.queue.iter().position(|q| q.n == n && q.kept.is_empty()) else { return Err("이미 보냈어요".into()) };
             let q = s.queue.remove(i).unwrap();
-            let left = Self::listed(&s);
+            (self.ctx.on_queue)(Self::listed(&s));
             drop(s);
-            (self.ctx.on_queue)(left);
             q
         };
         self.steer_now(q)

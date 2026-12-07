@@ -1226,8 +1226,14 @@ function useQueued(path: string, acp: boolean): QueuedPrompt[] {
     setItems([]);
     if (!acp) return;
     let gone = false;
-    ipc.queuedPrompts(path).then((q) => !gone && setItems(q)).catch(() => {});
-    const un = listen<QueuePayload>("agent://queue", (e) => samePath(e.payload.worktreePath, path) && setItems(e.payload.items));
+    // a telling that came while the first read was on its way is newer than that read: the read is dropped then
+    let heard = false;
+    ipc.queuedPrompts(path).then((q) => !gone && !heard && setItems(q)).catch(() => {});
+    const un = listen<QueuePayload>("agent://queue", (e) => {
+      if (!samePath(e.payload.worktreePath, path)) return;
+      heard = true;
+      setItems(e.payload.items);
+    });
     return () => {
       gone = true;
       un.then((f) => f());
