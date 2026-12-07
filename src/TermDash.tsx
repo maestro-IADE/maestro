@@ -92,7 +92,7 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
   if (!tabs.length && !idle.length && !agentCmds.length && !(drafting && root)) return <>{empty ?? <p className="term-dash-empty muted">터미널이 없어요</p>}</>;
   return (
     <div className="term-dash-grid">
-      {drafting && root && <RunDraft root={root} />}
+      {drafting && root && <RunEditor root={root} done={() => useRunDraft.getState().set(null)} />}
       {root && idle.map((r) => <RunCard key={r.name} root={root} folder={folder} run={r} />)}
       {tabs.map((t) => (
         <TermCard key={t.id} tab={t} end={ended[t.id]} open={() => open(t)} close={() => useStore.getState().endTerm(t.id)} />
@@ -151,13 +151,15 @@ function AgentCommandCard({ path, who, pid, command, started }: AgentCommand & {
 }
 
 /**
- * A 예약 실행 not running here: its name, and the box with its command already in it and ▶ (Enter does the same). The
- * command can be changed for this once before running it; 명령 저장 keeps the change.
+ * A 예약 실행 not running here: its name, ✎ to change it, and the line with ▶ before its command (Enter does the same).
+ * The command can be changed for this once before running it; 명령 저장 keeps the change.
  */
 function RunCard({ root, folder, run }: { root: string; folder: string; run: ProjectRun }) {
   const [text, setText] = useState(run.command);
+  const [editing, setEditing] = useState(false);
   useEffect(() => setText(run.command), [run.command]);
   const err = useStore.getState().setError;
+  if (editing) return <RunEditor root={root} from={run} done={() => setEditing(false)} />;
   const start = () => {
     const command = text.trim();
     if (command) useStore.getState().addTerminal(folder, { name: run.name, command, run: run.name });
@@ -172,6 +174,7 @@ function RunCard({ root, folder, run }: { root: string; folder: string; run: Pro
           pointOf(e),
           [
             { label: "실행", icon: <Play size={14} />, onSelect: start },
+            { label: "편집", icon: <Pencil size={14} />, onSelect: () => setEditing(true) },
             ...(changed ? [{ label: "명령 저장", icon: <Check size={14} />, onSelect: () => void ipc.putProjectRun(root, run.name, text).catch(err) }] : []),
             "sep" as const,
             { label: "지우기", icon: <Trash2 size={14} />, danger: true, onSelect: () => void ipc.removeProjectRun(root, run.name).catch(err) },
@@ -181,12 +184,14 @@ function RunCard({ root, folder, run }: { root: string; folder: string; run: Pro
       }}
     >
       <header>
-        <Play size={14} className="run-icon" />
         <span className="term-card-name ellipsis" title={run.name}>
           {run.name}
         </span>
         <span className="spacer" />
         <span className="muted">예약 실행</span>
+        <button className="icon run-edit" title="편집" aria-label={run.name + " 편집"} onClick={() => setEditing(true)}>
+          <Pencil size={14} />
+        </button>
       </header>
       <form
         className="term-card-line"
@@ -195,26 +200,33 @@ function RunCard({ root, folder, run }: { root: string; folder: string; run: Pro
           start();
         }}
       >
-        <span className="term-card-prompt" aria-hidden>
-          ›
-        </span>
-        <input value={text} onChange={(e) => setText(e.target.value)} aria-label={run.name + " 명령"} spellCheck={false} />
         <button type="submit" className="icon run-go" title="실행" aria-label={run.name + " 실행"} disabled={!text.trim()}>
           <Play size={14} />
         </button>
+        <input value={text} onChange={(e) => setText(e.target.value)} aria-label={run.name + " 명령"} spellCheck={false} />
       </form>
     </section>
   );
 }
 
-/** 새 예약 실행 being written: a name and a command; Enter (or 저장) saves it to the project, Esc or 취소 drops it. */
-function RunDraft({ root }: { root: string }) {
-  const [name, setName] = useState("");
-  const [command, setCommand] = useState("");
-  const done = () => useRunDraft.getState().set(null);
+/** what the command box of a new 예약 실행 shows, and what Tab in it fills in */
+const RUN_EXAMPLE = "npm run dev";
+
+/**
+ * A 예약 실행 being written (새 예약 실행, `from` absent) or changed (편집): its name and command; Enter (or 저장) saves
+ * it to the project, Esc or 취소 drops it. A new name renames it. Tab in an empty command box fills in the example.
+ */
+function RunEditor({ root, from, done }: { root: string; from?: ProjectRun; done: () => void }) {
+  const [name, setName] = useState(from?.name ?? "");
+  const [command, setCommand] = useState(from?.command ?? "");
+  const ok = !!name.trim() && !!command.trim();
   const save = () => {
-    if (!name.trim() || !command.trim()) return;
-    ipc.putProjectRun(root, name, command).then(done, useStore.getState().setError);
+    if (!ok) return;
+    const renamed = from && from.name !== name.trim();
+    ipc
+      .putProjectRun(root, name, command)
+      .then(() => (renamed ? ipc.removeProjectRun(root, from.name) : undefined))
+      .then(done, useStore.getState().setError);
   };
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") done();
@@ -226,20 +238,31 @@ function RunDraft({ root }: { root: string }) {
   return (
     <section className="term-card run-card run-draft">
       <header>
-        <Play size={14} className="run-icon" />
         <input className="run-name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={keys} placeholder="이름" aria-label="예약 실행 이름" autoFocus spellCheck={false} maxLength={40} />
         <button className="ghost" onClick={done}>
           취소
         </button>
-        <button className="ghost" onClick={save} disabled={!name.trim() || !command.trim()}>
+        <button className="ghost" onClick={save} disabled={!ok}>
           저장
         </button>
       </header>
       <div className="term-card-line">
-        <span className="term-card-prompt" aria-hidden>
-          ›
-        </span>
-        <input value={command} onChange={(e) => setCommand(e.target.value)} onKeyDown={keys} placeholder="npm run dev" aria-label="예약 실행 명령" spellCheck={false} />
+        <Play size={14} className="run-icon" />
+        <input
+          value={command}
+          onChange={(e) => setCommand(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Tab" && !e.shiftKey && !command) {
+              e.preventDefault();
+              setCommand(RUN_EXAMPLE);
+              return;
+            }
+            keys(e);
+          }}
+          placeholder={RUN_EXAMPLE}
+          aria-label="예약 실행 명령"
+          spellCheck={false}
+        />
       </div>
     </section>
   );

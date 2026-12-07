@@ -1397,7 +1397,10 @@ div.term-card-line { background: none; border-color: transparent; padding: 0; }
 .run-icon { color: var(--mae-muted); }
 .run-card div.term-card-line { padding: 0 10px; background: var(--mae-bg); border-color: var(--mae-border); }
 .run-card div.term-card-line:focus-within { border-color: var(--mae-focus); }
-.term-card-line > .run-go { flex: none; width: 24px; height: 24px; margin-right: -6px; color: var(--mae-text-2); }
+.term-card-line > .run-go { flex: none; width: 24px; height: 24px; margin-left: -6px; color: var(--mae-text-2); }
+.agent-cmd-line > .run-go { margin-left: 0; margin-right: -6px; }
+.term-card > header > .run-edit { width: 24px; height: 24px; margin-right: -6px; color: var(--mae-muted); }
+.term-card > header > .run-edit:hover { color: var(--mae-text); }
 .term-card-line > .run-go:hover:not(:disabled) { color: var(--mae-accent); }
 .agent-cmd-line > .run-go:hover:not(:disabled) { color: var(--mae-err); }
 .run-name { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 8px; font-size: var(--fs-body); }
