@@ -5,7 +5,7 @@ import type { MenuId } from "./menuModel";
 import { waitsAt } from "./attention";
 import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
-import { ask, askDiscardEdits } from "./ui/Confirm";
+import { ask, askDiscardEdits, askOr } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, Power, Puzzle } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
@@ -144,19 +144,15 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   };
 
   const isDirty = (t: StageTab) => t.kind === "file" && dirtyFiles.includes(fileKey(t.base, t.rel));
-  // `from`: the × or the tab a middle click closed. A terminal's tab then asks: the tab only (the terminal stays in
-  // the list, its shell running), or the terminal ended (endTerm) — a small menu at `from`, not a dialog
-  const close = async (t: StageTab, from?: Element) => {
+  // `ends`: the × or a middle click on a terminal's tab, which follows the 유틸 panel's ⋯ "탭 닫으면 터미널 종료"
+  // (settings `termClose`): off, the tab only (the shell runs on, its card stays); on, it asks first — 종료, or the tab only
+  const close = async (t: StageTab, ends = false) => {
     if (t.kind === "file" && isDirty(t) && !(await askDiscardEdits(t.rel))) return;
-    if (t.kind === "term" && !t.setup && from)
-      return openMenu(
-        from,
-        [
-          { label: "탭만 닫기", icon: <X size={14} />, onSelect: () => closeTab(t, group.id) },
-          { label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => useStore.getState().endTerm(t.id) },
-        ],
-        { owner: from, minWidth: 160 },
-      );
+    if (ends && t.kind === "term" && !t.setup && useSettings.getState().termClose === "end") {
+      const a = await askOr({ title: "터미널을 종료할까요?", body: t.name, confirm: "종료", alt: "탭만 닫기", danger: true });
+      if (a === "ok") return useStore.getState().endTerm(t.id);
+      if (a !== "alt") return;
+    }
     closeTab(t, group.id);
   };
   // every tab but `keep` (null: every tab, the project stays): asks first only about unsaved edits
@@ -333,7 +329,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
         }}
         onDoubleClick={() => pinTab(t, group.id)}
         // middle click closes, as in browsers and editors
-        onAuxClick={(e) => e.button === 1 && void close(t, e.currentTarget)}
+        onAuxClick={(e) => e.button === 1 && void close(t, true)}
         onContextMenu={(e) => {
           e.preventDefault();
           tabMenu(pointOf(e), t, e.currentTarget);
@@ -375,7 +371,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           aria-label={`${name} 닫기`}
           onClick={(e) => {
             e.stopPropagation();
-            void close(t, e.currentTarget);
+            void close(t, true);
           }}
         >
           <X size={12} />

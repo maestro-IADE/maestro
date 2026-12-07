@@ -224,6 +224,8 @@ type Prefs = {
   termPlace: "side" | "center";
   /** where a terminal's card in the 유틸 panel opens it: in the panel (default), or a tab of the stage */
   termOpen: "util" | "tab";
+  /** a terminal tab's × (or middle click): closes the tab only (default), or ends the terminal — then it asks first, the tab only still on offer */
+  termClose: "tab" | "end";
   /** where the 유틸 panel docks: beside the right panel (default), or under the stage */
   utilDock: "right" | "bottom";
   /** stop idle agents of a project left this many minutes ago (they resume on return); 0 = never, the default */
@@ -276,7 +278,7 @@ export const AWAY_CHOICES = [
 /** A project's image chosen in settings: an image file (`image`, its path) or a colour (`color`, #rrggbb). */
 export type ProjectIconPick = { image?: string; color?: string };
 
-export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], hiddenProjects: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", termPlace: "side", termOpen: "util", utilDock: "right", awayMinutes: 0, autoSave: false, editorWrap: true, editorFontSize: 13, editorLineNumbers: true, editorMinimap: false, editorWhitespace: "selection", fileIcons: "material", fileSort: "name", showHidden: true, showIgnored: true, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
+export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", disabledAgents: [], hiddenProjects: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", termPlace: "side", termOpen: "util", termClose: "tab", utilDock: "right", awayMinutes: 0, autoSave: false, editorWrap: true, editorFontSize: 13, editorLineNumbers: true, editorMinimap: false, editorWhitespace: "selection", fileIcons: "material", fileSort: "name", showHidden: true, showIgnored: true, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
   persist((set) => ({ ...DEFAULT_PREFS, set }), {

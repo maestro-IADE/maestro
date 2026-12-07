@@ -141,7 +141,8 @@ updated: 2026-12-05
 - 에이전트 추가 팝업: 스토어 `addAgent: { root, folder, at, adapterId? } | null`, `openAddAgent`, `closeAddAgent`. `WindowLayers`의 `AddAgentHost`(Workspace.tsx)가 `AddAgentPopup`(src/AddAgentPopup.tsx)을 `document.body` 포털로 그려요. 루트 클래스 `menu add-agent nodrag nopan nowheel`, `role="dialog"`, 자리는 메뉴의 `place`. 닫기는 `window`의 캡처 `keydown`(Esc)·`pointerdown`·`wheel`(팝업 밖)과 `blur`·`resize`예요. 제출은 `addAgentNow(root, folder, adapterId, { name, model, permissionMode })`(agentActions.ts)이고, 실패는 `setError` 뒤 그대로 둬요. 스타일 `.menu.add-agent`, `.add-agent-kinds`, `.add-agent-field`.
 - 폐기: 메뉴 항목이 `discardWorktree(p)` / `dropAgent(w)`(src/discard.tsx, 모듈 상태 `useDiscardState`)를 불러요. 묻는 글은 `src/discardText.ts`, 잃는 작업 창은 `WindowLayers`의 `<DiscardHost />`가 창마다 하나 그려요. → [워크트리 폐기](../worktrees/discard-worktree.md)
 - `src/ui/Confirm.tsx`
-  - `ask({ title, body?, list?, confirm, danger? }): Promise<boolean>`. 모듈 안의 대기열(`queue`)에 넣고, 확인하면 `true`, 취소하면 `false`로 풀려요.
+  - `ask({ title, body?, list?, confirm, danger?, alt? }): Promise<boolean>`. 모듈 안의 대기열(`queue`)에 넣고, 확인하면 `true`, 취소하면 `false`로 풀려요.
+  - `askOr(...)`: `alt`(취소와 확인 사이의 덜 센 버튼, 예: 터미널 탭의 "탭만 닫기")까지 있는 것. `"ok"` · `"alt"` · `null`(취소, Esc, 바깥 클릭)로 풀려요. Tab은 취소 → alt → 확인을 돌아요.
   - `<ConfirmHost />`: `useSyncExternalStore`로 대기열을 읽어 맨 앞 요청 하나를 `document.body` 포털로 그려요. 창마다 한 번 마운트해요: 메인 창 `App`(App.tsx), 분리 창 `WorkspaceWindow`(Workspace.tsx). 마운트된 곳이 없으면 요청은 대기열에서 기다려요.
   - 키: 창이 떠 있는 동안 `window`의 캡처 단계 `keydown`을 먼저 받아 전파를 끊어요(xterm, React Flow, 창 단축키가 받지 않음). Esc = 취소. Enter는 포커스가 창의 버튼이면 브라우저 기본 동작(그 버튼 누르기), 아니면 위험하지 않을 때만 확인. Tab은 두 버튼 사이를 돌아요. IME 조합 중(`isComposing`)이면 건드리지 않아요.
   - 포커스: 처음에 위험이면 취소, 아니면 확인 버튼. `document`의 `focusin`(캡처)이 창 밖으로 간 포커스를 되돌려요. 닫힐 때 열리기 전의 `activeElement`로 돌려줘요.
@@ -168,6 +169,8 @@ updated: 2026-12-05
 - 에이전트가 여럿인 폴더에서 캔버스·지도의 첫 에이전트 카드는 워크트리 메뉴라, 그 에이전트의 설정·슬립·읽음은 사이드바 에이전트 줄이나 헤더 ⋯에서 해요.
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "탭만 닫기 터미널 동료는 설정 ...에서 미리 설정해두는 걸로 하자.. ux적으로 별로다. 두번에 걸쳐 닫는 게 말이야. 대신 터미널종료로 설정되어 있는 경우에만 경고 팝업 띄워서 탭만 닫을지 아니면 종료할지 선택. 이런 구조로 가보자"): 확인 창에 세 번째 버튼(`alt`, `askOr`)을 더했어요. 첫 사용처는 터미널 탭의 × 경고 창 [취소] [탭만 닫기] [종료]예요.
 
 - 2026-12-08 (사용자: "그리고 이것처럼 아이콘 표지는 ... 안에서도 유지 했으면 하는데", 개발자 도구 Dock side 그림과 함께): 공용 메뉴에 켜짐 ✓(`checked`)와 아이콘 고르기 줄(`choices`)을 더했어요. 유틸 패널 머리의 아이콘들을 ⋯ 안으로 옮기면서 아이콘을 그대로 쓰기 위해서예요. → [유틸 패널](util-panel.md)
 

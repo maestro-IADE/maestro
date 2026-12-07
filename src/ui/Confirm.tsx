@@ -16,9 +16,12 @@ export type AskOptions = {
   confirm: string;
   /** destructive: a red confirm button, focus starts on 취소 and Enter doesn't confirm */
   danger?: boolean;
+  /** a third button between 취소 and the confirm one, the milder way (`askOr`: "alt") */
+  alt?: string;
 };
 
-type Request = AskOptions & { id: number; resolve: (ok: boolean) => void };
+type Answer = "ok" | "alt" | null;
+type Request = AskOptions & { id: number; resolve: (a: Answer) => void };
 
 let queue: Request[] = [];
 let seq = 0;
@@ -30,6 +33,11 @@ const subscribe = (f: () => void) => {
 };
 
 export function ask(o: AskOptions): Promise<boolean> {
+  return askOr(o).then((a) => a === "ok");
+}
+
+/** `ask` with the `alt` button too: "ok" (confirm), "alt", or null (취소, Esc, outside) */
+export function askOr(o: AskOptions): Promise<Answer> {
   return new Promise((resolve) => {
     queue = [...queue, { ...o, id: ++seq, resolve }];
     emit();
@@ -40,7 +48,7 @@ export function ask(o: AskOptions): Promise<boolean> {
 export const askDiscardEdits = (rel: string) =>
   ask({ title: "저장하지 않은 변경이 있어요", body: "닫으면 이 파일의 편집이 사라져요", list: [rel], confirm: "저장하지 않고 닫기", danger: true });
 
-function settle(id: number, ok: boolean) {
+function settle(id: number, ok: Answer) {
   const r = queue.find((q) => q.id === id);
   if (!r) return;
   queue = queue.filter((q) => q.id !== id);
@@ -52,14 +60,15 @@ function settle(id: number, ok: boolean) {
 export function ConfirmHost() {
   const q = useSyncExternalStore(subscribe, () => queue);
   const cur = q[0];
-  return cur ? createPortal(<ConfirmDialog key={cur.id} req={cur} onDone={(ok) => settle(cur.id, ok)} />, document.body) : null;
+  return cur ? createPortal(<ConfirmDialog key={cur.id} req={cur} onDone={(a) => settle(cur.id, a)} />, document.body) : null;
 }
 
 const LIST_MAX = 8;
 
-function ConfirmDialog({ req, onDone }: { req: Request; onDone: (ok: boolean) => void }) {
+function ConfirmDialog({ req, onDone }: { req: Request; onDone: (a: Answer) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const cancelBtn = useRef<HTMLButtonElement>(null);
+  const altBtn = useRef<HTMLButtonElement>(null);
   const okBtn = useRef<HTMLButtonElement>(null);
   const done = useRef(onDone);
   done.current = onDone;
@@ -75,15 +84,15 @@ function ConfirmDialog({ req, onDone }: { req: Request; onDone: (ok: boolean) =>
       e.stopPropagation();
       if (e.key === "Escape") {
         e.preventDefault();
-        done.current(false);
+        done.current(null);
       } else if (e.key === "Enter") {
         // on a focused button Enter presses that button; elsewhere it confirms, unless that's destructive
         if (inside(e.target) && (e.target as HTMLElement).tagName === "BUTTON") return;
         e.preventDefault();
-        if (!req.danger) done.current(true);
+        if (!req.danger) done.current("ok");
       } else if (e.key === "Tab") {
         // focus stays among the dialog's buttons
-        const btns = [cancelBtn.current, okBtn.current].filter((b): b is HTMLButtonElement => !!b);
+        const btns = [cancelBtn.current, altBtn.current, okBtn.current].filter((b): b is HTMLButtonElement => !!b);
         const i = btns.indexOf(document.activeElement as HTMLButtonElement);
         e.preventDefault();
         btns[(i + (e.shiftKey ? btns.length - 1 : 1)) % btns.length]?.focus();
@@ -104,7 +113,7 @@ function ConfirmDialog({ req, onDone }: { req: Request; onDone: (ok: boolean) =>
 
   const list = req.list ?? [];
   return (
-    <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onDone(false)}>
+    <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onDone(null)}>
       <div ref={box} className="modal confirm" role="alertdialog" aria-modal="true" aria-labelledby={`confirm-${req.id}`}>
         <h3 id={`confirm-${req.id}`}>{req.title}</h3>
         {req.body && <p className="confirm-body">{req.body}</p>}
@@ -115,8 +124,13 @@ function ConfirmDialog({ req, onDone }: { req: Request; onDone: (ok: boolean) =>
           </ul>
         )}
         <div className="modal-actions">
-          <button ref={cancelBtn} type="button" onClick={() => onDone(false)}>취소</button>
-          <button ref={okBtn} type="button" className={req.danger ? "danger-fill" : "primary"} onClick={() => onDone(true)}>{req.confirm}</button>
+          <button ref={cancelBtn} type="button" onClick={() => onDone(null)}>취소</button>
+          {req.alt && (
+            <button ref={altBtn} type="button" onClick={() => onDone("alt")}>
+              {req.alt}
+            </button>
+          )}
+          <button ref={okBtn} type="button" className={req.danger ? "danger-fill" : "primary"} onClick={() => onDone("ok")}>{req.confirm}</button>
         </div>
       </div>
     </div>

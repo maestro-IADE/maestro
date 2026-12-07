@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
+import { AppWindow, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
 import { useStore } from "./store";
 import { useCardLayout } from "./cardLayout";
 import { useSettings } from "./settings";
@@ -74,6 +74,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
     };
   }, []);
   const opensTab = useSettings((s) => s.termOpen === "tab");
+  const endsOnClose = useSettings((s) => s.termClose === "end");
   // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same)
   const tab = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -106,6 +107,8 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
         ...(here ? [...newItems(here), "sep" as const] : []),
         ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
         { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
+        // a terminal tab's × ends the terminal (it asks first, StageTabs.tsx); off: the tab only, no question
+        { label: "탭 닫으면 터미널 종료", icon: <Power size={14} />, checked: endsOnClose, onSelect: () => set({ termClose: endsOnClose ? "tab" : "end" }) },
       ],
       { owner },
     );
