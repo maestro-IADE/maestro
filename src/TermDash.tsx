@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
-import { Bot, ChevronRight, FolderPlus, Pencil, Play, Plus, Power, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
+import { AppWindow, Bot, ChevronRight, FolderPlus, Pencil, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
 import { isDefaultGroup, layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
 import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
@@ -31,6 +31,15 @@ export function newMenu(owner: Element, folder: string) {
 }
 
 const keyOf = (t: TermTab) => `term:${t.id.toLowerCase()}`;
+
+/** 열기 in the right-click menu of a card or a list row (TermRows.tsx): where, picked there — the 유틸 panel, or a tab */
+export const openItem = (t: TermTab): MenuItem => ({
+  label: "열기",
+  choices: [
+    { icon: <Puzzle size={14} />, title: "유틸에서 열기", onSelect: () => useStore.getState().showTermSide(t) },
+    { icon: <AppWindow size={14} />, title: "탭에서 열기", onSelect: () => useStore.getState().popOutSideTerm(t.id) },
+  ],
+});
 
 /** Each 예약 실행's terminal among `tabs`: the first that runs it (a card or a row shows it as the 예약 실행's). */
 export function runTermsOf(runs: ProjectRun[], tabs: TermTab[]): Map<string, TermTab> {
@@ -514,7 +523,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         openMenu(
           pointOf(e),
           [
-            ...(open ? [{ label: "열기", onSelect: open }] : []),
+            ...(term ? [openItem(term)] : []),
             busy ? { label: "중지", icon: <Square size={14} />, onSelect: stop } : { label: "실행", icon: <Play size={14} />, onSelect: start },
             { label: "편집", icon: <Pencil size={14} />, onSelect: edit },
             "sep" as const,
@@ -573,7 +582,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
         openMenu(
           pointOf(e),
           [
-            { label: "열기", onSelect: open },
+            openItem(tab),
             { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(tab.id) },
             ...(!st.running && !tab.setup ? [{ label: "다시 시작", icon: <RotateCcw size={14} />, onSelect: again }] : []),
             "sep" as const,

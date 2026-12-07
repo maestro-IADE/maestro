@@ -4,7 +4,7 @@ import { openMenu, pointOf } from "./ui/Menu";
 import { useTermForm } from "./runs";
 import { ipc } from "./ipc";
 import type { Listed } from "./termList";
-import { RunButton, runTermsOf, termDot, termStatus, useRunControl } from "./TermDash";
+import { openItem, RunButton, runTermsOf, termDot, termStatus, useRunControl } from "./TermDash";
 import { TermIcon, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { layout, useCardLayout } from "./cardLayout";
@@ -54,7 +54,7 @@ export function TermRows({ folder, terms, on, pick, all }: { folder: string; ter
           openMenu(
             pointOf(e),
             [
-              { label: "열기", onSelect: () => pick(t) },
+              openItem(t),
               "sep",
               st.running ? { label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => endTerm(t.id) } : { label: "닫기", icon: <X size={14} />, onSelect: () => endTerm(t.id) },
             ],
@@ -109,7 +109,7 @@ function RunRow({ root, folder, run, term, on, pick }: { root: string; folder: s
         openMenu(
           pointOf(e),
           [
-            ...(term ? [{ label: "열기", onSelect: () => pick(term) }] : []),
+            ...(term ? [openItem(term)] : []),
             busy ? { label: "중지", icon: <Square size={14} />, onSelect: stop } : { label: "실행", icon: <Play size={14} />, onSelect: start },
             { label: "편집", icon: <Pencil size={14} />, onSelect: () => useTermForm.getState().open({ kind: "run", folder, root, run }) },
             "sep",
