@@ -970,14 +970,18 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .util-list { flex: none; width: 220px; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 0; border-left: 1px solid var(--mae-border); }
 .util-list > .terms-item { flex: none; border-radius: 0; padding: 0 12px; }
 .util-list > .terms-sep { margin: 4px 0; }
-.util-cards { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 12px; }
-.util-bar { gap: 6px; padding-left: 6px; }
+.util-cards { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+/* the head's one row (UtilPanel.tsx): the tab, a thin line, then what shows (the terminal, or the worktree's cards and [+]) */
+.util-sep { flex: none; align-self: center; width: 1px; height: 16px; margin: 0 6px; background: var(--mae-border); }
+.util-crumb { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.util-crumb > .rp-source-name { flex: 0 1 auto; }
+.util-crumb > .rp-act.icon { flex: none; width: 22px; height: 22px; border-radius: var(--mae-r-badge); }
+.rp-head > .rp-act.icon { align-self: center; }
 .util-dock { align-self: center; display: flex; gap: 2px; }
 .util-dock > .rp-act[aria-pressed="true"] { color: var(--mae-accent); }
 .util-bar-name { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); color: var(--mae-text); }
-.util-bar > .muted, .util-bar > .err { flex: none; font-size: var(--fs-meta); }
-.util-bar > .spacer { flex: 1; }
-.util-main > .term-view { border-top: 1px solid var(--mae-border); }
+.util-crumb > .muted, .util-crumb > .err { flex: none; font-size: var(--fs-meta); }
+
 
 /* ---------- right panel ---------- */
 .rightpanel { width: var(--mae-right-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }

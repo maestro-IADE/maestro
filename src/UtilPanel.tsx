@@ -83,7 +83,39 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             <SquareTerminal size={16} />
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
+          {/* the same row says what shows: the terminal (← back to the cards, but at the bottom the list beside does
+              that), or the worktree's cards and [+] */}
+          {here && <span className="util-sep" aria-hidden />}
+          {shown ? (
+            <span className="util-crumb">
+              {dock !== "bottom" && (
+                <button className="icon rp-act" title="카드로" aria-label="카드로" onClick={() => show(here, null)}>
+                  <ArrowLeft size={14} />
+                </button>
+              )}
+              <TermIcon running={running} size={14} />
+              <TermName tab={shown} className="util-bar-name ellipsis" dblclick />
+              {ended && <span className={ended.code === 0 ? "muted" : "err"}>종료 {ended.code ?? "?"}</span>}
+            </span>
+          ) : (
+            here && (
+              <span className="util-crumb">
+                <span className="rp-source-name" title={here}>
+                  {hereWt ? <GitBranch size={12} /> : <Folder size={12} />}
+                  <span className="ellipsis">{hereWt ? hereWt.branch : hereRepo ? `${hereRepo.name} · 원본` : ""}</span>
+                </span>
+                <button className="icon rp-act" title="새로 만들기" aria-label="새로 만들기" aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget, here)}>
+                  <Plus size={14} />
+                </button>
+              </span>
+            )
+          )}
           <span className="spacer" />
+          {shown && (
+            <button className="icon rp-act" title="탭으로 꺼내기" aria-label="탭으로 꺼내기" onClick={() => useStore.getState().popOutSideTerm(shown.id)}>
+              <ExternalLink size={14} />
+            </button>
+          )}
           {/* where a card opens its terminal: here (default), or pressed, a tab of the stage */}
           <button
             className="icon rp-act"
@@ -104,32 +136,6 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             </button>
           </span>
         </div>
-        {shown ? (
-          <div className="rp-source util-bar">
-            <button className="icon rp-act" title="터미널 모음" aria-label="터미널 모음으로" onClick={() => show(here, null)}>
-              <ArrowLeft size={14} />
-            </button>
-            <TermIcon running={running} size={14} />
-            <TermName tab={shown} className="util-bar-name ellipsis" dblclick />
-            {ended && <span className={ended.code === 0 ? "muted" : "err"}>종료 {ended.code ?? "?"}</span>}
-            <span className="spacer" />
-            <button className="icon rp-act" title="탭으로 꺼내기" aria-label="탭으로 꺼내기" onClick={() => useStore.getState().popOutSideTerm(shown.id)}>
-              <ExternalLink size={14} />
-            </button>
-          </div>
-        ) : (
-          <div className="rp-source">
-            <span className="rp-source-name" title={here ?? undefined}>
-              {hereWt ? <GitBranch size={12} /> : <Folder size={12} />}
-              <span className="ellipsis">{hereWt ? hereWt.branch : hereRepo ? `${hereRepo.name} · 원본` : ""}</span>
-            </span>
-            {here && (
-              <button className="icon rp-act" title="새로 만들기" aria-label="새로 만들기" aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget, here)}>
-                <Plus size={14} />
-              </button>
-            )}
-          </div>
-        )}
         <div className="util-body">
           <div className="util-main">
             {!shown && (
