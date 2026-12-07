@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/UpdateNotice.tsx, src/settings/AboutSection.tsx, src/App.tsx, src/styles.css, src-tauri/src/main.rs, src-tauri/Cargo.toml, src-tauri/tauri.conf.json, src-tauri/capabilities/default.json, scripts/updater-manifest.mjs, .github/workflows/release.yml]
 related: [reference/release.md, features/ui/single-instance.md, features/ui/window-frame.md, reference/settings-keys.md]
-updated: 2026-11-13
+updated: 2026-12-07
 ---
 
 # 자동 업데이트
@@ -22,7 +22,7 @@ updated: 2026-11-13
 - 개발 빌드(`npm run tauri dev`)에서는 저절로 확인하지 않아요.
 - 손으로 확인: 설정 → 정보 → `업데이트 확인`. 새 버전이 있으면 팝오버를 바로 열어요(이미 본 버전이어도). 분리 창의 설정에서 확인하면 메인 창에 알려 메인 창이 다시 확인하고 위쪽 막대의 버튼과 팝오버를 띄워요. 분리 창에는 "메인 창 위쪽 막대의 업데이트 버튼에서 설치해요"가 나와요(메인 창의 시간 확인이 실패했어도 버튼이 생겨요). → [설정 창](settings-dialog.md)
 
-**버튼과 팝오버** (`UpdateNotice.tsx`, 위쪽 막대의 설정 버튼 왼쪽)
+**버튼과 팝오버** (`UpdateNotice.tsx`, 위쪽 막대 오른쪽 끝, "오른쪽 패널" 버튼 왼쪽)
 - 버튼: 높이 28, `ArrowDownToLine` 14 + "업데이트" 12px. 내려받는 동안 "업데이트 42%". 툴팁 "새 버전 vX.Y.Z". 새 버전이 없으면 버튼도 없어요.
 - 팝오버: 버튼 아래 오른쪽 정렬, 폭 288. 제목 "새 버전 vX.Y.Z이 나왔어요", 릴리스 노트(글일 때만, 최대 3줄), "업데이트하면 앱이 다시 시작되고 실행 중인 에이전트는 멈춰요" + `나중에` / `지금 업데이트`.
 - 저절로 열림: 버전마다 처음 한 번만(localStorage `maestro.updateSeen`에 그 버전을 적어요). 그 뒤로는 버튼만 보이고, 누르면 열려요.
@@ -85,4 +85,5 @@ updated: 2026-11-13
 - **자동 설치 대신 묻기**: 에이전트가 돌고 있을 때 앱이 저절로 꺼지면 작업이 끊겨요.
 - **`latest/download/latest.json`**: 설치 파일 다운로드와 같은 방식이라 사이트나 별도 서버가 필요 없어요.
 - **확인 주기 6시간**: 앱을 며칠씩 켜 두는 사용 방식이라 켤 때 한 번으로는 부족하고, GitHub 요청 제한에 걸릴 만큼 잦지도 않아요.
+- 2026-12-07: 버튼 자리 설명을 "설정 버튼 왼쪽"에서 "오른쪽 패널 버튼 왼쪽"으로 고쳤어요. 설정 버튼이 위쪽 막대에서 사이드바로 옮겨 갔는데 이 문서는 그대로였어요(사용자가 업데이트 표시가 아직 있는지 물어서 알게 됨). 동작은 바뀌지 않았어요.
 - 2026-11-13 (UI 구조 재구성 단계 2): 오른쪽 아래 카드를 위쪽 막대 버튼 + 팝오버로 바꿨어요. 카드가 캔버스 미니맵을 가렸어요. 버튼은 계속 남아 있어도 자리를 거의 차지하지 않으니 `나중에`는 팝오버만 닫고, 저절로 열리는 것은 버전마다 한 번으로 줄였어요.
