@@ -2,9 +2,9 @@
 title: 터미널 탭 (프로젝트·에이전트 폴더에서 셸 열기)
 area: ui
 status: in-progress
-files: [src/TermView.tsx, src/TermsTab.tsx, src/TermDash.tsx, src/termState.ts, src/setupTabs.ts, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
+files: [src/TermView.tsx, src/TermsTab.tsx, src/TermDash.tsx, src/termState.ts, src/TermName.tsx, src/setupTabs.ts, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
 related: [features/worktrees/worktree-setup.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/agents/cli-view.md, features/ui/menus-and-dialogs.md]
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # 터미널 탭
@@ -18,7 +18,7 @@ updated: 2026-12-07
 - **여는 곳**
   - 사이드바 프로젝트 머리: 마우스를 올리면 오른쪽 끝에 `SquareTerminal` 버튼(터미널 열기)이 `+`(새 에이전트), `⋯` 앞에 보여요. 프로젝트 메뉴(⋯, 우클릭)에도 "터미널 열기"가 있어요.
   - 에이전트 메뉴(사이드바 행 ⋯·우클릭, 에이전트 카드, 지도 카드)와 에이전트 헤더 ⋯: "터미널 열기". 그 에이전트의 작업 폴더(워크트리, Lead는 프로젝트 폴더)에서 열려요.
-  - 누를 때마다 새 터미널이에요. 이름은 폴더(에이전트면 에이전트 이름)이고, 같은 이름이 있으면 "Lead 2", "Lead 3"처럼 번호가 붙어요.
+  - 누를 때마다 새 터미널이에요. 이름은 셸 이름(`pwsh` 등)이고, 같은 워크트리에 같은 이름이 있으면 `pwsh 2`, `pwsh 3`처럼 번호가 붙어요. 이름은 바꿀 수 있어요(아래 "터미널 모음").
 - **셸:** Windows는 PowerShell 7(`pwsh`)이 있으면 그것, 없으면 Windows PowerShell, 그것도 없으면 `%COMSPEC%`(cmd). macOS·Linux는 로그인 셸(`$SHELL -l`). 에이전트용 환경(`MAESTRO_URL`, `MAESTRO_TOKEN` 등)은 주지 않아요.
 - **어느 줄에 있나:** 터미널은 그 워크트리 공간의 탭 줄에서 열린 순서대로 끝에 붙어요. 그 폴더(나 그 위 폴더)가 목록에 있는 워크트리면 그 워크트리의 터미널이에요(워크트리 안에 워크트리가 있으면 가장 깊은 쪽). 그래서 그 워크트리가 화면에 있을 때 "+" → "터미널"이 그 폴더에서 열어요. Lead가 있는 프로젝트의 프로젝트 폴더 터미널은 Lead 워크트리의 것이에요. 터미널을 열면 그 아래 깔리는 에이전트도 그 워크트리의 것으로 바뀌어요. → [가운데 화면 탭](stage-tabs.md) "두 공간"
 - **탭:** 아이콘 `SquareTerminal`, 이름, 툴팁에 "터미널"과 폴더. 다른 탭처럼 끌어서 옮기거나 분할·새 창으로 보낼 수 있어요. 탭을 바꿔도 셸과 화면은 그대로예요(숨겨 두기만 해요).
@@ -40,11 +40,14 @@ updated: 2026-12-07
 워크트리 공간의 탭 줄에서는 그 워크트리의 터미널(준비 탭 포함)이 탭 하나로 보여요. 프로젝트 공간에서는 터미널 탭이 예전처럼 하나씩 보여요.
 
 - **탭:** 아이콘 `SquareTerminal`, 이름 "터미널", 둘 이상이면 옆에 개수. 그중 하나가 화면이면 탭이 켜지고 이름이 "터미널 · <이름>"이에요. 놓이는 곳은 그 워크트리의 첫 터미널 자리예요.
-- **올리면:** 잠깐(0.25초) 뒤 탭 아래에 목록이 떠요. 줄마다 상태 점, 이름, 상태(실행 중 · 준비 중 · 준비 끝 · 준비 실패 · N · 끝남 · 코드 N). 하나를 누르면 그 터미널이 열려요. 맨 아래 "모두 보기"는 모음 화면이에요.
-- **누르면:** 모음 화면이 화면 위에 덮여요(터미널 탭처럼, 아래의 에이전트는 그대로). 위에 "터미널"과 개수, [새 터미널]. 아래로 터미널마다 카드가 있어요.
-  - 카드: 상태 점, 이름, 상태, [열기], 폴더 경로, 마지막 몇 줄의 출력(누르면 열려요), "명령 보내기" 한 줄 입력(Enter로 그 셸에 보내요. 돌고 있는 일반 터미널만).
-  - 끝난 터미널은 종료 코드와 [다시 시작] [닫기]. 준비 탭은 [다시 시작]이 없어요.
+- **올리면:** 잠깐(0.25초) 뒤 탭 아래에 목록이 떠요. 줄마다 아이콘, 이름, 돌고 있으면 실행 중인 명령(프롬프트에 있으면 비어요), 끝났으면 상태(준비 중 · 준비 끝 · 준비 실패 · N · 종료 코드 N). 하나를 누르면 그 터미널이 열려요. 맨 아래 "모두 보기"는 모음 화면이에요.
+- **누르면:** 모음 화면이 화면 위에 덮여요(터미널 탭처럼, 아래의 에이전트는 그대로). 위에 "터미널"과 개수, [+ 새 터미널]. 아래로 터미널마다 카드가 있어요.
+  - 카드 머리(40px): 아이콘, 이름, 실행 중인 명령(흐리게, 예: `npm run dev`), 상태 점. 끝났거나 준비 탭이면 상태 글자도 보여요.
+  - 그 아래 끝에서 끝까지 한 줄(36px): `›`와 "명령 보내기" 입력. Enter로 그 셸에 보내요(돌고 있는 일반 터미널만). 끝난 터미널은 이 자리에 [다시 시작] [닫기]가 보여요. 준비 탭은 [다시 시작]이 없어요.
+  - 카드를 누르면 그 터미널이 열려요(입력 줄은 빼고). 우클릭: 열기 · 이름 바꾸기 · 다시 시작(끝났을 때) · ─ · 닫기.
   - 터미널이 없으면 "터미널이 없어요"예요.
+- **아이콘:** 셸 안에서 도는 프로그램의 Material Icon Theme 아이콘이에요(npm, pnpm, yarn, bun, deno, node, python, rust, go, docker, git). 프롬프트에 있으면 셸의 것(PowerShell은 `powershell`, 그 밖은 `console`), 모르는 프로그램도 `console`이에요. 모음 화면이나 목록이 열려 있는 동안 2초마다 다시 읽어요.
+- **이름:** 새 터미널의 이름은 셸 이름(`pwsh`, `powershell`, `cmd`, `zsh` …)이에요. 같은 워크트리에 같은 이름이 있으면 `pwsh 2`, `pwsh 3`. 카드의 이름을 더블클릭하거나, 카드·탭(프로젝트 공간의 터미널 탭)의 우클릭 "이름 바꾸기"로 바꿔요. 그 자리가 입력칸이 되고 Enter나 다른 곳을 누르면 저장, Esc는 취소예요. 바꾼 이름은 저장돼서 다시 켜도 남아요.
 - **닫기:** ×나 가운데 클릭은 그 워크트리의 터미널을 모두 닫아요. 둘 이상이면 먼저 물어요(셸이 모두 끝나요). 모음 화면을 보던 중이면 그 워크트리의 캔버스로 가요.
 - **우클릭:** 새 터미널 · 모두 보기 · ─ · 모두 닫기.
 - 이 탭은 끌어서 옮기지 못해요. 하나씩 옮기려면 프로젝트 공간에서 터미널 탭을 끌어요.
@@ -77,15 +80,22 @@ updated: 2026-12-07
   - `termsOf(tabs, folder, known)`: 그 워크트리의 터미널 탭(열린 순서).
   - `StageTabs.tsx`: 워크트리 공간이면 그 폴더의 터미널 가운데 첫 것 자리에 `TermsTab`을 그리고 나머지는 그리지 않아요.
   - `Workspace.tsx` `GroupView`: `term`이 표시면 그 폴더의 터미널로 `TermDash`를 그려요. `TermView`들은 그대로 마운트돼 있어서 셸이 돌고 있어요.
-  - `termState.ts` `useTermState`: 터미널마다 끝난 상태(`ended`)와 다시 시작 횟수(`runs`). `TermView`가 쓰고, 모음 화면과 목록이 읽어요.
-  - `TermDash.tsx` `TermPeek`: 작은 읽기 전용 xterm(11px, 6줄)에 `ptySnapshot`을 쓰고 `pty://data`를 이어 받아요. PTY 크기는 바꾸지 않아요(열린 터미널의 크기를 따라요). 입력은 Enter를 붙여 `ptyWrite`로 보내요.
-- 시험: `term::tests`(키, id, 폴더 아래 찾기), `scripts/tabs-check.ts`(모음 표시, `termsOf`, 표시가 있을 때의 공간·아래 에이전트·닫기).
+  - `termState.ts` `useTermState`: 터미널마다 끝난 상태(`ended`), 다시 시작 횟수(`runs`), 실행 중인 것(`running`, 마지막 답을 남겨서 끝난 터미널도 셸 아이콘), 이름을 고치는 터미널(`renaming`). `TermView`가 `ended`를 쓰고, 모음 화면과 목록이 읽어요.
+  - `TermDash.tsx`: 카드. 입력은 Enter를 붙여 `ptyWrite`로 보내요.
+  - `TermName.tsx`: `TermName`(이름, `renaming`이면 입력칸. 카드와 `StageTabs`의 터미널 탭이 써요), `TermIcon`(`/file-icons/material/<이름>.svg`, 파일 아이콘과 같은 길. 밝은 테마는 pnpm·bun·deno의 `_light`), `useTermRunning(ids)`(마운트된 동안 2초마다 `term_running`).
+- 실행 중인 것
+  - `main.rs` `term_running(ids)`: 살아 있는 터미널마다 셸의 pid와 시작 시각으로 `term::running`. 프로세스 목록 읽기는 `spawn_blocking`.
+  - `term.rs` `look()`: sysinfo로 프로세스 목록과 명령줄(`System`을 붙잡아 두고 다시 읽어요). `running(procs, root, since)`: 셸 이름, 그 셸의 가장 새 자식(Windows의 `conhost` 빼고, 셸보다 늦게 시작한 것만: pid 재사용). 자식이 셸이면(`cmd /c …`) 그 아래의 가장 새 자식. `describe`: `node npm-cli.js run dev` → `npm run dev`(npm·npx·pnpm·yarn), 첫 인자가 경로면 마지막 부분만, 80자까지.
+  - `term_shell()`: 새 터미널이 띄울 셸의 이름(`shell_argv`의 실행 파일). `store.ts`가 한 번 물어서 `openTerminal`의 기본 이름으로 써요.
+  - `store.renameTerm(id, name)`: 묶음과 기억된 탭에서 그 터미널 탭의 `name`을 바꿔요.
+- 시험: `term::tests`(키, id, 폴더 아래 찾기, 실행 중인 것 고르기와 명령줄 줄이기), `scripts/tabs-check.ts`(모음 표시, `termsOf`, 표시가 있을 때의 공간·아래 에이전트·닫기).
 
 ## 제약과 알려진 문제
 
 - 화면에서 확인하지 않았어요(2026-11-25). 터미널 모음도 확인하지 않았어요(2026-12-07).
-- 카드에 "실행한 명령"은 없어요. 셸은 명령 하나가 아니라서 폴더 경로를 보여요.
-- 카드의 출력은 열린 터미널의 폭으로 그려져서, 긴 줄은 잘려 보여요.
+- 카드에 출력은 보이지 않아요. 무엇이 도는지는 아이콘과 명령으로만 보여요.
+- 실행 중인 명령은 셸의 자식 프로세스에서 읽어요. PowerShell 안에서 도는 cmdlet(`Get-ChildItem` 등)처럼 따로 프로세스를 띄우지 않는 것은 보이지 않아요.
+- 이미 열려 있던 터미널은 예전 이름(폴더나 에이전트 이름) 그대로예요.
 - 셸을 고르는 설정은 없어요.
 - 다시 켜면 출력 기록은 사라져요(새 셸이에요).
 - 같은 터미널 탭을 복사해서(Ctrl 끌기) 두 곳에 두면 같은 셸을 두 화면이 같이 보여요.
@@ -93,6 +103,8 @@ updated: 2026-12-07
 - 프로젝트 하위 폴더에서 바로 여는 메뉴는 없어요(파일 트리에서 열기 등). 셸에서 `cd`로 옮겨요.
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "출력 텍스트를 작은 블럭에서 보여줄 필요가 없을 거 같은데? 그리고 열기 버튼도 없애고 카드 클릭으로 들어가는 게 좋겠고... 입력창 크기도 좀 컸으면 좋겠고... 실행중인 것의 아이콘을 좀 넣고 싶은데", 이름은 "cmd, powershell 등이 있고 수정할 수 있게"): 카드에서 출력 미리보기, [열기], 폴더 경로를 뺐어요. 카드는 머리(아이콘, 이름, 실행 중인 명령)와 끝에서 끝까지의 입력 줄 둘이고, 카드를 누르면 열려요. 출력 미리보기는 실제 터미널과 크기가 다른 작은 xterm에 다시 그려서, PowerShell처럼 커서를 옮기며 그리는 셸은 줄이 겹칠 수 있었어요. 아이콘은 파일 트리가 이미 쓰는 Material Icon Theme에서 가져왔어요. 실행 중인 프로그램은 메모리 경고처럼 sysinfo로 셸의 자식 프로세스를 읽어요(모음 화면이나 목록이 열려 있을 때만). 기본 이름은 폴더 이름이 아니라 셸 이름이에요. 모음 화면은 한 워크트리 안이라 폴더 이름이 모두 같아서 구분이 안 됐어요.
 
 - 2026-12-07 (이슈 #55, 사용자: "터미널 부터 하고 싶은데"): 워크트리의 터미널을 탭 하나로 모으고 모음 화면을 더했어요. 모음 화면은 새 탭 종류 대신 묶음의 `term`에 넣는 표시라서, 공간·아래 에이전트·닫기 규칙을 터미널과 같이 써요(저장 형식도 그대로). 끝난 상태를 `TermView` 안에서 스토어로 옮겨 목록과 카드가 같은 값을 봐요. 카드의 출력은 새 셸이 아니라 이미 도는 셸의 스냅샷과 이어지는 출력이라, 카드를 그려도 PTY 크기가 바뀌지 않아요. 프로젝트 공간은 터미널이 여러 워크트리 것이 섞여서 그대로 하나씩 둬요.
 

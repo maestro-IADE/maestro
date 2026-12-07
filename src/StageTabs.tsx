@@ -7,10 +7,12 @@ import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Plus, Settings2, SquareTerminal, X } from "./icons";
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
 import { dashFolder, folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf, termsOf } from "./tabModel";
 import { TermsTab } from "./TermsTab";
+import { TermName } from "./TermName";
+import { useTermState } from "./termState";
 import { agentsIn, primaryOf, visibleIn } from "./worktreeModel";
 import { dragging, dropOn, TAB_MIME, type TabDrag } from "./Workspace";
 import { useSettings } from "./settings";
@@ -207,6 +209,8 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
     } else if (w) {
       about = agentItems(w, at, { skip: TAB_SKIP });
       red = agentItems(w, at, { only: ["discard", "dropAgent"] });
+    } else if (t.kind === "term") {
+      about = [{ label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(t.id) }];
     }
     const items = sections(
       [
@@ -346,7 +350,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
             <FileIcon path={t.kind === "file" ? t.rel : name} />
           </span>
         )}
-        <span className="tab-label ellipsis">{name}</span>
+        {t.kind === "term" ? <TermName tab={t} className="tab-label ellipsis" /> : <span className="tab-label ellipsis">{name}</span>}
         {t.kind === "file" && t.diff && (
           <span className="tab-diff" title="변경 비교" aria-label="변경 비교">
             <GitCompare size={12} />

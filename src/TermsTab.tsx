@@ -4,6 +4,7 @@ import { LayoutGrid, Plus, SquareTerminal, X } from "./icons";
 import { openTab, useStore, type TermTab } from "./store";
 import { dashFolder } from "./tabModel";
 import { termStatus } from "./TermDash";
+import { TermIcon, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { ask } from "./ui/Confirm";
 import { openMenu, pointOf } from "./ui/Menu";
@@ -26,7 +27,9 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert }: {
   insert?: "before" | "after";
 }) {
   const ended = useTermState((s) => s.ended);
+  const running = useTermState((s) => s.running);
   const [list, setList] = useState<DOMRect | null>(null);
+  useTermRunning(list ? terms.map((t) => t.id) : []);
   const tab = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const s = useStore.getState;
@@ -121,9 +124,10 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert }: {
                     openTab(t);
                   }}
                 >
-                  <span className="term-dot" data-state={st.running ? "on" : st.bad ? "bad" : "off"} aria-hidden />
+                  <TermIcon running={running[t.id]} size={14} />
                   <span className="ellipsis">{t.name}</span>
-                  <span className={st.bad ? "err" : "muted"}>{st.text}</span>
+                  {/* running: what it runs (nothing at the prompt); else how it ended */}
+                  <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
                 </button>
               );
             })}

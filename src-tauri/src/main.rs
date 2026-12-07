@@ -2223,6 +2223,38 @@ async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String>
     Ok(())
 }
 
+/// What terminals `ids` run (their cards, TermDash.tsx): by id, the shell and the newest program in it. A terminal
+/// whose shell isn't running is left out.
+#[tauri::command]
+async fn term_running(state: State<'_, AppState>, ids: Vec<String>) -> Result<HashMap<String, term::Running>, String> {
+    let roots: Vec<(String, u32, u64)> = ids
+        .into_iter()
+        .filter_map(|id| {
+            let a = state.get(&term::key(&id)).filter(|a| a.alive())?;
+            let rt = a.shared_runtime();
+            Some((id, rt.pid()?, rt.started()))
+        })
+        .collect();
+    if roots.is_empty() {
+        return Ok(HashMap::new());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let procs = term::look();
+        roots.into_iter().filter_map(|(id, pid, since)| Some((id, term::running(&procs, pid, since)?))).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The shell a new terminal runs, by its name ("pwsh", "cmd", "zsh" …): a new terminal's name.
+#[tauri::command]
+fn term_shell() -> String {
+    let argv = term::shell_argv();
+    let first = argv.first().map(String::as_str).unwrap_or("sh");
+    let base = first.rsplit(['/', '\\']).next().unwrap_or(first).to_lowercase();
+    base.strip_suffix(".exe").map(str::to_string).unwrap_or(base)
+}
+
 /// Stops the terminals running in `folder` or under it (before the folder is deleted); whether there were any.
 fn stop_terms_under(state: &AppState, folder: &str) -> bool {
     let keys = term::under(&state.terms.lock().unwrap(), folder);
@@ -3404,6 +3436,8 @@ fn main() {
             setup_stop,
             term_start,
             term_stop,
+            term_running,
+            term_shell,
             prep_term,
             agent_catalog,
             agent_models,

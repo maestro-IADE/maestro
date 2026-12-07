@@ -134,6 +134,9 @@ export function panelBase(s: { repos: { root: string }[]; activeRoot: string | n
   return wt?.folder ?? s.repos.find((r) => r.root === s.activeRoot)?.root ?? null;
 }
 export const newGroupId = () => Math.random().toString(36).slice(2, 10);
+/** the shell new terminals run, by name (`term_shell`): their name. Asked once; "터미널" until it answers. */
+let shellName = "터미널";
+ipc.termShell().then((n) => (shellName = n || shellName), () => {});
 
 /** This webview is a pop-out window (`?ws=1`, from the backend's pool), not the main window. */
 export const IS_WINDOW = new URLSearchParams(location.search).has("ws");
@@ -263,6 +266,8 @@ type Store = {
   openEditor: (e: Editor | null, pin?: boolean) => void;
   /** a new terminal (the user's shell) in folder `cwd` (a project or an agent's), a tab of that project's group */
   openTerminal: (cwd: string) => void;
+  /** terminal `id`'s tab is called `name` (wherever it is) */
+  renameTerm: (id: string, name: string) => void;
   /** a terminal's tab, opened or shown again (in the group of its project) */
   openTerminalTab: (tab: TermTab, pin?: boolean) => void;
   /** worktree `folder`'s terminals dashboard over the stage (the group of its project) */
@@ -1076,16 +1081,30 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const root = rootOf(s, cwd);
     if (!root) return;
-    // the folder's name, numbered when this project already has terminals of that name (Lead 2, Lead 3 …)
-    const base = s.worktrees.find((w) => same(w.path, cwd))?.name ?? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "터미널";
+    // the shell's name, numbered when the same worktree already has a terminal of that name (pwsh 2, pwsh 3 …)
+    const known = knownFolders(s.worktrees, root);
+    const tab: TermTab = { kind: "term", id: newGroupId(), cwd, name: "" };
+    const folder = folderOfTab(tab, known);
     const taken = new Set(
       Object.values(s.ws.groups)
         .concat(Object.values(s.ws.parked) as Group[])
-        .flatMap((g) => g.tabs.flatMap((t) => (t.kind === "term" ? [t.name] : []))),
+        .flatMap((g) => g.tabs.flatMap((t) => (t.kind === "term" && folderOfTab(t, known) === folder ? [t.name] : []))),
     );
-    let name = base;
-    for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
-    s.openTerminalTab({ kind: "term", id: newGroupId(), cwd, name }, true);
+    let name = shellName;
+    for (let n = 2; taken.has(name); n++) name = `${shellName} ${n}`;
+    s.openTerminalTab({ ...tab, name }, true);
+  },
+  renameTerm: (id, name) => {
+    const to = name.trim();
+    if (!to) return;
+    apply((ws) => {
+      const fix = <T extends Parked>(g: T): T => (g.tabs.some((t) => t.kind === "term" && t.id === id) ? { ...g, tabs: g.tabs.map((t) => (t.kind === "term" && t.id === id ? { ...t, name: to } : t)) } : g);
+      return {
+        ...ws,
+        groups: Object.fromEntries(Object.entries(ws.groups).map(([k, g]) => [k, fix(g)])),
+        parked: Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, fix(p)])),
+      };
+    });
   },
   renameFiles: (base, from, to) => {
     const moved = (r: string) => (r === from ? to : r.startsWith(`${from}/`) ? to + r.slice(from.length) : null);

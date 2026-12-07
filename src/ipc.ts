@@ -154,6 +154,10 @@ export const ipc = {
   termStart: (id: string, cwd: string) => invoke<string>("term_start", { id, cwd }),
   /** a terminal tab is gone: its shell stops */
   termStop: (id: string) => invoke<void>("term_stop", { id }),
+  /** what terminals run, by id: the shell, and the newest program in it with its short command line */
+  termRunning: (ids: string[]) => invoke<Record<string, { shell: string; program: string | null; command: string | null }>>("term_running", { ids }),
+  /** the shell a new terminal runs, by name ("pwsh", "cmd" …) */
+  termShell: () => invoke<string>("term_shell"),
   /** a '준비' tab's terminal (prep.rs): its key, and how it ended once it has */
   prepTerm: (id: string) => invoke<{ key: string; ended: boolean; code: number | null }>("prep_term", { id }),
   setupStop: (id: string) => invoke<void>("setup_stop", { id }),
