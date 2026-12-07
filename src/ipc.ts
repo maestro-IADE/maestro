@@ -261,11 +261,11 @@ export const ipc = {
   /** 파일 찾기 (Ctrl+P): every file under `base`, paths from it with `/` */
   listFiles: (base: string, hidden: boolean, ignored: boolean) => invoke<{ files: string[]; truncated: boolean }>("list_files", { base, hidden, ignored }),
   /** 검색: the lines `query` matches in the files under `base` (columns are Monaco's: UTF-16, from 1). `include` /
-   * `exclude`: comma-separated globs. Rejects with "정규식 오류: …" / "패턴 오류: …" */
+   * `exclude`: comma-separated globs; `under`: a folder from `base` to search only in. Rejects with "정규식 오류: …" / "패턴 오류: …" */
   searchText: (
     base: string,
     query: string,
-    opts: { caseSensitive: boolean; wholeWord: boolean; useRegex: boolean; include: string; exclude: string; hidden: boolean; ignored: boolean },
+    opts: { caseSensitive: boolean; wholeWord: boolean; useRegex: boolean; include: string; exclude: string; under: string; hidden: boolean; ignored: boolean },
   ) =>
     invoke<{ files: Array<{ path: string; hits: Array<{ line: number; col: number; end: number; text: string; from: number; to: number }> }>; truncated: boolean }>("search_text", {
       base,

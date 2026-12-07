@@ -4,9 +4,9 @@ import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { FileIcon } from "./fileIcons";
 import { splitPath } from "./rightPanelModel";
-import { rankPaths } from "./fileFindModel";
+import { hitPreview, rankPaths } from "./fileFindModel";
 import { filesOf, Marked } from "./FileFinder";
-import { CaretIcon, CaseSensitive, ListFilter, Regex, Search, WholeWord, X } from "./icons";
+import { CaretIcon, CaseSensitive, Folder, ListFilter, Regex, Search, WholeWord, X } from "./icons";
 import { isImeComposing } from "./ime";
 
 // The files tab's search (Ctrl+Shift+F, docs/features/editor/file-explorer.md "검색"): a box over the tree; while it
@@ -15,12 +15,14 @@ import { isImeComposing } from "./ime";
 
 /** what typing waits for before looking in the files */
 const WAIT_MS = 250;
-/** the name matches shown above the lines */
-const NAMES = 10;
+/** the name matches shown above the lines until 모두 보기, and the most it shows then */
+const NAMES = 5;
+const NAMES_ALL = 200;
 
-/** How the lines are matched, and in which files (comma-separated globs). Kept by the panel, per window. */
-export type SearchOpts = { caseSensitive: boolean; wholeWord: boolean; useRegex: boolean; include: string; exclude: string };
-export const NO_SEARCH_OPTS: SearchOpts = { caseSensitive: false, wholeWord: false, useRegex: false, include: "", exclude: "" };
+/** How the lines are matched, and in which files (comma-separated globs; `under`: 폴더에서 찾기's folder, from the
+ * panel's root). Kept by the panel, per window. */
+export type SearchOpts = { caseSensitive: boolean; wholeWord: boolean; useRegex: boolean; include: string; exclude: string; under: string };
+export const NO_SEARCH_OPTS: SearchOpts = { caseSensitive: false, wholeWord: false, useRegex: false, include: "", exclude: "", under: "" };
 
 export type SearchBoxHandle = { focus: (query?: string) => void };
 /** The results' keyboard: a highlighted row moved by ↑↓ and opened by Enter (`false`: none is highlighted). */
@@ -95,6 +97,16 @@ export const SearchBox = forwardRef<
           <ListFilter size={14} />
         </button>
       </div>
+      {opts.under && (
+        // 폴더에서 찾기: names and lines only under this folder, until cleared
+        <div className="search-scope" title={`${opts.under} 안에서만 찾아요`}>
+          <Folder size={12} />
+          <span className="ellipsis">{opts.under}</span>
+          <button className="icon search-opt" title="폴더 범위 지우기" aria-label="폴더 범위 지우기" onClick={() => setOpts({ ...opts, under: "" })}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {filters && (
         <>
           {(["include", "exclude"] as const).map((key) => (
@@ -143,16 +155,19 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
   // the 파일 / 내용 sections folded by a press on their heads (kept across searches)
   const [namesShut, setNamesShut] = useState(false);
   const [textShut, setTextShut] = useState(false);
+  // 모두 보기 pressed for this query
+  const [allNames, setAllNames] = useState(false);
   // the row ↑↓ highlighted (its key), none until they're pressed
   const [hot, setHot] = useState<string | null>(null);
   const seq = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const query = q.trim() ? q : "";
-  const { caseSensitive, wholeWord, useRegex, include, exclude } = opts;
+  const { caseSensitive, wholeWord, useRegex, include, exclude, under } = opts;
 
   useEffect(() => {
     const n = ++seq.current;
     setHot(null);
+    setAllNames(false);
     if (!query) {
       setRes(null);
       setBusy(false);
@@ -162,7 +177,7 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
     setBusy(true);
     const t = setTimeout(() => {
       filesOf(base, hidden, ignored).then((r) => n === seq.current && setFiles(r.files), () => {});
-      ipc.searchText(base, query, { caseSensitive, wholeWord, useRegex, include, exclude, hidden, ignored }).then(
+      ipc.searchText(base, query, { caseSensitive, wholeWord, useRegex, include, exclude, under, hidden, ignored }).then(
         (r) => {
           if (n !== seq.current) return;
           setRes(r);
@@ -179,9 +194,16 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
       );
     }, WAIT_MS);
     return () => clearTimeout(t);
-  }, [query, caseSensitive, wholeWord, useRegex, include, exclude, hidden, ignored, base, again]);
+  }, [query, caseSensitive, wholeWord, useRegex, include, exclude, under, hidden, ignored, base, again]);
 
-  const names = useMemo(() => (query && files ? rankPaths(files, query, NAMES) : []), [files, query]);
+  // the files whose names match (under the folder, with 폴더에서 찾기), the first NAMES of them until 모두 보기
+  const found = useMemo(() => {
+    if (!query || !files) return [];
+    const prefix = under ? `${under.replace(/^\/+|\/+$/g, "")}/` : "";
+    return rankPaths(prefix ? files.filter((f) => f.startsWith(prefix)) : files, query, NAMES_ALL);
+  }, [files, query, under]);
+  const names = allNames ? found : found.slice(0, NAMES);
+  const more = found.length - names.length;
   const hits = res?.files.reduce((n, f) => n + f.hits.length, 0) ?? 0;
   const openAt = (rel: string, h: { line: number; col: number; end: number }, pin: boolean) => useStore.getState().openAt(base, rel, h.line, h.col, h.end, pin);
   const openFile = (rel: string, pin: boolean) => useStore.getState().openEditor({ base, rel, diff: false }, pin);
@@ -191,6 +213,7 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
   // section's rows aren't drawn, so aren't walked)
   const rows: { key: string; act: (pin: boolean) => void }[] = [
     ...(namesShut ? [] : names.map((m) => ({ key: `n:${m.path}`, act: (pin: boolean) => openFile(m.path, pin) }))),
+    ...(namesShut || more <= 0 ? [] : [{ key: "more", act: () => setAllNames(true) }]),
     ...((textShut ? null : res)?.files.flatMap((f) => [
       { key: `f:${f.path}`, act: () => fold(f.path) },
       ...(shut.includes(f.path) ? [] : f.hits.map((h, i) => ({ key: `h:${f.path}:${i}`, act: (pin: boolean) => openAt(f.path, h, pin) }))),
@@ -241,7 +264,7 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
     <div ref={box} className="rp-body search-results" hidden={!visible}>
       {names.length > 0 && (
         <>
-          {head("파일", !namesShut, () => setNamesShut(!namesShut), <span className="search-sum">{names.length}</span>)}
+          {head("파일", !namesShut, () => setNamesShut(!namesShut), <span className="search-sum">{found.length >= NAMES_ALL ? `${NAMES_ALL}+` : found.length}</span>)}
           {!namesShut && names.map((m) => {
             const { name, dir } = splitPath(m.path);
             return (
@@ -259,15 +282,24 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
               </div>
             );
           })}
+          {!namesShut && more > 0 && (
+            <div className="search-more tree-row" data-hot={hotOf("more")} onClick={() => setAllNames(true)}>
+              {more}개 더 보기
+            </div>
+          )}
         </>
       )}
       {head(
         "내용",
         !textShut,
         () => setTextShut(!textShut),
-        <span className="search-sum" aria-live="polite">
-          {busy && !res && !err ? "찾는 중…" : err ? <span className="err">{err}</span> : res && hits === 0 ? "없어요" : res ? `파일 ${res.files.length}개 · ${hits}곳${res.truncated ? " · 많아서 일부만" : ""}` : ""}
-        </span>,
+        <>
+          <span className="search-sum" aria-live="polite">
+            {busy && !res && !err ? "찾는 중…" : err ? <span className="err">{err}</span> : res && hits === 0 ? "없어요" : res ? `파일 ${res.files.length}개 · ${hits}${res.truncated ? "+" : ""}곳` : ""}
+          </span>
+          {/* at the right end, so it never moves the words */}
+          {busy && <span className="spinner search-spin" aria-hidden="true" />}
+        </>,
       )}
       {!textShut && res?.files.map((f) => {
         const { name, dir } = splitPath(f.path);
@@ -287,15 +319,11 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
                   key={i}
                   className="search-hit tree-row"
                   data-hot={hotOf(`h:${f.path}:${i}`)}
-                  title={`${f.path}:${h.line}`}
+                  title={`${f.path}:${h.line}\n${h.text}`}
                   onClick={() => openAt(f.path, h, false)}
                   onDoubleClick={() => openAt(f.path, h, true)}
                 >
-                  <span className="ellipsis">
-                    {[...h.text].slice(0, h.from).join("")}
-                    <mark>{[...h.text].slice(h.from, h.to).join("")}</mark>
-                    {[...h.text].slice(h.to).join("")}
-                  </span>
+                  <HitText text={h.text} from={h.from} to={h.to} />
                 </div>
               ))}
           </div>
@@ -304,3 +332,15 @@ export const SearchResults = forwardRef<SearchResultsHandle, { base: string; q: 
     </div>
   );
 });
+
+/** A found line with its found part marked and kept in view (`hitPreview`). */
+function HitText({ text, from, to }: { text: string; from: number; to: number }) {
+  const p = hitPreview(text, from, to);
+  return (
+    <span className="ellipsis">
+      {p.before}
+      <mark>{p.match}</mark>
+      {p.after}
+    </span>
+  );
+}

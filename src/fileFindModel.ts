@@ -1,9 +1,11 @@
 // Pure helpers for the file tree's order and 숨긴 파일 / gitignore toggles, and 파일 찾기's (Ctrl+P) matching. No
 // React, no Tauri: scripts/file-find-check.ts runs them under Node. Docs: docs/features/editor/file-explorer.md.
 
-/** The window event that opens the right panel's 검색 tab (Ctrl+Shift+F), with text to look for if any. */
+/** The window event that opens the files tab's search (Ctrl+Shift+F), with text to look for if any, and with `under`
+ * a folder (from the panel's root) to search only in (폴더에서 찾기). */
 export const FIND_IN_FILES = "maestro:find-in-files";
-export const findInFiles = (query?: string) => window.dispatchEvent(new CustomEvent(FIND_IN_FILES, { detail: { query } }));
+export type FindInFiles = { query?: string; under?: string };
+export const findInFiles = (query?: string, under?: string) => window.dispatchEvent(new CustomEvent<FindInFiles>(FIND_IN_FILES, { detail: { query, under } }));
 
 /** How the file tree orders a folder (설정 → 편집기, the files tab's ⋯): VS Code's `explorer.sortOrder` choices. */
 export type FileSort = "name" | "type" | "modified" | "mixed";
@@ -48,11 +50,26 @@ export type PathMatch = { path: string; score: number; hits: number[] };
 const isWordStart = (s: string, i: number) => i === 0 || /[/\\._\- ]/.test(s[i - 1]) || (/[a-z]/.test(s[i - 1]) && /[A-Z]/.test(s[i]));
 
 /**
- * Whether `path` matches what was typed, VS Code's quick open style: the typed letters in order (spaces ignored,
- * case ignored), best when they are together in the file's name, then together anywhere, then spread out.
+ * Whether `path` matches what was typed, VS Code's quick open style: the typed letters in order (case ignored), best
+ * when they are together in the file's name, then together anywhere, then spread out. Words split by spaces match
+ * each on its own, in any order (`ts store` finds `src/store.ts`); all of them must.
  */
 export function matchPath(query: string, path: string): PathMatch | null {
-  const q = query.replace(/\s+/g, "").toLowerCase();
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return matchWord(words[0] ?? "", path);
+  let score = 0;
+  const hits = new Set<number>();
+  for (const w of words) {
+    const m = matchWord(w, path);
+    if (!m) return null;
+    score += m.score;
+    m.hits.forEach((h) => hits.add(h));
+  }
+  return { path, score: score / words.length, hits: [...hits].sort((a, b) => a - b) };
+}
+
+function matchWord(word: string, path: string): PathMatch | null {
+  const q = word.toLowerCase();
   if (!q) return { path, score: 0, hits: [] };
   const low = path.toLowerCase();
   const nameAt = Math.max(low.lastIndexOf("/"), low.lastIndexOf("\\")) + 1;
@@ -95,3 +112,23 @@ export function rankPaths(paths: string[], query: string, limit: number): PathMa
   got.sort((a, b) => b.score - a.score || collator.compare(a.path, b.path));
   return got.slice(0, limit);
 }
+
+/** A found line as the search list shows it: the found part kept in view in a narrow panel. When the text before it is
+ * short it stays whole; else only its last few words, after `…` (never starting mid-word). Positions are chars. */
+export function hitPreview(text: string, from: number, to: number): { before: string; match: string; after: string } {
+  const ch = [...text];
+  const before = ch.slice(0, from);
+  const match = ch.slice(from, to).join("");
+  const after = ch.slice(to).join("");
+  if (before.length + (to - from) <= PREVIEW_WHOLE || before.length <= PREVIEW_KEEP) return { before: before.join(""), match, after };
+  let tail = before.slice(before.length - PREVIEW_KEEP).join("");
+  const cutInWord = /[\p{L}\p{N}_$]/u.test(before[before.length - PREVIEW_KEEP - 1]) && /[\p{L}\p{N}_$]/u.test(tail[0]);
+  if (cutInWord) {
+    const k = tail.search(/[^\p{L}\p{N}_$][\p{L}\p{N}_$]/u);
+    if (k >= 0) tail = tail.slice(k + 1);
+  }
+  return { before: `…${tail.replace(/^…/, "")}`, match, after };
+}
+/** the text before a found part kept whole while it and the part fit this many chars, else this many kept */
+const PREVIEW_WHOLE = 26;
+const PREVIEW_KEEP = 12;
