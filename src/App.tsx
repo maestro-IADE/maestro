@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RightPanel } from "./RightPanel";
 import { UtilPanel } from "./UtilPanel";
-import { SHOW_UTIL } from "./sideTerms";
+import { SHOW_UTIL } from "./termList";
 import { addProjectMenu, SideRail, Sidebar } from "./Sidebar";
 import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
@@ -10,7 +10,7 @@ import { ipc } from "./ipc";
 import { UpdateNotice } from "./UpdateNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
-import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, PanelUtil, PanelUtilFilled } from "./icons";
+import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, Toolbox } from "./icons";
 import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
@@ -57,24 +57,26 @@ function usePanelWidth(key: string, def: number, min: number, max: number) {
 }
 
 /** Drag handle between a side panel and the stage; double-click restores the default width. */
-function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right" | "util"; width: number; set: (v: number) => void; def: number; onDrag: (on: boolean) => void }) {
+function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right" | "util" | "bottom"; width: number; set: (v: number) => void; def: number; onDrag: (on: boolean) => void }) {
   const dir = side === "left" ? 1 : -1;
+  // under the stage (the 유틸 panel docked at the bottom): a height, dragged up and down
+  const across = side === "bottom";
   return (
     <div
       className="resizer"
       data-side={side}
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={across ? "horizontal" : "vertical"}
       aria-valuenow={width}
       title="드래그해서 너비 조절 · 더블클릭하면 기본값"
       onDoubleClick={() => set(def)}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         const el = e.currentTarget;
-        const x0 = e.clientX;
+        const x0 = across ? e.clientY : e.clientX;
         el.setPointerCapture(e.pointerId);
         onDrag(true);
-        el.onpointermove = (m) => set(width + dir * (m.clientX - x0));
+        el.onpointermove = (m) => set(width + dir * ((across ? m.clientY : m.clientX) - x0));
         el.onpointerup = el.onpointercancel = () => {
           el.onpointermove = el.onpointerup = el.onpointercancel = null;
           onDrag(false);
@@ -105,8 +107,9 @@ export default function App() {
   const { repos, loadRepos, setError } = useStore();
   const [showLeft, setShowLeft] = usePanelPref("maestro.showLeft");
   const [showRight, setShowRight] = usePanelPref("maestro.showRight");
-  // 유틸 (UtilPanel.tsx): left of the right panel; shut until opened (a terminal opening there opens it)
+  // 유틸 (UtilPanel.tsx): left of the right panel or under the stage; shut until opened (a terminal opening there opens it)
   const [showUtil, setShowUtil] = usePanelPref("maestro.showUtil", false);
+  const dock = useSettings((s) => s.utilDock);
   useEffect(() => {
     const show = () => setShowUtil(true);
     window.addEventListener(SHOW_UTIL, show);
@@ -123,6 +126,7 @@ export default function App() {
   const [leftW, setLeftW, leftDef] = usePanelWidth("maestro.leftWidth", 280, 220, 480);
   const [rightW, setRightW, rightDef] = usePanelWidth("maestro.rightWidth", 320, 220, 560);
   const [utilW, setUtilW, utilDef] = usePanelWidth("maestro.utilWidth", 400, 260, 900);
+  const [utilH, setUtilH, utilHDef] = usePanelWidth("maestro.utilHeight", 280, 140, 900);
   const [resizing, setResizing] = useState(false);
   // every project on screen (any split, any window) counts as in use, not just the focused one
   useAwayReport();
@@ -153,8 +157,9 @@ export default function App() {
       data-hide-left={!showLeft || undefined}
       data-hide-right={!showRight || undefined}
       data-hide-util={!showUtil || undefined}
+      data-util-dock={dock}
       data-resizing={resizing || undefined}
-      style={{ "--mae-sidebar-w": `${leftW}px`, "--mae-right-w": `${rightW}px`, "--mae-util-w": `${utilW}px` } as React.CSSProperties}
+      style={{ "--mae-sidebar-w": `${leftW}px`, "--mae-right-w": `${rightW}px`, "--mae-util-w": `${utilW}px`, "--mae-util-h": `${utilH}px` } as React.CSSProperties}
     >
       {/* replaces the native title bar (decorations: false). No logo or name here, only controls; a press anywhere on
           the bar but a control drags the window (dragWindow); a double click there
@@ -177,7 +182,7 @@ export default function App() {
         <div className="tb-trail">
         <UpdateNotice />
         <button className="icon tb-icon" title="유틸" aria-label="유틸" aria-pressed={showUtil} onClick={() => setShowUtil(!showUtil)}>
-          {showUtil ? <PanelUtilFilled /> : <PanelUtil />}
+          <Toolbox />
         </button>
         <button className="icon tb-icon" title="오른쪽 패널" aria-label="오른쪽 패널" aria-pressed={showRight} onClick={() => setShowRight(!showRight)}>
           {showRight ? <PanelRightFilled /> : <PanelRight />}
@@ -212,9 +217,12 @@ export default function App() {
               </button>
             </div>
           )}
+          {/* docked at the bottom: under the stage's tabs and splits, in the stage's frame */}
+          {dock === "bottom" && <Resizer side="bottom" width={utilH} set={setUtilH} def={utilHDef} onDrag={setResizing} />}
+          {dock === "bottom" && <UtilPanel dock="bottom" />}
         </main>
-        <Resizer side="util" width={utilW} set={setUtilW} def={utilDef} onDrag={setResizing} />
-        <UtilPanel />
+        {dock === "right" && <Resizer side="util" width={utilW} set={setUtilW} def={utilDef} onDrag={setResizing} />}
+        {dock === "right" && <UtilPanel dock="right" />}
         <Resizer side="right" width={rightW} set={setRightW} def={rightDef} onDrag={setResizing} />
         <RightPanel visible={showRight} />
       </div>

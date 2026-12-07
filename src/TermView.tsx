@@ -15,15 +15,15 @@ import type { PtyExitPayload } from "./types";
  * setup ends, with how it went; one whose setup is gone (the app restarted) closes.
  * How it ended and its restarts live in `useTermState`, so the worktree's terminals dashboard sees and starts them too.
  */
-export function TermView({ groupId, tab, active, onClose }: { groupId: string; tab: TermTab; active: boolean; onClose?: () => void }) {
+export function TermView({ tab, active }: { tab: TermTab; active: boolean }) {
   const key = `term:${tab.id.toLowerCase()}`;
   // how it ended, when that shows a bar (`code` null: it stopped without one)
   const end = useTermState((s) => s.ended[tab.id]) ?? null;
   const setEnd = (e: { code: number | null } | null) => useTermState.getState().setEnded(tab.id, e);
   // a new shell remounts the terminal
   const run = useTermState((s) => s.runs[tab.id]) ?? 0;
-  // (one of the 유틸 panel's: it leaves the panel's list, `onClose`)
-  const close = onClose ?? (() => useStore.getState().closeTab(tab, groupId));
+  // the terminal ends (the list's, termList.ts): every view of it goes
+  const close = () => useStore.getState().endTerm(tab.id);
 
   useEffect(() => {
     const un = listen<PtyExitPayload>("pty://exit", (e) => {
@@ -32,11 +32,9 @@ export function TermView({ groupId, tab, active, onClose }: { groupId: string; t
       else setEnd({ code: e.payload.code });
     });
     return () => void un.then((f) => f());
-  }, [key, groupId]);
+  }, [key]);
 
   const again = () => useTermState.getState().rerun(tab.id);
-  // gone with its tab: nothing of it is kept
-  useEffect(() => () => useTermState.getState().setEnded(tab.id, null), [tab.id]);
 
   const start = tab.setup
     ? () =>
@@ -48,7 +46,8 @@ export function TermView({ groupId, tab, active, onClose }: { groupId: string; t
           // gone: the tab goes too (no error to show)
           () => (close(), new Promise<string>(() => {})),
         )
-    : () => ipc.termStart(tab.id, tab.cwd);
+    : // one that ended shows how (another view of it, a panel moved): no new shell until 다시 시작
+      () => (useTermState.getState().ended[tab.id] ? Promise.resolve(key) : ipc.termStart(tab.id, tab.cwd));
 
   return (
     <div className="term-view nokey" hidden={!active}>

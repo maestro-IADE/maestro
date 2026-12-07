@@ -7,7 +7,7 @@ import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, PanelUtil } from "./icons";
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, Power, Toolbox } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
 import { dashFolder, folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf, termsOf } from "./tabModel";
 import { TermsTab } from "./TermsTab";
@@ -212,9 +212,11 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
     } else if (t.kind === "term") {
       about = [
         { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(t.id) },
-        // back into the 유틸 panel (a pop-out window has none; a '준비' tab stays a tab)
-        ...(!inWindow && !t.setup ? [{ label: "유틸로 보내기", icon: <PanelUtil size={14} />, onSelect: () => useStore.getState().sendTermSide(t) }] : []),
+        // the same terminal in the 유틸 panel (a pop-out window has none)
+        ...(!inWindow ? [{ label: "유틸에서 보기", icon: <Toolbox size={14} />, onSelect: () => useStore.getState().showTermSide(t) }] : []),
       ];
+      // closing the tab only takes this view away: ending the shell is its own item
+      red = [{ label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => useStore.getState().endTerm(t.id) }];
     }
     const items = sections(
       [

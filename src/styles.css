@@ -359,8 +359,8 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 .tb-trail { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 /* 와이드: the right controls as wide as the right panel, so the tabs end over the stage */
 :root[data-panels="full"] .app:not([data-hide-right]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) - 5px); }
-:root[data-panels="full"] .app:not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-util-w) - 5px); }
-:root[data-panels="full"] .app:not([data-hide-right]):not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) + var(--mae-util-w) - 5px); }
+:root[data-panels="full"] .app[data-util-dock="right"]:not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-util-w) - 5px); }
+:root[data-panels="full"] .app[data-util-dock="right"]:not([data-hide-right]):not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) + var(--mae-util-w) - 5px); }
 /* the tab row's place in the bar (Workspace.tsx TabSlot): fills the middle, the tabs along its bottom */
 .tb-tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
 .tb-tabs > .stage-tabs { flex: 1; min-width: 0; background: none; border-bottom: 0; }
@@ -608,18 +608,22 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .sidebar, .rightpanel, .utilpanel { transition: width var(--mae-dur) var(--mae-ease), margin var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease), visibility 0s; }
 .sidebar > * { min-width: calc(var(--mae-sidebar-w) - 2px); }
 .rightpanel > * { min-width: calc(var(--mae-right-w) - 2px); }
-.utilpanel > * { min-width: calc(var(--mae-util-w) - 2px); }
-.app[data-hide-left] .sidebar, .app[data-hide-right] .rightpanel, .app[data-hide-util] .utilpanel { width: 0; border-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, 0s, var(--mae-dur); }
+.utilpanel[data-dock="right"] > .util-inner { min-width: calc(var(--mae-util-w) - 2px); }
+.app[data-hide-left] .sidebar, .app[data-hide-right] .rightpanel, .app[data-hide-util] .utilpanel[data-dock="right"] { width: 0; border-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, 0s, var(--mae-dur); }
 .app[data-hide-left] .sidebar { margin-right: -12px; } /* swallow the shell gap */
-.app[data-hide-right] .rightpanel, .app[data-hide-util] .utilpanel { margin-left: -12px; }
+.app[data-hide-right] .rightpanel, .app[data-hide-util] .utilpanel[data-dock="right"] { margin-left: -12px; }
 /* drag handle filling the 12px shell gap; its negative margins cancel the extra gap a flex item adds */
 .resizer { flex: none; width: 12px; margin: 0 -12px; cursor: col-resize; position: relative; z-index: 2; touch-action: none; }
 .resizer::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 5px; width: 2px; border-radius: 1px; background: var(--mae-accent); opacity: 0; transition: opacity var(--mae-dur) var(--mae-ease); }
 .resizer:hover::after, .app[data-resizing] .resizer::after { opacity: .6; }
-.app[data-hide-left] .resizer[data-side="left"], .app[data-hide-right] .resizer[data-side="right"], .app[data-hide-util] .resizer[data-side="util"] { display: none; }
+.app[data-hide-left] .resizer[data-side="left"], .app[data-hide-right] .resizer[data-side="right"], .app[data-hide-util] .resizer:is([data-side="util"], [data-side="bottom"]) { display: none; }
+/* under the stage (유틸 docked at the bottom): across, straddling the panel's top line, taking no room */
+.resizer[data-side="bottom"] { width: auto; height: 12px; margin: -6px 0; cursor: row-resize; }
+.resizer[data-side="bottom"]::after { top: 5px; bottom: auto; left: 20%; right: 20%; width: auto; height: 2px; }
 .app[data-resizing] { cursor: col-resize; user-select: none; }
 .app[data-resizing] :is(.sidebar, .rightpanel, .utilpanel) { transition: none; }
-.app[data-resizing] .stage { pointer-events: none; } /* the canvas/xterm would swallow pointer moves */
+.app[data-resizing] .stage > :not(.resizer) { pointer-events: none; } /* the canvas/xterm would swallow pointer moves */
+.app[data-resizing][data-util-dock="bottom"] { cursor: auto; }
 
 /* panel style (settings → 스타일 → 패널 구분): "cards" floats each panel (above), "lines" joins the three
    into one rounded box split by single lines, "full" does the same edge to edge with no margin */
@@ -633,7 +637,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 :root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right]:not([data-hide-util]) .shell > .utilpanel { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
 /* a hidden panel takes its edge with it: the stage closes that side itself */
 :root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-left] .stage { border-left-width: 1px; border-top-left-radius: var(--mae-frame-radius); border-bottom-left-radius: var(--mae-frame-radius); }
-:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right][data-hide-util] .stage { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
+:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right]:is([data-hide-util], [data-util-dock="bottom"]) .stage { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
 :root:is([data-panels="lines"], [data-panels="full"]) .app:is([data-hide-left], [data-hide-right], [data-hide-util]) :is(.sidebar, .rightpanel, .utilpanel) { margin: 0; } /* no gap to swallow */
 /* the resize handle straddles the line: ±5px around it, taking no room */
 :root:is([data-panels="lines"], [data-panels="full"]) .resizer { margin: 0 -5px; }
@@ -951,7 +955,15 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 @media (prefers-reduced-motion: reduce) { .glyph[data-s="running"] > i { animation: none; border-top-color: var(--mae-status-running); } }
 
 /* ---------- 유틸 panel (UtilPanel.tsx) ---------- */
-.utilpanel { width: var(--mae-util-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+/* darker than the other panels: the terminals' own ground */
+.utilpanel { width: var(--mae-util-w); flex: none; background: var(--mae-bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.util-inner { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* docked at the bottom: in the stage's frame under its tabs and splits, a line above; it shuts by its height, its
+   contents keeping theirs (the terminals don't resize) */
+.utilpanel[data-dock="bottom"] { width: auto; height: var(--mae-util-h); border-top: 1px solid var(--mae-border); overflow: hidden; transition: height var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease), visibility 0s; }
+.utilpanel[data-dock="bottom"] > .util-inner { flex: none; height: calc(var(--mae-util-h) - 1px); }
+.app[data-hide-util] .utilpanel[data-dock="bottom"] { height: 0; border-top-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--mae-dur); }
+.stage > .empty { flex: 1; height: auto; min-height: 0; }
 .util-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .util-cards { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 12px; }
 .util-bar { gap: 6px; padding-left: 6px; }

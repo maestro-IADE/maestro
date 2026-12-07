@@ -1,21 +1,21 @@
 import { useState } from "react";
 import { ipc } from "./ipc";
-import { Check, Ellipsis, Pencil, Plus, RotateCcw, X } from "./icons";
+import { Check, Ellipsis, Pencil, Plus, Power, RotateCcw, X } from "./icons";
 import { useSettings } from "./settings";
 import { openTab, useStore, type TermTab } from "./store";
 import { TermIcon, TermName, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { openMenu, pointOf } from "./ui/Menu";
 
-/** Where a worktree's terminals open (settings `termPlace`): the ⋯ menu of the 유틸 panel and of the dashboard. */
+/** Where new terminals open (settings `termPlace`): the dashboard's ⋯ (the 유틸 panel's has it too). */
 export function termPlaceMenu(owner: Element) {
   const place = useSettings.getState().termPlace;
   const pick = (p: "side" | "center") => useSettings.getState().set({ termPlace: p });
   openMenu(
     owner,
     [
-      { label: "오른쪽에 두기", icon: place === "side" ? <Check size={14} /> : undefined, onSelect: () => pick("side") },
-      { label: "가운데 탭에 두기", icon: place === "center" ? <Check size={14} /> : undefined, onSelect: () => pick("center") },
+      { label: "새 터미널은 유틸에", icon: place === "side" ? <Check size={14} /> : undefined, onSelect: () => pick("side") },
+      { label: "새 터미널은 탭에", icon: place === "center" ? <Check size={14} /> : undefined, onSelect: () => pick("center") },
     ],
     { owner },
   );
@@ -36,27 +36,30 @@ export function termStatus(t: TermTab, end: { code: number | null } | undefined)
  * one that ended says how and offers 다시 시작. A click on the card opens the terminal. The shells themselves run in
  * the group's terminal views (TermView.tsx), which stay mounted.
  */
-export function TermDash({ groupId, folder, tabs }: { groupId: string; folder: string; tabs: TermTab[] }) {
+export function TermDash({ folder, tabs }: { folder: string; tabs: TermTab[] }) {
   return (
     <div className="term-view term-dash nokey">
       <div className="term-dash-head">
         <b>터미널</b>
         <span className="muted">{tabs.length}</span>
         <span className="spacer" />
-        <button className="ghost" onClick={() => useStore.getState().openTerminal(folder, "center")}>
+        <button className="ghost" onClick={() => void useStore.getState().addTerminal(folder)}>
           <Plus size={14} />새 터미널
         </button>
         <button className="icon" title="터미널 위치" aria-label="터미널 위치" aria-haspopup="menu" onClick={(e) => termPlaceMenu(e.currentTarget)}>
           <Ellipsis size={14} />
         </button>
       </div>
-      <TermCards tabs={tabs} open={openTab} close={(t) => useStore.getState().closeTab(t, groupId)} />
+      <TermCards tabs={tabs} open={openTab} />
     </div>
   );
 }
 
-/** The cards of a worktree's terminals (the dashboard's, the 유틸 panel's): `open` and `close` say where they live. */
-export function TermCards({ tabs, open, close }: { tabs: TermTab[]; open: (t: TermTab) => void; close: (t: TermTab) => void }) {
+/**
+ * The cards of a worktree's terminals (the dashboard's, the 유틸 panel's): `open` says where a card opens its terminal.
+ * 터미널 종료 (and 닫기 of one that ended) takes it out of the list, every view of it with it.
+ */
+export function TermCards({ tabs, open }: { tabs: TermTab[]; open: (t: TermTab) => void }) {
   const ended = useTermState((s) => s.ended);
   useTermRunning(tabs.map((t) => t.id));
   return (
@@ -66,7 +69,7 @@ export function TermCards({ tabs, open, close }: { tabs: TermTab[]; open: (t: Te
       ) : (
         <div className="term-dash-grid">
           {tabs.map((t) => (
-            <TermCard key={t.id} tab={t} end={ended[t.id]} open={() => open(t)} close={() => close(t)} />
+            <TermCard key={t.id} tab={t} end={ended[t.id]} open={() => open(t)} close={() => useStore.getState().endTerm(t.id)} />
           ))}
         </div>
       )}
@@ -105,7 +108,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
             { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(tab.id) },
             ...(!st.running && !tab.setup ? [{ label: "다시 시작", icon: <RotateCcw size={14} />, onSelect: again }] : []),
             "sep" as const,
-            { label: "닫기", icon: <X size={14} />, onSelect: close },
+            st.running ? { label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: close } : { label: "닫기", icon: <X size={14} />, onSelect: close },
           ],
           { owner: e.currentTarget },
         );

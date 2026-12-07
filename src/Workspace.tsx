@@ -33,6 +33,7 @@ import { dashFolder, knownFolders, termsOf, WHOLE } from "./tabModel";
 import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
 import { TermView } from "./TermView";
 import { TermDash } from "./TermDash";
+import { termsIn, useTermList } from "./termList";
 import { AttentionButton } from "./nodes/Attention";
 import { ipc } from "./ipc";
 import type { AgentRuntimePayload, AgentStatePayload, AgentSwitchPayload, Approval, MergeDonePayload, MergeRequest, PrPollPayload, PullRequest, TuiWait } from "./types";
@@ -381,7 +382,9 @@ function GroupView({ group, focused, inWindow, alone = false }: { group: Group; 
   const dashKey = dashFolder(group.term);
   const worktrees = useStore((s) => s.worktrees);
   const dashPath = dashKey ? worktrees.find((w) => w.root === root && w.folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() === dashKey)?.folder : undefined;
-  const dashTabs = dashKey ? termsOf(group.tabs, dashKey, knownFolders(worktrees, root)) : [];
+  // (every terminal of the worktree, wherever it shows: termList.ts)
+  const allTerms = useTermList((s) => s.terms);
+  const dashTabs = dashPath ? termsIn(allTerms, dashPath) : [];
   const { focusGroup, pinTab, openNewAgent } = useStore.getState();
   const systemView = useStore((s) => s.systemView);
   // a drag that ended anywhere (dropped elsewhere, Esc) takes the drop preview with it
@@ -467,8 +470,8 @@ function GroupView({ group, focused, inWindow, alone = false }: { group: Group; 
             </Suspense>
           )}
           {/* terminals too: each stays mounted, so its shell's screen survives tab switches */}
-          {root && termTabs.map((t) => <TermView key={t.id} groupId={group.id} tab={t} active={group.term === t.id} />)}
-          {root && dashPath && <TermDash groupId={group.id} folder={dashPath} tabs={dashTabs} />}
+          {root && termTabs.map((t) => <TermView key={t.id} tab={t} active={group.term === t.id} />)}
+          {root && dashPath && <TermDash folder={dashPath} tabs={dashTabs} />}
           {zone && (
             <div
               className="drop-layer"

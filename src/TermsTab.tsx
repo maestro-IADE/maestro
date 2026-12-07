@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LayoutGrid, PanelUtil, Plus, SquareTerminal, X } from "./icons";
+import { LayoutGrid, Plus, Power, SquareTerminal, Toolbox, X } from "./icons";
+import { termsIn, useTermList } from "./termList";
 import { IS_WINDOW, openTab, useStore, type TermTab } from "./store";
 import { dashFolder } from "./tabModel";
 import { termStatus } from "./TermDash";
@@ -12,13 +13,14 @@ import { openMenu, pointOf } from "./ui/Menu";
 /**
  * A worktree's terminals as one tab in its space's bar (docs/features/ui/terminal-tab.md "터미널 모음"): "터미널", and
  * how many when more than one. Pressed: the worktree's terminals dashboard. Hovered: the list of them (name, state),
- * one picked opens it. While one of them is on screen the tab is on and says which. × closes them all (asks first
- * when there are several: their shells end).
+ * one picked opens it. While one of them is on screen the tab is on and says which. It lists every terminal of the
+ * worktree (termList.ts), wherever it shows; × closes this group's tabs of them only (their shells keep running).
  */
 export function TermsTab({ groupId, folder, terms, on, shown, index, insert, drag }: {
   groupId: string;
   /** the worktree's folder, as listed */
   folder: string;
+  /** this group's tabs of the worktree's terminals (what × closes) */
   terms: TermTab[];
   on: boolean;
   /** the terminal on screen (not the dashboard) */
@@ -31,7 +33,10 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
   const ended = useTermState((s) => s.ended);
   const running = useTermState((s) => s.running);
   const [list, setList] = useState<DOMRect | null>(null);
-  useTermRunning(list ? terms.map((t) => t.id) : []);
+  // every terminal of the worktree (in the 유틸 panel too)
+  const all = useTermList((s) => s.terms);
+  const mine = termsIn(all, folder);
+  useTermRunning(list ? mine.map((t) => t.id) : []);
   const tab = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const s = useStore.getState;
@@ -44,11 +49,16 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
   const enter = () => later(() => tab.current && setList(tab.current.getBoundingClientRect()), 250);
   const leave = () => later(() => setList(null), 200);
 
-  const closeAll = async () => {
+  // the tabs go, the shells stay (in the list, the 유틸 panel's cards)
+  const closeAll = () => {
     setList(null);
-    if (terms.length > 1 && !(await ask({ title: `터미널 ${terms.length}개를 닫을까요?`, body: "셸이 모두 끝나요", list: terms.map((t) => t.name), confirm: "닫기", danger: true }))) return;
     for (const t of terms) s().closeTab(t, groupId);
     // the dashboard was on screen: with nothing left to show, back to the worktree's canvas
+    if (dashFolder(s().groups[groupId]?.term) !== null) s().openFolder(folder);
+  };
+  const endAll = async () => {
+    if (!(await ask({ title: `터미널 ${mine.length}개를 종료할까요?`, body: "셸이 모두 끝나요", list: mine.map((t) => t.name), confirm: "종료", danger: true }))) return;
+    for (const t of mine) s().endTerm(t.id);
     if (dashFolder(s().groups[groupId]?.term) !== null) s().openFolder(folder);
   };
   const name = shown ? `터미널 · ${shown.name}` : "터미널";
@@ -77,7 +87,7 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
           setList(null);
           dash();
         }}
-        onAuxClick={(e) => e.button === 1 && void closeAll()}
+        onAuxClick={(e) => e.button === 1 && closeAll()}
         onContextMenu={(e) => {
           e.preventDefault();
           setList(null);
@@ -87,9 +97,10 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
               { label: "새 터미널", icon: <Plus size={14} />, onSelect: () => s().openTerminal(folder, "center") },
               { label: "모두 보기", icon: <LayoutGrid size={14} />, onSelect: dash },
               // the terminal on screen back into the 유틸 panel (a pop-out window has none)
-              ...(shown && !shown.setup && !IS_WINDOW ? [{ label: "유틸로 보내기", icon: <PanelUtil size={14} />, onSelect: () => s().sendTermSide(shown) }] : []),
+              ...(shown && !IS_WINDOW ? [{ label: "유틸에서 보기", icon: <Toolbox size={14} />, onSelect: () => s().showTermSide(shown) }] : []),
               "sep",
-              { label: "모두 닫기", icon: <X size={14} />, danger: true, onSelect: () => void closeAll() },
+              { label: "탭 닫기", icon: <X size={14} />, onSelect: closeAll },
+              { label: "모두 종료", icon: <Power size={14} />, danger: true, disabled: !mine.length, onSelect: () => void endAll() },
             ],
             { owner: e.currentTarget },
           );
@@ -99,14 +110,14 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
           <SquareTerminal size={14} />
         </span>
         <span className="tab-label ellipsis">{name}</span>
-        {terms.length > 1 && <span className="terms-count">{terms.length}</span>}
+        {mine.length > 1 && <span className="terms-count">{mine.length}</span>}
         <button
           className="stage-tab-x"
-          title={terms.length > 1 ? "모두 닫기" : "닫기"}
+          title="닫기"
           aria-label="터미널 닫기"
           onClick={(e) => {
             e.stopPropagation();
-            void closeAll();
+            closeAll();
           }}
         >
           <X size={12} />
@@ -122,7 +133,7 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
             onMouseEnter={() => window.clearTimeout(timer.current)}
             onMouseLeave={leave}
           >
-            {terms.map((t) => {
+            {mine.map((t) => {
               const st = termStatus(t, ended[t.id]);
               return (
                 <button
