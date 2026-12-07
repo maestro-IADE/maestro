@@ -2,9 +2,9 @@
 title: 메뉴, 확인 창, 토스트
 area: ui
 status: partial
-files: [src/ui/Menu.tsx, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx, src/openIn.tsx, src/agentMenu.tsx, src-tauri/src/openin.rs, src/menuModel.ts, scripts/menu-check.ts, src/discard.tsx, src/discardText.ts, src/AddAgentPopup.tsx, src/nodes/WorktreeCard.tsx, src/ProjectMap.tsx]
+files: [src/ui/Menu.tsx, src/ui/browserKeys.ts, src/ui/nativeMenu.ts, src/ui/menuScroll.ts, src/ui/Confirm.tsx, src/ui/Toasts.tsx, src/ui/toastList.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/styles.css, src/Sidebar.tsx, src/StageTabs.tsx, src/agentActions.ts, src/CodeView.tsx, src/LibraryPanel.tsx, src/NewAgentDialog.tsx, src/AgentSettingsDialog.tsx, src/ui/ProjectForm.tsx, src/nodes/AgentNode.tsx, src/openIn.tsx, src/agentMenu.tsx, src-tauri/src/openin.rs, src/menuModel.ts, scripts/menu-check.ts, src/discard.tsx, src/discardText.ts, src/AddAgentPopup.tsx, src/nodes/WorktreeCard.tsx, src/ProjectMap.tsx]
 related: [features/ui/terms.md, features/ui/themes-and-motion.md, features/worktrees/discard-worktree.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/add-project.md, features/worktrees/worktree-agents.md]
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # 메뉴, 확인 창, 토스트
@@ -30,6 +30,19 @@ updated: 2026-12-05
 - 채팅 답처럼 고를 수 있는 글을 골라 두고 그 위를 우클릭하면 "복사" 하나짜리 앱 메뉴가 떠요.
 - 캔버스의 HTML 보기 블록 안도 같아요(그 페이지 맨 앞에 같은 규칙을 넣어요, `withPageMenuBlocked`).
 - 개발 빌드에서는 Shift+Alt+우클릭으로 검사 메뉴를 열 수 있어요(F12도 돼요).
+- 입력칸·터미널의 시스템 메뉴에 "검사"가 보이는 건 개발 빌드뿐이에요. 설치본은 개발 도구 없이 빌드돼요(`Cargo.toml`의 tauri에 `devtools` 기능이 없어요).
+
+**웹뷰 키**(`ui/browserKeys.ts`)
+- 앱을 벗어나거나 화면을 망가뜨리는 웹뷰 자체 키는 꺼요. 어느 창에서도, HTML 보기 블록 안에서도 같아요.
+
+| 키 | |
+|---|---|
+| F5, Ctrl+R (새로고침) | 둬요. 에이전트는 백엔드에서 계속 돌고 보던 자리로 돌아와요. 터미널 안의 Ctrl+R만 셸의 기록 검색에 줘요 |
+| 잘라내기·복사·붙여넣기·실행 취소·전체 선택 | 둬요 |
+| Alt+←/→, 마우스 옆 버튼 (뒤로·앞으로) | 꺼요. 앱의 Alt+←/→(뒤로·앞으로)는 그대로 돌아요 |
+| Ctrl+= / - / 0, Ctrl+휠 (페이지 확대) | 꺼요. 캔버스와 코드 편집기는 Ctrl+휠로 자기 확대를 그대로 해요 |
+| Ctrl+S (페이지 저장), Ctrl+P (인쇄), Ctrl+F·Ctrl+G·F3 (찾기), F7 (캐럿 브라우징), Ctrl+U (소스 보기), Ctrl+O (파일 열기), Ctrl+N (새 창) | 꺼요. 편집기의 Ctrl+S·Ctrl+F, 앱의 Ctrl+P(파일 찾기)·Ctrl+Shift+F(파일에서 검색), 터미널의 Ctrl+F는 그대로예요 |
+| F12, Ctrl+Shift+I·J (개발자 도구) | 설치본에서 꺼요. 개발 빌드는 둬요 |
 
 **메뉴를 쓰는 곳**
 | 곳 | 항목 |
@@ -156,6 +169,8 @@ updated: 2026-12-05
 - 입력 대화상자: `.modal.form-dialog`(폭 480, 안쪽 24, 사이 16)와 `.field`, `.field-label`, `.field-opt`, `.field-hint[data-warn|data-err]`, `.field-row`(두~네 칸 한 줄. 새 에이전트 창의 줄은 `.new-agent-row`로 칸 폭 비율을 따로 줘요), `.path-pick`(폴더 칸: 입력칸 + [찾기]), `.place`·`.place-head`·`.place-path`·`.place-body`(프로젝트 추가 창의 접힌 위치 줄, `[data-open]`이면 쉐브론이 돌아감), `.advanced`(접힌 고급 줄), `.facts`(읽기 전용 두 칸 표), `.dialog-error`, `.dialog-foot`, `.dialog-status`, `kbd.keycap`. 저장소 클론·새 프로젝트 창은 `openProjectForm(kind)`(src/ui/ProjectForm.tsx)와 창마다 하나인 `<ProjectFormHost />`(`WindowLayers`)예요. 다른 `.modal`(문서 고르기, 폐기 등)은 그대로예요. `WindowLayers`는 새 에이전트 창 → 에이전트 추가 팝업 → 에이전트 설정 창 → 설정 창 순으로 그려서 같은 z-index(50)에서 설정 창이 위에 와요.
 - 호출부는 이벤트를 먼저 처리(`stopPropagation`)한 뒤 `await ask(...)`해요. 폐기는 확인 전에 `busy`를 푸는 순서(`setBusy(null)` → 묻기 → `finish`)를 그대로 둬요. 채팅↔터미널 전환(`useRuntimeSwitch`)은 묻는 동안 더 새로운 전환이 있었으면(`mine()`이 거짓) 확인해도 진행하지 않아요.
 
+- 웹뷰 키: `main.tsx`가 렌더 전에 `blockBrowserKeys()`를 한 번 불러요. 창의 캡처 단계 `keydown`에서 `blocksBrowserKey(e, inTerminal, dev)`(순수 함수, 테스트 `scripts/browser-keys-check.ts`)가 참이면 `preventDefault`만 해요(`stopPropagation`은 안 해요). 앱 단축키(`useShortcuts`)는 `defaultPrevented`인 키를 건너뛰는데, 여기서 끈 키는 `keySwitchedOff(e)`로 알아보고 그대로 처리해요. 캡처 `wheel`(passive 아님)은 Ctrl일 때, 캡처 `mouseup`·`auxclick`은 버튼 3·4일 때 `preventDefault`해요. 보기 블록의 틀 안 페이지에는 같은 규칙을 스크립트(`FRAME_KEY_GUARD`)로 `withPageMenuBlocked`가 넣어요. Monaco와 xterm은 `defaultPrevented`를 보지 않아 영향이 없어요.
+
 ## 제약과 알려진 문제
 
 - 확인 창은 한 번에 하나만 보여요. 앞의 것을 닫아야 다음 것이 떠요.
@@ -168,6 +183,8 @@ updated: 2026-12-05
 - 에이전트가 여럿인 폴더에서 캔버스·지도의 첫 에이전트 카드는 워크트리 메뉴라, 그 에이전트의 설정·슬립·읽음은 사이드바 에이전트 줄이나 헤더 ⋯에서 해요.
 
 ## 결정 기록
+
+- 2026-12-07 (사용자: "텍스트 입력 창에서는 우클릭이 막혀 있지 않네?? 개발자 모드로 들어 갈 수 있잖아.. 막히지 않은 곳이 또 있나?", 그리고 "새로고침은 푸는 쪽이 좋지 않나?"): 입력칸의 시스템 메뉴는 붙여넣기 때문에 그대로 두고(검사는 개발 빌드에만 있어요), 막혀 있지 않던 웹뷰 기본 키를 정리했어요. 새로고침은 둬요: 에이전트가 끊기지 않고 보던 자리로 돌아오며, 화면이 꼬였을 때 빠져나올 길이에요. 뒤로·앞으로, 페이지 확대, 페이지 저장·인쇄·찾기 같은 브라우저 기능은 앱을 벗어나거나 화면을 망가뜨려서 꺼요. WebView2의 `AreBrowserAcceleratorKeysEnabled`로 한 번에 끄는 길은 Windows 전용이고 새로고침까지 꺼서 쓰지 않았어요. 설치본에서 키마다 확인하지는 않았어요.
 
 - 2026-12-04 (워크트리를 그릇으로 올리는 작업의 넷째 단계): 에이전트 메뉴를 워크트리 메뉴와 에이전트 메뉴로 나눴어요. 한 폴더에 에이전트가 여럿이면 "폐기", "병합·PR 요청", "터미널 열기"가 에이전트마다 되풀이돼 누구의 것인지 흐렸어요. 에이전트가 하나인 워크트리는 합친 메뉴라 예전과 같고, "에이전트 추가" 하나만 늘었어요.
   - 합친 메뉴의 "열기" · "고정 탭으로 열기"는 처음에는 예전처럼 그 에이전트를 열게 했어요(워크트리 탭으로 가면 그 폴더의 파일이나 준비 터미널이 대신 열려서 행을 누른 것과 달라서). 지금은 워크트리의 탭(캔버스)이 곧 워크트리의 한 공간이라 워크트리 메뉴의 열기는 어디서든 그 탭이고, 에이전트의 채팅은 사이드바의 에이전트 줄에서 열어요. → [가운데 화면 탭](stage-tabs.md) 결정 기록

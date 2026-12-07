@@ -6,6 +6,7 @@ import { innerToShow } from "../tabModel";
 import { nextItem } from "../attention";
 import { stepAgent } from "../Sidebar";
 import { findInFiles } from "../fileFindModel";
+import { keySwitchedOff } from "./browserKeys";
 
 // What each shortcut does in this window. The table and the guard are in shortcuts.ts.
 const ACTIONS: Record<ShortcutId, (e: KeyboardEvent) => void> = {
@@ -65,7 +66,8 @@ const ACTIONS: Record<ShortcutId, (e: KeyboardEvent) => void> = {
 export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isImeComposing(e)) return;
+      // handled already (a terminal, the editor), but not just a browser key switched off (Alt+←, Ctrl+P)
+      if ((e.defaultPrevented && !keySwitchedOff(e)) || isImeComposing(e)) return;
       const s = matchShortcut(e);
       const act = s && ACTIONS[s.id];
       if (!s || !act) return;

@@ -6,6 +6,7 @@ import { WorkspaceWindow } from "./Workspace";
 import { loadAgents } from "./agents";
 import { IS_WINDOW } from "./store";
 import { blockPageMenu } from "./ui/nativeMenu";
+import { blockBrowserKeys } from "./ui/browserKeys";
 // bundled, so the app looks the same offline: Geist for Latin, Geist Mono for figures and code, Pretendard for Korean
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
@@ -14,6 +15,8 @@ import "./styles.css";
 
 // only the app's own right-click menus, in every window (ui/nativeMenu.ts)
 blockPageMenu();
+// …and none of the WebView's browser keys that leave or bend the page (ui/browserKeys.ts)
+blockBrowserKeys();
 
 // the agent catalog first: names, logos and pickers read it synchronously
 loadAgents()
