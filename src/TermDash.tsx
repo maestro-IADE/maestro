@@ -64,7 +64,7 @@ function TermCard({ groupId, tab, end }: { groupId: string; tab: TermTab; end: {
   return (
     <section
       className="term-card"
-      data-state={st.running ? "on" : st.bad ? "bad" : "off"}
+      data-state={st.running ? "on" : st.bad ? "bad" : "ok"}
       onClick={open}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -91,7 +91,7 @@ function TermCard({ groupId, tab, end }: { groupId: string; tab: TermTab; end: {
         )}
         <span className="spacer" />
         {(!st.running || tab.setup) && <span className={st.bad ? "err" : "muted"}>{st.text}</span>}
-        <span className="term-dot" data-state={st.running ? "on" : st.bad ? "bad" : "off"} aria-hidden />
+        <span className="term-dot" data-state={st.running ? "on" : st.bad ? "bad" : "ok"} aria-hidden />
       </header>
       {st.running && !tab.setup ? (
         <form

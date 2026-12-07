@@ -1321,9 +1321,11 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .terms-item > .term-icon { margin-inline: 1px; }
 .terms-item:hover, .terms-item[aria-selected="true"] { background: var(--mae-hover); }
 .terms-sep { height: 1px; margin: 4px 6px; background: var(--mae-border); }
-/* a terminal's state: running (accent), ended well (muted), ended badly (error) */
+/* a terminal's state, the same hues on every theme (the accent is near white on some): running blue, ended well
+   green, ended badly red */
 .term-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mae-muted); }
-.term-dot[data-state="on"] { background: var(--mae-accent); }
+.term-dot[data-state="on"] { background: var(--mae-rel-blue); }
+.term-dot[data-state="ok"] { background: var(--mae-status-idle); }
 .term-dot[data-state="bad"] { background: var(--mae-err); }
 /* a worktree's terminals dashboard (TermDash.tsx): one card per terminal */
 .term-dash { overflow-y: auto; padding: 16px 24px 24px; gap: 12px; }
