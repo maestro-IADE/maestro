@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { sameFolder, useTermList } from "./termList";
 import { createPortal } from "react-dom";
 import { ipc } from "./ipc";
 import { Play, SquareTerminal, X } from "./icons";
@@ -50,7 +51,16 @@ function TermForm({ req }: { req: TermFormReq }) {
       close();
       return;
     }
-    ipc.putProjectRun(req.root, { name, command, shell: picked, dir: folder || undefined }, run?.name).then(close, useStore.getState().setError);
+    const saved = { name: name.trim(), command: command.trim(), shell: picked, dir: folder || undefined };
+    ipc.putProjectRun(req.root, saved, run?.name).then(() => {
+      // its terminals stay its own under the new name (their card is still this 예약 실행's)
+      if (run && run.name !== saved.name) {
+        const s = useStore.getState();
+        const rootOf = (cwd: string) => s.worktrees.find((w) => sameFolder(w.folder, cwd))?.root ?? s.repos.find((r) => sameFolder(r.root, cwd))?.root;
+        for (const t of useTermList.getState().terms) if (t.run === run.name && rootOf(t.cwd) === req.root) useTermList.getState().patch(t.id, { run: saved.name, ...(t.name === run.name ? { name: saved.name } : {}) });
+      }
+      close();
+    }, useStore.getState().setError);
   };
   const title = req.kind === "term" ? "새 터미널" : run ? "예약 실행 편집" : "새 예약 실행";
   return (

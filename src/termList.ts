@@ -21,6 +21,8 @@ type TermList = {
   add: (t: TermTab) => void;
   remove: (id: string) => void;
   rename: (id: string, name: string) => void;
+  /** a 예약 실행's terminal brought in line with the saved one (its name, command, shell, folder): the next start uses it */
+  patch: (id: string, p: Partial<Pick<Listed, "name" | "command" | "run" | "shell" | "dir">>) => void;
   /** its command was typed into its shell */
   typed: (id: string) => void;
   show: (folder: string | null, on?: string | null) => void;
@@ -68,6 +70,18 @@ export const useTermList = create<TermList>((set, get) => ({
   rename: (id, name) => {
     if (!get().terms.some((t) => t.id === id && t.name !== name)) return;
     const terms = get().terms.map((t) => (t.id === id ? { ...t, name } : t));
+    save(terms);
+    set({ terms });
+  },
+  patch: (id, p) => {
+    if (!get().terms.some((t) => t.id === id)) return;
+    const terms = get().terms.map((t) => {
+      if (t.id !== id) return t;
+      const next: Listed = { ...t, ...p };
+      // a field set to nothing goes (the default shell, the worktree's own folder)
+      for (const k of ["shell", "dir"] as const) if (k in p && !p[k]) delete next[k];
+      return next;
+    });
     save(terms);
     set({ terms });
   },

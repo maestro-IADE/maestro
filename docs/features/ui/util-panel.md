@@ -29,7 +29,10 @@ updated: 2026-12-08
 - **예약 실행:** 프로젝트에 저장해 둔 명령이에요(앱의 프로젝트 설정 `project.json`). 그 프로젝트의 모든 워크트리 카드 맨 앞에 떠요.
   - 카드(정적): 이름, 셸·폴더(기본이 아니면, 아니면 "예약 실행"). 아래 줄은 [▶ 실행]이 명령 칸 왼쪽 바깥에 있고, 칸 안에 저장된 명령이 있어요. 카드에서는 고치지 않아요. 편집은 우클릭(실행 · 편집 · ─ · 지우기)이에요. 터미널 카드의 "이름 바꾸기"와 같은 자리예요.
   - 편집: 만들 때와 같은 팝업이에요(이름, 명령, 셸, 폴더). 이름을 바꾸면 그 자리에서 이름만 바뀌어요(다른 예약 실행과 같은 이름이면 오류).
-  - 실행하면 그 셸로 그 폴더에서 새 터미널이 이름 그대로 생기고 명령이 쳐 넣어져요. 그동안 예약 실행 카드는 그 터미널 카드로 바뀌어요. 그 터미널이 목록에서 빠지면 예약 실행 카드가 돌아와요.
+  - 실행하면 그 셸로 그 폴더에서 새 터미널이 이름 그대로 생기고 명령이 쳐 넣어져요. 카드는 그대로 예약 실행 카드예요(자리도 그대로). 그 터미널의 상태가 카드에 보여요: 점(도는 중 파랑, 마지막 명령 성공 초록·실패 빨강), 실패한 코드나 끝난 모습. 누르면 그 터미널을 열어요.
+  - 돌고 있는 동안 ▶ 자리는 ■ 중지(Ctrl+C)예요. 멈춘 뒤 ▶는 같은 셸에 저장된 명령을 다시 쳐 넣고, 셸이 끝났으면 지금 저장된 내용(명령, 셸, 폴더)으로 셸을 다시 띄워요. 그래서 실패하면 우클릭 → 편집으로 고치고 ▶를 다시 누르면 돼요.
+  - 우클릭: 열기(터미널이 있을 때) · 실행(돌 때는 중지) · 편집 · ─ · 터미널 종료나 닫기(터미널이 있을 때) · 지우기. 터미널을 닫으면 그냥 예약 실행 카드로 남아요.
+  - 이름을 바꾸면 그 예약 실행으로 띄운 터미널도 새 이름을 따라가요(터미널 이름이 예약 실행 이름과 같았으면 그 이름도).
   - 우클릭: 실행 · 편집 · ─ · 지우기.
   - 만들기: ⋯ → "새 예약 실행"이면 팝업이 떠요(이름, 명령, 셸, 폴더, [취소] [저장], Enter 저장, Esc 취소). 이름은 40자, 명령은 한 줄, 폴더는 워크트리 안 상대 경로예요(`..`·드라이브는 안 돼요). 명령 칸이 비어 있을 때 Tab을 누르면 자리표시 `npm run dev`가 채워져요.
   - 에이전트와 런북: `maestro run add --name 이름 --command 명령 [--shell 셸] [--dir 하위폴더]`로 저장하고, `maestro run start --command 명령`(또는 `--name 예약실행`)으로 사용자가 보는 터미널을 띄워요. → [maestro CLI](../orchestration/maestro-cli.md)
@@ -65,7 +68,7 @@ updated: 2026-12-08
 - **⋯ 메뉴:** `UtilPanel.tsx` `more`, 만들기 항목은 `TermDash.tsx` `newItems(folder)`(빈 화면의 [+ 새로 만들기]는 `newMenu`). 팝업은 `TermForm.tsx`(`runs.ts` `useTermForm`, 유틸 패널이 `TermFormHost`를 띄워요). 셸 목록은 `term_shells`(term.rs `shells`, `runs.ts` `useShells`가 한 번 읽어요).
 - **호버 목록과 아래 목록:** `TermRows.tsx` `TermRows({folder, terms, on, pick, all})`(그룹은 `cardLayout.ts` `layout`, 접기는 `toggle`)를 유틸 터미널 탭의 호버 목록(`createPortal`, 250ms 뒤 열리고 200ms 뒤 닫혀요)과 아래에 붙었을 때의 `.util-list`가 같이 써요. 아래 목록의 너비는 `UtilPanel.tsx` `useListWidth`(`localStorage` `maestro.utilListWidth`), 손잡이는 `.util-list-resizer`예요.
 - **예약 실행 저장:** `project.rs` `ProjectSettings.runs: Vec<Run{name, command, shell?, dir?}>`, `check_run`(둘 다 필요, 줄바꿈 금지, 이름 40자), `check_dir`(상대 경로, `..`·드라이브 금지), `put_run(runs, run, was)`(`was`: 바꾸기 전 이름, 그 자리를 지켜요). 명령 `project_runs`·`put_project_run`·`remove_project_run`, 바뀌면 `maestro://runs`(root). 프런트는 `runs.ts` `useRuns(root)`.
-- **실행:** `store.addTerminal(cwd, {name, command, run, shell, dir})`. 터미널의 `cwd`는 늘 워크트리 폴더(그 워크트리의 터미널로 세요)이고, `dir`이 있으면 `TermView`가 그 아래에서 셸을 띄워요. `term_start(id, cwd, command, shell)`: `shell`은 `term::shell_argv_of`(없거나 이 PC에 없으면 기본). 목록의 `command`는 셸이 처음 뜰 때 한 번 쳐 넣고(Enter까지), 그 뒤 `typed`로 표시해 앱을 다시 켜도 다시 치지 않아요([다시 시작]은 다시 쳐요). `run`(예약 실행 이름)이 있는 터미널이 돌면 그 예약 실행 카드가 숨어요.
+- **실행:** `store.addTerminal(cwd, {name, command, run, shell, dir})`. 예약 실행 카드(`RunCard`)는 그 폴더에서 `run`이 같은 첫 터미널을 제 것으로 삼고(키는 늘 `run:<이름>`), 다시 실행은 셸이 살아 있으면 `pty_write`, 끝났으면 `termList.patch`로 저장된 내용을 맞춘 뒤 `termState.rerun`이에요. 편집에서 이름이 바뀌면 `TermForm`이 그 프로젝트의 터미널 `run`을 `patch`해요. 터미널의 `cwd`는 늘 워크트리 폴더(그 워크트리의 터미널로 세요)이고, `dir`이 있으면 `TermView`가 그 아래에서 셸을 띄워요. `term_start(id, cwd, command, shell)`: `shell`은 `term::shell_argv_of`(없거나 이 PC에 없으면 기본). 목록의 `command`는 셸이 처음 뜰 때 한 번 쳐 넣고(Enter까지), 그 뒤 `typed`로 표시해 앱을 다시 켜도 다시 치지 않아요([다시 시작]은 다시 쳐요). `run`(예약 실행 이름)이 있는 터미널이 돌면 그 예약 실행 카드가 숨어요.
 - **`maestro run start`:** `control.rs`가 `maestro://run {root, cwd, name, command, shell, dir, by}`를 보내고, 유틸 패널이 `addTerminal` 후 그 폴더 카드를 열어요.
 - **에이전트 명령:** `main.rs` `agent_commands(paths)`가 살아 있는 에이전트의 프로세스(`Runtime::pid`)부터 `term.rs` `agent_commands`로 내려가요. 에이전트를 감싼 셸(`cmd /c claude`) 아래는 에이전트 자신, 에이전트 아래 셸이 띄운 셸 아닌 프로그램이 명령이에요(그 아래는 명령의 일부). 명령줄에 "mcp"가 있으면 도구 서버라 건너뛰어요. 5초(`AGENT_COMMAND_AGE_MS`) 넘은 것만이에요. [종료]는 `stop_agent_command(path, pid)`: 지금도 그 에이전트의 명령인지 다시 보고 `proc::kill_tree`. 프런트 `runs.ts` `useAgentCommands(paths)`(3초마다).
 - **카드를 누르면:** `settings.termOpen`("util" | "tab", 기본 util). tab이면 `popOutSideTerm(id)`로 가운데 탭에서 열어요.
@@ -81,6 +84,8 @@ updated: 2026-12-08
 - 새 창에서 연 터미널도 메인 창의 유틸 패널이 셸을 돌려요(메인 창이 늘 떠 있어서 문제는 없어요).
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "이게 실패하니까 일반 터미널로 바껴버리는데?? 이걸 실패하더라도 편집으로 수정해야지 근본자체가 바뀌면 안될거 같아"): 예약 실행 카드는 실행해도 터미널 카드로 바뀌지 않아요. 같은 카드, 같은 자리에 터미널 상태가 보이고, 실패하면 우클릭 → 편집으로 고친 뒤 ▶로 다시 돌려요. 돌고 있을 때는 ▶ 자리에 ■ 중지가 있어요.
 
 - 2026-12-08 (사용자: "그리고 편집은 우클릭으로 터미널 블럭과 동일하게 처리하고 실행버튼을 검은 박스 왼쪽으로 빼는게 좋겠어..."): 예약 실행 카드 머리의 [✎ 편집]을 빼고 우클릭 메뉴의 "편집"만 남겼어요. ▶는 명령 칸(검은 박스) 안에서 그 왼쪽 바깥으로 옮겼어요.
 

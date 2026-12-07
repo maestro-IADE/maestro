@@ -1427,6 +1427,8 @@ div.term-card-line { background: none; border-color: transparent; padding: 0; }
 .term-card-line > input { flex: 1; min-width: 0; height: 100%; padding: 0; background: none; border: 0; border-radius: 0; font-family: var(--mae-mono); font-size: 13px; }
 /* 예약 실행 (TermDash.tsx RunCard / RunDraft): its command already in the box, ▶ runs it */
 .run-card { cursor: auto; }
+.run-card[data-live] { cursor: pointer; }
+.run-row > .run-stop:hover:not(:disabled) { color: var(--mae-err); }
 .run-icon { color: var(--mae-muted); }
 .run-card div.term-card-line { padding: 0 10px; background: var(--mae-bg); border-color: var(--mae-border); }
 /* a 예약 실행's ▶ outside its command's box, at its left */
