@@ -287,7 +287,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           ? `${wt!.name} › ${name}`
           : canvas
             ? `${wt!.name}\n브랜치 ${wt!.branch}`
-            : `${wt!.name}\n${agentLabel(wt!.adapterId)}`
+            : `${wt!.name}\n${agentLabel(wt!.adapterId)} · 브랜치 ${wt!.branch}`
         : t.kind === "term"
           ? `터미널\n${t.cwd}`
           : `${t.rel}${t.diff ? "\n변경 비교" : ""}`;

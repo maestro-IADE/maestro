@@ -1253,12 +1253,18 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 /* the full screen chat sits on --mae-chat: the agent block's colour (--mae-node) unless the theme sets it apart
    (그래파이트 takes it deeper than its mid-grey blocks; with 색상 반전 it follows the turned block colour, settings.ts
    applyTheme), never the app's darkest backdrop (--mae-bg), which is too dark to read on for long */
-.agent-full { height: 100%; display: flex; flex-direction: column; background: var(--mae-chat); }
-.agent-full > header { display: flex; align-items: center; background: var(--mae-panel); }
-.agent-full > header button { padding: 1px 8px; font-size: 12px; }
-/* split: only the pane you are in shows the full-screen agent's header row (a click on a pane brings its header back);
-   the others are their tab bar and the conversation alone, so two panes don't stack two rows each */
-.split .group:not([data-focused]) .agent-full > header.agent-head { display: none; }
+.agent-full { position: relative; height: 100%; display: flex; flex-direction: column; background: var(--mae-chat); container-type: inline-size; }
+/* in a tab the agent has no header row: its buttons float in the pane's top-right corner over the conversation, on
+   its own ground so terminal text under them doesn't show through. Every pane of a split shows them; a pane you are
+   not in only quieter (colour, never place), so nothing moves when you go from one pane to another */
+.agent-float { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 16px); padding: 2px; background: var(--mae-chat); border-radius: var(--mae-r-item); }
+.agent-float > * { flex: none; white-space: nowrap; }
+.agent-float > .switch-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.agent-float button.icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--mae-muted); border-radius: var(--mae-r-item); }
+.agent-float button.icon:hover, .agent-float button.icon[data-menu-open] { color: var(--mae-text); background: var(--mae-hover); }
+.agent-float button.head-stop { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; font-size: var(--fs-body); }
+.agent-float button.head-chip:hover { background: var(--mae-hover); }
+.split .group:not([data-focused]) .agent-float:not(:hover) { opacity: 0.55; }
 /* an agent's header (AgentPanel), in a tab and on a canvas block: 32px, what the tab can't show. A container, so a
    block narrower than 420px drops its chips */
 header.agent-head { flex: none; height: var(--h-bar); min-height: 0; box-sizing: border-box; padding: 0 8px 0 12px; gap: 8px; border-bottom: 1px solid var(--mae-line); container-type: inline-size; }
@@ -1279,7 +1285,7 @@ header.agent-head button.icon { display: grid; place-items: center; width: var(-
 header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the reading column: --chat-width (설정 → 채팅) */
 .agent-full .messages, .agent-full .composer, .agent-full .approvals { padding-left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); padding-right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
-.agent-full .messages { padding-top: 20px; padding-bottom: 64px; gap: 16px; font-size: var(--chat-fs, 14px); }
+.agent-full .messages { padding-top: 44px; padding-bottom: 64px; gap: 16px; font-size: var(--chat-fs, 14px); }
 .agent-full .composer { border-top: 0; padding-bottom: 16px; background: none; }
 .agent-full .composer-box textarea { font-size: var(--chat-fs, 14px); min-height: 48px; max-height: 40vh; }
 .agent-full .composer-box { padding: 12px 10px 10px; }
@@ -1316,6 +1322,8 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* an agent seen on the terminal for now, the app's 에이전트 보기 being the chat (AgentNode.tsx ViewBand) */
 .view-band { flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-head); padding: 0 12px; border-bottom: 1px solid var(--mae-border); background: var(--mae-panel); color: var(--mae-text-2); cursor: auto; min-width: 0; white-space: nowrap; }
 .view-band button.link { color: var(--mae-text); }
+/* full screen: the agent's floating buttons sit over the band's right end */
+.agent-full > .view-band { padding-right: 132px; }
 
 /* permission prompts answered in the block (ApprovalCards.tsx) */
 /* merge cards are tall and stack (one per worker): bounded and scrolled so the composer or terminal below stays reachable.
