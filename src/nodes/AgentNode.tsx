@@ -584,7 +584,8 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
             <button className="link small" onClick={() => ipc.stop(wt.path).catch(setError)}>지금 중단하고 전환</button>
           </span>
         ) : null}
-        {running && wt.adapterId && (
+        {/* full screen chat: the message box's send button is 중단 while it works, so not here too */}
+        {running && wt.adapterId && !(inTab && view === "chat") && (
           <button className="head-stop nodrag" title={sw.acp ? "지금 작업을 멈춰요" : "지금 작업을 멈춰요 (터미널의 Esc)"} onClick={() => ipc.stop(wt.path).catch(setError)}>
             <Square size={12} />
             중단
