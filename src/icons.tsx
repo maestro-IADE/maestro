@@ -80,6 +80,7 @@ import {
   Slash as LSlash,
   Square as LSquare,
   SquareTerminal as LSquareTerminal,
+  LayoutGrid as LLayoutGrid,
   Star,
   Trash2 as LTrash2,
   UserRound,
@@ -155,6 +156,8 @@ export const EyeOff = icon(LEyeOff);
 /** 승인 대기 (the status glyph, status.tsx) */
 export const MessageCircleQuestion = icon(LMessageCircleQuestion);
 export const SquareTerminal = icon(LSquareTerminal);
+/** a worktree's terminals dashboard (TermsTab.tsx) */
+export const LayoutGrid = icon(LLayoutGrid);
 export const Shield = icon(LShield);
 export const MessageSquare = icon(LMessageSquare);
 export const Maximize2 = icon(LMaximize2);

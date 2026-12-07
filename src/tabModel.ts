@@ -73,6 +73,18 @@ export const isAgentTab = (t: StageTab): boolean => t.kind === "wt" && !t.zone;
  * (`path`) with this area, so it is told apart from that agent's chat tab (no area) by the same rule as an area's tab.
  */
 export const WHOLE = "*";
+/**
+ * A worktree's terminals dashboard (docs/features/ui/terminal-tab.md "터미널 모음"): what a group's `term` holds while
+ * it shows, `dash:` and the folder key. It is no tab of its own: the bar draws a worktree's terminals as one tab.
+ */
+const DASH = "dash:";
+export const dashOf = (folder: string): string => DASH + fkey(folder);
+/** The folder key of a dashboard's `term`; null: a terminal's id, or nothing. */
+export const dashFolder = (term: string | null | undefined): string | null => (term?.startsWith(DASH) ? term.slice(DASH.length) : null);
+/** A worktree's terminal tabs that the bar draws as one 터미널 tab, in their order. */
+export const termsOf = (tabs: StageTab[], folder: string, known: Folders): Array<Extract<StageTab, { kind: "term" }>> =>
+  tabs.filter((t): t is Extract<StageTab, { kind: "term" }> => t.kind === "term" && folderOfTab(t, known) === folder);
+
 /** A worktree's tab: its whole canvas. */
 export const isCanvasTab = (t: StageTab): boolean => t.kind === "wt" && t.zone === WHOLE;
 /** The inner row is hidden: exactly one tab and it is an agent tab (a lone zone/file/terminal tab keeps the row). */
@@ -189,11 +201,12 @@ const NONE: Folders = new Set();
 
 /**
  * The tab on screen: the terminal's, else the open file's, else the selected worktree's; null = the project's own. (A
- * terminal comes back with only its id: enough to tell which tab it is.)
+ * terminal comes back with only its id: enough to tell which tab it is. A terminals dashboard comes back as a terminal
+ * of its folder, so the space and the agent under it are that worktree's.)
  */
 export const activeTab = (s: View): StageTab | null =>
   s.term
-    ? { kind: "term", id: s.term, cwd: "", name: "" }
+    ? { kind: "term", id: s.term, cwd: dashFolder(s.term) ?? "", name: "" }
     : s.editor
       ? { kind: "file", ...s.editor }
       : s.selectedPath

@@ -10,7 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
-import { activeTab, folderEnd, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, WHOLE, type Folders, type Shows, type TopEntry } from "./tabModel";
+import { activeTab, dashFolder, dashOf, folderEnd, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, WHOLE, type Folders, type Shows, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -265,6 +265,8 @@ type Store = {
   openTerminal: (cwd: string) => void;
   /** a terminal's tab, opened or shown again (in the group of its project) */
   openTerminalTab: (tab: TermTab, pin?: boolean) => void;
+  /** worktree `folder`'s terminals dashboard over the stage (the group of its project) */
+  openTermDash: (folder: string) => void;
   /**
    * a new worktree's '준비' tab (its setup terminal, "prep://setup"), added to the tabs of project `root` without
    * showing it: in a group showing the project, else among its remembered tabs. Main window only.
@@ -971,7 +973,8 @@ export const useStore = create<Store>((set, get) => ({
           // the area it showed was that agent's canvas's (a group has one, a parked project's tabs don't)
           ...(off && "zone" in g ? { zone: null } : {}),
           editor: g.editor && same(g.editor.base, path) ? null : g.editor,
-          term: g.term && tabs.some((t) => t.kind === "term" && t.id === g.term) ? g.term : null,
+          // (a terminals dashboard stays: it is no tab)
+          term: g.term && (dashFolder(g.term) !== null || tabs.some((t) => t.kind === "term" && t.id === g.term)) ? g.term : null,
         };
       };
       return {
@@ -1124,6 +1127,13 @@ export const useStore = create<Store>((set, get) => ({
     const known = knownFolders(get().worktrees, root);
     const visible = tabShows(get());
     apply((ws) => onFocused(routeTo(ws, root), (g) => showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab, known, visible)));
+  },
+  openTermDash: (folder) => {
+    const root = rootOf(get(), folder);
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    const dash: TermTab = { kind: "term", id: dashOf(folder), cwd: folder, name: "" };
+    apply((ws) => onFocused(routeTo(ws, root), (g) => showing(g, dash, known, visible)));
   },
   addSetupTab: (root, tab) => {
     if (IS_WINDOW) return;

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import { XTerm } from "./nodes/XTerm";
 import { useStore, type TermTab } from "./store";
+import { useTermState } from "./termState";
 import type { PtyExitPayload } from "./types";
 
 /**
@@ -12,13 +13,15 @@ import type { PtyExitPayload } from "./types";
  * ending on its own (`exit`) closes the tab; ending with an error leaves a bar to start it again or close it.
  * A '준비' tab (`setup`) shows a new worktree's setup instead (prep.rs): never a shell of its own, it stays when the
  * setup ends, with how it went; one whose setup is gone (the app restarted) closes.
+ * How it ended and its restarts live in `useTermState`, so the worktree's terminals dashboard sees and starts them too.
  */
 export function TermView({ groupId, tab, active }: { groupId: string; tab: TermTab; active: boolean }) {
   const key = `term:${tab.id.toLowerCase()}`;
   // how it ended, when that shows a bar (`code` null: it stopped without one)
-  const [end, setEnd] = useState<{ code: number | null } | null>(null);
+  const end = useTermState((s) => s.ended[tab.id]) ?? null;
+  const setEnd = (e: { code: number | null } | null) => useTermState.getState().setEnded(tab.id, e);
   // a new shell remounts the terminal
-  const [run, setRun] = useState(0);
+  const run = useTermState((s) => s.runs[tab.id]) ?? 0;
   const close = () => useStore.getState().closeTab(tab, groupId);
 
   useEffect(() => {
@@ -30,10 +33,9 @@ export function TermView({ groupId, tab, active }: { groupId: string; tab: TermT
     return () => void un.then((f) => f());
   }, [key, groupId]);
 
-  const again = () => {
-    setEnd(null);
-    setRun((n) => n + 1);
-  };
+  const again = () => useTermState.getState().rerun(tab.id);
+  // gone with its tab: nothing of it is kept
+  useEffect(() => () => useTermState.getState().setEnded(tab.id, null), [tab.id]);
 
   const start = tab.setup
     ? () =>

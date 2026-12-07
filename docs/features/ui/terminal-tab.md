@@ -2,16 +2,16 @@
 title: 터미널 탭 (프로젝트·에이전트 폴더에서 셸 열기)
 area: ui
 status: in-progress
-files: [src/TermView.tsx, src/setupTabs.ts, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
+files: [src/TermView.tsx, src/TermsTab.tsx, src/TermDash.tsx, src/termState.ts, src/setupTabs.ts, src/store.ts, src/tabModel.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/ipc.ts, src/styles.css, src-tauri/src/term.rs, src-tauri/src/main.rs]
 related: [features/worktrees/worktree-setup.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/agents/cli-view.md, features/ui/menus-and-dialogs.md]
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # 터미널 탭
 
 ## 요약
 
-에이전트에게 시키지 않고 직접 명령을 칠 때 쓰는 탭이에요. 사이드바 프로젝트 줄 오른쪽 끝의 터미널 버튼을 누르면 그 프로젝트 폴더에서 셸이 열리고, 에이전트 메뉴의 "터미널 열기"는 그 에이전트의 작업 폴더에서 열어요. 터미널은 그 프로젝트의 탭 묶음에 탭 하나로 붙어요(파일 탭처럼 화면 위에 덮여요). 연 폴더가 목록에 있는 워크트리면 그 워크트리의 터미널이에요(탭 줄은 한 줄이고 열린 순서대로 붙어요).
+에이전트에게 시키지 않고 직접 명령을 칠 때 쓰는 탭이에요. 사이드바 프로젝트 줄 오른쪽 끝의 터미널 버튼을 누르면 그 프로젝트 폴더에서 셸이 열리고, 에이전트 메뉴의 "터미널 열기"는 그 에이전트의 작업 폴더에서 열어요. 터미널은 그 프로젝트의 탭 묶음에 탭 하나로 붙어요(파일 탭처럼 화면 위에 덮여요). 연 폴더가 목록에 있는 워크트리면 그 워크트리의 터미널이에요(탭 줄은 한 줄이고 열린 순서대로 붙어요). 워크트리 공간에서는 그 워크트리의 터미널이 "터미널" 탭 하나로 모여요. 누르면 터미널마다 카드가 있는 모음 화면이에요.
 
 ## 동작
 
@@ -35,6 +35,20 @@ updated: 2026-12-05
 - 화면에 보이지 않는 터미널(다른 탭 뒤, 뒤에서 붙는 준비 탭)은 시작할 때 키보드 포커스를 가져가지 않아요.
 - 복사·붙여넣기는 Ctrl+C(골라 둔 글이 있을 때)와 Ctrl+V예요. 우클릭의 시스템 메뉴도 그대로예요. Shift+Enter 줄바꿈, 이미지 붙여넣기, 파일 끌어놓기, Ctrl+F 찾기, Ctrl+클릭 링크는 에이전트 터미널과 같아요. → [CLI 뷰](../agents/cli-view.md)
 
+## 터미널 모음
+
+워크트리 공간의 탭 줄에서는 그 워크트리의 터미널(준비 탭 포함)이 탭 하나로 보여요. 프로젝트 공간에서는 터미널 탭이 예전처럼 하나씩 보여요.
+
+- **탭:** 아이콘 `SquareTerminal`, 이름 "터미널", 둘 이상이면 옆에 개수. 그중 하나가 화면이면 탭이 켜지고 이름이 "터미널 · <이름>"이에요. 놓이는 곳은 그 워크트리의 첫 터미널 자리예요.
+- **올리면:** 잠깐(0.25초) 뒤 탭 아래에 목록이 떠요. 줄마다 상태 점, 이름, 상태(실행 중 · 준비 중 · 준비 끝 · 준비 실패 · N · 끝남 · 코드 N). 하나를 누르면 그 터미널이 열려요. 맨 아래 "모두 보기"는 모음 화면이에요.
+- **누르면:** 모음 화면이 화면 위에 덮여요(터미널 탭처럼, 아래의 에이전트는 그대로). 위에 "터미널"과 개수, [새 터미널]. 아래로 터미널마다 카드가 있어요.
+  - 카드: 상태 점, 이름, 상태, [열기], 폴더 경로, 마지막 몇 줄의 출력(누르면 열려요), "명령 보내기" 한 줄 입력(Enter로 그 셸에 보내요. 돌고 있는 일반 터미널만).
+  - 끝난 터미널은 종료 코드와 [다시 시작] [닫기]. 준비 탭은 [다시 시작]이 없어요.
+  - 터미널이 없으면 "터미널이 없어요"예요.
+- **닫기:** ×나 가운데 클릭은 그 워크트리의 터미널을 모두 닫아요. 둘 이상이면 먼저 물어요(셸이 모두 끝나요). 모음 화면을 보던 중이면 그 워크트리의 캔버스로 가요.
+- **우클릭:** 새 터미널 · 모두 보기 · ─ · 모두 닫기.
+- 이 탭은 끌어서 옮기지 못해요. 하나씩 옮기려면 프로젝트 공간에서 터미널 탭을 끌어요.
+
 ## 구현
 
 - `src-tauri/src/term.rs`: `key(id)` = `term:<id 소문자>`, `check_id`(영숫자·`-`, 32자까지), `shell_argv()`, `under(terms, folder)`(폴더와 그 아래에서 도는 터미널).
@@ -57,11 +71,21 @@ updated: 2026-12-05
 - `setupTabs.ts` `useSetupTabs`(App, 메인 창): `prep://setup`을 받아 `store.addSetupTab`. 준비 탭의 `cwd`는 새 워크트리의 폴더라 그 워크트리의 터미널로 쳐요. 준비 터미널 자체는 main.rs `start_setup`이 `term:<id>` 키로 띄워 `AppState.terms`에 넣어서, 닫기·폐기·앱 종료가 셸과 같아요.
 - `XTerm.tsx`: 시작한 뒤 `host.offsetParent`가 있을 때만(화면에 보일 때만) `term.focus()`.
 - 탭 줄(`StageTabs.tsx`)과 묶음(`Workspace.tsx` `GroupView`)이 터미널 탭을 그려요.
-- 시험: `term::tests`(키, id, 폴더 아래 찾기).
+- 터미널 모음
+  - 모음 화면은 새 탭 종류가 아니라 묶음의 `term`에 넣는 표시 `dash:<폴더 키>`예요(`dashOf`, `dashFolder`, tabModel.ts). `activeTab`이 그 폴더를 `cwd`로 주어 `spaceOf`·`underFor`가 그 워크트리의 것으로 봐요. 저장되는 탭 목록에는 없고, `withoutTabs`가 탭이 없어도 이 표시는 남겨요.
+  - `store.openTermDash(folder)`: `showing`으로 그 표시를 화면에 올려요(아래 에이전트 고르기도 터미널과 같아요).
+  - `termsOf(tabs, folder, known)`: 그 워크트리의 터미널 탭(열린 순서).
+  - `StageTabs.tsx`: 워크트리 공간이면 그 폴더의 터미널 가운데 첫 것 자리에 `TermsTab`을 그리고 나머지는 그리지 않아요.
+  - `Workspace.tsx` `GroupView`: `term`이 표시면 그 폴더의 터미널로 `TermDash`를 그려요. `TermView`들은 그대로 마운트돼 있어서 셸이 돌고 있어요.
+  - `termState.ts` `useTermState`: 터미널마다 끝난 상태(`ended`)와 다시 시작 횟수(`runs`). `TermView`가 쓰고, 모음 화면과 목록이 읽어요.
+  - `TermDash.tsx` `TermPeek`: 작은 읽기 전용 xterm(11px, 6줄)에 `ptySnapshot`을 쓰고 `pty://data`를 이어 받아요. PTY 크기는 바꾸지 않아요(열린 터미널의 크기를 따라요). 입력은 Enter를 붙여 `ptyWrite`로 보내요.
+- 시험: `term::tests`(키, id, 폴더 아래 찾기), `scripts/tabs-check.ts`(모음 표시, `termsOf`, 표시가 있을 때의 공간·아래 에이전트·닫기).
 
 ## 제약과 알려진 문제
 
-- 화면에서 확인하지 않았어요(2026-11-25).
+- 화면에서 확인하지 않았어요(2026-11-25). 터미널 모음도 확인하지 않았어요(2026-12-07).
+- 카드에 "실행한 명령"은 없어요. 셸은 명령 하나가 아니라서 폴더 경로를 보여요.
+- 카드의 출력은 열린 터미널의 폭으로 그려져서, 긴 줄은 잘려 보여요.
 - 셸을 고르는 설정은 없어요.
 - 다시 켜면 출력 기록은 사라져요(새 셸이에요).
 - 같은 터미널 탭을 복사해서(Ctrl 끌기) 두 곳에 두면 같은 셸을 두 화면이 같이 보여요.
@@ -69,6 +93,8 @@ updated: 2026-12-05
 - 프로젝트 하위 폴더에서 바로 여는 메뉴는 없어요(파일 트리에서 열기 등). 셸에서 `cd`로 옮겨요.
 
 ## 결정 기록
+
+- 2026-12-07 (이슈 #55, 사용자: "터미널 부터 하고 싶은데"): 워크트리의 터미널을 탭 하나로 모으고 모음 화면을 더했어요. 모음 화면은 새 탭 종류 대신 묶음의 `term`에 넣는 표시라서, 공간·아래 에이전트·닫기 규칙을 터미널과 같이 써요(저장 형식도 그대로). 끝난 상태를 `TermView` 안에서 스토어로 옮겨 목록과 카드가 같은 값을 봐요. 카드의 출력은 새 셸이 아니라 이미 도는 셸의 스냅샷과 이어지는 출력이라, 카드를 그려도 PTY 크기가 바뀌지 않아요. 프로젝트 공간은 터미널이 여러 워크트리 것이 섞여서 그대로 하나씩 둬요.
 
 - 2026-12-04: 터미널 탭이 그 폴더의 워크트리 탭 안쪽 줄로 들어갔어요(저장은 그대로, `cwd`로 계산). 워크트리 탭을 닫으면 그 폴더의 셸도 끝났어요. (2026-12-05에 탭 줄이 한 줄이 되어 안쪽 줄도, 이 닫기 규칙도 없어졌어요.) → [가운데 화면 탭](stage-tabs.md) 결정 기록
 
