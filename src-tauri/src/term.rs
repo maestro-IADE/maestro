@@ -63,7 +63,8 @@ pub const DONE_ENV: &str = "MAESTRO_TERM_DONE";
 
 /// PowerShell's part of a terminal's command results (docs/features/ui/terminal-tab.md "명령 결과"): its prompt,
 /// wrapped, writes the last command's result to the file `$env:MAESTRO_TERM_DONE` names, as "<code>\t<command line>"
-/// (0 when it succeeded; else its exit code, or 1). Only once per command: an empty Enter writes nothing. The user's
+/// (0 when it succeeded; else its exit code, or 1). Only once per command: an empty Enter writes nothing. This script
+/// itself (run by `-EncodedCommand`) is the history's first entry: skipped, and taken out of the history. The user's
 /// own prompt (a profile's, oh-my-posh) still draws it. Windows PowerShell 5.1 and PowerShell 7 both read it.
 const PWSH_RESULTS: &str = r#"if ($env:MAESTRO_TERM_DONE) {
   $global:__maestroPrompt = $function:prompt
@@ -74,8 +75,12 @@ const PWSH_RESULTS: &str = r#"if ($env:MAESTRO_TERM_DONE) {
     $h = Get-History -Count 1
     if ($h -and $h.Id -ne $global:__maestroLast) {
       $global:__maestroLast = $h.Id
-      $c = if ($ok) { 0 } elseif ($code) { $code } else { 1 }
-      try { [IO.File]::WriteAllText($env:MAESTRO_TERM_DONE, "$c`t" + $h.CommandLine) } catch {}
+      if ($h.CommandLine -like '*__maestroPrompt*') {
+        Clear-History -Id $h.Id -ErrorAction SilentlyContinue
+      } else {
+        $c = if ($ok) { 0 } elseif ($code) { $code } else { 1 }
+        try { [IO.File]::WriteAllText($env:MAESTRO_TERM_DONE, "$c`t" + $h.CommandLine) } catch {}
+      }
     }
     & $global:__maestroPrompt
   }

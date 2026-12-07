@@ -95,7 +95,7 @@ updated: 2026-12-08
   - `store.renameTerm(id, name)`: 묶음과 기억된 탭에서 그 터미널 탭의 `name`을 바꿔요.
 - 명령 결과
   - 셸이 명령마다 결과 파일(`done_file(id)`, 임시 폴더 `maestro-terms/<id>`)에 `<코드>\t<명령줄>`을 써요. 그 경로는 환경 변수 `MAESTRO_TERM_DONE`으로 줘요. 화면 출력에 신호를 섞지 않아서 ConPTY가 무엇을 넘기든 상관없어요.
-  - `term::with_results(argv, dir)`: PowerShell은 `-NoExit -EncodedCommand`로 프로필 뒤에 `prompt`를 감싸요(`$?`·`$LASTEXITCODE`, 기록 번호가 바뀔 때만 써서 빈 Enter는 그대로). bash는 `--rcfile`(로그인 셸이면 `/etc/profile`과 `~/.bash_profile` 등을, 아니면 `~/.bashrc`를 먼저 읽고 `PROMPT_COMMAND`를 앞에 더해요). zsh는 `ZDOTDIR`을 시작 파일 넷의 폴더로 바꾸고 각 파일이 사용자 것을 읽은 뒤 `.zshrc`가 `precmd` 훅을 더해요(마지막에 사용자 `ZDOTDIR`로 돌려놔요). fish는 `--init-command`의 `fish_postexec`. cmd는 프롬프트에서 종료 코드를 낼 수 없어서 그대로예요.
+  - `term::with_results(argv, dir)`: PowerShell은 `-NoExit -EncodedCommand`로 프로필 뒤에 `prompt`를 감싸요(`$?`·`$LASTEXITCODE`, 기록 번호가 바뀔 때만 써서 빈 Enter는 그대로. 이 스크립트 자체가 기록의 첫 줄로 남아서, 그것은 건너뛰고 기록에서 지워요). bash는 `--rcfile`(로그인 셸이면 `/etc/profile`과 `~/.bash_profile` 등을, 아니면 `~/.bashrc`를 먼저 읽고 `PROMPT_COMMAND`를 앞에 더해요). zsh는 `ZDOTDIR`을 시작 파일 넷의 폴더로 바꾸고 각 파일이 사용자 것을 읽은 뒤 `.zshrc`가 `precmd` 훅을 더해요(마지막에 사용자 `ZDOTDIR`로 돌려놔요). fish는 `--init-command`의 `fish_postexec`. cmd는 프롬프트에서 종료 코드를 낼 수 없어서 그대로예요.
   - `term_start`가 새 셸 전에 결과 파일을 지우고, `term_stop`도 지워요. `term_running`이 그 파일을 읽어 `last`로 줘요.
   - 카드(`TermDash.tsx`): 점은 셸이 끝났으면 그 결과, 프로그램이 돌면 파랑, 아니면 `last`의 결과, 없으면 무색(`data-state="idle"`).
 - 시험: `term::tests`(키, id, 폴더 아래 찾기, 실행 중인 것 고르기와 명령줄 줄이기, 결과 파일 읽기와 셸마다 붙는 인자), `scripts/tabs-check.ts`(모음 표시, `termsOf`, 표시가 있을 때의 공간·아래 에이전트·닫기).
