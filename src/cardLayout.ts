@@ -90,6 +90,8 @@ type Layouts = {
   toggle: (folder: string, id: string) => void;
   /** the folder goes; its cards stay where it was */
   unfold: (folder: string, id: string) => void;
+  /** card `key` to the end of the group named `name` (made at the end if there's none; "기본": the default group): an agent's `--group` (control.rs `run start`, `run add`) */
+  putIn: (folder: string, key: string, name: string) => void;
   setRenaming: (id: string | null) => void;
 };
 
@@ -129,6 +131,18 @@ export const useCardLayout = create<Layouts>((set, get) => {
       const all = grouped(get().items(folder));
       const g = all.find((i) => i.id === id);
       if (g) put(folder, all.filter((i) => i !== g).map((i) => (isDefaultGroup(i) ? { ...i, keys: [...i.keys, ...g.keys] } : i)));
+    },
+    putIn: (folder, key, name) => {
+      const n = name.trim();
+      if (!n) return;
+      let all = grouped(get().items(folder)).map((g) => ({ ...g, keys: g.keys.filter((k) => k !== key) }));
+      let to = all.find((g) => g.name === n) ?? (n === "기본" ? all.find(isDefaultGroup) : undefined);
+      if (!to) {
+        to = { id: Math.random().toString(36).slice(2, 10), name: n, open: true, keys: [] };
+        all = [...all, to];
+      }
+      const id = to.id;
+      put(folder, all.map((g) => (g.id === id ? { ...g, keys: [...g.keys, key] } : g)));
     },
     setRenaming: (renaming) => set({ renaming }),
   };

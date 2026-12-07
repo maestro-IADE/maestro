@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
 import { useStore } from "./store";
+import { useCardLayout } from "./cardLayout";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
 import { newItems, newMenu, TermCards } from "./TermDash";
@@ -57,13 +58,20 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const shown = on ? (terms.find((t) => t.id === on) ?? null) : null;
   // an agent's `maestro run start` (control.rs): a terminal of the list in its folder, its command typed in, its card shown
   useEffect(() => {
-    const un = listen<{ cwd: string; name: string; command: string; shell?: string | null; dir?: string | null }>("maestro://run", (e) => {
+    const un = listen<{ cwd: string; name: string; command: string; shell?: string | null; dir?: string | null; saved?: boolean; group?: string | null }>("maestro://run", (e) => {
       const p = e.payload;
-      useStore.getState().addTerminal(p.cwd, { name: p.name, command: p.command, run: p.name, shell: p.shell ?? undefined, dir: p.dir ?? undefined });
+      const tab = useStore.getState().addTerminal(p.cwd, { name: p.name, command: p.command, run: p.name, shell: p.shell ?? undefined, dir: p.dir ?? undefined });
+      // `--group`: its card (the 예약 실행's when one has that name, TermDash.tsx `runTermsOf`) into that group
+      if (p.group) useCardLayout.getState().putIn(p.cwd, p.saved ? `run:${p.name}` : `term:${tab.id}`, p.group);
       show(e.payload.cwd, null);
       showUtil();
     });
-    return () => void un.then((f) => f());
+    // `maestro run add --group`: the saved one's card into that group of the agent's worktree
+    const unGroup = listen<{ cwd: string; key: string; group: string }>("maestro://card-group", (e) => useCardLayout.getState().putIn(e.payload.cwd, e.payload.key, e.payload.group));
+    return () => {
+      void un.then((f) => f());
+      void unGroup.then((f) => f());
+    };
   }, []);
   const opensTab = useSettings((s) => s.termOpen === "tab");
   // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same)
