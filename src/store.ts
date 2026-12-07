@@ -10,7 +10,7 @@ import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } 
 import { effectiveView, withOverride } from "./settingsMigrate";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
-import { activeTab, dashFolder, dashOf, folderEnd, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, WHOLE, type Folders, type Shows, type TopEntry } from "./tabModel";
+import { activeTab, dashFolder, dashOf, folderEnd, termsOf, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, WHOLE, type Folders, type Shows, type TopEntry } from "./tabModel";
 import type { AgentRuntime, AgentStatus, AgentView, Approval, CliStatus, FallbackReason, MergeMode, MergeRequest, PrPollPayload, PullRequest, Repo, RepoGroup, TuiWait, WorktreeInfo } from "./types";
 
 export type Worktree = {
@@ -319,6 +319,10 @@ type Store = {
   dropFolder: (folder: string, root: string, from: string, target: string, zone: Side | "center", copy?: boolean, index?: number) => void;
   /** a worktree's tabs into a window of their own */
   popOutFolder: (folder: string, from: string, at?: { x: number; y: number }) => Promise<void>;
+  /** a worktree's terminals (its 터미널 tab) dropped on group `target`: like dropFolder, for them only (never a copy) */
+  dropTerms: (folder: string, root: string, from: string, target: string, zone: Side | "center", index?: number) => void;
+  /** a worktree's terminals into a window of their own */
+  popOutTerms: (folder: string, from: string, at?: { x: number; y: number }) => Promise<void>;
   /** a whole group dropped on `target` (its project tab dragged): merged in the centre, else moved beside it */
   moveGroup: (id: string, target: string, zone: Side | "center") => void;
   /** a new group beside `target` showing the project's own tab */
@@ -652,6 +656,39 @@ function dropFolderWS(ws: WS, folder: string, root: string, from: string, target
   }
   return copy ? next : leaveWith(next, from, (g) => withoutTabs(g, block, known, visible), spare);
 }
+/**
+ * A worktree's terminals (its 터미널 tab, TermsTab.tsx) dropped on `target`, together: in their own group's centre
+ * they move along the bar; elsewhere like a worktree's tabs (`dropFolderWS`), showing where they land the terminal
+ * that was on screen, else their dashboard. A dashboard of theirs left behind with nothing in it goes.
+ */
+function dropTermsWS(ws: WS, folder: string, root: string, from: string, target: string, zone: Side | "center", id: string, spare: string, known: Folders, visible: Shows, index?: number): WS {
+  const src = ws.groups[from];
+  const t = ws.groups[target];
+  if (!src || !t) return ws;
+  const block: StageTab[] = termsOf(src.tabs, folder, known);
+  if (!block.length) return ws;
+  if (from === target && zone === "center") return index == null ? ws : putGroup(ws, { ...t, tabs: placeBlockAt(t.tabs, block, index) });
+  const shown = termsShown(src, block, folder);
+  let next: WS;
+  if (zone === "center" && t.root === root) next = focusIn(putGroup(ws, withBlock(t, block, shown, known, index, visible)), target);
+  else {
+    const l = winOf(ws, target)!;
+    next = putGroup(ws, withBlock(emptyGroup(id, root), block, shown, known, undefined, visible));
+    next = putWin(next, l, { layout: insertAt(next.windows[l].layout, target, id, zone === "center" ? "right" : zone), focus: id });
+  }
+  return leaveWith(next, from, (g) => withoutTerms(g, block, folder, known, visible), spare);
+}
+/** What moved terminals show where they land: the one on screen if it is theirs, else their dashboard. */
+function termsShown(src: Group, block: StageTab[], folder: string): StageTab {
+  const on = activeTab(groupView(src));
+  return (on && block.find((b) => sameTab(b, on))) ?? { kind: "term", id: dashOf(folder), cwd: folder, name: "" };
+}
+/** `g` without a worktree's terminals, and without their dashboard (it would show none). */
+function withoutTerms<G extends Group>(g: G, block: StageTab[], folder: string, known: Folders, visible: Shows): G {
+  const n = withoutTabs(g, block, known, visible);
+  return dashFolder(n.term) === folder ? { ...n, term: null } : n;
+}
+
 /** The tab a moved worktree shows where it lands: the one on screen if it is the worktree's, else its `innerToShow`. */
 function blockShown(src: Group, block: StageTab[], visible: (t: StageTab) => boolean, remembered?: string): StageTab | null {
   const on = activeTab(groupView(src));
@@ -1283,6 +1320,33 @@ export const useStore = create<Store>((set, get) => ({
     const visible = tabShows(get());
     const remembered = rememberedInner(from, folder);
     apply((ws) => dropFolderWS(ws, folder, root, from, target, zone, copy, id, spare, known, visible, remembered, index));
+  },
+  dropTerms: (folder, root, from, target, zone, index) => {
+    const id = newGroupId();
+    const spare = newGroupId();
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    apply((ws) => dropTermsWS(ws, folder, root, from, target, zone, id, spare, known, visible, index));
+  },
+  popOutTerms: async (folder, from, at) => {
+    const g = get().groups[from];
+    const root = g?.root;
+    if (!g || !root) return;
+    const known = knownFolders(get().worktrees, root);
+    const visible = tabShows(get());
+    if (!termsOf(g.tabs, folder, known).length) return;
+    const label = await ipc.wsTakeWindow();
+    const id = newGroupId();
+    const spare = newGroupId();
+    apply((ws) => {
+      const src = ws.groups[from];
+      const block: StageTab[] = src ? termsOf(src.tabs, folder, known) : [];
+      if (!src || !block.length) return ws;
+      const moved = withBlock(emptyGroup(id, root), block, termsShown(src, block, folder), known, undefined, visible);
+      const next = putWin(putGroup(ws, moved), label, { layout: { group: id }, focus: id });
+      return leaveWith(next, from, (now) => withoutTerms(now, block, folder, known, visible), spare);
+    });
+    await ipc.wsShowWindow(label, at?.x, at?.y);
   },
   popOutFolder: async (folder, from, at) => {
     const g = get().groups[from];

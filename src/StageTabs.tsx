@@ -478,7 +478,20 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           const insert = dropAt === index ? "before" : dropAt === group.tabs.length && n === shown.length - 1 ? "after" : undefined;
           if (t.kind !== "term" || !spaceAgent || !spaceTerms.some((x) => x.id === t.id)) return renderTab(t, index, insert);
           if (t.id !== spaceTerms[0].id) return null;
-          return <TermsTab key="terms" groupId={group.id} folder={spaceAgent.folder} terms={spaceTerms} on={dashOn || !!termOn} shown={termOn} index={index} insert={insert} />;
+          return (
+            <TermsTab
+              key="terms"
+              groupId={group.id}
+              folder={spaceAgent.folder}
+              terms={spaceTerms}
+              on={dashOn || !!termOn}
+              shown={termOn}
+              index={index}
+              insert={insert}
+              // dragged: all of them, along the bar, onto a split or out into a window of their own
+              drag={root && space !== null ? dragProps({ terms: space, root, from: group.id }, (at) => void useStore.getState().popOutTerms(space, group.id, at), space) : undefined}
+            />
+          );
         })}
         {space !== null && active && (
           <button className="icon inner-add" title="추가" aria-label="추가" aria-haspopup="menu" onClick={(e) => addMenu(e.currentTarget, active)}>

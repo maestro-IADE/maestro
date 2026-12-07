@@ -15,7 +15,7 @@ import { openMenu, pointOf } from "./ui/Menu";
  * one picked opens it. While one of them is on screen the tab is on and says which. × closes them all (asks first
  * when there are several: their shells end).
  */
-export function TermsTab({ groupId, folder, terms, on, shown, index, insert }: {
+export function TermsTab({ groupId, folder, terms, on, shown, index, insert, drag }: {
   groupId: string;
   /** the worktree's folder, as listed */
   folder: string;
@@ -25,6 +25,8 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert }: {
   shown: TermTab | null;
   index: number;
   insert?: "before" | "after";
+  /** dragging it (StageTabs.tsx `dragProps`): all of them move */
+  drag?: { draggable: boolean; onDragStart: (e: React.DragEvent) => void; onDrag: (e: React.DragEvent) => void; onDragEnd: (e: React.DragEvent) => void };
 }) {
   const ended = useTermState((s) => s.ended);
   const running = useTermState((s) => s.running);
@@ -62,6 +64,13 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert }: {
         data-index={index}
         data-insert={insert}
         aria-haspopup="listbox"
+        {...drag}
+        onDragStart={(e) => {
+          // (its list would stay over the drop)
+          window.clearTimeout(timer.current);
+          setList(null);
+          drag?.onDragStart(e);
+        }}
         onMouseEnter={enter}
         onMouseLeave={leave}
         onClick={() => {

@@ -50,6 +50,8 @@ export const TAB_MIME = "application/x-maestro-tab";
 export type TabDrag =
   | { tab: StageTab; root: string; from: string }
   | { folder: string; root: string; from: string }
+  // a worktree's terminals, its 터미널 tab (TermsTab.tsx): they move together
+  | { terms: string; root: string; from: string }
   | { group: string }
   // from the sidebar: an agent row, a project head, the 문서·런북 rows (opened where they land, nothing moves)
   | { open: "agent"; path: string; root: string }
@@ -340,6 +342,7 @@ export function dropOn(raw: string, target: string, zone: Side | "center", index
   const s = useStore.getState();
   dragging.now = null;
   if ("group" in d) s.moveGroup(d.group, target, zone);
+  else if ("terms" in d) s.dropTerms(d.terms, d.root, d.from, target, zone, index);
   else if ("folder" in d) s.dropFolder(d.folder, d.root, d.from, target, zone, false, index);
   else if ("tab" in d) s.dropTab(d.tab, d.root, d.from, target, zone, false, index);
   else if (d.open === "agent") {
