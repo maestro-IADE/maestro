@@ -779,7 +779,7 @@ function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow
  * sidebar's, where its head and agents open as they do there; the row over it ("‹ 프로젝트") goes up to that
  * project's worktrees (a row each, no agents), and from there to every project. With no worktree on screen the icon
  * starts at the projects.
- * At the foot, 확인할 일 and the settings gear (the
+ * At the foot, the memory warning (while memory is low), 확인할 일 and the settings gear (the
  * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
  */
 export function SideRail() {
@@ -904,6 +904,7 @@ export function SideRail() {
         </button>
       )}
       <div className="rail-foot">
+        <MemoryNotice />
         <AttentionButton />
         <button className="icon rail-btn" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>
           <Settings />

@@ -6,7 +6,6 @@ import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { ipc } from "./ipc";
 import { UpdateNotice } from "./UpdateNotice";
-import { MemoryNotice } from "./MemoryNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
 import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
@@ -164,9 +163,6 @@ export default function App() {
         <TabSlot />
         {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
         <div className="tb-trail">
-        {/* the memory warning sits at the sidebar's foot by 사용량; up here only while it is hidden (확인할 일 and the
-            gear go to the rail's foot then) */}
-        {!showLeft && <MemoryNotice />}
         <UpdateNotice />
         <button className="icon tb-icon" title="오른쪽 패널" aria-label="오른쪽 패널" aria-pressed={showRight} onClick={() => setShowRight(!showRight)}>
           {showRight ? <PanelRightFilled /> : <PanelRight />}
