@@ -58,7 +58,7 @@ updated: 2026-12-05
   - ↑: 커서가 첫 줄에 있으면 보냈던 글을 최근 것부터 하나씩 불러와요. ↓는 다시 최근 쪽으로 가고, 가장 최근 것을 지나면 쓰던 글로 돌아와요. 커서가 가운데 줄이면 화살표는 그냥 줄을 옮겨요. `/` 메뉴가 떠 있으면 화살표는 메뉴를 골라요.
   - 불러오는 글은 이 대화에 남은 내 글과 명령(앱을 다시 켜도 남아요)과, 이번에 보냈지만 아직 대화에 없는 글(줄 서 있는 글)이에요. `!` 셸 줄과 연달아 같은 글은 빼요. 불러온 글을 고치면 그게 새 초안이에요.
   - 보내지 않은 글은 에이전트마다 남아요. 탭을 닫거나 앱을 다시 켜도 입력창에 그대로 있어요(브라우저 저장소 `maestro.draft:<경로>`).
-- **대기 카드와 끼워 넣기(채팅 런타임, Orca와 같아요):** 에이전트가 일하는 중에 보낸 글은 입력창 바로 위에 카드로 줄 서요. 카드에는 글 한 줄(넘치면 …)과 첨부 수(+N), 그리고 버튼 셋이 있어요: ↳ 지금 끼워 넣기(돌고 있는 턴에 바로 넣어요), ✎ 수정(카드를 빼고 글과 첨부를 입력창으로 돌려줘요. 쓰던 글이 있으면 그 뒤에 붙어요), × 삭제. 턴이 끝나면 맨 앞 카드부터 하나씩 보내져요.
+- **대기 카드와 끼워 넣기(채팅 런타임, Orca와 같아요):** 에이전트가 일하는 중에 보낸 글은 입력창 바로 위에 카드로 줄 서요. 카드에는 글 한 줄(넘치면 …)과 첨부 수(+N), 그리고 버튼 셋이 있어요: ↳ 지금 끼워 넣기(돌고 있는 턴에 바로 넣어요. 어댑터가 끼워 넣기를 하는 에이전트(Claude Code, Codex)만 있고, Copilot 같은 채팅 전용 에이전트에는 버튼도 Ctrl+Shift+Enter도 없어요), ✎ 수정(카드를 빼고 글과 첨부를 입력창으로 돌려줘요. 쓰던 글이 있으면 그 뒤에 붙어요), × 삭제. 턴이 끝나면 맨 앞 카드부터 하나씩 보내져요.
   - Ctrl+Enter(⌘Enter): 일하는 중이면 입력창의 글을 줄 세우지 않고 돌고 있는 턴에 바로 끼워 넣어요. 쉬고 있으면 그냥 보내기예요. 앞에 기다리는 카드가 있으면 순서를 지키려고 카드로 줄 서요.
   - Ctrl+Shift+Enter: 맨 앞 카드를 끼워 넣어요.
   - 끼워 넣은 글은 대화에 내 말풍선으로 남고, 에이전트는 하던 일을 끊거나 도구 호출 사이에서 그 글을 읽어요(어댑터의 `_session/steering`). 그사이 턴이 끝났으면 카드로 돌아가 다음 턴으로 가요.
@@ -117,7 +117,7 @@ updated: 2026-12-05
   - 보기 전환은 새 epoch(`reset switch`)를 보내서 목록을 다시 받아요. 전과 같은 트랜스크립트라 항목과 키가 같아요.
 - `Messages`: 지난 턴은 `Turn`(memo) 하나씩, 마지막 턴은 그 뒤 `Turn` 하나로 그려요. 마지막 턴의 이벤트는 지난 턴 배열을 바꾸지 않아서 지난 턴은 다시 그리지 않아요. 마지막 턴의 `Turn` 키는 턴 번호라 다음 턴이 시작돼 지난 턴이 되어도 같은 컴포넌트로 남아요. 줄(`Row`, memo)은 항목 `key`로 그려서, 위의 실시간 글이 빠져도 아래 도구 줄의 펼침이 유지돼요(예전에는 순서 번호가 키였어요).
 - 입력창 기억: `composerHistory.ts`. `promptHistory(items, sent)`(대화의 user 항목 중 셸이 아닌 것 + `rememberSent`로 이번에 보낸 원래 글), `recall(history, at, dir)`(↑/↓ 한 걸음, null = 초안), `atEdge`(첫 줄·끝 줄, 선택 없음), `loadDraft`/`saveDraft`(localStorage, 막혀 있으면 상자에만). `ChatBody`가 `chat`을 `Composer`에 넘겨요. 시험: `scripts/composer-history-check.ts`(`npm test`).
-- 대기 카드: `useQueued(path, acp)`가 `queued_prompts`로 읽고 `agent://queue`(`{ worktreePath, items }`)로 따라가요. `QueueCards`의 버튼은 `steer_prompt`, `unqueue_prompt`(수정은 돌려받은 글을 입력창에). Ctrl+Enter는 `ipc.send(.., steer: true)`.
+- 대기 카드: `useQueued(path, acp)`가 `queued_prompts`로 읽고 `agent://queue`(`{ worktreePath, items }`)로 따라가요. `QueueCards`의 버튼은 `steer_prompt`(카드의 `steer`가 참일 때만: ACP는 어댑터가 `initialize`에서 `_meta.steering.supported`를 알렸을 때, Codex는 늘), `unqueue_prompt`(수정은 돌려받은 글을 입력창에). Ctrl+Enter는 `ipc.send(.., steer: true)`.
 - 이미지 붙여넣기: textarea `onPaste`가 글이 없고 이미지 파일이 있을 때만 막고 `fileB64`(termKeys.ts) → `save_paste_image` → `files`에 경로(슬래시)로 더해요.
 - 확인: `npm test`의 `scripts/chat-fold-parity.ts`가 Rust 테스트가 적은 픽스처(`src-tauri/tests/fixtures/chat-parity.json`, R3 이전 fold의 항목)를 `loadChat`과 `reduceChat`으로 접어 그리는 항목이 같은지, 두 길의 항목이 같은지 봐요. 픽스처의 `acp-failed` 경우(실패·중단으로 끝난 ACP 턴)는 R3 이전에 없던 것이라 Rust 사본(`oracle::items`)의 항목과 비교해요. 같은 스크립트가 실시간 델타도 봐요(흐르는 동안 보임, 지운 뒤 완성 블록만, 생각 델타는 안 그림, 답 중간의 `turnEnded`는 글을 남김). `scripts/chat-reduce-check.ts`가 리듀서를 봐요: 델타 이어 붙이기(UTF-16, 같은 델타 두 번은 그대로), `turnStarted`를 사이에 둔 실시간 항목(한 항목으로 남고 지우면 조각이 없음), 지난 턴 표시(`marks`), 도구 갱신, epoch 초기화, 중복 seq, 모르는 이벤트 보존, 턴 소요 시간, 지난 턴 배열 공유, 승인, 입력 상태 불변. `useChat`의 다시 받기는 테스트가 없어요.
 - `ChatBody`, `Messages`, `RichText`(react-markdown + remark-gfm), `ToolRow`, `Composer`가 화면을 나눠 맡아요.
@@ -162,6 +162,7 @@ updated: 2026-12-05
 
 - 2026-12-01 (사용자: "재시작 없이 바꾸기", Orca와 맞추는 작업의 네 번째): 채팅 런타임은 권한·모델·추론 수준을 다시 시작 없이 바꿔요. Orca 채팅은 SDK의 `set_model`/`set_permission_mode`로 바로 바꾸는데, Maestro는 바꿀 때마다 에이전트를 다시 띄워서 plan 모드에서 나오거나 모델을 바꾸는 것만으로 흐름이 끊겼어요. 어댑터의 `session/set_mode`, `session/set_config_option`(`model`, `effort`)을 써요.
 
+- 2026-12-07 (사용자: Copilot 대기 카드에 끼워 넣기 버튼이 보이는 것에 "응, 숨겨"): 끼워 넣기를 못 하는 에이전트의 카드에서 ↳ 버튼과 Ctrl+Shift+Enter를 뺐어요. 누르면 "못 해요" 오류만 났어요. 할 수 있는지는 런타임이 카드마다 `steer`로 알려 줘요(어댑터가 알린 것을 따라서, 앱이 에이전트 이름으로 짐작하지 않아요).
 - 2026-12-01 (사용자: "대기 카드 해 줘", Orca와 맞추는 작업의 세 번째): 일하는 중에 보낸 글을 입력창 위 카드로 보이고 끼워 넣기·수정·삭제를 붙였어요. 전에는 줄 선 글이 보이지 않아 보냈는지 모르고, 고치거나 뺄 수 없었어요. 키는 Orca와 같아요(Ctrl+Enter 끼워 넣기, Ctrl+Shift+Enter 맨 앞 카드). Orca는 설정으로 Enter의 기본(줄 서기/끼워 넣기)을 바꿀 수 있지만 그 설정은 두지 않았어요. Claude Code와 같게 Enter는 줄 서기예요. 에이전트 메모는 카드로 보이지 않아요(사용자가 쓴 글이 아니에요).
 
 - 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 터미널 입력 다음으로 "채팅 입력창"): ↑/↓로 보냈던 글 불러오기, 보내지 않은 글 남기기, 스크린샷 붙여넣기, 생각 보이기를 더했어요. Orca 채팅과 Claude Code에서 매일 쓰는 것인데 Maestro에 없던 것들이에요(Orca: `native-chat-sent-prompt-history.ts`, IndexedDB 초안, 이미지 알약, 접히는 reasoning 줄). 이미지는 Orca처럼 내용 블록으로 보내지 않고 임시 파일의 `@경로`로 보내요. 첨부가 이미 `@경로`로 가는 길이라 새 길을 만들지 않았어요. 초안은 Orca의 IndexedDB 대신 localStorage예요(글 한 덩어리라 충분해요).

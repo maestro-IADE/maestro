@@ -93,8 +93,8 @@ struct Queued {
 }
 
 impl Queued {
-    fn shown(&self) -> QueuedPrompt {
-        QueuedPrompt { n: self.n, text: self.raw.clone(), files: self.files.clone() }
+    fn shown(&self, steer: bool) -> QueuedPrompt {
+        QueuedPrompt { n: self.n, text: self.raw.clone(), files: self.files.clone(), steer }
     }
 }
 
@@ -636,7 +636,7 @@ impl AcpRuntime {
                     if s.inflight.is_none() {
                         if let Some(q) = s.queue.pop_front() {
                             s.inflight = Some(q.n);
-                            (self.ctx.on_queue)(Self::listed(&s));
+                            (self.ctx.on_queue)(self.listed(&s));
                             drop(s);
                             break q;
                         }
@@ -682,11 +682,13 @@ impl AcpRuntime {
 
     /// The user's prompts in the queue as the chat's cards show them (worker notes left out).
 
-    /// Told (`on_queue`) while `send` is held, every time: told after letting go, a pop's \"nothing waits\" could
+    /// Told (`on_queue`) while `send` is held, every time: told after letting go, a pop's "nothing waits" could
 
-    /// land before the push's \"this waits\" and leave a card for a prompt already sent.
-    fn listed(s: &SendState) -> Vec<QueuedPrompt> {
-        s.queue.iter().filter(|q| q.kept.is_empty()).map(Queued::shown).collect()
+    /// land before the push's "this waits" and leave a card for a prompt already sent.
+    /// Each says whether it can be steered in (the adapter advertised `_session/steering`).
+    fn listed(&self, s: &SendState) -> Vec<QueuedPrompt> {
+        let steer = self.steers.load(Ordering::SeqCst);
+        s.queue.iter().filter(|q| q.kept.is_empty()).map(|q| q.shown(steer)).collect()
     }
 
     /// Sends `q` into the running turn (`_session/steering`). Its bubble comes from the transcript, as a prompt's
@@ -696,7 +698,7 @@ impl AcpRuntime {
         let back = |q: Queued| {
             let mut s = self.send.lock().unwrap();
             s.queue.push_front(q);
-            (self.ctx.on_queue)(Self::listed(&s));
+            (self.ctx.on_queue)(self.listed(&s));
             drop(s);
             self.send_cv.notify_all();
         };
@@ -730,7 +732,7 @@ impl AcpRuntime {
             let (gone, stay): (Vec<Queued>, Vec<Queued>) = s.queue.drain(..).partition(|q| q.kept.is_empty() && q.n <= upto);
             s.queue.extend(stay);
             if !gone.is_empty() {
-                (self.ctx.on_queue)(Self::listed(&s));
+                (self.ctx.on_queue)(self.listed(&s));
             }
             gone
         };
@@ -892,7 +894,7 @@ impl Runtime for AcpRuntime {
         }
         s.queue.push_back(q);
         if p.kept.is_empty() {
-            (self.ctx.on_queue)(Self::listed(&s));
+            (self.ctx.on_queue)(self.listed(&s));
         }
         drop(s);
         self.send_cv.notify_all();
@@ -961,7 +963,7 @@ impl Runtime for AcpRuntime {
     }
 
     fn queued(&self) -> Vec<QueuedPrompt> {
-        Self::listed(&self.send.lock().unwrap())
+        self.listed(&self.send.lock().unwrap())
     }
 
     /// The session's own switches, as Orca's chat does: `session/set_mode`, then the `model` and `effort` config
@@ -989,9 +991,9 @@ impl Runtime for AcpRuntime {
         let mut s = self.send.lock().unwrap();
         let i = s.queue.iter().position(|q| q.n == n && q.kept.is_empty())?;
         let q = s.queue.remove(i)?;
-        (self.ctx.on_queue)(Self::listed(&s));
+        (self.ctx.on_queue)(self.listed(&s));
         drop(s);
-        Some(q.shown())
+        Some(q.shown(self.steers.load(Ordering::SeqCst)))
     }
 
     fn steer(&self, n: u64) -> Result<(), String> {
@@ -1002,7 +1004,7 @@ impl Runtime for AcpRuntime {
             let mut s = self.send.lock().unwrap();
             let Some(i) = s.queue.iter().position(|q| q.n == n && q.kept.is_empty()) else { return Err("이미 보냈어요".into()) };
             let q = s.queue.remove(i).unwrap();
-            (self.ctx.on_queue)(Self::listed(&s));
+            (self.ctx.on_queue)(self.listed(&s));
             drop(s);
             q
         };

@@ -102,7 +102,8 @@ impl Queued {
 
 impl Queued {
     fn shown(&self) -> QueuedPrompt {
-        QueuedPrompt { n: self.n, text: self.raw.clone(), files: self.files.clone() }
+        // Codex steers any running turn (`turn/steer`)
+        QueuedPrompt { n: self.n, text: self.raw.clone(), files: self.files.clone(), steer: true }
     }
 }
 

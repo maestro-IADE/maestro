@@ -1244,7 +1244,7 @@ function useQueued(path: string, acp: boolean): QueuedPrompt[] {
 
 /**
  * Cards above the composer, one per waiting message (as Orca's queue): its text, then 끼워 넣기 (into the running turn
- * now), 수정 (back into the box) and 삭제.
+ * now; only when the runtime can, `steer`), 수정 (back into the box) and 삭제.
  */
 function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt[]; onEdit: (q: QueuedPrompt) => void }) {
   const setError = useStore((s) => s.setError);
@@ -1256,9 +1256,11 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
         <div key={q.n} className="queue-card">
           <span className="queue-text" title={q.text}>{q.text}</span>
           {!!q.files.length && <span className="muted small">+{q.files.length}</span>}
-          <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
-            <CornerDownRight size={14} />
-          </button>
+          {q.steer && (
+            <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
+              <CornerDownRight size={14} />
+            </button>
+          )}
           <button className="icon" title="수정" aria-label="수정" onClick={() => void take(q.n).then((got) => got && onEdit(got))}>
             <Pencil size={14} />
           </button>
@@ -1608,7 +1610,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && running && acp) {
             e.preventDefault();
             if (e.shiftKey) {
-              if (queued[0]) ipc.steerPrompt(path, queued[0].n).catch(setError);
+              if (queued[0]?.steer) ipc.steerPrompt(path, queued[0].n).catch(setError);
             } else send(text, true);
             return;
           }

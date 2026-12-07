@@ -68,7 +68,7 @@ updated: 2026-12-04
 | `pty_snapshot` | `ptySnapshot` | `worktreePath` | `{ dataB64, seq, epoch, terminal }` | 스크롤백(최대 1MB)을 base64로, 그 PTY의 epoch와 함께. 에이전트가 없으면 빈 값과 지금 epoch(`stream::pty_epoch`), `terminal: true`. ACP 런타임이 대화를 쥐고 있으면 `terminal: false` |
 | `pty_write` | `ptyWrite` | `worktreePath`, `data` | 없음 | 키 입력을 PTY에 써요. 에이전트가 없으면 아무것도 안 해요. ACP 런타임이 대화를 쥐고 있으면 에러예요(XTerm은 무시하고 "CLI로 전환" 띠를 보여요) |
 | `pty_resize` | `ptyResize` | `worktreePath`, `cols`, `rows` | 없음 | PTY 크기 변경 |
-| `queued_prompts` | `queuedPrompts` | `worktreePath` | `QueuedPrompt[]` (`{ n, text, files }`) | 채팅 런타임 대기열의 내 글(에이전트 메모 빼고). 돌고 있지 않거나 터미널 방식이면 빈 목록 → [채팅 뷰](../features/agents/chat-view.md) |
+| `queued_prompts` | `queuedPrompts` | `worktreePath` | `QueuedPrompt[]` (`{ n, text, files, steer }`, `steer`: 끼워 넣기를 할 수 있음) | 채팅 런타임 대기열의 내 글(에이전트 메모 빼고). 돌고 있지 않거나 터미널 방식이면 빈 목록 → [채팅 뷰](../features/agents/chat-view.md) |
 | `unqueue_prompt` | `unqueuePrompt` | `worktreePath`, `n` | `QueuedPrompt \| null` | 대기열에서 꺼내요(카드의 수정·삭제). 이미 갔으면 `null` |
 | `steer_prompt` | `steerPrompt` | `worktreePath`, `n` | 없음 | 대기열의 글을 돌고 있는 턴에 끼워 넣어요(`_session/steering`). 어댑터가 못 하면 "이 에이전트는 끼워 넣기를 못 해요 …", 이미 갔으면 "이미 보냈어요" |
 | `save_paste_image` | `savePasteImage` | `dataB64`, `ext` | `string` (전체 경로) | 터미널에 붙여 넣거나 끌어놓은 이미지를 `%TEMP%/maestro-paste/paste-<ms>.<ext>`로 저장(`termio::save_image`). `ext`는 png·jpg·jpeg·gif·webp만, 30MB까지. 하루 지난 이미지는 이때 지워요 → [CLI 뷰](../features/agents/cli-view.md) |
