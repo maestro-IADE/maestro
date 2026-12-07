@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
 import { RightPanel } from "./RightPanel";
-import { addProjectMenu, Sidebar } from "./Sidebar";
+import { addProjectMenu, SideRail, Sidebar } from "./Sidebar";
 import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { ipc } from "./ipc";
 import { UpdateNotice } from "./UpdateNotice";
-import { MemoryNotice } from "./MemoryNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
-import { FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
-import { dragWindow, NavButtons, SettingsButton, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
-import { AttentionButton } from "./nodes/Attention";
+import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
+import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
 import { FIND_IN_FILES } from "./fileFindModel";
@@ -83,11 +81,29 @@ function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right"; wi
   );
 }
 
+/**
+ * The rail's edge tab: out of the rail's right edge at its middle, a translucent tab with an arrow (‹ hides, › shows),
+ * seen only while the pointer is on the rail or near the tab. A click hides the rail; hidden, the same spot at the
+ * window's left edge brings the tab back to show it.
+ */
+function RailEdge({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  const label = shown ? "레일 숨기기" : "레일 보이기";
+  return (
+    <div className="rail-edge">
+      <button className="rail-edge-tab" title={label} aria-label={label} onClick={onToggle}>
+        {shown ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
+      </button>
+    </div>
+  );
+}
+
 // Orca-style shell: repos/agents sidebar | agent canvas | files & changes panel.
 export default function App() {
   const { repos, loadRepos, setError } = useStore();
   const [showLeft, setShowLeft] = usePanelPref("maestro.showLeft");
   const [showRight, setShowRight] = usePanelPref("maestro.showRight");
+  // the rail left by the hidden sidebar can go too (its edge tab, `RailEdge`)
+  const [showRail, setShowRail] = usePanelPref("maestro.showRail");
   // 파일에서 검색 (Ctrl+Shift+F) shows the right panel; the panel itself goes to its 검색 tab
   useEffect(() => {
     const show = () => setShowRight(true);
@@ -147,12 +163,7 @@ export default function App() {
         <TabSlot />
         {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
         <div className="tb-trail">
-        {/* 확인할 일 and the memory warning sit at the sidebar's foot by 사용량; up here only while it is hidden */}
-        {!showLeft && <AttentionButton />}
-        {!showLeft && <MemoryNotice />}
         <UpdateNotice />
-        {/* the sidebar foot holds settings; with the sidebar hidden the gear comes up here so it is never out of reach */}
-        {!showLeft && <SettingsButton />}
         <button className="icon tb-icon" title="오른쪽 패널" aria-label="오른쪽 패널" aria-pressed={showRight} onClick={() => setShowRight(!showRight)}>
           {showRight ? <PanelRightFilled /> : <PanelRight />}
         </button>
@@ -160,6 +171,14 @@ export default function App() {
         </div>
       </header>
       <div className="shell">
+        {/* hidden, the sidebar leaves a rail of icons (문서·런북, the worktree on screen, 확인할 일, settings), which its
+            edge tab hides too; hidden, the tab comes back near the window's left edge */}
+        {!showLeft && (
+          <div className="rail-wrap" data-hidden={!showRail || undefined}>
+            {showRail && <SideRail />}
+            <RailEdge shown={showRail} onToggle={() => setShowRail(!showRail)} />
+          </div>
+        )}
         <Sidebar />
         <Resizer side="left" width={leftW} set={setLeftW} def={leftDef} onDrag={setResizing} />
         <main className="stage">

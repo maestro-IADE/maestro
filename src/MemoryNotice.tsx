@@ -6,8 +6,9 @@ import { useStore } from "./store";
 import type { MemoryReport } from "./types";
 
 // Memory warning (docs/features/agents/away-stop.md "메모리 경고"): the backend looks every 10 s (memory.rs) and says
-// when it changed ("maestro://memory"). While memory is low and agents are on, a button shows in the top bar; its
-// popover opens by itself once each time memory goes low, and offers to turn the resting agents off. Main window only.
+// when it changed ("maestro://memory"). While memory is low and agents are on, a button shows (the sidebar's foot, the
+// rail's foot while the sidebar is hidden) with a small yellow dot; it never opens by itself (it was a chore to close). A
+// click opens its popover, which offers to turn the resting agents off. Main window only.
 
 const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 
@@ -16,8 +17,6 @@ export function MemoryNotice() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  // this low spell has opened the popover already
-  const opened = useRef(false);
 
   useEffect(() => {
     let stop = false;
@@ -30,16 +29,8 @@ export function MemoryNotice() {
   }, []);
 
   const show = !!r && r.low && r.agentsOn > 0;
-  useEffect(() => {
-    if (show && !opened.current) {
-      opened.current = true;
-      setOpen(true);
-    }
-    if (!show) {
-      opened.current = false;
-      setOpen(false);
-    }
-  }, [show]);
+  // memory came back: nothing to show
+  useEffect(() => void (!show && setOpen(false)), [show]);
 
   // a press outside the button and its popover, or Esc, closes the popover
   useEffect(() => {
@@ -70,8 +61,9 @@ export function MemoryNotice() {
 
   return (
     <div className="tb-update" ref={box}>
-      <button className="tb-text tb-warn" title="메모리 부족" aria-label="메모리 부족" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="tb-text tb-warn mem-btn" title="메모리 부족" aria-label="메모리 부족" aria-expanded={open} onClick={() => setOpen(!open)}>
         <MemoryStick size={14} />
+        <span className="mem-dot" aria-hidden />
       </button>
       {open && (
         <div className="tb-popover update-pop" role="dialog" aria-label="메모리">

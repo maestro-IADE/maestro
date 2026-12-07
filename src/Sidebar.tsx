@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { ipc } from "./ipc";
-import { Bot, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
+import { Bot, BookOpen, EyeOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
 import { AgentLogo, agentLabel } from "./agents";
 import { StatusGlyph } from "./status";
 import { ask } from "./ui/Confirm";
@@ -312,7 +313,7 @@ function newAgent(root: string, mode: NewAgentTarget["mode"] = "agent") {
  */
 export function stepAgent(dir: -1 | 1) {
   const s = useStore.getState();
-  const blocks = sidebarBlocks(s.repos, s.repoGroups);
+  const blocks = sidebarBlocks(shownRepos(s.repos, useSettings.getState().hiddenProjects), s.repoGroups);
   // a folded group hides its projects like a folded project does
   const shutGroups = readFoldedGroups();
   const hidden = blocks.flatMap((b) => (b.kind === "group" && shutGroups.includes(b.group.root) ? b.repos.map((r) => r.root) : []));
@@ -342,9 +343,23 @@ const isMenuKey = (e: React.KeyboardEvent) => (e.shiftKey && e.key === "F10") ||
  * The left sidebar: a 32px head (프로젝트, fold all, add a project), the projects with their agents (scrolls), and a
  * foot with the shared 문서 and 런북 (docs/features/ui/side-panels.md).
  */
+/** The projects the sidebar and the rail list: every one but those hidden (설정 → 프로젝트 shows them again). */
+export function shownRepos(repos: Repo[], hidden: string[]): Repo[] {
+  return hidden.length ? repos.filter((r) => !hidden.some((h) => samePath(h, r.root))) : repos;
+}
+
+/** Hides a project from the sidebar and the rail; it stays in the list (설정 → 프로젝트 → 사이드바 brings it back). */
+export function setProjectHidden(root: string, hide: boolean) {
+  const s = useSettings.getState();
+  const rest = s.hiddenProjects.filter((h) => !samePath(h, root));
+  s.set({ hiddenProjects: hide ? [...rest, root] : rest });
+}
+
 export function Sidebar() {
   const ready = useStore((s) => s.ready);
-  const repos = useStore((s) => s.repos);
+  const allRepos = useStore((s) => s.repos);
+  const hiddenProjects = useSettings((s) => s.hiddenProjects);
+  const repos = shownRepos(allRepos, hiddenProjects);
   const groups = useStore((s) => s.repoGroups);
   const [folded, setFolded] = useFolded(repos, ready);
   const [shutGroups, setShutGroups] = useFoldedGroups(groups);
@@ -375,6 +390,7 @@ export function Sidebar() {
         { label: "프로젝트 설정…", icon: <Settings size={14} />, onSelect: () => useStore.getState().openSettings({ section: "projects", root: r.root }) },
         { label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(r.root) },
         "sep",
+        { label: "숨기기", icon: <EyeOff size={14} />, onSelect: () => setProjectHidden(r.root, true) },
         { label: "목록에서 제거…", icon: <X size={14} />, danger: true, onSelect: () => void removeProject(r) },
       ],
       { owner },
@@ -447,7 +463,17 @@ export function Sidebar() {
             </RepoGroupBlock>
           ),
         )}
-        {ready && !repos.length && (
+        {/* every project hidden: say so, and where they come back */}
+        {ready && !repos.length && allRepos.length > 0 && (
+          <div className="sb-empty">
+            <p className="muted small">숨긴 프로젝트 {allRepos.length}개</p>
+            <button className="sb-empty-btn" onClick={() => useStore.getState().openSettings({ section: "projects" })}>
+              <Settings size={14} />
+              설정에서 보이기
+            </button>
+          </div>
+        )}
+        {ready && !allRepos.length && (
           <div className="sb-empty">
             <p className="muted small">프로젝트 폴더를 추가하면 에이전트마다 따로 된 작업 폴더에서 일해요</p>
             <button className="sb-empty-btn" aria-haspopup="menu" onClick={(e) => addProjectMenu(e.currentTarget)}>
@@ -583,11 +609,7 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
   const showBare = useSettings((s) => s.showBareWorktrees);
   const mine = allWts.filter((w) => w.root === r.root);
   const { waiting, running } = useProjectSummary(r.root);
-  const compact = useSettings((s) => s.sidebarDensity === "one");
   const foldedAgents = useAgentFold((s) => s.folded);
-  const foldedCards = useCardFold((s) => s.folded);
-  // the agents waiting for the user: a folded worktree's count chip turns amber when one of them is under it
-  const waitingKeys = useStore(useShallow((s) => selectAttention(s).filter(isBlocking).map((i) => agentKey(i.path))));
   // one card per folder; a card with several listed agents also draws a row for each of them
   const rows = cardRows(mine, (w) => isListed(w, showBare, selectedPath));
   const shown = visibleRows(rows, foldedAgents);
@@ -664,63 +686,9 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
         <div className="sess-list" role="group" aria-label={`${r.name} 에이전트`}>
           {/* one card per worktree: its head (a click opens the worktree's tab, its canvas), then its agents (a click
               opens that agent's chat), or folded, one row of their logos */}
-          {shown.map((card) => {
-            const at = rows.indexOf(card);
-            const folded = foldedAgents.includes(card.key);
-            const below = folded ? subtree(rows, at) : [];
-            const kids = childCount(rows, at);
-            const shut = foldedCards.includes(card.key);
-            const hang = kids > 0 && !folded && card.depth < MAX_DEPTH;
-            // lit while its space is on screen, its canvas or one of its agents' chats (that agent's row lit too); the face
-            // only for the canvas, so the agent's row stands out on it
-            const lit = screen.root === r.root && screen.space === card.key;
-            return (
-              <div key={card.key} className="wt-card" style={{ marginLeft: card.shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined} data-on={lit || undefined} data-canvas={(lit && !screen.chat) || undefined}>
-                {/* the tree between worktrees: one line per level, left of the card, coming out of the bottom of the card
-                    it hangs from (its `CARD_GUIDE`) */}
-                {Array.from({ length: card.shown }, (_, k) => (
-                  <span key={k} className="wt-guide" style={{ left: CARD_GUIDE + (k - card.shown) * INDENT }} aria-hidden />
-                ))}
-                <SessionRow
-                  row={card}
-                  compact={compact}
-                  selectedPath={selectedPath}
-                  kids={kids}
-                  folded={folded}
-                  hiddenWaiting={below.reduce((n, b) => n + b.agents.filter((a) => waitingKeys.includes(agentKey(a.path))).length, 0)}
-                />
-                {card.agents.length === 1 ? (
-                  // one agent: its row as it is, no list to fold
-                  <div className="wt-agents" data-single data-chosen={(!!screen.chat && samePath(card.agents[0].path, screen.chat)) || undefined}>
-                    <AgentRow w={card.agents[0]} shown={0} selected={!!screen.chat && samePath(card.agents[0].path, screen.chat)} hang={hang} />
-                  </div>
-                ) : card.agents.length > 1 &&
-                  (shut ? (
-                    <button type="button" className="wt-agents-shut" title={`에이전트 ${card.agents.length}개`} onClick={() => toggleCardFold(card.folder)}>
-                      <span className="wt-agents-logos">
-                        <StatusGlyph {...cardStatus(card.agents)} />
-                        {card.agents.map((a) => (
-                          <AgentLogo key={a.path} id={a.adapterId} size={14} />
-                        ))}
-                      </span>
-                      <ChevronRight size={14} />
-                    </button>
-                  ) : (
-                    // opened: the toggle and its agents on one lit face, the agent whose chat is on screen in the
-                    // strongest text and the others quieter
-                    <div className="wt-agents" data-chosen={card.agents.some((a) => !!screen.chat && samePath(a.path, screen.chat)) || undefined}>
-                      <button type="button" className="wt-agents-head" aria-expanded onClick={() => toggleCardFold(card.folder)}>
-                        <span>에이전트 {card.agents.length}개</span>
-                        <ChevronDown size={14} />
-                      </button>
-                      {card.agents.map((a) => (
-                        <AgentRow key={a.path} w={a} shown={0} selected={!!screen.chat && samePath(a.path, screen.chat)} hang={hang} />
-                      ))}
-                    </div>
-                  ))}
-              </div>
-            );
-          })}
+          {shown.map((card) => (
+            <WorktreeCard key={card.key} card={card} rows={rows} root={r.root} />
+          ))}
           {!rows.length && (
             <button type="button" className="wt-empty" onClick={() => newAgent(r.root)}>
               <Plus size={14} />
@@ -731,6 +699,313 @@ function ProjectGroup({ repo: r, folded, onFold, onMenu }: { repo: Repo; folded:
       )}
     </section>
   );
+}
+
+/**
+ * One worktree's card: its head (a click opens the worktree's tab, its canvas), then its agents (a click opens that
+ * agent's chat), or folded, one row of their logos. `rows`: its project's cards, for the cards hanging under it.
+ * `flat`: drawn alone (the rail's pop-out), with no indent or tree lines.
+ */
+function WorktreeCard({ card, rows, root, flat }: { card: CardRow; rows: CardRow[]; root: string; flat?: boolean }) {
+  const selectedPath = useStore((s) => s.selectedPath);
+  const screen = useScreen();
+  const compact = useSettings((s) => s.sidebarDensity === "one");
+  const foldedAgents = useAgentFold((s) => s.folded);
+  const foldedCards = useCardFold((s) => s.folded);
+  // the agents waiting for the user: a folded worktree's count chip turns amber when one of them is under it
+  const waitingKeys = useStore(useShallow((s) => selectAttention(s).filter(isBlocking).map((i) => agentKey(i.path))));
+  const at = rows.indexOf(card);
+  const folded = foldedAgents.includes(card.key);
+  const below = folded ? subtree(rows, at) : [];
+  const kids = childCount(rows, at);
+  const shut = foldedCards.includes(card.key);
+  const hang = !flat && kids > 0 && !folded && card.depth < MAX_DEPTH;
+  const shown = flat ? 0 : card.shown;
+  // lit while its space is on screen, its canvas or one of its agents' chats (that agent's row lit too); the face
+  // only for the canvas, so the agent's row stands out on it
+  const lit = screen.root === root && screen.space === card.key;
+  const chosen = (a: Worktree) => !!screen.chat && samePath(a.path, screen.chat);
+  return (
+    <div className="wt-card" style={{ marginLeft: shown * INDENT }} data-lead={!!card.primary?.isMaestro || undefined} data-on={lit || undefined} data-canvas={(lit && !screen.chat) || undefined}>
+      {/* the tree between worktrees: one line per level, left of the card, coming out of the bottom of the card
+          it hangs from (its `CARD_GUIDE`) */}
+      {Array.from({ length: shown }, (_, k) => (
+        <span key={k} className="wt-guide" style={{ left: CARD_GUIDE + (k - shown) * INDENT }} aria-hidden />
+      ))}
+      <SessionRow
+        row={card}
+        compact={compact}
+        selectedPath={selectedPath}
+        kids={kids}
+        folded={folded}
+        hiddenWaiting={below.reduce((n, b) => n + b.agents.filter((a) => waitingKeys.includes(agentKey(a.path))).length, 0)}
+      />
+      {card.agents.length === 1 ? (
+        // one agent: its row as it is, no list to fold
+        <div className="wt-agents" data-single data-chosen={chosen(card.agents[0]) || undefined}>
+          <AgentRow w={card.agents[0]} shown={0} selected={chosen(card.agents[0])} hang={hang} />
+        </div>
+      ) : card.agents.length > 1 &&
+        (shut ? (
+          <button type="button" className="wt-agents-shut" title={`에이전트 ${card.agents.length}개`} onClick={() => toggleCardFold(card.folder)}>
+            <span className="wt-agents-logos">
+              <StatusGlyph {...cardStatus(card.agents)} />
+              {card.agents.map((a) => (
+                <AgentLogo key={a.path} id={a.adapterId} size={14} />
+              ))}
+            </span>
+            <ChevronRight size={14} />
+          </button>
+        ) : (
+          // opened: the toggle and its agents on one lit face, the agent whose chat is on screen in the
+          // strongest text and the others quieter
+          <div className="wt-agents" data-chosen={card.agents.some(chosen) || undefined}>
+            <button type="button" className="wt-agents-head" aria-expanded onClick={() => toggleCardFold(card.folder)}>
+              <span>에이전트 {card.agents.length}개</span>
+              <ChevronDown size={14} />
+            </button>
+            {card.agents.map((a) => (
+              <AgentRow key={a.path} w={a} shown={0} selected={chosen(a)} hang={hang} />
+            ))}
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/**
+ * The sidebar folded to a rail (App.tsx, while the sidebar is hidden): 문서 and 런북, then the worktree on screen (the
+ * focused tab's) as a branch icon with its state. A click opens its card beside the rail, the same card as the
+ * sidebar's, where its head and agents open as they do there; the row over it ("‹ 프로젝트") goes up to that
+ * project's worktrees (a row each, no agents), and from there to every project. With no worktree on screen the icon
+ * starts at the projects.
+ * At the foot, the memory warning (while memory is low), 확인할 일 and the settings gear (the
+ * sidebar's foot keeps them while it shows). Docs: docs/features/ui/side-panels.md "레일".
+ */
+export function SideRail() {
+  const allRepos = useStore((s) => s.repos);
+  const hiddenProjects = useSettings((s) => s.hiddenProjects);
+  // the card on screen shows whatever project it is in; the picker lists the shown ones
+  const repos = allRepos;
+  const shown = shownRepos(allRepos, hiddenProjects);
+  const worktrees = useStore((s) => s.worktrees);
+  const selectedPath = useStore((s) => s.selectedPath);
+  const showBare = useSettings((s) => s.showBareWorktrees);
+  const sys = useStore((s) => (s.activeRoot === SYSTEM_ROOT ? s.systemView : undefined));
+  const screen = useScreen();
+  // the pop-out: the card on screen (`key`), or with nothing on screen the picker (`key` null): the projects, then
+  // the worktrees of the one picked (`pick`). Hovering the icon shows it while the pointer stays on the icon or the
+  // pop-out; a click (on the icon, or anywhere in the pop-out) pins it until a press outside or Esc
+  const [open, setOpen] = useState<{ key: string | null; top: number; left: number; pinned: boolean } | null>(null);
+  const leave = useRef<number | undefined>(undefined);
+  const [pick, setPick] = useState<string | null>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const rowsOf = (root: string) => cardRows(worktrees.filter((w) => w.root === root), (w) => isListed(w, showBare, selectedPath));
+  const cards = repos.flatMap((r) => {
+    const rows = rowsOf(r.root);
+    const lit = (c: CardRow) => screen.root === r.root && screen.space === c.key;
+    return rows.filter(lit).map((card) => ({ r, rows, card }));
+  });
+  const current = open?.key ? cards.find((c) => c.card.key === open.key) : undefined;
+  const picked = pick ? repos.find((r) => r.root === pick) : undefined;
+  const close = () => {
+    window.clearTimeout(leave.current);
+    setOpen(null);
+    setPick(null);
+  };
+  // the pointer left the icon or the pop-out: an unpinned pop-out goes after a moment (time to cross the gap)
+  const away = () => {
+    window.clearTimeout(leave.current);
+    leave.current = window.setTimeout(() => setOpen((o) => (o && !o.pinned ? (setPick(null), null) : o)), 220);
+  };
+  const stay = () => window.clearTimeout(leave.current);
+  useEffect(() => () => window.clearTimeout(leave.current), []);
+
+  // the pop-out closes on a press outside it and the rail, on Escape, and once something in it opened
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (!pop.current?.contains(t) && !t.closest?.(".side-rail")) close();
+    };
+    const key = (e: KeyboardEvent) => void (e.key === "Escape" && close());
+    window.addEventListener("mousedown", down);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("mousedown", down);
+      window.removeEventListener("keydown", key);
+    };
+  }, [!!open]);
+  // another tab came on screen: the card open is not its card
+  useEffect(() => void (open?.key && !current && close()), [open, current]);
+
+  const at = (el: Element) => {
+    const b = el.getBoundingClientRect();
+    return { top: b.top, left: b.right + 8 };
+  };
+  // a click pins it (or, pinned already, closes it)
+  const toggle = (key: string | null, el: Element) => {
+    stay();
+    if (open && open.key === key && open.pinned) return close();
+    if (!open || open.key !== key) setPick(null);
+    setOpen({ key, ...at(el), pinned: true });
+  };
+  // hovering shows it unpinned (a pinned one stays as it is)
+  const peek = (key: string | null, el: Element) => {
+    stay();
+    if (open?.pinned) return;
+    if (!open || open.key !== key) setPick(null);
+    setOpen({ key, ...at(el), pinned: false });
+  };
+
+  const navButton = (view: SystemView, label: string, icon: React.ReactNode) => (
+    <button className="icon rail-btn" data-on={sys === view || undefined} title={label} aria-label={label} onClick={() => useStore.getState().openSystem(view)}>
+      {icon}
+    </button>
+  );
+
+  return (
+    <nav className="side-rail" aria-label="워크트리">
+      {navButton("docs", "문서", <FileText />)}
+      {navButton("playbooks", "런북", <BookOpen />)}
+      <span className="rail-sep" aria-hidden />
+      {cards.map(({ r, card }) => {
+        const w = card.primary ?? card.agents[0];
+        const st = cardStatus(card.agents);
+        return (
+          <button
+            key={card.key}
+            className="rail-wt"
+            aria-expanded={open?.key === card.key}
+            aria-label={`${r.name} · ${w.name}`}
+            onMouseEnter={(e) => peek(card.key, e.currentTarget)}
+            onMouseLeave={away}
+            onClick={(e) => toggle(card.key, e.currentTarget)}
+          >
+            <GitBranch size={18} />
+            <span className="rail-state">
+              <StatusGlyph status={st.status} unread={st.unread} noAgent={st.noAgent} size={10} />
+            </span>
+          </button>
+        );
+      })}
+      {/* no worktree on screen: the same icon, quieter, picks one (project, then worktree) */}
+      {!cards.length && repos.length > 0 && (
+        <button
+          className="rail-wt"
+          data-empty
+          aria-expanded={!!open && open.key === null}
+          aria-label="워크트리 열기"
+          onMouseEnter={(e) => peek(null, e.currentTarget)}
+          onMouseLeave={away}
+          onClick={(e) => toggle(null, e.currentTarget)}
+        >
+          <GitBranch size={18} />
+        </button>
+      )}
+      <div className="rail-foot">
+        <MemoryNotice />
+        <AttentionButton />
+        <button className="icon rail-btn" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>
+          <Settings />
+        </button>
+      </div>
+      {open &&
+        (current || open.key === null) &&
+        createPortal(
+          <div
+            ref={pop}
+            className="rail-flyout"
+            style={{ top: Math.max(8, Math.min(open.top, window.innerHeight - 320)), left: open.left }}
+            onMouseEnter={stay}
+            onMouseLeave={away}
+            // a row or an agent opened: done here; any other click (back, a project, folding) pins it
+            onClickCapture={(e) => {
+              if ((e.target as Element).closest(".sess-row, .sess-agent")) setTimeout(close);
+              else setOpen((o) => (o ? { ...o, pinned: true } : o));
+            }}
+          >
+            {current ? (
+              <>
+                {/* up one level: this project's worktrees (and from there, every project) */}
+                <button type="button" className="rail-pick-back" onClick={() => (setPick(current.r.root), setOpen({ ...open, key: null, pinned: true }))}>
+                  <ChevronRight size={14} className="rail-back-icon" />
+                  <ProjectIcon root={current.r.root} name={current.r.name} size={16} />
+                  <span className="ellipsis">{current.r.name}</span>
+                </button>
+                <WorktreeCard card={current.card} rows={current.rows} root={current.r.root} flat />
+              </>
+            ) : picked ? (
+              <>
+                {/* up to the list of every project; the project shown under it */}
+                <button type="button" className="rail-pick-back" onClick={() => setPick(null)}>
+                  <ChevronRight size={14} className="rail-back-icon" />
+                  <span className="ellipsis">프로젝트</span>
+                </button>
+                <div className="rail-pick-title">
+                  <ProjectIcon root={picked.root} name={picked.name} size={16} />
+                  <span className="ellipsis">{picked.name}</span>
+                </div>
+                {/* its worktrees, one row each with no agents: a click opens the worktree's tab (its card is then the
+                    rail's icon) */}
+                <div className="rail-tree-list">
+                {rowsOf(picked.root).map((card, i, rows) => {
+                  const w = card.primary ?? card.agents[0];
+                  return (
+                    <button
+                      key={card.key}
+                      type="button"
+                      className="rail-pick"
+                      style={{ paddingLeft: TREE_PAD + card.shown * TREE_STEP }}
+                      title={w.name !== w.branch ? `${w.name}\n브랜치 ${w.branch}` : w.name}
+                      onClick={() => {
+                        close();
+                        useStore.getState().openFolder(folderKey(card.folder));
+                      }}
+                    >
+                      {treeLines(rows, i).map((l, k) => (
+                        <span key={k} className="rail-tree" style={{ left: l.x }} aria-hidden />
+                      ))}
+                      <GitBranch size={14} />
+                      <span className="ellipsis">{w.name}</span>
+                      <StatusGlyph {...cardStatus(card.agents)} size={10} />
+                    </button>
+                  );
+                })}
+                </div>
+                {!rowsOf(picked.root).length && (
+                  <button type="button" className="wt-empty" onClick={() => (close(), newAgent(picked.root))}>
+                    <Plus size={14} />
+                    새 워크트리
+                  </button>
+                )}
+              </>
+            ) : (
+              shown.map((r) => (
+                <button key={r.root} type="button" className="rail-pick" onClick={() => setPick(r.root)}>
+                  <ProjectIcon root={r.root} name={r.name} size={16} />
+                  <span className="ellipsis">{r.name}</span>
+                  <ChevronRight size={14} />
+                </button>
+              ))
+            )}
+          </div>,
+          document.body,
+        )}
+    </nav>
+  );
+}
+
+/** The rail's worktree list: a row's left padding, and how far each level steps in. */
+const TREE_PAD = 8;
+const TREE_STEP = 16;
+
+/**
+ * The guide lines of row `i` of a worktree list (the rail's picker), as the sidebar draws them between cards: one plain
+ * vertical line per level it is stepped in, through the centre of that level's icon. No elbows or stubs.
+ */
+function treeLines(rows: CardRow[], i: number): Array<{ x: number }> {
+  return Array.from({ length: rows[i].shown }, (_, k) => ({ x: TREE_PAD + k * TREE_STEP + 7 }));
 }
 
 /** What a card knows of the cards under it: the worktrees right under it on the list, whether they are folded away,
