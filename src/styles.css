@@ -1254,14 +1254,16 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
    (그래파이트 takes it deeper than its mid-grey blocks; with 색상 반전 it follows the turned block colour, settings.ts
    applyTheme), never the app's darkest backdrop (--mae-bg), which is too dark to read on for long */
 .agent-full { position: relative; height: 100%; display: flex; flex-direction: column; background: var(--mae-chat); container-type: inline-size; }
-/* in a tab the agent has no header row: its buttons float in the pane's top-right corner over the conversation, on
-   its own ground so terminal text under them doesn't show through. Every pane of a split shows them; a pane you are
+/* in a tab the agent has no header row: its buttons float in the pane's top-right corner over the conversation. No
+   box around them: each button is its own 24px ground (the chat's colour, so terminal text under it doesn't show
+   through), and that ground is all a hover lights. Every pane of a split shows them; a pane you are
    not in only quieter (colour, never place), so nothing moves when you go from one pane to another */
-.agent-float { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 16px); padding: 2px; background: var(--mae-chat); border-radius: var(--mae-r-item); }
+.agent-float { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); }
 .agent-float > * { flex: none; white-space: nowrap; }
-.agent-float > .switch-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
-.agent-float button.icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--mae-muted); border-radius: var(--mae-r-item); }
+.agent-float > .switch-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; background: var(--mae-chat); }
+.agent-float button.icon { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--mae-muted); background: var(--mae-chat); border: 0; border-radius: 6px; box-shadow: none; }
 .agent-float button.icon:hover, .agent-float button.icon[data-menu-open] { color: var(--mae-text); background: var(--mae-hover); }
+.agent-float button.head-chip { background: var(--mae-chat); }
 .agent-float button.head-chip:hover { background: var(--mae-hover); }
 .split .group:not([data-focused]) .agent-float:not(:hover) { opacity: 0.55; }
 /* an agent's header (AgentPanel), in a tab and on a canvas block: 32px, what the tab can't show. A container, so a
