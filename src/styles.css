@@ -1257,15 +1257,17 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 /* in a tab the agent has no header row: its buttons float in the pane's top-right corner over the conversation. No
    box around them: each button is its own 24px ground, the chat's colour see-through and blurring what is under it
    (terminal text stays a soft smudge, not letters behind the icon), and that ground is all a hover lights. Every pane of a split shows them; a pane you are
-   not in only quieter (colour, never place), so nothing moves when you go from one pane to another */
-.agent-float { --float-ground: color-mix(in srgb, var(--mae-chat) 60%, transparent); position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); }
+   not in hides them altogether (and lets clicks through, so a click there just brings the pane in); they come back in
+   the same place, so nothing moves when you go from one pane to another. The icons are the full text colour: in or
+   gone, nothing half-way */
+.agent-float { --float-ground: color-mix(in srgb, var(--mae-chat) 60%, transparent); position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); transition: opacity 120ms; }
 .agent-float > * { flex: none; white-space: nowrap; }
 .agent-float > .switch-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; background: var(--float-ground); backdrop-filter: blur(6px); border-radius: 6px; }
-.agent-float button.icon { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--mae-muted); background: var(--float-ground); backdrop-filter: blur(6px); border: 0; border-radius: 6px; box-shadow: none; }
-.agent-float button.icon:hover, .agent-float button.icon[data-menu-open] { color: var(--mae-text); background: var(--mae-hover); }
+.agent-float button.icon { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--mae-text); background: var(--float-ground); backdrop-filter: blur(6px); border: 0; border-radius: 6px; box-shadow: none; }
+.agent-float button.icon:hover, .agent-float button.icon[data-menu-open] { background: var(--mae-hover); }
 .agent-float button.head-chip { background: var(--float-ground); backdrop-filter: blur(6px); }
 .agent-float button.head-chip:hover { background: var(--mae-hover); }
-.split .group:not([data-focused]) .agent-float:not(:hover) { opacity: 0.55; }
+.split .group:not([data-focused]) .agent-float { opacity: 0; pointer-events: none; }
 /* an agent's header (AgentPanel), in a tab and on a canvas block: 32px, what the tab can't show. A container, so a
    block narrower than 420px drops its chips */
 header.agent-head { flex: none; height: var(--h-bar); min-height: 0; box-sizing: border-box; padding: 0 8px 0 12px; gap: 8px; border-bottom: 1px solid var(--mae-line); container-type: inline-size; }
