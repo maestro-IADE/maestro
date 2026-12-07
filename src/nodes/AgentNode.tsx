@@ -584,17 +584,12 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
             <button className="link small" onClick={() => ipc.stop(wt.path).catch(setError)}>지금 중단하고 전환</button>
           </span>
         ) : null}
-        {/* full screen chat: the message box's send button is 중단 while it works, so not here too. Full screen
-            terminal: one more icon among the floating ones, the same size and colour */}
-        {running && wt.adapterId && !(inTab && view === "chat") && (
-          <button
-            className={inTab ? "icon nodrag" : "head-stop nodrag"}
-            title={sw.acp ? "중단" : "중단\n터미널의 Esc와 같아요"}
-            aria-label="중단"
-            onClick={() => ipc.stop(wt.path).catch(setError)}
-          >
+        {/* 중단 belongs where the work is: the message box's send button is 중단 while it works, and the terminal
+            has Esc. Only a block zoomed out (no message box, no terminal) keeps it up here */}
+        {running && wt.adapterId && lod && (
+          <button className="head-stop nodrag" title="지금 작업을 멈춰요" onClick={() => ipc.stop(wt.path).catch(setError)}>
             <Square size={12} />
-            {!inTab && "중단"}
+            중단
           </button>
         )}
         {wt.adapterId && (

@@ -1262,7 +1262,6 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .agent-float > .switch-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
 .agent-float button.icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--mae-muted); border-radius: var(--mae-r-item); }
 .agent-float button.icon:hover, .agent-float button.icon[data-menu-open] { color: var(--mae-text); background: var(--mae-hover); }
-.agent-float button.head-stop { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; font-size: var(--fs-body); }
 .agent-float button.head-chip:hover { background: var(--mae-hover); }
 .split .group:not([data-focused]) .agent-float:not(:hover) { opacity: 0.55; }
 /* an agent's header (AgentPanel), in a tab and on a canvas block: 32px, what the tab can't show. A container, so a
