@@ -95,6 +95,10 @@ type Layouts = {
   setRenaming: (id: string | null) => void;
 };
 
+/** one empty list for every folder with nothing saved: a new [] each call would make `useCardLayout((s) => s.items(f))`
+    a new value on every render, and React would draw forever (a blank, frozen window) */
+const NONE: CardItem[] = [];
+
 export const useCardLayout = create<Layouts>((set, get) => {
   const put = (folder: string, items: CardItem[]) => {
     const byFolder = { ...get().byFolder, [fk(folder)]: items };
@@ -110,7 +114,7 @@ export const useCardLayout = create<Layouts>((set, get) => {
   return {
     byFolder: read(),
     renaming: null,
-    items: (folder) => get().byFolder[fk(folder)] ?? [],
+    items: (folder) => get().byFolder[fk(folder)] ?? NONE,
     move: (folder, present, key, before, into) => put(folder, moved(get().items(folder), present, key, before, into)),
     addFolder: (folder) => {
       const items = get().items(folder);
