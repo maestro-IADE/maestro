@@ -1320,11 +1320,13 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-bar > .spacer { flex: 1; }
 .xterm-bar { padding: 4px 10px; border-bottom: 1px solid var(--mae-border); background: var(--mae-panel); cursor: auto; }
 .xterm-bar button.link, .switch-note button.link { color: inherit; }
-/* an agent seen on the terminal for now, the app's 에이전트 보기 being the chat (AgentNode.tsx ViewBand) */
-.view-band { flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-head); padding: 0 12px; border-bottom: 1px solid var(--mae-border); background: var(--mae-panel); color: var(--mae-text-2); cursor: auto; min-width: 0; white-space: nowrap; }
-.view-band button.link { color: var(--mae-text); }
-/* full screen: the agent's floating buttons sit over the band's right end */
-.agent-full > .view-band { padding-right: 132px; }
+/* full screen: the agent's floating buttons sit over the bar's right end */
+.agent-full .xterm-bar { padding-right: 104px; }
+/* a dot on a header button: the view switch while this agent is seen the other way for now (accent), the floating
+   실행 설정 while something warns */
+button.icon:has(> .view-dot) { position: relative; }
+.view-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--mae-accent); pointer-events: none; }
+.view-dot[data-tone="warn"] { background: var(--mae-warn); }
 
 /* permission prompts answered in the block (ApprovalCards.tsx) */
 /* merge cards are tall and stack (one per worker): bounded and scrolled so the composer or terminal below stays reachable.

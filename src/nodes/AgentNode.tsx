@@ -574,7 +574,7 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
 
   const head = (
     <>
-      <HeadChips wt={wt} run={view === "cli" || lod} />
+      {inTab ? <RunButton wt={wt} run={view === "cli"} /> : <HeadChips wt={wt} run={view === "cli" || lod} />}
       {!inTab && <span className="spacer" />}
       {sw.state?.phase === "switching" ? (
           <span className="muted small switch-note"><Spinner /> 전환 중…</span>
@@ -593,8 +593,16 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
           </button>
         )}
         {wt.adapterId && (
-          <button className="icon nodrag" title={flip.label} aria-label={flip.label} aria-busy={!!sw.state || undefined} onClick={() => void toggle(flip.to)}>
+          // seen the other way than the app's 에이전트 보기 for now: a dot on the switch says so (no band over the view)
+          <button
+            className="icon nodrag view-switch"
+            title={view !== global ? `${flip.label}\n이 에이전트만 잠시 ${view === "cli" ? "터미널로" : "채팅으로"} 보고 있어요` : flip.label}
+            aria-label={flip.label}
+            aria-busy={!!sw.state || undefined}
+            onClick={() => void toggle(flip.to)}
+          >
             {flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />}
+            {view !== global && <span className="view-dot" aria-hidden />}
           </button>
         )}
         {extra}
@@ -630,7 +638,6 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
         <>
           {view === "cli" ? (
             <>
-              {view !== global && <ViewBand onBack={() => void toggle("chat")} />}
               <ApprovalCards path={wt.path} />
               {sw.acp ? (
                 // starts on the terminal when nothing runs; while the chat runtime holds the conversation (here or in
@@ -701,6 +708,40 @@ function AgentKind({ wt }: { wt: Worktree }) {
  * box instead (`Composer`), where the next message is written; the terminal view has no message box, so they stay up
  * here.
  */
+/**
+ * Full screen, among the floating buttons: the header's chips folded into one icon of the same 24px as the others.
+ * Its menu: 권한 and 모델 (terminal view only: the chat has them on the message box), each opening the chip's own panel
+ * at this button; the Lead's 병합; "터미널로 실행 중" when the chat fell back. A dot on the icon while something warns
+ * (모두 허용 in the terminal view, the fallback). Nothing to list: no button.
+ */
+function RunButton({ wt, run }: { wt: Worktree; run: boolean }) {
+  const menus = useRunMenus(wt);
+  const at = useRef<HTMLButtonElement>(null);
+  if (!wt.adapterId) return null;
+  const s = useStore.getState();
+  const perm = run && wt.permissionMode ? permissionOf(wt.permissionMode) : null;
+  const note = wt.runtimeNote;
+  const fellBack = wt.runtime === "pty" && !!note?.message && note.kind !== "forced";
+  const model = `${menus.modelName}${menus.effortName ? ` · ${menus.effortName}` : ""}`;
+  const items: MenuItem[] = [];
+  if (perm) items.push({ label: `권한 · ${perm.short}`, onSelect: () => at.current && menus.perm(at.current) });
+  if (run) items.push({ label: `모델 · ${model}`, onSelect: () => at.current && menus.model(at.current) });
+  if (wt.isMaestro) items.push({ label: `병합 · ${wt.mergeMode === "pr" ? "PR" : "로컬"}`, onSelect: () => s.openSettings({ section: "projects", root: wt.root }) });
+  if (fellBack) items.push({ label: "터미널로 실행 중…", onSelect: () => s.openSettings({ section: "agents", agent: wt.adapterId }) });
+  if (!items.length) return null;
+  const warn = !!perm?.warn || fellBack;
+  const tip = [perm?.short, run ? model : null, fellBack ? note!.message : null].filter(Boolean).join("\n");
+  return (
+    <>
+      <button ref={at} className="icon nodrag" title={tip || "실행 설정"} aria-label="실행 설정" aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, items)}>
+        <Settings2 size={14} />
+        {warn && <span className="view-dot" data-tone="warn" aria-hidden />}
+      </button>
+      {menus.panel}
+    </>
+  );
+}
+
 function HeadChips({ wt, run }: { wt: Worktree; run: boolean }) {
   const menus = useRunMenus(wt);
   const perm = wt.permissionMode ? permissionOf(wt.permissionMode) : null;
@@ -1191,15 +1232,6 @@ export function RichText({ text, className = "msg-text" }: { text: string; class
  * Over the terminal of an agent seen on the terminal for now (its exception, the app's 에이전트 보기 being the
  * chat): says so, and goes back to the chat (the same switch as the header's icon).
  */
-function ViewBand({ onBack }: { onBack: () => void }) {
-  return (
-    <div className="view-band small" role="status">
-      <span className="ellipsis">이 에이전트를 잠시 터미널로 보고 있어요</span>
-      <span aria-hidden>·</span>
-      <button className="link small" onClick={onBack}>채팅으로 돌아가기</button>
-    </div>
-  );
-}
 
 /**
  * The agent's terminal waits for an answer only the CLI view can give (a permission handed to the CLI or out of time,
