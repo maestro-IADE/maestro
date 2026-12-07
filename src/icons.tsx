@@ -80,7 +80,7 @@ import {
   Slash as LSlash,
   Square as LSquare,
   SquareTerminal as LSquareTerminal,
-  Toolbox as LToolbox,
+  Puzzle as LPuzzle,
   PanelBottom as LPanelBottom,
   AppWindow as LAppWindow,
   Power as LPower,
@@ -165,7 +165,7 @@ export const EyeOff = icon(LEyeOff);
 export const MessageCircleQuestion = icon(LMessageCircleQuestion);
 export const SquareTerminal = icon(LSquareTerminal);
 /** 유틸 (UtilPanel.tsx): the top bar's button, "유틸에서 보기" */
-export const Toolbox = icon(LToolbox);
+export const Puzzle = icon(LPuzzle);
 /** 터미널 종료: a terminal's shell ends (closing its tab or the panel doesn't) */
 export const Power = icon(LPower);
 /** 모두 보기: a worktree's terminals as cards (TermRows.tsx) */

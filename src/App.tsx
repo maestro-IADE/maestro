@@ -10,7 +10,7 @@ import { ipc } from "./ipc";
 import { UpdateNotice } from "./UpdateNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
-import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, Toolbox } from "./icons";
+import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, Puzzle } from "./icons";
 import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
@@ -182,7 +182,7 @@ export default function App() {
         <div className="tb-trail">
         <UpdateNotice />
         <button className="icon tb-icon" title="유틸" aria-label="유틸" aria-pressed={showUtil} onClick={() => setShowUtil(!showUtil)}>
-          <Toolbox />
+          <Puzzle />
         </button>
         <button className="icon tb-icon" title="오른쪽 패널" aria-label="오른쪽 패널" aria-pressed={showRight} onClick={() => setShowRight(!showRight)}>
           {showRight ? <PanelRightFilled /> : <PanelRight />}
