@@ -1134,6 +1134,24 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .md input[type="checkbox"]:disabled { opacity: 1; cursor: default; }
 .md img { max-width: 100%; height: auto; }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
+/* the chat's PR card: one line per PR a turn opened, like a tool card; state is the icon's colour only */
+.chat-prs { display: grid; gap: 4px; margin-bottom: 10px; }
+.chat-pr { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); color: var(--mae-text); font-size: 12px; text-align: left; cursor: pointer; }
+.chat-pr:hover { background: var(--mae-hover); }
+.chat-pr-icon { flex: none; color: var(--mae-muted); }
+.chat-pr[data-state="open"] .chat-pr-icon { color: var(--mae-status-idle); }
+.chat-pr[data-state="merged"] .chat-pr-icon { color: var(--mae-accent); }
+.chat-pr[data-state="closed"] .chat-pr-icon { color: var(--mae-err); }
+.chat-pr-num { flex: none; color: var(--mae-muted); font-family: var(--mae-mono); }
+.chat-pr-title { flex: 1; min-width: 0; }
+.chat-pr-size { flex: none; font-family: var(--mae-mono); font-size: 11px; }
+.chat-pr-size .add { color: var(--mae-status-idle); }
+.chat-pr-size .del { color: var(--mae-err); }
+.chat-pr-ci { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--mae-muted); }
+.chat-pr-ci[data-ci="success"] { color: var(--mae-status-idle); }
+.chat-pr-ci[data-ci="failure"] { color: var(--mae-err); }
+.chat-pr-ci > .spinner { margin: 0; }
+.chat-pr-state { flex: none; color: var(--mae-muted); }
 /* messages waiting for the turn to end (AgentNode.tsx QueueCards), right above the composer box */
 .queue-cards { display: grid; gap: 4px; margin-bottom: 6px; }
 .queue-card { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-control); background: var(--mae-panel); }
