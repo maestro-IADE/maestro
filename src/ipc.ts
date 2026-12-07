@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { WS } from "./store";
 import type { Drawing } from "./drawing";
+import type { TermRunning } from "./termState";
 import type { RelFile, Relation } from "./relations";
 import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrChecks, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
@@ -154,8 +155,8 @@ export const ipc = {
   termStart: (id: string, cwd: string) => invoke<string>("term_start", { id, cwd }),
   /** a terminal tab is gone: its shell stops */
   termStop: (id: string) => invoke<void>("term_stop", { id }),
-  /** what terminals run, by id: the shell, and the newest program in it with its short command line */
-  termRunning: (ids: string[]) => invoke<Record<string, { shell: string; program: string | null; command: string | null }>>("term_running", { ids }),
+  /** what terminals run, by id (termState.ts `TermRunning`) */
+  termRunning: (ids: string[]) => invoke<Record<string, TermRunning>>("term_running", { ids }),
   /** the shell a new terminal runs, by name ("pwsh", "cmd" …) */
   termShell: () => invoke<string>("term_shell"),
   /** a '준비' tab's terminal (prep.rs): its key, and how it ended once it has */

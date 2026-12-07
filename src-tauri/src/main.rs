@@ -2149,7 +2149,13 @@ async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd:
     if !Path::new(&cwd).is_dir() {
         return Err(format!("폴더가 없어요: {cwd}"));
     }
-    let a = Agent::run(app.clone(), &key, &term::shell_argv(), Path::new(&cwd), &[])?;
+    // a new shell has finished no command yet: the last one's result goes
+    let done = term::done_file(&id);
+    let _ = std::fs::create_dir_all(done.parent().unwrap_or(Path::new(".")));
+    let _ = std::fs::remove_file(&done);
+    let (argv, mut env) = term::with_results(term::shell_argv(), &std::env::temp_dir().join("maestro-terms").join("shell"));
+    env.push((term::DONE_ENV.to_string(), done.to_string_lossy().into_owned()));
+    let a = Agent::run(app.clone(), &key, &argv, Path::new(&cwd), &env)?;
     state.agents.lock().unwrap().insert(key.clone(), Arc::new(a));
     state.terms.lock().unwrap().insert(key.clone(), cwd);
     Ok(key)
@@ -2220,10 +2226,12 @@ async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String>
     if let Some(a) = gone {
         a.kill();
     }
+    let _ = std::fs::remove_file(term::done_file(&id));
     Ok(())
 }
 
-/// What terminals `ids` run (their cards, TermDash.tsx): by id, the shell and the newest program in it. A terminal
+/// What terminals `ids` run (their cards, TermDash.tsx): by id, the shell, the newest program in it and the last command
+/// it finished (its result file, `term::with_results`). A terminal
 /// whose shell isn't running is left out.
 #[tauri::command]
 async fn term_running(state: State<'_, AppState>, ids: Vec<String>) -> Result<HashMap<String, term::Running>, String> {
@@ -2240,7 +2248,14 @@ async fn term_running(state: State<'_, AppState>, ids: Vec<String>) -> Result<Ha
     }
     tauri::async_runtime::spawn_blocking(move || {
         let procs = term::look();
-        roots.into_iter().filter_map(|(id, pid, since)| Some((id, term::running(&procs, pid, since)?))).collect()
+        roots
+            .into_iter()
+            .filter_map(|(id, pid, since)| {
+                let mut r = term::running(&procs, pid, since)?;
+                r.last = std::fs::read_to_string(term::done_file(&id)).ok().and_then(|t| term::parse_done(&t));
+                Some((id, r))
+            })
+            .collect()
     })
     .await
     .map_err(|e| e.to_string())

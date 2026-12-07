@@ -1,7 +1,10 @@
 import { create } from "zustand";
 
-/** What a terminal runs (main.rs `term_running`): its shell, and the newest program in it with its short command line. */
-export type TermRunning = { shell: string; program: string | null; command: string | null };
+/**
+ * What a terminal runs (main.rs `term_running`): its shell, the newest program in it with its short command line, and
+ * the last command it finished (`code` 0: it succeeded; PowerShell only, term.rs `with_results`).
+ */
+export type TermRunning = { shell: string; program: string | null; command: string | null; last: { code: number; command: string } | null };
 
 // What each terminal tab's view knows of its shell (TermView.tsx), for the worktree's terminals dashboard (TermDash.tsx)
 // and the 터미널 tab's list: how it ended (null: it runs; a number or null code once it ended), and a count that

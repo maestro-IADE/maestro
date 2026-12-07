@@ -59,12 +59,17 @@ function TermCard({ groupId, tab, end }: { groupId: string; tab: TermTab; end: {
     ipc.ptyWrite(keyOf(tab), `${line}\r`).catch(useStore.getState().setError);
     setLine("");
   };
-  // what it runs, while it runs: the command, or (a shell at its prompt) nothing
-  const command = st.running ? running?.command : null;
+  // the dot: the shell ended (how), a program running in it (blue), or at its prompt the last command's result, kept
+  // until the next one (green, red); colourless before the first (or where the shell can't say, cmd)
+  const last = st.running && !tab.setup && !running?.program ? running?.last : null;
+  const dot = !st.running ? (st.bad ? "bad" : "ok") : tab.setup || running?.program ? "on" : last ? (last.code === 0 ? "ok" : "bad") : "idle";
+  // the words beside the name: what runs now, else the last command (and its code when it failed)
+  const command = st.running ? (running?.command ?? last?.command ?? null) : null;
+  const failed = last && last.code !== 0 ? last.code : null;
   return (
     <section
       className="term-card"
-      data-state={st.running ? "on" : st.bad ? "bad" : "ok"}
+      data-state={dot}
       onClick={open}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -91,7 +96,8 @@ function TermCard({ groupId, tab, end }: { groupId: string; tab: TermTab; end: {
         )}
         <span className="spacer" />
         {(!st.running || tab.setup) && <span className={st.bad ? "err" : "muted"}>{st.text}</span>}
-        <span className="term-dot" data-state={st.running ? "on" : st.bad ? "bad" : "ok"} aria-hidden />
+        {failed !== null && <span className="err">코드 {failed}</span>}
+        <span className="term-dot" data-state={dot} aria-hidden />
       </header>
       {st.running && !tab.setup ? (
         <form

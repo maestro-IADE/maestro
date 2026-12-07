@@ -58,6 +58,150 @@ pub fn shell_argv() -> Vec<String> {
     }
 }
 
+/// The variable that names a terminal's result file (`done_file`) in its shell.
+pub const DONE_ENV: &str = "MAESTRO_TERM_DONE";
+
+/// PowerShell's part of a terminal's command results (docs/features/ui/terminal-tab.md "명령 결과"): its prompt,
+/// wrapped, writes the last command's result to the file `$env:MAESTRO_TERM_DONE` names, as "<code>\t<command line>"
+/// (0 when it succeeded; else its exit code, or 1). Only once per command: an empty Enter writes nothing. The user's
+/// own prompt (a profile's, oh-my-posh) still draws it. Windows PowerShell 5.1 and PowerShell 7 both read it.
+const PWSH_RESULTS: &str = r#"if ($env:MAESTRO_TERM_DONE) {
+  $global:__maestroPrompt = $function:prompt
+  $global:__maestroLast = $null
+  function global:prompt {
+    $ok = $global:?
+    $code = $global:LASTEXITCODE
+    $h = Get-History -Count 1
+    if ($h -and $h.Id -ne $global:__maestroLast) {
+      $global:__maestroLast = $h.Id
+      $c = if ($ok) { 0 } elseif ($code) { $code } else { 1 }
+      try { [IO.File]::WriteAllText($env:MAESTRO_TERM_DONE, "$c`t" + $h.CommandLine) } catch {}
+    }
+    & $global:__maestroPrompt
+  }
+}"#;
+
+/// bash's part (its `--rcfile`): first what bash itself would read (a login shell's profile files, else `~/.bashrc`),
+/// then a `PROMPT_COMMAND` that writes the last command's result, once per history entry.
+const BASH_RESULTS: &str = r#"if [ -n "$MAESTRO_BASH_LOGIN" ]; then
+  unset MAESTRO_BASH_LOGIN
+  [ -f /etc/profile ] && . /etc/profile
+  for __maestro_f in ~/.bash_profile ~/.bash_login ~/.profile; do
+    [ -f "$__maestro_f" ] && { . "$__maestro_f"; break; }
+  done
+  unset __maestro_f
+elif [ -f ~/.bashrc ]; then
+  . ~/.bashrc
+fi
+__maestro_last=""
+__maestro_done() {
+  local c=$? h
+  h=$(HISTTIMEFORMAT= builtin history 1)
+  if [ -n "$h" ] && [ "$h" != "$__maestro_last" ]; then
+    __maestro_last=$h
+    printf '%s\t%s' "$c" "$(printf '%s' "$h" | sed 's/^ *[0-9]*[* ] *//')" > "$MAESTRO_TERM_DONE" 2>/dev/null
+  fi
+  return $c
+}
+PROMPT_COMMAND="__maestro_done${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+"#;
+
+/// zsh's part: zsh reads its startup files from `ZDOTDIR`, set to a folder of these. Each reads the user's own file of
+/// that name (from their `ZDOTDIR`, else home) with `ZDOTDIR` theirs while it runs; `.zshrc` then adds a `precmd`
+/// hook that writes the last command's result. The user's `ZDOTDIR` is back once the last file has run.
+fn zsh_files() -> [(&'static str, String); 4] {
+    let pass = |name: &str| {
+        format!(
+            "__maestro_z=$ZDOTDIR\nZDOTDIR=$MAESTRO_USER_ZDOTDIR\n[[ -f $ZDOTDIR/{name} ]] && source $ZDOTDIR/{name}\nMAESTRO_USER_ZDOTDIR=$ZDOTDIR\nZDOTDIR=$__maestro_z\n"
+        )
+    };
+    let hook = r#"autoload -Uz add-zsh-hook
+__maestro_last=""
+__maestro_done() {
+  local c=$? h
+  h=$(fc -l -1 2>/dev/null)
+  if [[ -n $h && $h != $__maestro_last ]]; then
+    __maestro_last=$h
+    print -rn -- "$c"$'\t'"${h#*[0-9]  }" >| $MAESTRO_TERM_DONE 2>/dev/null
+  fi
+  return $c
+}
+add-zsh-hook precmd __maestro_done
+[[ -o login ]] || ZDOTDIR=$MAESTRO_USER_ZDOTDIR
+"#;
+    [
+        (".zshenv", pass(".zshenv")),
+        (".zprofile", pass(".zprofile")),
+        (".zshrc", pass(".zshrc") + hook),
+        (".zlogin", pass(".zlogin") + "ZDOTDIR=$MAESTRO_USER_ZDOTDIR\n"),
+    ]
+}
+
+/// fish's part (`--init-command`): after each command, its status and command line.
+const FISH_RESULTS: &str = "function __maestro_done --on-event fish_postexec; set -l c $status; test -n \"$argv\"; and printf '%s\\t%s' $c \"$argv\" > $MAESTRO_TERM_DONE; end";
+
+/// `argv` (a terminal's shell, `shell_argv`) set up to tell each command's result (docs/features/ui/terminal-tab.md
+/// "명령 결과"), and the variables it needs besides `DONE_ENV`. PowerShell gets `PWSH_RESULTS` (after its profile, so
+/// it wraps the profile's prompt), bash its `--rcfile`, zsh a `ZDOTDIR` and fish an `--init-command`; `dir` holds
+/// the files bash and zsh read. Other shells as they are (cmd can't say an exit code from its prompt).
+pub fn with_results(mut argv: Vec<String>, dir: &std::path::Path) -> (Vec<String>, Vec<(String, String)>) {
+    let exe = argv.first().map(|a| stem(a)).unwrap_or_default();
+    let mut env = Vec::new();
+    let login = argv.iter().skip(1).any(|a| a == "-l" || a == "--login");
+    match exe.as_str() {
+        "pwsh" | "powershell" => {
+            let utf16: Vec<u8> = PWSH_RESULTS.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            use base64::Engine;
+            argv.extend(["-NoExit".into(), "-EncodedCommand".into(), base64::engine::general_purpose::STANDARD.encode(utf16)]);
+        }
+        "bash" => {
+            let rc = dir.join("bashrc");
+            if std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&rc, BASH_RESULTS)).is_ok() {
+                // --rcfile is read by an interactive shell that isn't a login one: the login part is in the file
+                argv.retain(|a| a != "-l" && a != "--login");
+                argv.splice(1..1, ["--rcfile".to_string(), rc.to_string_lossy().into_owned(), "-i".to_string()]);
+                if login {
+                    env.push(("MAESTRO_BASH_LOGIN".into(), "1".into()));
+                }
+            }
+        }
+        "zsh" => {
+            let z = dir.join("zsh");
+            let wrote = std::fs::create_dir_all(&z).is_ok() && zsh_files().iter().all(|(n, t)| std::fs::write(z.join(n), t).is_ok());
+            if wrote {
+                let theirs = std::env::var("ZDOTDIR").ok().filter(|d| !d.is_empty()).or_else(|| std::env::var("HOME").ok()).unwrap_or_default();
+                env.push(("MAESTRO_USER_ZDOTDIR".into(), theirs));
+                env.push(("ZDOTDIR".into(), z.to_string_lossy().into_owned()));
+            }
+        }
+        "fish" => argv.extend(["--init-command".into(), FISH_RESULTS.into()]),
+        _ => {}
+    }
+    (argv, env)
+}
+
+/// Where terminal `id`'s shell writes its last command's result (`PWSH_RESULTS`).
+pub fn done_file(id: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join("maestro-terms").join(id.to_lowercase())
+}
+
+/// The last command a terminal's shell finished, as its result file says.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Done {
+    /// 0: it succeeded
+    pub code: i64,
+    pub command: String,
+}
+
+/// Reads a result file's text ("<code>\t<command line>").
+pub fn parse_done(text: &str) -> Option<Done> {
+    let (code, command) = text.split_once('\t')?;
+    let command = command.trim().lines().next().unwrap_or("").to_string();
+    let command = if command.chars().count() > 80 { command.chars().take(79).collect::<String>() + "…" } else { command };
+    Some(Done { code: code.trim().parse().ok()?, command })
+}
+
 /// The terminals (keys) running in `folder` or under it: they hold the folder open, so they stop before it goes.
 pub fn under(terms: &HashMap<String, String>, folder: &str) -> Vec<String> {
     let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
@@ -87,6 +231,8 @@ pub struct Running {
     pub program: Option<String>,
     /// that program's command line, short ("npm run dev")
     pub command: Option<String>,
+    /// the last command it finished and how (PowerShell, bash, zsh, fish: `with_results`); None before the first
+    pub last: Option<Done>,
 }
 
 const SHELLS: [&str; 8] = ["cmd", "pwsh", "powershell", "bash", "sh", "zsh", "fish", "nu"];
@@ -152,7 +298,7 @@ pub fn running(procs: &[Proc], root: u32, since: u64) -> Option<Running> {
         }
     }
     let (program, command) = child.map(describe).unzip();
-    Some(Running { shell, program, command })
+    Some(Running { shell, program, command, last: None })
 }
 
 /// The process list with command lines (`running`). Kept between looks: sysinfo reads a list it already has faster.
@@ -185,9 +331,32 @@ mod tests {
     }
 
     #[test]
+    fn command_results() {
+        assert_eq!(parse_done("0\tnpm test"), Some(Done { code: 0, command: "npm test".into() }));
+        assert_eq!(parse_done("1\tgit push\r\nmore"), Some(Done { code: 1, command: "git push".into() }), "a command of several lines: its first");
+        assert_eq!(parse_done("-1073741510\tnode x.js"), Some(Done { code: -1073741510, command: "node x.js".into() }));
+        assert_eq!(parse_done("oops"), None);
+        let dir = std::env::temp_dir().join(format!("maestro-term-test-{}", std::process::id()));
+        let (argv, _) = with_results(vec!["C:\\pwsh\\pwsh.exe".into(), "-NoLogo".into()], &dir);
+        assert_eq!(&argv[2..4], ["-NoExit", "-EncodedCommand"]);
+        assert_eq!(with_results(vec!["C:\\Windows\\cmd.exe".into()], &dir).0.len(), 1, "cmd as it is");
+        let (argv, env) = with_results(vec!["/bin/bash".into(), "-l".into()], &dir);
+        let rc = dir.join("bashrc").to_string_lossy().into_owned();
+        assert_eq!(argv, ["/bin/bash", "--rcfile", rc.as_str(), "-i"]);
+        assert_eq!(env, [("MAESTRO_BASH_LOGIN".to_string(), "1".to_string())]);
+        assert!(dir.join("bashrc").is_file());
+        let (argv, env) = with_results(vec!["/bin/zsh".into(), "-l".into()], &dir);
+        assert_eq!(argv, ["/bin/zsh", "-l"]);
+        assert_eq!(env.last().unwrap().0, "ZDOTDIR");
+        assert!(dir.join("zsh").join(".zshrc").is_file());
+        assert_eq!(with_results(vec!["/usr/bin/fish".into(), "-l".into()], &dir).0[2], "--init-command");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn what_a_terminal_runs() {
         let at_prompt = [p(10, 1, "C:\\pwsh\\pwsh.exe -NoLogo", 5_000), p(11, 10, "C:\\Windows\\conhost.exe", 5_000)];
-        assert_eq!(running(&at_prompt, 10, 5_000), Some(Running { shell: "pwsh".into(), program: None, command: None }));
+        assert_eq!(running(&at_prompt, 10, 5_000), Some(Running { shell: "pwsh".into(), program: None, command: None, last: None }));
         let procs = [
             p(10, 1, "C:\\pwsh\\pwsh.exe -NoLogo", 5_000),
             p(12, 10, "C:\\node\\node.exe C:\\node\\node_modules\\npm\\bin\\npm-cli.js run dev", 9_000),
