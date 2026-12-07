@@ -81,6 +81,7 @@ import {
   Square as LSquare,
   SquareTerminal as LSquareTerminal,
   Toolbox as LToolbox,
+  PanelBottom as LPanelBottom,
   Power as LPower,
   LayoutGrid as LLayoutGrid,
   Star,
@@ -132,6 +133,8 @@ export const Settings2 = icon(LSettings2);
 export const PanelLeft = icon(LPanelLeft);
 export const PencilRuler = icon(LPencilRuler);
 export const PanelRight = icon(LPanelRight);
+/** 유틸 docked under the stage (UtilPanel.tsx) */
+export const PanelBottom = icon(LPanelBottom);
 /**
  * The panel icons with their side filled in: the top bar shows these while that panel is open (Lucide has no filled
  * ones; same frame, size and stroke as PanelLeft / PanelRight).

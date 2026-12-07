@@ -76,7 +76,17 @@ export const SYSTEM_ROOT = "maestro:system";
  * terminal (docs/features/ui/terminal-tab.md) is the user's shell in folder `cwd`, `id` its process key (`term:<id>`);
  * with `setup`, a new worktree's 준비 터미널 instead (its setup running, prep.rs), named '준비'.
  */
-export type TermTab = { kind: "term"; id: string; cwd: string; name: string; setup?: boolean };
+export type TermTab = {
+  kind: "term";
+  id: string;
+  cwd: string;
+  name: string;
+  setup?: boolean;
+  /** typed into its new shell (a 예약 실행's, `maestro run start`'s; termList.ts keeps whether it was) */
+  command?: string;
+  /** the 예약 실행 it was started from (its card stands in for it until the terminal ends) */
+  run?: string;
+};
 export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean; against?: string } | TermTab) & { preview?: boolean };
 /** `against`: the commit a diff compares with (the whole branch, from where it left the base); none: HEAD. */
 type Editor = { base: string; rel: string; diff: boolean; against?: string };
@@ -272,7 +282,7 @@ type Store = {
    */
   openTerminal: (cwd: string, place?: "side" | "center") => void;
   /** a new terminal in folder `cwd`, into the list only (its card shows; termList.ts): a 새 터미널 that stays on the cards */
-  addTerminal: (cwd: string) => TermTab;
+  addTerminal: (cwd: string, from?: { name?: string; command?: string; run?: string }) => TermTab;
   /** terminal `id`'s tab is called `name` (wherever it is) */
   renameTerm: (id: string, name: string) => void;
   /** a terminal's tab, opened or shown again (in the group of its project) */
@@ -1143,12 +1153,13 @@ export const useStore = create<Store>((set, get) => ({
     const root = rootOf(get(), path);
     apply((ws) => onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, term: null, zone, tabs: withTab(g.tabs, { kind: "wt", path, zone, zoneName, layout: "canvas" }, pin) })));
   },
-  addTerminal: (cwd) => {
-    // the shell's name, numbered when the same worktree already has a terminal of that name (pwsh 2, pwsh 3 …)
+  addTerminal: (cwd, from) => {
+    // the shell's name (or the 예약 실행's), numbered when the same worktree already has a terminal of that name (pwsh 2, pwsh 3 …)
     const taken = new Set(termsIn(useTermList.getState().terms, cwd).map((t) => t.name));
-    let name = shellName;
-    for (let n = 2; taken.has(name); n++) name = `${shellName} ${n}`;
-    const tab: TermTab = { kind: "term", id: newGroupId(), cwd, name };
+    const base = from?.name?.trim() || shellName;
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+    const tab: TermTab = { kind: "term", id: newGroupId(), cwd, name, ...(from?.command ? { command: from.command } : {}), ...(from?.run ? { run: from.run } : {}) };
     useTermList.getState().add(tab);
     return tab;
   },

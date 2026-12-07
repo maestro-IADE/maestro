@@ -4,6 +4,7 @@ import { ipc } from "./ipc";
 import { XTerm } from "./nodes/XTerm";
 import { useStore, type TermTab } from "./store";
 import { useTermState } from "./termState";
+import { useTermList } from "./termList";
 import type { PtyExitPayload } from "./types";
 
 /**
@@ -47,7 +48,14 @@ export function TermView({ tab, active }: { tab: TermTab; active: boolean }) {
           () => (close(), new Promise<string>(() => {})),
         )
     : // one that ended shows how (another view of it, a panel moved): no new shell until 다시 시작
-      () => (useTermState.getState().ended[tab.id] ? Promise.resolve(key) : ipc.termStart(tab.id, tab.cwd));
+      () => {
+        if (useTermState.getState().ended[tab.id]) return Promise.resolve(key);
+        // a 예약 실행's command goes into its first shell and into one started again (다시 시작), not into the shell
+        // the app starts again after a restart of its own (the list keeps `typed`)
+        const listed = useTermList.getState().terms.find((t) => t.id === tab.id);
+        const command = listed?.command && (!listed.typed || run > 0) ? listed.command : undefined;
+        return ipc.termStart(tab.id, tab.cwd, command).then((k) => (command && useTermList.getState().typed(tab.id), k));
+      };
 
   return (
     <div className="term-view nokey" hidden={!active}>

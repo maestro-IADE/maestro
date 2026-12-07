@@ -44,6 +44,16 @@ pub struct ProjectSettings {
     /// the user trusted the project in Maestro (`trusted_in`); left out while false, so files stay as they were
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trusted: bool,
+    /// 예약 실행: commands saved to start in a terminal of any of its worktrees (docs/features/ui/util-panel.md)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<Run>,
+}
+
+/// One 예약 실행: its name (unique in the project) and the one-line command typed into a new terminal's shell.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Run {
+    pub name: String,
+    pub command: String,
 }
 
 fn default_copy_files() -> Vec<String> {
@@ -52,7 +62,7 @@ fn default_copy_files() -> Vec<String> {
 
 impl Default for ProjectSettings {
     fn default() -> Self {
-        ProjectSettings { merge_mode: MergeMode::default(), copy_files: default_copy_files(), setup_command: String::new(), trusted: false }
+        ProjectSettings { merge_mode: MergeMode::default(), copy_files: default_copy_files(), setup_command: String::new(), trusted: false, runs: Vec::new() }
     }
 }
 
@@ -86,6 +96,45 @@ pub fn write_mode(home: &Path, root: &str, mode: MergeMode) -> Result<(), String
     let mut s: ProjectSettings = crate::durable::read_for_write(&f, FILE_VERSION)?;
     s.merge_mode = mode;
     crate::durable::write_json(&f, &s, FILE_VERSION)
+}
+
+pub fn runs(home: &Path, root: &str) -> Vec<Run> {
+    read(home, root).runs
+}
+
+/// A 예약 실행 checked: name and command trimmed, neither empty, the command one line, the name 40 characters at most.
+pub fn check_run(name: &str, command: &str) -> Result<Run, String> {
+    let (name, command) = (name.trim(), command.trim());
+    if name.is_empty() {
+        return Err("예약 실행의 이름이 필요해요 (--name)".into());
+    }
+    if command.is_empty() {
+        return Err("예약 실행의 명령이 필요해요 (--command)".into());
+    }
+    if name.contains(['\n', '\r']) || command.contains(['\n', '\r']) {
+        return Err("이름과 명령은 한 줄로 써 주세요".into());
+    }
+    if name.chars().count() > 40 {
+        return Err("예약 실행의 이름은 40자까지예요".into());
+    }
+    Ok(Run { name: name.to_string(), command: command.to_string() })
+}
+
+/// The project's 예약 실행 after `change` (which may fail); saved and answered. Err: `change`'s, or a newer file.
+pub fn update_runs(home: &Path, root: &str, change: impl FnOnce(&mut Vec<Run>) -> Result<(), String>) -> Result<Vec<Run>, String> {
+    let f = file(home, root);
+    let mut s: ProjectSettings = crate::durable::read_for_write(&f, FILE_VERSION)?;
+    change(&mut s.runs)?;
+    crate::durable::write_json(&f, &s, FILE_VERSION)?;
+    Ok(s.runs)
+}
+
+/// Adds a 예약 실행, or changes the command of the one of that name (its place kept).
+pub fn put_run(runs: &mut Vec<Run>, run: Run) {
+    match runs.iter_mut().find(|r| r.name == run.name) {
+        Some(r) => r.command = run.command,
+        None => runs.push(run),
+    }
 }
 
 pub fn prep(home: &Path, root: &str) -> Prep {

@@ -6,6 +6,7 @@ import { IS_WINDOW, openTab, useStore, type TermTab } from "./store";
 import { dashFolder } from "./tabModel";
 import { termStatus } from "./TermDash";
 import { TermIcon, useTermRunning } from "./TermName";
+import type { Listed } from "./termList";
 import { useTermState } from "./termState";
 import { ask } from "./ui/Confirm";
 import { openMenu, pointOf } from "./ui/Menu";
@@ -30,13 +31,10 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
   /** dragging it (StageTabs.tsx `dragProps`): all of them move */
   drag?: { draggable: boolean; onDragStart: (e: React.DragEvent) => void; onDrag: (e: React.DragEvent) => void; onDragEnd: (e: React.DragEvent) => void };
 }) {
-  const ended = useTermState((s) => s.ended);
-  const running = useTermState((s) => s.running);
   const [list, setList] = useState<DOMRect | null>(null);
   // every terminal of the worktree (in the 유틸 panel too)
   const all = useTermList((s) => s.terms);
   const mine = termsIn(all, folder);
-  useTermRunning(list ? mine.map((t) => t.id) : []);
   const tab = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const s = useStore.getState;
@@ -133,40 +131,52 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
             onMouseEnter={() => window.clearTimeout(timer.current)}
             onMouseLeave={leave}
           >
-            {mine.map((t) => {
-              const st = termStatus(t, ended[t.id]);
-              return (
-                <button
-                  key={t.id}
-                  role="option"
-                  aria-selected={shown?.id === t.id}
-                  className="terms-item"
-                  onClick={() => {
-                    setList(null);
-                    openTab(t);
-                  }}
-                >
-                  <TermIcon running={running[t.id]} size={14} />
-                  <span className="ellipsis">{t.name}</span>
-                  {/* running: what it runs (nothing at the prompt); else how it ended */}
-                  <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
-                </button>
-              );
-            })}
-            <div className="terms-sep" />
-            <button
-              className="terms-item"
-              onClick={() => {
+            <TermRows
+              terms={mine}
+              on={on ? (shown?.id ?? null) : undefined}
+              pick={(t) => {
+                setList(null);
+                openTab(t);
+              }}
+              all={() => {
                 setList(null);
                 dash();
               }}
-            >
-              <LayoutGrid size={14} />
-              <span>모두 보기</span>
-            </button>
+            />
           </div>,
           document.body,
         )}
+    </>
+  );
+}
+
+/**
+ * A folder's terminals as rows (name, then what it runs or how it ended) and 모두 보기 under them: the hover list of
+ * the stage's 터미널 tab and of the 유틸 panel's, and the list beside the 유틸 panel docked at the bottom. `on`: the
+ * one on screen (selected; null: the cards, undefined: neither); `pick` shows one, `all` the cards.
+ */
+export function TermRows({ terms, on, pick, all }: { terms: Listed[]; on?: string | null; pick: (t: Listed) => void; all: () => void }) {
+  const ended = useTermState((s) => s.ended);
+  const running = useTermState((s) => s.running);
+  useTermRunning(terms.map((t) => t.id));
+  return (
+    <>
+      {terms.map((t) => {
+        const st = termStatus(t, ended[t.id]);
+        return (
+          <button key={t.id} role="option" aria-selected={on === t.id} className="terms-item" onClick={() => pick(t)}>
+            <TermIcon running={running[t.id]} size={14} />
+            <span className="ellipsis">{t.name}</span>
+            {/* running: what it runs (nothing at the prompt); else how it ended */}
+            <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
+          </button>
+        );
+      })}
+      {terms.length > 0 && <div className="terms-sep" />}
+      <button className="terms-item" aria-selected={on === null} onClick={all}>
+        <LayoutGrid size={14} />
+        <span>모두 보기</span>
+      </button>
     </>
   );
 }

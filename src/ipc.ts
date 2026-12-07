@@ -1,4 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+export type ProjectRun = { name: string; command: string };
+/** a command an agent runs through its shell (main.rs `agent_commands`); `started` in ms since the epoch */
+export type AgentCommand = { pid: number; program: string; command: string; started: number };
 import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { TermRunning } from "./termState";
@@ -152,10 +155,12 @@ export const ipc = {
   launchPreview: (id: string, permissionMode: string, model: string) => invoke<string>("launch_preview", { id, permissionMode, model }),
   setupStart: (id: string) => invoke<string>("setup_start", { id }),
   /** a terminal tab's shell in `cwd` (started, or the one running); its pty key (`term:<id>`) */
-  termStart: (id: string, cwd: string) => invoke<string>("term_start", { id, cwd }),
+  termStart: (id: string, cwd: string, command?: string) => invoke<string>("term_start", { id, cwd, command: command ?? null }),
   /** a terminal tab is gone: its shell stops */
   termStop: (id: string) => invoke<void>("term_stop", { id }),
   /** what terminals run, by id (termState.ts `TermRunning`) */
+  agentCommands: (paths: string[]) => invoke<Record<string, AgentCommand[]>>("agent_commands", { paths }),
+  stopAgentCommand: (path: string, pid: number) => invoke<void>("stop_agent_command", { path, pid }),
   termRunning: (ids: string[]) => invoke<Record<string, TermRunning>>("term_running", { ids }),
   /** the shell a new terminal runs, by name ("pwsh", "cmd" …) */
   termShell: () => invoke<string>("term_shell"),
@@ -179,6 +184,10 @@ export const ipc = {
   /** rejects with the reason PR mode can't be used (the mode stays local) or while a PR action runs */
   setMergeMode: (root: string, mode: MergeMode) => invoke<void>("set_merge_mode", { root, mode }),
   /** 워크트리 준비: what each new worktree of the project gets (copied local files, a setup command) */
+  /** 예약 실행 (util-panel.md): the project's saved commands; put adds one or changes its command, remove takes it out */
+  projectRuns: (root: string) => invoke<ProjectRun[]>("project_runs", { root }),
+  putProjectRun: (root: string, name: string, command: string) => invoke<ProjectRun[]>("put_project_run", { root, name, command }),
+  removeProjectRun: (root: string, name: string) => invoke<ProjectRun[]>("remove_project_run", { root, name }),
   projectPrep: (root: string) => invoke<ProjectPrep>("project_prep", { root }),
   /** a field left out is kept; answers what is saved. Rejects a pattern outside the project or a multi-line command */
   setProjectPrep: (root: string, change: { copyFiles?: string[]; setupCommand?: string }) =>

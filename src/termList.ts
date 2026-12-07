@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import type { TermTab } from "./store";
 
+/** A terminal of the list: `typed` once its `command` went into its first shell (not again after a restart of the app). */
+export type Listed = TermTab & { typed?: boolean };
+
 /**
  * Every terminal there is (docs/features/ui/util-panel.md "터미널 목록"): one list for the 유틸 panel and the stage
  * alike. A terminal's tab in a group, or the panel showing it, is only a view of one of these: closing a view leaves
@@ -10,7 +13,7 @@ import type { TermTab } from "./store";
  * worktree's cards). No import of the store's runtime (it imports this).
  */
 type TermList = {
-  terms: TermTab[];
+  terms: Listed[];
   /** the folder whose terminals the panel shows (it follows the worktree on screen; a sidebar button sets it too) */
   folder: string | null;
   /** the terminal the panel shows; null: the folder's cards */
@@ -18,12 +21,14 @@ type TermList = {
   add: (t: TermTab) => void;
   remove: (id: string) => void;
   rename: (id: string, name: string) => void;
+  /** its command was typed into its shell */
+  typed: (id: string) => void;
   show: (folder: string | null, on?: string | null) => void;
 };
 
 const KEY = "maestro.terminals";
 const OLD_KEY = "maestro.sideTerms";
-const read = (): TermTab[] => {
+const read = (): Listed[] => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY) ?? "[]");
     return Array.isArray(v) ? v.filter((t) => t && t.kind === "term" && typeof t.id === "string" && typeof t.cwd === "string") : [];
@@ -31,7 +36,7 @@ const read = (): TermTab[] => {
     return [];
   }
 };
-const save = (terms: TermTab[]) => {
+const save = (terms: Listed[]) => {
   try {
     localStorage.setItem(KEY, JSON.stringify(terms));
     localStorage.removeItem(OLD_KEY);
@@ -43,9 +48,14 @@ export const useTermList = create<TermList>((set, get) => ({
   folder: null,
   on: null,
   add: (t) => {
-    const was = get().terms.find((x) => x.id === t.id);
-    if (was && was.name === t.name && was.cwd === t.cwd && !!was.setup === !!t.setup) return;
-    const terms = was ? get().terms.map((x) => (x.id === t.id ? { kind: "term" as const, id: t.id, cwd: t.cwd, name: t.name, ...(t.setup ? { setup: true } : {}) } : x)) : [...get().terms, { kind: "term" as const, id: t.id, cwd: t.cwd, name: t.name, ...(t.setup ? { setup: true } : {}) }];
+    if (get().terms.some((x) => x.id === t.id)) return;
+    const terms = [...get().terms, { kind: "term" as const, id: t.id, cwd: t.cwd, name: t.name, ...(t.setup ? { setup: true } : {}), ...(t.command ? { command: t.command } : {}), ...(t.run ? { run: t.run } : {}) }];
+    save(terms);
+    set({ terms });
+  },
+  typed: (id) => {
+    if (!get().terms.some((t) => t.id === id && t.command && !t.typed)) return;
+    const terms = get().terms.map((t) => (t.id === id ? { ...t, typed: true } : t));
     save(terms);
     set({ terms });
   },

@@ -306,6 +306,57 @@ pub fn running(procs: &[Proc], root: u32, since: u64) -> Option<Running> {
     Some(Running { shell, program, command, last: None })
 }
 
+/// A command an agent started that still runs (`agent_commands`), for its card in the 유틸 panel.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCommand {
+    pub pid: u32,
+    pub program: String,
+    /// short ("npm run dev"), as a terminal's card says it
+    pub command: String,
+    /// ms since the Unix epoch
+    pub started: u64,
+}
+
+/// What the agent whose process is `root` (started at `since`) runs through its shells and has run for `min_age` ms
+/// by `now`: a program a shell under the agent started, the programs under it being part of it. A shell `root` wraps
+/// the agent (`cmd /c claude`) and its children are the agent; anything whose command line names MCP is a tool
+/// server, not a command, and nothing under it counts.
+pub fn agent_commands(procs: &[Proc], root: u32, since: u64, now: u64, min_age: u64) -> Vec<AgentCommand> {
+    fn kids<'a>(procs: &'a [Proc], pid: u32, since: u64) -> impl Iterator<Item = &'a Proc> {
+        procs
+            .iter()
+            .filter(move |p| p.ppid == pid && p.pid != pid && (p.started == 0 || p.started + 1000 >= since))
+            .filter(|p| !matches!(stem(&p.name).as_str(), "conhost" | "openconsole"))
+            .filter(|p| !p.cmd.iter().any(|a| a.to_lowercase().contains("mcp")))
+    }
+    let shell = |p: &Proc| SHELLS.contains(&stem(&p.name).as_str());
+    let mut out = Vec::new();
+    // (pid, what it is): 0 wraps the agent, 1 is the agent or under it, 2 a shell it started
+    let Some(top) = procs.iter().find(|p| p.pid == root) else { return out };
+    let mut stack = vec![(root, if shell(top) { 0 } else { 1 }, 0)];
+    while let Some((pid, kind, depth)) = stack.pop() {
+        if depth > 8 {
+            continue;
+        }
+        for c in kids(procs, pid, since) {
+            match (kind, shell(c)) {
+                (0, true) => stack.push((c.pid, 0, depth + 1)),
+                (0, false) | (1, false) => stack.push((c.pid, 1, depth + 1)),
+                (_, true) => stack.push((c.pid, 2, depth + 1)),
+                (_, false) => {
+                    if c.started > 0 && c.started + min_age <= now {
+                        let (program, command) = describe(c);
+                        out.push(AgentCommand { pid: c.pid, program, command, started: c.started });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by_key(|c| (c.started, c.pid));
+    out
+}
+
 /// The process list with command lines (`running`). Kept between looks: sysinfo reads a list it already has faster.
 pub fn look() -> Vec<Proc> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -374,6 +425,28 @@ mod tests {
         let r = running(&procs, 20, 1_000).unwrap();
         assert_eq!((r.shell.as_str(), r.command.as_deref()), ("cmd", Some("python app.py")), "under a shell it started");
         assert_eq!(running(&procs, 99, 0), None);
+    }
+
+    #[test]
+    fn what_an_agent_runs() {
+        let procs = [
+            p(1, 0, "C:/Windows/cmd.exe /c claude", 1_000),
+            p(2, 1, "C:/node/node.exe C:/npm/claude/cli.js", 1_100),
+            p(3, 2, "C:/Windows/cmd.exe /c npx -y @x/mcp-server", 1_200),
+            p(4, 3, "C:/node/node.exe C:/npx/mcp-server/index.js", 1_300),
+            p(5, 2, "C:/git/bash.exe -c npm run dev", 5_000),
+            p(6, 5, "C:/node/node.exe C:/node/node_modules/npm/bin/npm-cli.js run dev", 5_100),
+            p(7, 6, "C:/Windows/cmd.exe /d /s /c vite", 5_200),
+            p(8, 7, "C:/node/node.exe C:/work/node_modules/vite/bin/vite.js", 5_300),
+            p(9, 2, "C:/git/bash.exe -c git status", 19_000),
+            p(10, 9, "C:/git/git.exe status", 19_500),
+        ];
+        let got = agent_commands(&procs, 1, 1_000, 20_000, 5_000);
+        assert_eq!(got.len(), 1, "the agent itself, its MCP server and a command just started aren't listed: {got:?}");
+        assert_eq!((got[0].pid, got[0].command.as_str()), (6, "npm run dev"), "what runs under it is part of it");
+        assert_eq!(agent_commands(&procs, 1, 1_000, 30_000, 5_000).len(), 2);
+        assert!(agent_commands(&procs, 2, 1_000, 30_000, 5_000).iter().all(|c| c.pid != 2), "an agent not under a shell");
+        assert!(agent_commands(&procs, 99, 0, 30_000, 0).is_empty());
     }
 
     #[test]
