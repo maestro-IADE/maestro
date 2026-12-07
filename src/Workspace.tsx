@@ -32,7 +32,6 @@ import { leaves } from "./layout";
 import { dashFolder, knownFolders, termsOf, WHOLE } from "./tabModel";
 import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
 import { TermView } from "./TermView";
-import { TermDash } from "./TermDash";
 import { termsIn, useTermList } from "./termList";
 import { AttentionButton } from "./nodes/Attention";
 import { ipc } from "./ipc";
@@ -52,7 +51,6 @@ export type TabDrag =
   | { tab: StageTab; root: string; from: string }
   | { folder: string; root: string; from: string }
   // a worktree's terminals, its 터미널 tab (TermsTab.tsx): they move together
-  | { terms: string; root: string; from: string }
   | { group: string }
   // from the sidebar: an agent row, a project head, the 문서·런북 rows (opened where they land, nothing moves)
   | { open: "agent"; path: string; root: string }
@@ -343,7 +341,6 @@ export function dropOn(raw: string, target: string, zone: Side | "center", index
   const s = useStore.getState();
   dragging.now = null;
   if ("group" in d) s.moveGroup(d.group, target, zone);
-  else if ("terms" in d) s.dropTerms(d.terms, d.root, d.from, target, zone, index);
   else if ("folder" in d) s.dropFolder(d.folder, d.root, d.from, target, zone, false, index);
   else if ("tab" in d) s.dropTab(d.tab, d.root, d.from, target, zone, false, index);
   else if (d.open === "agent") {
@@ -378,13 +375,6 @@ function GroupView({ group, focused, inWindow, alone = false }: { group: Group; 
   const [zone, setZone] = useState<Side | "center" | null>(null);
   const fileTabs = group.tabs.filter((t): t is Extract<StageTab, { kind: "file" }> => t.kind === "file");
   const termTabs = group.tabs.filter((t): t is TermTab => t.kind === "term");
-  // a worktree's terminals dashboard on screen: that folder (its path as listed) and its terminals
-  const dashKey = dashFolder(group.term);
-  const worktrees = useStore((s) => s.worktrees);
-  const dashPath = dashKey ? worktrees.find((w) => w.root === root && w.folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() === dashKey)?.folder : undefined;
-  // (every terminal of the worktree, wherever it shows: termList.ts)
-  const allTerms = useTermList((s) => s.terms);
-  const dashTabs = dashPath ? termsIn(allTerms, dashPath) : [];
   const { focusGroup, pinTab, openNewAgent } = useStore.getState();
   const systemView = useStore((s) => s.systemView);
   // a drag that ended anywhere (dropped elsewhere, Esc) takes the drop preview with it
@@ -471,7 +461,6 @@ function GroupView({ group, focused, inWindow, alone = false }: { group: Group; 
           )}
           {/* terminals too: each stays mounted, so its shell's screen survives tab switches */}
           {root && termTabs.map((t) => <TermView key={t.id} tab={t} active={group.term === t.id} />)}
-          {root && dashPath && <TermDash folder={dashPath} tabs={dashTabs} />}
           {zone && (
             <div
               className="drop-layer"

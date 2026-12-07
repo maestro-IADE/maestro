@@ -9,8 +9,7 @@ import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
 import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, Power, Toolbox } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
-import { dashFolder, folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf, termsOf } from "./tabModel";
-import { TermsTab } from "./TermsTab";
+import { folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf } from "./tabModel";
 import { TermName } from "./TermName";
 import { useTermState } from "./termState";
 import { agentsIn, primaryOf, visibleIn } from "./worktreeModel";
@@ -131,10 +130,6 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   const canvasOn = !!onScreen && isCanvasTab(onScreen);
   // the worktree on screen: the one "+" adds to
   const active = onScreen ? folderOfTab(onScreen, known) : null;
-  // a worktree's space draws its terminals as one tab, where the first of them is (terminal-tab.md "터미널 모음")
-  const spaceTerms = space !== null ? termsOf(group.tabs, space, known) : [];
-  const termOn = onScreen?.kind === "term" && spaceTerms.some((t) => t.id === onScreen.id) ? spaceTerms.find((t) => t.id === onScreen.id)! : null;
-  const dashOn = space !== null && dashFolder(group.term) === space;
 
   // more tabs than fit (after they've shrunk to their minimum): arrows scroll the row, and say which way there's more
   const { more, measure, scrollBy, onWheel } = useRowScroll(list, true, [group.tabs.length, group.path, group.zone, group.editor?.base, group.editor?.rel]);
@@ -480,25 +475,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
             </button>
           </div>
         )}
-        {shown.map(({ t, index }, n) => {
-          const insert = dropAt === index ? "before" : dropAt === group.tabs.length && n === shown.length - 1 ? "after" : undefined;
-          if (t.kind !== "term" || !spaceAgent || !spaceTerms.some((x) => x.id === t.id)) return renderTab(t, index, insert);
-          if (t.id !== spaceTerms[0].id) return null;
-          return (
-            <TermsTab
-              key="terms"
-              groupId={group.id}
-              folder={spaceAgent.folder}
-              terms={spaceTerms}
-              on={dashOn || !!termOn}
-              shown={termOn}
-              index={index}
-              insert={insert}
-              // dragged: all of them, along the bar, onto a split or out into a window of their own
-              drag={root && space !== null ? dragProps({ terms: space, root, from: group.id }, (at) => void useStore.getState().popOutTerms(space, group.id, at), space) : undefined}
-            />
-          );
-        })}
+        {shown.map(({ t, index }, n) => renderTab(t, index, dropAt === index ? "before" : dropAt === group.tabs.length && n === shown.length - 1 ? "after" : undefined))}
         {space !== null && active && (
           <button className="icon inner-add" title="추가" aria-label="추가" aria-haspopup="menu" onClick={(e) => addMenu(e.currentTarget, active)}>
             <Plus size={14} />

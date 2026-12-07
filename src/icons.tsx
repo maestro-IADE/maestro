@@ -165,7 +165,7 @@ export const SquareTerminal = icon(LSquareTerminal);
 export const Toolbox = icon(LToolbox);
 /** 터미널 종료: a terminal's shell ends (closing its tab or the panel doesn't) */
 export const Power = icon(LPower);
-/** a worktree's terminals dashboard (TermsTab.tsx) */
+/** 모두 보기: a worktree's terminals as cards (TermRows.tsx) */
 export const LayoutGrid = icon(LLayoutGrid);
 export const Shield = icon(LShield);
 export const MessageSquare = icon(LMessageSquare);

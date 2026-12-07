@@ -3,33 +3,18 @@ import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
 import { Bot, Check, Ellipsis, Pencil, Play, Plus, Power, RotateCcw, SquareTerminal, Trash2, X } from "./icons";
 import { useAgentCommands, useRunDraft, useRuns } from "./runs";
 import { sameFolder, useTermList } from "./termList";
-import { useSettings } from "./settings";
 import { openTab, useStore, type TermTab } from "./store";
 import { TermIcon, TermName, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { openMenu, pointOf } from "./ui/Menu";
 
-/** [+] of the cards (the 유틸 panel's, the dashboard's): a new terminal of `folder`, or a new 예약 실행 to write. */
+/** [+] of the 유틸 panel's cards: a new terminal of `folder`, or a new 예약 실행 to write. */
 export function newMenu(owner: Element, folder: string) {
   openMenu(
     owner,
     [
       { label: "새 터미널", icon: <SquareTerminal size={14} />, onSelect: () => void useStore.getState().addTerminal(folder) },
       { label: "새 예약 실행", icon: <Play size={14} />, onSelect: () => useRunDraft.getState().set(folder) },
-    ],
-    { owner },
-  );
-}
-
-/** Where new terminals open (settings `termPlace`): the dashboard's ⋯ (the 유틸 panel's has it too). */
-export function termPlaceMenu(owner: Element) {
-  const place = useSettings.getState().termPlace;
-  const pick = (p: "side" | "center") => useSettings.getState().set({ termPlace: p });
-  openMenu(
-    owner,
-    [
-      { label: "새 터미널은 유틸에", icon: place === "side" ? <Check size={14} /> : undefined, onSelect: () => pick("side") },
-      { label: "새 터미널은 탭에", icon: place === "center" ? <Check size={14} /> : undefined, onSelect: () => pick("center") },
     ],
     { owner },
   );
@@ -45,32 +30,7 @@ export function termStatus(t: TermTab, end: { code: number | null } | undefined)
 }
 
 /**
- * A worktree's terminals dashboard (docs/features/ui/terminal-tab.md "터미널 모음"): over the stage like a terminal,
- * one card per terminal of the folder. A card: what it runs (icon, name, command), and a line to send it a command;
- * one that ended says how and offers 다시 시작. A click on the card opens the terminal. The shells themselves run in
- * the group's terminal views (TermView.tsx), which stay mounted.
- */
-export function TermDash({ folder, tabs }: { folder: string; tabs: TermTab[] }) {
-  return (
-    <div className="term-view term-dash nokey">
-      <div className="term-dash-head">
-        <b>터미널</b>
-        <span className="muted">{tabs.length}</span>
-        <span className="spacer" />
-        <button className="icon" title="새로 만들기" aria-label="새로 만들기" aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget, folder)}>
-          <Plus size={14} />
-        </button>
-        <button className="icon" title="터미널 위치" aria-label="터미널 위치" aria-haspopup="menu" onClick={(e) => termPlaceMenu(e.currentTarget)}>
-          <Ellipsis size={14} />
-        </button>
-      </div>
-      <TermCards folder={folder} tabs={tabs} open={openTab} />
-    </div>
-  );
-}
-
-/**
- * The cards of a worktree's terminals (the dashboard's, the 유틸 panel's): `open` says where a card opens its terminal.
+ * The cards of a worktree's terminals in the 유틸 panel: `open` says where a card opens its terminal.
  * 터미널 종료 (and 닫기 of one that ended) takes it out of the list, every view of it with it. Before them the project's
  * 예약 실행 that don't run here now (one that does is its terminal's card), and a new one being written. `empty`: what
  * shows when there is nothing at all.

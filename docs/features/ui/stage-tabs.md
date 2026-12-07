@@ -52,7 +52,7 @@ updated: 2026-12-07
 - **워크트리 탭, 에이전트 탭:** 위 "두 공간"과 표를 봐요.
 - **영역 탭:** 캔버스의 영역 하나를 자기 탭으로 연 것이에요(캔버스에서 영역 Ctrl+더블클릭, 또는 우클릭 → "새 탭에서 열기"). 앞 아이콘은 `Frame` 14, 이름은 영역 이름, 툴팁은 "에이전트 › 영역". `WHOLE`이 아닌 영역이 있는 탭이에요(`StageTab`의 `zone`, `zoneName`). 같은 워크트리의 캔버스 탭과 따로 있어요. → [영역](../canvas/zones.md) "새 탭에서 열기"
 - **파일 탭:** 파일 아이콘과 이름. 변경 비교면 비교 아이콘이 붙어요.
-- **터미널 탭:** 그 폴더의 셸이에요. 워크트리 공간에서는 그 워크트리의 터미널이 "터미널" 탭 하나로 모여요(둘 이상이면 개수). 올리면 목록, 누르면 모음 화면이에요. → [터미널 탭](terminal-tab.md) "터미널 모음"
+- **터미널 탭:** 그 폴더의 셸이에요. 터미널마다 탭 하나예요(2026-12-08부터 묶지 않아요). 카드와 목록은 유틸 패널에 있어요. → [터미널 탭](terminal-tab.md)
 - 파일이나 터미널 탭을 열면 그 아래 깔리는 에이전트도 그 워크트리의 것으로 바뀌어요(그 워크트리의 에이전트 탭이 열려 있을 때). 그래서 사이드바 선택과 오른쪽 패널이 같은 워크트리를 가리켜요.
   - 그 워크트리의 에이전트가 꺼져 있으면(슬립, 앱을 켠 뒤 아직 안 켜진 것) 바뀌지 않고 아래에 있던 에이전트가 그대로예요. 파일이나 터미널을 열었다고 꺼 둔 에이전트가 켜지지 않아요. 켜려면 그 에이전트의 탭이나 사이드바 줄을 눌러요.
 - 탭은 프로젝트마다 따로예요.
@@ -133,7 +133,7 @@ updated: 2026-12-07
 - `openProjectSpace(root)`: 프로젝트를 열고 포커스 묶음의 화면을 지도로, `space`를 비워요. `setSpace(groupId, folder)`: 묶음의 공간을 바꿔요. `openFolder`는 캔버스 탭을 연 뒤 `setSpace`로 그 워크트리 공간에 들어가요. 프로젝트 공간의 탭 줄에서 캔버스 탭을 누르면 `setSpace(null)`이에요.
   - `StageTab`: `{ kind: "wt", path, layout?, zone?, zoneName? }`, `{ kind: "file", base, rel, diff, against? }`, `{ kind: "term", id, cwd, name, setup? }`. 모두 `preview?`가 있어요. `layout`은 이제 에이전트 탭이 `"full"`로만 써요(예전 값이 파일에 남아 있어도 읽기만 하고 그리는 데 쓰지 않아요).
 - **워크트리 탭**은 `kind: "wt"`, `path` = 폴더(첫 에이전트의 키), `zone` = `WHOLE`(tabModel.ts, `"*"`)이에요. `isCanvasTab(t)`가 가려요. 에이전트 탭은 `zone`이 없는 `wt` 탭이고, 영역 탭은 `WHOLE`이 아닌 `zone`이 있어요. 옮기기(마이그레이션)가 없어요: `Workspace.tsx`는 영역이 `WHOLE`이면 영역 없이 폴더의 캔버스를 그려요(캔버스 `scope`는 `path.split("|")[0]`, `area`는 `WHOLE`이 아닐 때만).
-- 지금 화면의 탭은 저장하지 않고 `activeTab`으로 계산해요(터미널 `term`(모음 화면 표시 `dash:<폴더>` 포함) → 열린 파일 `editor` → 영역 `zone` → 고른 에이전트 `path` → 프로젝트).
+- 지금 화면의 탭은 저장하지 않고 `activeTab`으로 계산해요(터미널 `term` → 열린 파일 `editor` → 영역 `zone` → 고른 에이전트 `path` → 프로젝트).
 - **`tabModel.ts`**(순수 함수, React·스토어 없음, `scripts/tabs-check.ts`가 시험해요)
   - `knownFolders(worktrees, root)`, `folderOfTab(tab, known)`(탭의 워크트리 키), `WHOLE`, `isCanvasTab`, `isAgentTab`, `folderTabs`, `folderEnd(tabs, folder, known)`(그 워크트리 탭들의 끝 자리. 새 에이전트 탭을 거기에 놓아요), `pickUrgent`(워크트리 탭 아이콘), `tabId`, `sameTab`.
   - `nextAfterClose(tabs, i, known, ok)`: 닫은 뒤 보일 탭. `underFor(tabs, folder, path, ok)`: 파일·터미널 아래 깔 에이전트. `ok`는 `Shows`의 `under`예요: `withUnder(visible, off)`가 탭 줄이 그리는 탭 가운데 에이전트가 꺼지지(`TERMINATED`) 않은 것으로 만들어요(스토어 `tabShows`가 붙여서 줘요). `showing`만 이것을 읽고, 닫은 뒤 갈 탭은 `visible` 그대로라 꺼진 에이전트의 탭으로도 가요.

@@ -2,7 +2,7 @@ import { AWAY_CHOICES, useSettings } from "../settings";
 import { Group, Row, Seg } from "./parts";
 
 /**
- * 일반: the sidebar's rows, OS notifications and the away stop (how agents show, chat or terminal, is 에이전트's;
+ * 일반: the sidebar's rows, where new terminals open, OS notifications and the away stop (how agents show, chat or terminal, is 에이전트's;
  * the code editor's, auto save included, are 편집기's). Every value is `useSettings` (`maestro.settings`), under
  * its old key.
  */
@@ -16,6 +16,12 @@ export function GeneralSection() {
         </Row>
         <Row label="에이전트 없는 워크트리">
           <Seg value={s.showBareWorktrees ? "show" : "hide"} options={[["hide", "숨기기"], ["show", "보이기"]]} onChange={(v) => s.set({ showBareWorktrees: v === "show" })} />
+        </Row>
+      </Group>
+
+      <Group title="터미널">
+        <Row label="새 터미널">
+          <Seg value={s.termPlace} options={[["side", "유틸"], ["center", "탭"]]} onChange={(v) => s.set({ termPlace: v })} />
         </Row>
       </Group>
 

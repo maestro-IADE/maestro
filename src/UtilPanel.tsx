@@ -8,7 +8,7 @@ import { newMenu, TermCards } from "./TermDash";
 import { listen } from "@tauri-apps/api/event";
 import { TermIcon, TermName } from "./TermName";
 import { useTermState } from "./termState";
-import { TermRows } from "./TermsTab";
+import { TermRows } from "./TermRows";
 import { TermView } from "./TermView";
 
 /**
