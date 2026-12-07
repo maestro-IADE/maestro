@@ -1368,7 +1368,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .terms-sep { height: 1px; margin: 4px 6px; background: var(--mae-border); }
 /* a group of the rows (TermRows.tsx): ▸ name count, its rows under it, not indented */
 .terms-group { display: grid; }
-.terms-group-head { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; font-size: var(--fs-meta); text-align: left; color: var(--mae-text-2); background: none; border: 0; border-radius: var(--mae-r-item); }
+.terms-group-head { display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 24px; padding: 0 10px; font-size: var(--fs-meta); text-align: left; color: var(--mae-text-2); background: none; border: 0; border-radius: var(--mae-r-item); }
 .terms-group-head:hover { background: var(--mae-hover); }
 .terms-group-head > .ellipsis { flex: 0 1 auto; min-width: 0; }
 .terms-group-head > .muted { flex: none; font-variant-numeric: tabular-nums; }
