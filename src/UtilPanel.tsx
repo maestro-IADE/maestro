@@ -60,24 +60,24 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
     setPeek(null);
     if (here) show(here, id);
   };
-  // ⋯: make one, pop the shown terminal out, where a card opens its terminal, where the panel docks (its icons kept,
+  // ⋯: where the panel docks (위치, first), make one, pop the shown terminal out, where a card opens its terminal (its icons kept,
   // as a browser's developer tools keep "Dock side")
   const more = (owner: Element) => {
     const set = useSettings.getState().set;
     openMenu(
       owner,
       [
-        ...(here ? [...newItems(here), "sep" as const] : []),
-        ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
-        { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
-        "sep",
         {
-          label: "붙는 곳",
+          label: "위치",
           choices: [
             { icon: <PanelBottom size={14} />, title: "아래에 붙이기", on: dock === "bottom", onSelect: () => set({ utilDock: "bottom" }) },
             { icon: <PanelRight size={14} />, title: "오른쪽에 붙이기", on: dock === "right", onSelect: () => set({ utilDock: "right" }) },
           ],
         },
+        "sep",
+        ...(here ? [...newItems(here), "sep" as const] : []),
+        ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
+        { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
       ],
       { owner },
     );

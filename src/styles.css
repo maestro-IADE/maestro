@@ -572,7 +572,6 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 /* a setting that is on (✓ on the right), and a row of icon choices (Menu.tsx `choices`) */
 .menu-check { flex: none; margin-left: 16px; color: var(--mae-text-2); }
 .menu-choices { gap: 2px; cursor: default; }
-.menu-choices > .menu-icon { margin-right: 6px; }
 .menu-choices:hover { background: none; }
 .menu-choices > .menu-label { margin-right: 16px; }
 .menu-choice { flex: none; width: 24px; height: 24px; color: var(--mae-muted); border-radius: var(--mae-r-badge); }

@@ -211,7 +211,6 @@ function Menu({ open }: { open: Open }) {
           <hr key={`sep-${i}`} className="menu-sep" />
         ) : "choices" in it ? (
           <div key={`${i}-${it.label}`} className="menu-item menu-choices" role="group" aria-label={it.label}>
-            <span className="menu-icon" aria-hidden />
             <span className="menu-label ellipsis">{it.label}</span>
             {it.choices.map((c) => (
               <button
