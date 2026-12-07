@@ -1,10 +1,25 @@
 import { useState } from "react";
 import { ipc } from "./ipc";
-import { Pencil, Plus, RotateCcw, X } from "./icons";
+import { Check, Ellipsis, Pencil, Plus, RotateCcw, X } from "./icons";
+import { useSettings } from "./settings";
 import { openTab, useStore, type TermTab } from "./store";
 import { TermIcon, TermName, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { openMenu, pointOf } from "./ui/Menu";
+
+/** Where a worktree's terminals open (settings `termPlace`): the ⋯ menu of the 유틸 panel and of the dashboard. */
+export function termPlaceMenu(owner: Element) {
+  const place = useSettings.getState().termPlace;
+  const pick = (p: "side" | "center") => useSettings.getState().set({ termPlace: p });
+  openMenu(
+    owner,
+    [
+      { label: "오른쪽에 두기", icon: place === "side" ? <Check size={14} /> : undefined, onSelect: () => pick("side") },
+      { label: "가운데 탭에 두기", icon: place === "center" ? <Check size={14} /> : undefined, onSelect: () => pick("center") },
+    ],
+    { owner },
+  );
+}
 
 const keyOf = (t: TermTab) => `term:${t.id.toLowerCase()}`;
 
@@ -22,38 +37,48 @@ export function termStatus(t: TermTab, end: { code: number | null } | undefined)
  * the group's terminal views (TermView.tsx), which stay mounted.
  */
 export function TermDash({ groupId, folder, tabs }: { groupId: string; folder: string; tabs: TermTab[] }) {
-  const ended = useTermState((s) => s.ended);
-  useTermRunning(tabs.map((t) => t.id));
   return (
     <div className="term-view term-dash nokey">
       <div className="term-dash-head">
         <b>터미널</b>
         <span className="muted">{tabs.length}</span>
         <span className="spacer" />
-        <button className="ghost" onClick={() => useStore.getState().openTerminal(folder)}>
+        <button className="ghost" onClick={() => useStore.getState().openTerminal(folder, "center")}>
           <Plus size={14} />새 터미널
         </button>
+        <button className="icon" title="터미널 위치" aria-label="터미널 위치" aria-haspopup="menu" onClick={(e) => termPlaceMenu(e.currentTarget)}>
+          <Ellipsis size={14} />
+        </button>
       </div>
+      <TermCards tabs={tabs} open={openTab} close={(t) => useStore.getState().closeTab(t, groupId)} />
+    </div>
+  );
+}
+
+/** The cards of a worktree's terminals (the dashboard's, the 유틸 panel's): `open` and `close` say where they live. */
+export function TermCards({ tabs, open, close }: { tabs: TermTab[]; open: (t: TermTab) => void; close: (t: TermTab) => void }) {
+  const ended = useTermState((s) => s.ended);
+  useTermRunning(tabs.map((t) => t.id));
+  return (
+    <>
       {tabs.length === 0 ? (
         <p className="term-dash-empty muted">터미널이 없어요</p>
       ) : (
         <div className="term-dash-grid">
           {tabs.map((t) => (
-            <TermCard key={t.id} groupId={groupId} tab={t} end={ended[t.id]} />
+            <TermCard key={t.id} tab={t} end={ended[t.id]} open={() => open(t)} close={() => close(t)} />
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
-function TermCard({ groupId, tab, end }: { groupId: string; tab: TermTab; end: { code: number | null } | undefined }) {
+function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number | null } | undefined; open: () => void; close: () => void }) {
   const [line, setLine] = useState("");
   const running = useTermState((s) => s.running[tab.id]);
   const st = termStatus(tab, end);
-  const open = () => openTab(tab);
   const again = () => useTermState.getState().rerun(tab.id);
-  const close = () => useStore.getState().closeTab(tab, groupId);
   const send = () => {
     if (!line.trim()) return;
     ipc.ptyWrite(keyOf(tab), `${line}\r`).catch(useStore.getState().setError);

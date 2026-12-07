@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LayoutGrid, Plus, SquareTerminal, X } from "./icons";
-import { openTab, useStore, type TermTab } from "./store";
+import { LayoutGrid, PanelUtil, Plus, SquareTerminal, X } from "./icons";
+import { IS_WINDOW, openTab, useStore, type TermTab } from "./store";
 import { dashFolder } from "./tabModel";
 import { termStatus } from "./TermDash";
 import { TermIcon, useTermRunning } from "./TermName";
@@ -84,8 +84,10 @@ export function TermsTab({ groupId, folder, terms, on, shown, index, insert, dra
           openMenu(
             pointOf(e),
             [
-              { label: "새 터미널", icon: <Plus size={14} />, onSelect: () => s().openTerminal(folder) },
+              { label: "새 터미널", icon: <Plus size={14} />, onSelect: () => s().openTerminal(folder, "center") },
               { label: "모두 보기", icon: <LayoutGrid size={14} />, onSelect: dash },
+              // the terminal on screen back into the 유틸 panel (a pop-out window has none)
+              ...(shown && !shown.setup && !IS_WINDOW ? [{ label: "유틸로 보내기", icon: <PanelUtil size={14} />, onSelect: () => s().sendTermSide(shown) }] : []),
               "sep",
               { label: "모두 닫기", icon: <X size={14} />, danger: true, onSelect: () => void closeAll() },
             ],

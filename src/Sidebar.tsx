@@ -1196,15 +1196,15 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
         )}
       </span>
       <span className="sess-more">
-        {/* the user's own shell in this worktree's folder, a tab of its project (TermView.tsx) */}
+        {/* this worktree's terminals, where they open (the 유틸 panel's cards, or the terminals tab; UtilPanel.tsx) */}
         <button
           type="button"
           className="icon"
-          title="터미널 열기"
-          aria-label="터미널 열기"
+          title="터미널"
+          aria-label="터미널"
           onClick={(e) => {
             e.stopPropagation();
-            useStore.getState().openTerminal(w.folder);
+            useStore.getState().openTermGroup(w.folder);
           }}
           onDoubleClick={(e) => e.stopPropagation()}
         >

@@ -15,14 +15,15 @@ import type { PtyExitPayload } from "./types";
  * setup ends, with how it went; one whose setup is gone (the app restarted) closes.
  * How it ended and its restarts live in `useTermState`, so the worktree's terminals dashboard sees and starts them too.
  */
-export function TermView({ groupId, tab, active }: { groupId: string; tab: TermTab; active: boolean }) {
+export function TermView({ groupId, tab, active, onClose }: { groupId: string; tab: TermTab; active: boolean; onClose?: () => void }) {
   const key = `term:${tab.id.toLowerCase()}`;
   // how it ended, when that shows a bar (`code` null: it stopped without one)
   const end = useTermState((s) => s.ended[tab.id]) ?? null;
   const setEnd = (e: { code: number | null } | null) => useTermState.getState().setEnded(tab.id, e);
   // a new shell remounts the terminal
   const run = useTermState((s) => s.runs[tab.id]) ?? 0;
-  const close = () => useStore.getState().closeTab(tab, groupId);
+  // (one of the 유틸 panel's: it leaves the panel's list, `onClose`)
+  const close = onClose ?? (() => useStore.getState().closeTab(tab, groupId));
 
   useEffect(() => {
     const un = listen<PtyExitPayload>("pty://exit", (e) => {

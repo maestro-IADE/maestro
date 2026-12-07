@@ -7,7 +7,7 @@ import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X } from "./icons";
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, PanelUtil } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
 import { dashFolder, folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf, termsOf } from "./tabModel";
 import { TermsTab } from "./TermsTab";
@@ -210,7 +210,11 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
       about = agentItems(w, at, { skip: TAB_SKIP });
       red = agentItems(w, at, { only: ["discard", "dropAgent"] });
     } else if (t.kind === "term") {
-      about = [{ label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(t.id) }];
+      about = [
+        { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(t.id) },
+        // back into the 유틸 panel (a pop-out window has none; a '준비' tab stays a tab)
+        ...(!inWindow && !t.setup ? [{ label: "유틸로 보내기", icon: <PanelUtil size={14} />, onSelect: () => useStore.getState().sendTermSide(t) }] : []),
+      ];
     }
     const items = sections(
       [

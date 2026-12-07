@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { RightPanel } from "./RightPanel";
+import { UtilPanel } from "./UtilPanel";
+import { SHOW_UTIL } from "./sideTerms";
 import { addProjectMenu, SideRail, Sidebar } from "./Sidebar";
 import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
@@ -8,19 +10,20 @@ import { ipc } from "./ipc";
 import { UpdateNotice } from "./UpdateNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
-import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled } from "./icons";
+import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, PanelUtil, PanelUtilFilled } from "./icons";
 import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
 import { FIND_IN_FILES } from "./fileFindModel";
 
 // Per-viewer panel visibility; storage may be unavailable, so default to shown.
-function usePanelPref(key: string) {
+function usePanelPref(key: string, def = true) {
   const [on, setOn] = useState(() => {
     try {
-      return localStorage.getItem(key) !== "0";
+      const v = localStorage.getItem(key);
+      return v === null ? def : v !== "0";
     } catch {
-      return true;
+      return def;
     }
   });
   const set = (v: boolean) => {
@@ -54,7 +57,7 @@ function usePanelWidth(key: string, def: number, min: number, max: number) {
 }
 
 /** Drag handle between a side panel and the stage; double-click restores the default width. */
-function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right"; width: number; set: (v: number) => void; def: number; onDrag: (on: boolean) => void }) {
+function Resizer({ side, width, set, def, onDrag }: { side: "left" | "right" | "util"; width: number; set: (v: number) => void; def: number; onDrag: (on: boolean) => void }) {
   const dir = side === "left" ? 1 : -1;
   return (
     <div
@@ -102,6 +105,13 @@ export default function App() {
   const { repos, loadRepos, setError } = useStore();
   const [showLeft, setShowLeft] = usePanelPref("maestro.showLeft");
   const [showRight, setShowRight] = usePanelPref("maestro.showRight");
+  // 유틸 (UtilPanel.tsx): left of the right panel; shut until opened (a terminal opening there opens it)
+  const [showUtil, setShowUtil] = usePanelPref("maestro.showUtil", false);
+  useEffect(() => {
+    const show = () => setShowUtil(true);
+    window.addEventListener(SHOW_UTIL, show);
+    return () => window.removeEventListener(SHOW_UTIL, show);
+  }, []);
   // the rail left by the hidden sidebar can go too (its edge tab, `RailEdge`)
   const [showRail, setShowRail] = usePanelPref("maestro.showRail");
   // 파일에서 검색 (Ctrl+Shift+F) shows the right panel; the panel itself goes to its 검색 tab
@@ -112,6 +122,7 @@ export default function App() {
   }, []);
   const [leftW, setLeftW, leftDef] = usePanelWidth("maestro.leftWidth", 280, 220, 480);
   const [rightW, setRightW, rightDef] = usePanelWidth("maestro.rightWidth", 320, 220, 560);
+  const [utilW, setUtilW, utilDef] = usePanelWidth("maestro.utilWidth", 400, 260, 900);
   const [resizing, setResizing] = useState(false);
   // every project on screen (any split, any window) counts as in use, not just the focused one
   useAwayReport();
@@ -141,8 +152,9 @@ export default function App() {
       className="app"
       data-hide-left={!showLeft || undefined}
       data-hide-right={!showRight || undefined}
+      data-hide-util={!showUtil || undefined}
       data-resizing={resizing || undefined}
-      style={{ "--mae-sidebar-w": `${leftW}px`, "--mae-right-w": `${rightW}px` } as React.CSSProperties}
+      style={{ "--mae-sidebar-w": `${leftW}px`, "--mae-right-w": `${rightW}px`, "--mae-util-w": `${utilW}px` } as React.CSSProperties}
     >
       {/* replaces the native title bar (decorations: false). No logo or name here, only controls; a press anywhere on
           the bar but a control drags the window (dragWindow); a double click there
@@ -164,6 +176,9 @@ export default function App() {
         {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
         <div className="tb-trail">
         <UpdateNotice />
+        <button className="icon tb-icon" title="유틸" aria-label="유틸" aria-pressed={showUtil} onClick={() => setShowUtil(!showUtil)}>
+          {showUtil ? <PanelUtilFilled /> : <PanelUtil />}
+        </button>
         <button className="icon tb-icon" title="오른쪽 패널" aria-label="오른쪽 패널" aria-pressed={showRight} onClick={() => setShowRight(!showRight)}>
           {showRight ? <PanelRightFilled /> : <PanelRight />}
         </button>
@@ -198,6 +213,8 @@ export default function App() {
             </div>
           )}
         </main>
+        <Resizer side="util" width={utilW} set={setUtilW} def={utilDef} onDrag={setResizing} />
+        <UtilPanel />
         <Resizer side="right" width={rightW} set={setRightW} def={rightDef} onDrag={setResizing} />
         <RightPanel visible={showRight} />
       </div>

@@ -144,6 +144,23 @@ const filledPanel = (side: "left" | "right") => {
   I.displayName = side === "left" ? "PanelLeftFilled" : "PanelRightFilled";
   return I;
 };
+/**
+ * 유틸 (UtilPanel.tsx), the panel stacked left of the right one: the same frame with a column just left of the right
+ * panel's; open, that column is filled in.
+ */
+const utilPanel = (filled: boolean) => {
+  const I = ({ size = 16, className }: { size?: number; className?: string }) => (
+    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M16 3v18" />
+      {filled ? <path d="M10 3h6v18h-6z" fill="currentColor" /> : <path d="M10 3v18" />}
+    </svg>
+  );
+  I.displayName = filled ? "PanelUtilFilled" : "PanelUtil";
+  return I;
+};
+export const PanelUtil = utilPanel(false);
+export const PanelUtilFilled = utilPanel(true);
 export const PanelLeftFilled = filledPanel("left");
 export const PanelRightFilled = filledPanel("right");
 export const ArrowLeft = icon(LArrowLeft);

@@ -359,6 +359,8 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
 .tb-trail { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 /* 와이드: the right controls as wide as the right panel, so the tabs end over the stage */
 :root[data-panels="full"] .app:not([data-hide-right]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) - 5px); }
+:root[data-panels="full"] .app:not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-util-w) - 5px); }
+:root[data-panels="full"] .app:not([data-hide-right]):not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) + var(--mae-util-w) - 5px); }
 /* the tab row's place in the bar (Workspace.tsx TabSlot): fills the middle, the tabs along its bottom */
 .tb-tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
 .tb-tabs > .stage-tabs { flex: 1; min-width: 0; background: none; border-bottom: 0; }
@@ -464,7 +466,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .mem-dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--mae-warn); box-shadow: 0 0 0 2px var(--mae-panel); pointer-events: none; }
 .tb-popover { position: absolute; top: calc(100% + 4px); right: 0; z-index: 45; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .shell { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 12px; }
-.shell > .sidebar, .shell > .stage, .shell > .rightpanel { border: 1px solid var(--mae-border); border-radius: var(--mae-frame-radius); overflow: hidden; }
+.shell > .sidebar, .shell > .stage, .shell > .rightpanel, .shell > .utilpanel { border: 1px solid var(--mae-border); border-radius: var(--mae-frame-radius); overflow: hidden; }
 .stage { position: relative; flex: 1; min-width: 0; background: var(--mae-canvas); display: flex; flex-direction: column; }
 .stage-body { position: relative; flex: 1; min-height: 0; }
 
@@ -603,19 +605,20 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .quick-foot { flex: none; display: flex; align-items: center; height: 28px; padding: 0 12px; border-top: 1px solid var(--mae-line); font-size: var(--fs-meta); color: var(--mae-muted); }
 /* side panels slide shut by animating width; contents keep full width so they don't reflow mid-animation.
    They stay mounted so tab/tree state survives; visibility flips after the slide so hidden controls can't take focus. */
-.sidebar, .rightpanel { transition: width var(--mae-dur) var(--mae-ease), margin var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease), visibility 0s; }
+.sidebar, .rightpanel, .utilpanel { transition: width var(--mae-dur) var(--mae-ease), margin var(--mae-dur) var(--mae-ease), opacity var(--mae-dur) var(--mae-ease), visibility 0s; }
 .sidebar > * { min-width: calc(var(--mae-sidebar-w) - 2px); }
 .rightpanel > * { min-width: calc(var(--mae-right-w) - 2px); }
-.app[data-hide-left] .sidebar, .app[data-hide-right] .rightpanel { width: 0; border-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, 0s, var(--mae-dur); }
+.utilpanel > * { min-width: calc(var(--mae-util-w) - 2px); }
+.app[data-hide-left] .sidebar, .app[data-hide-right] .rightpanel, .app[data-hide-util] .utilpanel { width: 0; border-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, 0s, var(--mae-dur); }
 .app[data-hide-left] .sidebar { margin-right: -12px; } /* swallow the shell gap */
-.app[data-hide-right] .rightpanel { margin-left: -12px; }
+.app[data-hide-right] .rightpanel, .app[data-hide-util] .utilpanel { margin-left: -12px; }
 /* drag handle filling the 12px shell gap; its negative margins cancel the extra gap a flex item adds */
 .resizer { flex: none; width: 12px; margin: 0 -12px; cursor: col-resize; position: relative; z-index: 2; touch-action: none; }
 .resizer::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 5px; width: 2px; border-radius: 1px; background: var(--mae-accent); opacity: 0; transition: opacity var(--mae-dur) var(--mae-ease); }
 .resizer:hover::after, .app[data-resizing] .resizer::after { opacity: .6; }
-.app[data-hide-left] .resizer[data-side="left"], .app[data-hide-right] .resizer[data-side="right"] { display: none; }
+.app[data-hide-left] .resizer[data-side="left"], .app[data-hide-right] .resizer[data-side="right"], .app[data-hide-util] .resizer[data-side="util"] { display: none; }
 .app[data-resizing] { cursor: col-resize; user-select: none; }
-.app[data-resizing] .sidebar, .app[data-resizing] .rightpanel { transition: none; }
+.app[data-resizing] :is(.sidebar, .rightpanel, .utilpanel) { transition: none; }
 .app[data-resizing] .stage { pointer-events: none; } /* the canvas/xterm would swallow pointer moves */
 
 /* panel style (settings → 스타일 → 패널 구분): "cards" floats each panel (above), "lines" joins the three
@@ -624,18 +627,23 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 :root:is([data-panels="lines"], [data-panels="full"]) .shell > .sidebar { border-radius: var(--mae-frame-radius) 0 0 var(--mae-frame-radius); }
 :root:is([data-panels="lines"], [data-panels="full"]) .shell > .stage { border-radius: 0; border-left-width: 0; border-right-width: 0; }
 :root:is([data-panels="lines"], [data-panels="full"]) .shell > .rightpanel { border-radius: 0 var(--mae-frame-radius) var(--mae-frame-radius) 0; }
+/* 유틸 sits between the stage and the right panel: its left line divides; the right panel's left line closes it, or
+   with the right panel hidden it closes that side itself */
+:root:is([data-panels="lines"], [data-panels="full"]) .shell > .utilpanel { border-radius: 0; border-right-width: 0; }
+:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right]:not([data-hide-util]) .shell > .utilpanel { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
 /* a hidden panel takes its edge with it: the stage closes that side itself */
 :root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-left] .stage { border-left-width: 1px; border-top-left-radius: var(--mae-frame-radius); border-bottom-left-radius: var(--mae-frame-radius); }
-:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right] .stage { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
-:root:is([data-panels="lines"], [data-panels="full"]) .app:is([data-hide-left], [data-hide-right]) :is(.sidebar, .rightpanel) { margin: 0; } /* no gap to swallow */
+:root:is([data-panels="lines"], [data-panels="full"]) .app[data-hide-right][data-hide-util] .stage { border-right-width: 1px; border-top-right-radius: var(--mae-frame-radius); border-bottom-right-radius: var(--mae-frame-radius); }
+:root:is([data-panels="lines"], [data-panels="full"]) .app:is([data-hide-left], [data-hide-right], [data-hide-util]) :is(.sidebar, .rightpanel, .utilpanel) { margin: 0; } /* no gap to swallow */
 /* the resize handle straddles the line: ±5px around it, taking no room */
 :root:is([data-panels="lines"], [data-panels="full"]) .resizer { margin: 0 -5px; }
 /* full: no window margin, so no outer edge or rounding either; only the line under the top bar and between panels stays */
 :root[data-panels="full"] .shell { padding: 0; }
-:root[data-panels="full"] .shell > :is(.sidebar, .stage, .rightpanel) { border-radius: 0; border-bottom-width: 0; }
+:root[data-panels="full"] .shell > :is(.sidebar, .stage, .rightpanel, .utilpanel) { border-radius: 0; border-bottom-width: 0; }
 :root[data-panels="full"] .shell > .sidebar, :root[data-panels="full"] .app[data-hide-left] .stage { border-left-width: 0; }
 :root[data-panels="full"] .shell > .rightpanel, :root[data-panels="full"] .app[data-hide-right] .stage { border-right-width: 0; }
 :root[data-panels="full"] .app[data-hide-left] .stage, :root[data-panels="full"] .app[data-hide-right] .stage { border-radius: 0; }
+:root[data-panels="full"] .app[data-hide-right]:not([data-hide-util]) .shell > .utilpanel { border-right-width: 0; border-radius: 0; }
 
 /* the sidebar folded to a rail (Sidebar.tsx SideRail): a 44px column of icons in the sidebar's place, 문서·런북 on
    top, then the worktree on screen (a branch icon, its state in the corner); its card opens beside the rail (.rail-flyout) */
@@ -941,6 +949,16 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .glyph:is([data-s="off"], [data-s="none"]) > i { width: 6px; height: 6px; border: 1px solid var(--mae-muted); }
 /* standing still: a full ring, still a ring (not the dot of 새 응답) */
 @media (prefers-reduced-motion: reduce) { .glyph[data-s="running"] > i { animation: none; border-top-color: var(--mae-status-running); } }
+
+/* ---------- 유틸 panel (UtilPanel.tsx) ---------- */
+.utilpanel { width: var(--mae-util-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.util-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.util-cards { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 12px; }
+.util-bar { gap: 6px; padding-left: 6px; }
+.util-bar-name { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); color: var(--mae-text); }
+.util-bar > .muted, .util-bar > .err { flex: none; font-size: var(--fs-meta); }
+.util-bar > .spacer { flex: 1; }
+.util-body > .term-view { border-top: 1px solid var(--mae-border); }
 
 /* ---------- right panel ---------- */
 .rightpanel { width: var(--mae-right-w); flex: none; background: var(--mae-panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -1335,11 +1353,12 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-dash-head > .spacer { flex: 1; }
 .term-dash-head button { display: inline-flex; align-items: center; gap: 4px; }
 .term-dash-empty { margin: 24px 0; text-align: center; }
-.term-dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; align-items: start; }
+/* at least a third of the row each (so 3 columns at most), at least 260px, the whole row when narrower */
+.term-dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(260px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; align-items: start; }
 /* a card: a head (what it runs) and under it, edge to edge, the line to send it a command; the whole card opens it */
 .term-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); cursor: pointer; transition: border-color var(--mae-color) var(--mae-color-ease); }
 .term-card:hover { border-color: var(--mae-line-strong); }
-.term-card:focus-within { border-color: var(--mae-focus); }
+.term-card:focus-within { border-color: var(--mae-line-strong); }
 .term-card > header { display: flex; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 12px; font-size: var(--fs-title); }
 .term-card > header > .spacer { flex: 1; }
 .term-card > header > :not(.ellipsis):not(.spacer) { flex: none; }
@@ -1347,7 +1366,10 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-card-name { flex: 0 1 auto; min-width: 0; font-weight: 500; }
 .term-card-cmd { flex: 0 1 auto; min-width: 0; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-text-2); }
 .term-icon { flex: none; display: block; }
-.term-card-line { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: var(--mae-bg); border-top: 1px solid var(--mae-border); cursor: auto; }
+/* the line to send a command: a rounded box inside the card (card radius 10 − 8 inset = 2 → the item radius) */
+.term-card-line { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 8px 8px; padding: 0 10px; background: var(--mae-bg); border: 1px solid var(--mae-border); border-radius: var(--mae-r-item); cursor: auto; transition: border-color var(--mae-color) var(--mae-color-ease); }
+.term-card-line:focus-within { border-color: var(--mae-focus); }
+div.term-card-line { background: none; border-color: transparent; padding: 0; }
 .term-card-line > .spacer { flex: 1; }
 .term-card-prompt { flex: none; font-family: var(--mae-mono); color: var(--mae-muted); }
 .term-card-line > input { flex: 1; min-width: 0; height: 100%; padding: 0; background: none; border: 0; border-radius: 0; font-family: var(--mae-mono); font-size: 13px; }
