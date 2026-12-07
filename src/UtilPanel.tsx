@@ -1,17 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, ArrowLeft, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
+import { AppWindow, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
 import { newItems, newMenu, TermCards } from "./TermDash";
 import { openMenu } from "./ui/Menu";
 import { listen } from "@tauri-apps/api/event";
-import { TermIcon, TermName } from "./TermName";
-import { useTermState } from "./termState";
 import { TermFormHost } from "./TermForm";
 import { TermRows } from "./TermRows";
 import { TermView } from "./TermView";
+
+const LIST_W = 220;
+const LIST_KEY = "maestro.utilListWidth";
+const clampList = (v: number) => Math.round(Math.min(560, Math.max(160, v)));
+
+/** the width of the list beside the panel docked at the bottom, kept on this computer */
+function useListWidth() {
+  const [w, setW] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem(LIST_KEY));
+      return v ? clampList(v) : LIST_W;
+    } catch {
+      return LIST_W;
+    }
+  });
+  const set = (v: number) => {
+    setW(clampList(v));
+    try {
+      localStorage.setItem(LIST_KEY, String(clampList(v)));
+    } catch {}
+  };
+  return [w, set] as const;
+}
 
 /**
  * The 유틸 panel (docs/features/ui/util-panel.md): beside the right panel or under the stage (settings `utilDock`),
@@ -44,7 +65,6 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
     });
     return () => void un.then((f) => f());
   }, []);
-  const ended = useTermState((s) => (shown ? s.ended[shown.id] : undefined));
   const opensTab = useSettings((s) => s.termOpen === "tab");
   // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same)
   const tab = useRef<HTMLButtonElement>(null);
@@ -82,8 +102,9 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
       { owner },
     );
   };
-  const rows = <TermRows terms={mine} on={shown?.id ?? null} pick={(t) => pick(t.id)} all={() => pick(null)} />;
-  const running = useTermState((s) => (shown ? s.running[shown.id] : undefined));
+  const rows = here && <TermRows folder={here} terms={mine} on={shown?.id ?? null} pick={(t) => pick(t.id)} all={() => pick(null)} />;
+  // the list beside the panel docked at the bottom: its width dragged at its left edge (double-click: back to 220)
+  const [listW, setListW] = useListWidth();
 
   return (
     <aside className="utilpanel" data-dock={dock}>
@@ -104,23 +125,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             <SquareTerminal size={16} />
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
-          {/* the same row: the terminal shown (← back to the cards, but at the bottom the list beside does that), and
-              the rest in ⋯ */}
-          {shown && (
-            <>
-              <span className="util-sep" aria-hidden />
-              <span className="util-crumb">
-                {dock !== "bottom" && (
-                  <button className="icon rp-act" title="카드로" aria-label="카드로" onClick={() => show(here, null)}>
-                    <ArrowLeft size={14} />
-                  </button>
-                )}
-                <TermIcon running={running} size={14} />
-                <TermName tab={shown} className="util-bar-name ellipsis" dblclick />
-                {ended && <span className={ended.code === 0 ? "muted" : "err"}>종료 {ended.code ?? "?"}</span>}
-              </span>
-            </>
-          )}
+          {/* just the tabs and ⋯: what a tab shows (a terminal, its name, back to the cards) its hover list tells */}
           <span className="spacer" />
           <button className="icon rp-act" title="더 보기" aria-label="더 보기" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}>
             <Ellipsis size={14} />
@@ -154,9 +159,32 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
           </div>
           {/* docked at the bottom it is wide: the list beside it, as an IDE's terminal panel has it */}
           {dock === "bottom" && here && (
-            <nav className="util-list" role="listbox" aria-label="터미널">
-              {rows}
-            </nav>
+            <>
+              <div
+                className="util-list-resizer"
+                role="separator"
+                aria-orientation="vertical"
+                aria-valuenow={listW}
+                title="드래그해서 너비 조절 · 더블클릭하면 기본값"
+                onDoubleClick={() => setListW(LIST_W)}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  const el = e.currentTarget;
+                  const x0 = e.clientX;
+                  const w0 = listW;
+                  el.setPointerCapture(e.pointerId);
+                  el.dataset.on = "";
+                  el.onpointermove = (m) => setListW(w0 - (m.clientX - x0));
+                  el.onpointerup = el.onpointercancel = () => {
+                    el.onpointermove = el.onpointerup = el.onpointercancel = null;
+                    delete el.dataset.on;
+                  };
+                }}
+              />
+              <nav className="util-list" role="listbox" aria-label="터미널" style={{ width: listW }}>
+                {rows}
+              </nav>
+            </>
           )}
         </div>
       </div>
