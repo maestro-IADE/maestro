@@ -461,6 +461,9 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .tb-text.tb-warn { color: var(--mae-warn); }
 /* the memory warning's mark: a small yellow dot on the chip's corner (red read as an alarm) (no popover of its own; MemoryNotice.tsx) */
 .mem-btn { position: relative; }
+/* a new version: an icon with an accent dot, like the memory warning's */
+.upd-btn { position: relative; }
+.upd-dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--mae-accent); box-shadow: 0 0 0 2px var(--mae-panel); pointer-events: none; }
 .mem-dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--mae-warn); box-shadow: 0 0 0 2px var(--mae-panel); pointer-events: none; }
 .tb-popover { position: absolute; top: calc(100% + 4px); right: 0; z-index: 45; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .shell { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 12px; }
@@ -671,7 +674,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .rail-edge-tab:hover { background: color-mix(in srgb, var(--mae-text) 26%, transparent); color: var(--mae-text); }
 /* the foot: 확인할 일 (its count on the bell's corner) and the gear; their popover opens to the rail's right */
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.rail-foot :is(.tb-attn-btn, .mem-btn) { position: relative; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: var(--mae-r-item); }
+.rail-foot :is(.tb-attn-btn, .mem-btn, .upd-btn) { position: relative; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: var(--mae-r-item); }
 .rail-foot .tb-count { position: absolute; right: -2px; top: 0; }
 .rail-foot .tb-popover { position: fixed; top: auto; right: auto; left: 64px; bottom: 12px; }
 :root[data-panels="full"] .rail-foot .tb-popover { left: 52px; bottom: 4px; }

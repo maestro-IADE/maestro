@@ -21,6 +21,7 @@ import { UsageButton } from "./UsageButton";
 import { ProjectIcon } from "./ProjectIcon";
 import { AttentionButton } from "./nodes/Attention";
 import { MemoryNotice } from "./MemoryNotice";
+import { UpdateNotice } from "./UpdateNotice";
 import { useAgentMenu } from "./agentMenu";
 import { openInItems } from "./openIn";
 import { copyText, folderTarget, openInSplit, openInWindow, showAgentAs } from "./agentActions";
@@ -486,11 +487,12 @@ export function Sidebar() {
       <nav className="sb-foot">
         {/* settings sit at the sidebar's foot, a gear on its right end; the top bar has its gear only while this
             sidebar is hidden (App.tsx). 사용량 sits across from it, at the left end (UsageButton.tsx), with 확인할 일
-            and the memory warning (in the top bar while the sidebar is hidden) */}
+            the memory warning and a new version's button (at the rail's foot while the sidebar is hidden) */}
         <span className="sb-foot-left">
           <UsageButton />
           <AttentionButton />
           <MemoryNotice />
+          <UpdateNotice />
         </span>
         <button className="icon sb-gear" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>
           <Settings />
@@ -904,6 +906,7 @@ export function SideRail() {
         </button>
       )}
       <div className="rail-foot">
+        <UpdateNotice />
         <MemoryNotice />
         <AttentionButton />
         <button className="icon rail-btn" title={tip("settings")} aria-label="설정" onClick={() => useStore.getState().openSettings()}>

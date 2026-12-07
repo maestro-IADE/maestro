@@ -72,7 +72,7 @@ updated: 2026-12-04
   - `tree_bytes(procs, mem, root, since)`: 에이전트 프로세스와 그 자손의 메모리 합. `since`(런타임 시작) 전에 생긴 프로세스는 pid 재사용이라 빼요(`born_since`).
   - main.rs `memory_tick`: setup에서 띄운 스레드가 10초마다 불러요. `Report { low, totalMb, availableMb, agentsMb, agentsOn, idle }`를 `MemoryNow`에 두고, 바뀌었을 때만(낮음, 개수, 크기는 100MB 단위) `maestro://memory`로 보내요.
   - `memory_report`(`ipc.memoryReport`): 마지막 보고. `turn_off_idle`(`ipc.turnOffIdle`): `idle_now`를 모두 끄고 몇 개인지 돌려줘요. 셸 확인은 `agent::processes()`로 다시 읽어서 `spawn_blocking`에서 해요.
-  - 화면: `MemoryNotice`(src/MemoryNotice.tsx)가 `App` 위쪽 막대의 업데이트 버튼 왼쪽에 있어요. `low && agentsOn > 0`일 때만 보이고, 낮아질 때마다 한 번 창을 열어요. 모양은 업데이트 창(`.tb-update`, `.update-pop`)을 그대로 쓰고 버튼만 `.tb-warn`(`--mae-warn` 글자색)이에요.
+  - 화면: `MemoryNotice`(src/MemoryNotice.tsx)가 사이드바 아래(사이드바를 숨기면 레일 아래)에 있고, 새 버전이 있으면 업데이트 버튼이 그 옆에 붙어요. `low && agentsOn > 0`일 때만 보이고, 낮아질 때마다 한 번 창을 열어요. 모양은 업데이트 창(`.tb-update`, `.update-pop`)을 그대로 쓰고 버튼만 `.tb-warn`(`--mae-warn` 글자색)이에요.
   - 테스트: `the_line_is_a_share_kept_between_bounds`, `low_comes_and_goes_with_a_margin`, `a_tree_counts_its_children_not_older_strangers`(memory.rs), 설정 v7은 `scripts/view-check.ts`
 
 - **채팅 런타임:** ACP로 도는 에이전트도 같은 규칙으로 멈춰요(`quiet_for`는 어댑터와 마지막으로 주고받은 때, `runs_shell`은 node 아래 셸). 채팅↔CLI 전환이나 폴백 중(`Agent::switching_now`)인 에이전트는 건너뛰어요. 다시 필요해지면 마지막에 본 보기의 런타임으로 이어서 시작해요. 아직 다 뜨지 않은 ACP 에이전트(예: Maestro의 프로젝트 신뢰 질문에서 기다리는 중)를 멈춰도 꺼짐(`TERMINATED`)이 되어 다음에 새로 시작해요. 그 신뢰 기다림도 끝나서 확인할 일에서 빠져요. Claude Code가 백그라운드 작업 뒤 스스로 시작한 턴(Running)은 원래대로 건너뛰고, Stop으로 멈출 수 있어요(`session/cancel`).
