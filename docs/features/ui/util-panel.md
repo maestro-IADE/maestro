@@ -40,6 +40,7 @@ updated: 2026-12-08
 - **카드:** 터미널 카드예요(→ [터미널 탭](terminal-tab.md) "터미널 카드"). 오른쪽에 붙으면 한 줄에 하나, 아래에 붙으면 셋까지예요.
 - **순서와 그룹:** 카드는 끌어서 순서를 바꿔요. 예약 실행·터미널·에이전트 명령이 섞여도 돼요. 끄는 동안 끌린 카드가 가려는 자리로 먼저 가 있고(흐리게), 다른 카드는 비켜서 밀리거나 당겨져요(180ms로 미끄러져요). 놓으면 그 순서로 남고, Esc나 다른 곳에 놓으면 처음으로 돌아가요. 카드 안의 입력 칸에서는 끌리지 않아요.
   - 그룹: 모든 카드는 한 그룹에 들어 있어요. "기본" 그룹이 늘 있고, 다른 데 넣지 않은 카드(새 카드 포함)는 그 끝에 붙어요. ⋯ → "새 그룹"으로 더 만들어요(이름이 바로 쓰는 칸이 돼요). 한 단계만이에요. 그룹 머리는 한 줄을 다 쓰고, 누르면 접고 펴요(▸, 이름, 든 카드 수. 폴더 아이콘은 없어요). 그룹 안 카드는 들여쓰지 않아요. 카드를 머리나 펼친 그룹의 빈 곳으로 끌면 그 그룹 끝으로 들어가고(머리가 칠해져요), 다른 그룹의 카드 위로 끌면 그 자리예요. 그룹 머리를 다른 그룹 머리 위로 끌면 그룹째 순서가 바뀌어요.
+  - 목록(호버 목록, 아래 목록)에는 터미널과 예약 실행이 줄로 나와요. 예약 실행 줄은 시작 전이면 이름과 명령, 시작했으면 그 터미널처럼(누르면 그 터미널) 보이고, 오른쪽 끝에 ▶(돌고 있으면 ■)가 있어 카드와 똑같이 실행하고 멈춰요.
   - 목록(호버 목록, 아래 목록)에도 같은 그룹이 머리(▸ 이름 개수)로 나와요. 누르면 접고 펴요. 카드와 같은 그룹이라 한쪽에서 접으면 다른 쪽도 접혀요. 터미널이 없는 그룹은 목록에 나오지 않아요.
   - 그룹 우클릭: 접기/펴기 · 이름 바꾸기(이름 더블클릭도) · ─ · 그룹 풀기(든 카드는 기본 그룹 끝으로 가요). 기본 그룹은 풀 수 없어요(이름은 바꿀 수 있어요).
   - 순서와 그룹은 워크트리마다 이 PC에 저장돼요(창끼리 같아요). 새 카드는 기본 그룹 끝에 붙어요. 그룹이 생기기 전에 저장된 순서는 처음 그릴 때 기본 그룹으로 모여요(첫 카드가 있던 자리).
@@ -68,7 +69,7 @@ updated: 2026-12-08
 - **⋯ 메뉴:** `UtilPanel.tsx` `more`, 만들기 항목은 `TermDash.tsx` `newItems(folder)`(빈 화면의 [+ 새로 만들기]는 `newMenu`). 팝업은 `TermForm.tsx`(`runs.ts` `useTermForm`, 유틸 패널이 `TermFormHost`를 띄워요). 셸 목록은 `term_shells`(term.rs `shells`, `runs.ts` `useShells`가 한 번 읽어요).
 - **호버 목록과 아래 목록:** `TermRows.tsx` `TermRows({folder, terms, on, pick, all})`(그룹은 `cardLayout.ts` `layout`, 접기는 `toggle`)를 유틸 터미널 탭의 호버 목록(`createPortal`, 250ms 뒤 열리고 200ms 뒤 닫혀요)과 아래에 붙었을 때의 `.util-list`가 같이 써요. 아래 목록의 너비는 `UtilPanel.tsx` `useListWidth`(`localStorage` `maestro.utilListWidth`), 손잡이는 `.util-list-resizer`예요.
 - **예약 실행 저장:** `project.rs` `ProjectSettings.runs: Vec<Run{name, command, shell?, dir?}>`, `check_run`(둘 다 필요, 줄바꿈 금지, 이름 40자), `check_dir`(상대 경로, `..`·드라이브 금지), `put_run(runs, run, was)`(`was`: 바꾸기 전 이름, 그 자리를 지켜요). 명령 `project_runs`·`put_project_run`·`remove_project_run`, 바뀌면 `maestro://runs`(root). 프런트는 `runs.ts` `useRuns(root)`.
-- **실행:** `store.addTerminal(cwd, {name, command, run, shell, dir})`. 예약 실행 카드(`RunCard`)는 그 폴더에서 `run`이 같은 첫 터미널을 제 것으로 삼고(키는 늘 `run:<이름>`), 다시 실행은 셸이 살아 있으면 `pty_write`, 끝났으면 `termList.patch`로 저장된 내용을 맞춘 뒤 `termState.rerun`이에요. 편집에서 이름이 바뀌면 `TermForm`이 그 프로젝트의 터미널 `run`을 `patch`해요. 터미널의 `cwd`는 늘 워크트리 폴더(그 워크트리의 터미널로 세요)이고, `dir`이 있으면 `TermView`가 그 아래에서 셸을 띄워요. `term_start(id, cwd, command, shell)`: `shell`은 `term::shell_argv_of`(없거나 이 PC에 없으면 기본). 목록의 `command`는 셸이 처음 뜰 때 한 번 쳐 넣고(Enter까지), 그 뒤 `typed`로 표시해 앱을 다시 켜도 다시 치지 않아요([다시 시작]은 다시 쳐요). `run`(예약 실행 이름)이 있는 터미널이 돌면 그 예약 실행 카드가 숨어요.
+- **실행:** `store.addTerminal(cwd, {name, command, run, shell, dir})`. 예약 실행 카드(`RunCard`)와 목록 줄(`TermRows` `RunRow`)은 그 폴더에서 `run`이 같은 첫 터미널(`runTermsOf`)을 제 것으로 삼고(▶/■는 둘 다 `useRunControl`·`RunButton`)(키는 늘 `run:<이름>`), 다시 실행은 셸이 살아 있으면 `pty_write`, 끝났으면 `termList.patch`로 저장된 내용을 맞춘 뒤 `termState.rerun`이에요. 편집에서 이름이 바뀌면 `TermForm`이 그 프로젝트의 터미널 `run`을 `patch`해요. 터미널의 `cwd`는 늘 워크트리 폴더(그 워크트리의 터미널로 세요)이고, `dir`이 있으면 `TermView`가 그 아래에서 셸을 띄워요. `term_start(id, cwd, command, shell)`: `shell`은 `term::shell_argv_of`(없거나 이 PC에 없으면 기본). 목록의 `command`는 셸이 처음 뜰 때 한 번 쳐 넣고(Enter까지), 그 뒤 `typed`로 표시해 앱을 다시 켜도 다시 치지 않아요([다시 시작]은 다시 쳐요). `run`(예약 실행 이름)이 있는 터미널이 돌면 그 예약 실행 카드가 숨어요.
 - **`maestro run start`:** `control.rs`가 `maestro://run {root, cwd, name, command, shell, dir, by}`를 보내고, 유틸 패널이 `addTerminal` 후 그 폴더 카드를 열어요.
 - **에이전트 명령:** `main.rs` `agent_commands(paths)`가 살아 있는 에이전트의 프로세스(`Runtime::pid`)부터 `term.rs` `agent_commands`로 내려가요. 에이전트를 감싼 셸(`cmd /c claude`) 아래는 에이전트 자신, 에이전트 아래 셸이 띄운 셸 아닌 프로그램이 명령이에요(그 아래는 명령의 일부). 명령줄에 "mcp"가 있으면 도구 서버라 건너뛰어요. 5초(`AGENT_COMMAND_AGE_MS`) 넘은 것만이에요. [종료]는 `stop_agent_command(path, pid)`: 지금도 그 에이전트의 명령인지 다시 보고 `proc::kill_tree`. 프런트 `runs.ts` `useAgentCommands(paths)`(3초마다).
 - **카드를 누르면:** `settings.termOpen`("util" | "tab", 기본 util). tab이면 `popOutSideTerm(id)`로 가운데 탭에서 열어요.
@@ -84,6 +85,8 @@ updated: 2026-12-08
 - 새 창에서 연 터미널도 메인 창의 유틸 패널이 셸을 돌려요(메인 창이 늘 떠 있어서 문제는 없어요).
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "호버랑 하단보기 우측에서도 실행버튼 누를 수 있게 해줘."): 호버 목록과 아래 목록에 예약 실행 줄을 더하고 ▶/■를 달았어요. 카드와 같은 동작(`useRunControl`)이라 어디서 누르든 같은 터미널에서 돌아요.
 
 - 2026-12-08 (사용자: "이게 실패하니까 일반 터미널로 바껴버리는데?? 이걸 실패하더라도 편집으로 수정해야지 근본자체가 바뀌면 안될거 같아"): 예약 실행 카드는 실행해도 터미널 카드로 바뀌지 않아요. 같은 카드, 같은 자리에 터미널 상태가 보이고, 실패하면 우클릭 → 편집으로 고친 뒤 ▶로 다시 돌려요. 돌고 있을 때는 ▶ 자리에 ■ 중지가 있어요.
 

@@ -32,6 +32,47 @@ export function newMenu(owner: Element, folder: string) {
 
 const keyOf = (t: TermTab) => `term:${t.id.toLowerCase()}`;
 
+/** Each 예약 실행's terminal among `tabs`: the first that runs it (a card or a row shows it as the 예약 실행's). */
+export function runTermsOf(runs: ProjectRun[], tabs: TermTab[]): Map<string, TermTab> {
+  const of = new Map<string, TermTab>();
+  for (const t of tabs) if (t.run && runs.some((r) => r.name === t.run) && !of.has(t.run)) of.set(t.run, t);
+  return of;
+}
+
+/**
+ * ▶ and ■ of a 예약 실행 (its card, its row in the lists): ▶ starts it (a new terminal), or runs it again in its
+ * terminal (typed into the live shell, or the shell started again with what is saved now once it ended); ■ stops
+ * what runs (Ctrl+C). `busy`: a program runs in it (■ shows instead of ▶).
+ */
+export function useRunControl(folder: string, run: ProjectRun, term: TermTab | undefined, end: { code: number | null } | undefined) {
+  const running = useTermState((s) => (term ? s.running[term.id] : undefined));
+  const st = term ? termStatus(term, end) : null;
+  const err = useStore.getState().setError;
+  const start = () => {
+    if (!term) return useStore.getState().addTerminal(folder, { name: run.name, command: run.command, run: run.name, shell: run.shell, dir: run.dir });
+    if (!st?.running) {
+      useTermList.getState().patch(term.id, { command: run.command, shell: run.shell, dir: run.dir });
+      return useTermState.getState().rerun(term.id);
+    }
+    ipc.ptyWrite(keyOf(term), `${run.command}\r`).catch(err);
+  };
+  const stop = () => term && void ipc.ptyWrite(keyOf(term), "\x03").catch(err);
+  return { running, st, busy: !!st?.running && !!running?.program, start, stop };
+}
+
+/** ▶ (■ while it runs) of a 예약 실행 */
+export function RunButton({ name, busy, start, stop, className = "" }: { name: string; busy: boolean; start: () => void; stop: () => void; className?: string }) {
+  return busy ? (
+    <button className={`icon run-go run-stop ${className}`} title="중지" aria-label={name + " 중지"} onClick={(e) => (e.stopPropagation(), stop())}>
+      <Square size={14} />
+    </button>
+  ) : (
+    <button className={`icon run-go ${className}`} title="실행" aria-label={name + " 실행"} onClick={(e) => (e.stopPropagation(), start())}>
+      <Play size={14} />
+    </button>
+  );
+}
+
 /** A terminal's state in words, and whether it still runs. */
 export function termStatus(t: TermTab, end: { code: number | null } | undefined): { text: string; running: boolean; bad: boolean } {
   if (!end) return { text: t.setup ? "준비 중" : "실행 중", running: true, bad: false };
@@ -266,8 +307,7 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
 
   const cards = new Map<string, ReactNode>();
   // a 예약 실행 is one card whether it runs or not: its terminal (the first here that runs it) is shown in it
-  const ofRun = new Map<string, TermTab>();
-  if (root) for (const t of tabs) if (t.run && runs.some((r) => r.name === t.run) && !ofRun.has(t.run)) ofRun.set(t.run, t);
+  const ofRun = root ? runTermsOf(runs, tabs) : new Map<string, TermTab>();
   const claimed = new Set([...ofRun.values()].map((t) => t.id));
   if (root)
     for (const r of runs) {
@@ -442,20 +482,8 @@ function RunCard({ root, folder, run, term, end, open, close }: {
   close?: () => void;
 }) {
   const shells = useShells();
-  const running = useTermState((s) => (term ? s.running[term.id] : undefined));
   const err = useStore.getState().setError;
-  const st = term ? termStatus(term, end) : null;
-  const busy = !!st?.running && !!running?.program;
-  const start = () => {
-    if (!term) return useStore.getState().addTerminal(folder, { name: run.name, command: run.command, run: run.name, shell: run.shell, dir: run.dir });
-    if (!st?.running) {
-      // ended: started again with what is saved now
-      useTermList.getState().patch(term.id, { command: run.command, shell: run.shell, dir: run.dir });
-      return useTermState.getState().rerun(term.id);
-    }
-    ipc.ptyWrite(keyOf(term), `${run.command}\r`).catch(err);
-  };
-  const stop = () => term && void ipc.ptyWrite(keyOf(term), "\x03").catch(err);
+  const { running, st, busy, start, stop } = useRunControl(folder, run, term, end);
   const edit = () => useTermForm.getState().open({ kind: "run", folder, root, run });
   const where = [run.shell && (shells.find((s) => s.id === run.shell)?.name ?? run.shell), run.dir].filter(Boolean).join(" · ");
   // as a terminal card's dot: a program running (blue), the last command's result (green, red), how the shell ended
@@ -494,15 +522,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
       </header>
       {/* ▶ (■ while it runs) outside the command's box, at its left; 편집 is in the right-click menu */}
       <div className="run-row" onClick={(e) => e.stopPropagation()}>
-        {busy ? (
-          <button className="icon run-go run-stop" title="중지" aria-label={run.name + " 중지"} onClick={stop}>
-            <Square size={14} />
-          </button>
-        ) : (
-          <button className="icon run-go" title="실행" aria-label={run.name + " 실행"} onClick={start}>
-            <Play size={14} />
-          </button>
-        )}
+        <RunButton name={run.name} busy={busy} start={start} stop={stop} />
         <div className="term-card-line">
           <span className="term-card-cmd ellipsis" title={run.command}>
             {run.command}

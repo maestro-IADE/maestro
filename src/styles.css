@@ -1366,6 +1366,13 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .terms-item > .term-icon { margin-inline: 1px; }
 .terms-item:hover, .terms-item[aria-selected="true"] { background: var(--mae-hover); }
 .terms-sep { height: 1px; margin: 4px 6px; background: var(--mae-border); }
+/* a 예약 실행's row (TermRows.tsx): ▶ / ■ at its right end; not started, the row itself does nothing */
+.terms-run { cursor: pointer; }
+.terms-run[data-idle] { cursor: default; }
+.terms-run[data-idle]:hover { background: none; }
+.terms-item > .terms-run-go { flex: none; width: 22px; height: 22px; margin-right: -6px; font-size: inherit; color: var(--mae-text-2); }
+.terms-item > .terms-run-go:hover { color: var(--mae-accent); background: var(--mae-hover); }
+.terms-item > .terms-run-go.run-stop:hover { color: var(--mae-err); }
 /* a group of the rows (TermRows.tsx): ▸ name count, its rows under it, not indented */
 .terms-group { display: grid; }
 .terms-group-head { display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 24px; padding: 0 10px; font-size: var(--fs-meta); text-align: left; color: var(--mae-text-2); background: none; border: 0; border-radius: var(--mae-r-item); }

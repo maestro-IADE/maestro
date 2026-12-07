@@ -1,34 +1,52 @@
-import { ChevronRight, LayoutGrid } from "./icons";
+import type { ReactNode } from "react";
+import { ChevronRight, LayoutGrid, Play } from "./icons";
 import type { Listed } from "./termList";
-import { termStatus } from "./TermDash";
+import { RunButton, runTermsOf, termStatus, useRunControl } from "./TermDash";
 import { TermIcon, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { layout, useCardLayout } from "./cardLayout";
+import { useRuns } from "./runs";
+import { useStore } from "./store";
+import { sameFolder } from "./termList";
+import type { ProjectRun } from "./ipc";
 
 /**
- * A folder's terminals as rows (name, then what it runs or how it ended) under their groups (cardLayout.ts: ▸ name
- * count, a click shuts or opens it, the same group as the cards'), and 모두 보기 under them: the 유틸 panel's hover
- * list of its 터미널 tab, and the list beside the 유틸 panel docked at the bottom. `on`: the one on screen
- * (selected; null: the cards, undefined: neither); `pick` shows one, `all` the cards. A group with no terminal is left out.
+ * A folder's terminals and 예약 실행 as rows under their groups (cardLayout.ts: ▸ name count, a click shuts or opens
+ * it, the same groups as the cards'), and 모두 보기 under them: the 유틸 panel's hover list of its 터미널 tab, and the
+ * list beside the 유틸 panel docked at the bottom. A terminal: name, then what it runs or how it ended. A 예약 실행:
+ * the same once started (its terminal), else its command; ▶ (■ while it runs) on the right. `on`: the one on screen
+ * (selected; null: the cards, undefined: neither); `pick` shows a terminal, `all` the cards. A group with no row is
+ * left out.
  */
 export function TermRows({ folder, terms, on, pick, all }: { folder: string; terms: Listed[]; on?: string | null; pick: (t: Listed) => void; all: () => void }) {
   const ended = useTermState((s) => s.ended);
   const running = useTermState((s) => s.running);
   const items = useCardLayout((s) => s.items(folder));
+  const root = useStore((s) => s.worktrees.find((w) => sameFolder(w.folder, folder))?.root ?? s.repos.find((r) => sameFolder(r.root, folder))?.root ?? null);
+  const runs = useRuns(root);
   useTermRunning(terms.map((t) => t.id));
-  const byKey = new Map(terms.map((t) => [`term:${t.id}`, t]));
-  const groups = layout(items, [...byKey.keys()]).filter((e) => e.cards.length);
-  const row = (t: Listed) => {
+  const ofRun = root ? runTermsOf(runs, terms) : new Map<string, Listed>();
+  const claimed = new Set([...ofRun.values()].map((t) => t.id));
+  const rows = new Map<string, ReactNode>();
+  if (root)
+    for (const r of runs) {
+      const t = ofRun.get(r.name) as Listed | undefined;
+      rows.set(`run:${r.name}`, <RunRow key={`run:${r.name}`} folder={folder} run={r} term={t} on={!!t && on === t.id} pick={pick} />);
+    }
+  for (const t of terms) {
+    if (claimed.has(t.id)) continue;
     const st = termStatus(t, ended[t.id]);
-    return (
+    rows.set(
+      `term:${t.id}`,
       <button key={t.id} role="option" aria-selected={on === t.id} className="terms-item" onClick={() => pick(t)}>
         <TermIcon running={running[t.id]} size={14} />
         <span className="ellipsis">{t.name}</span>
         {/* running: what it runs (nothing at the prompt); else how it ended */}
         <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
-      </button>
+      </button>,
     );
-  };
+  }
+  const groups = layout(items, [...rows.keys()]).filter((e) => e.cards.length);
   return (
     <>
       {groups.map(({ folder: g, cards }) => (
@@ -38,14 +56,29 @@ export function TermRows({ folder, terms, on, pick, all }: { folder: string; ter
             <span className="ellipsis">{g.name}</span>
             <span className="muted">{cards.length}</span>
           </button>
-          {g.open && cards.map((k) => row(byKey.get(k)!))}
+          {g.open && cards.map((k) => rows.get(k))}
         </div>
       ))}
-      {terms.length > 0 && <div className="terms-sep" />}
+      {rows.size > 0 && <div className="terms-sep" />}
       <button className="terms-item" aria-selected={on === null} onClick={all}>
         <LayoutGrid size={14} />
         <span>모두 보기</span>
       </button>
     </>
+  );
+}
+
+/** A 예약 실행's row: started, its terminal (a click shows it); else its command. ▶ / ■ on the right. */
+function RunRow({ folder, run, term, on, pick }: { folder: string; run: ProjectRun; term?: Listed; on: boolean; pick: (t: Listed) => void }) {
+  const ended = useTermState((s) => (term ? s.ended[term.id] : undefined));
+  const { running, st, busy, start, stop } = useRunControl(folder, run, term, ended);
+  const what = st ? (st.running && !term?.setup ? (running?.command ?? "") : st.text) : run.command;
+  return (
+    <div role="option" aria-selected={on} className="terms-item terms-run" data-idle={term ? undefined : ""} onClick={() => term && pick(term)}>
+      {term ? <TermIcon running={running} size={14} /> : <Play size={14} className="muted" />}
+      <span className="ellipsis">{run.name}</span>
+      <span className={`ellipsis ${st?.bad ? "err" : "muted"}`}>{what}</span>
+      <RunButton name={run.name} busy={busy} start={start} stop={stop} className="terms-run-go" />
+    </div>
   );
 }
