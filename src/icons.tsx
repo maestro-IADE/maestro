@@ -166,6 +166,12 @@ export const MessageCircleQuestion = icon(LMessageCircleQuestion);
 export const SquareTerminal = icon(LSquareTerminal);
 /** 유틸 (UtilPanel.tsx): the top bar's button, "유틸에서 보기" */
 export const Puzzle = icon(LPuzzle);
+/** the top bar's 유틸 button while the panel is open: Puzzle filled in (Lucide has no filled one; same path, size and stroke) */
+export const PuzzleFilled = ({ size = 16, className }: { size?: number; className?: string }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
+    <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />
+  </svg>
+);
 /** 터미널 종료: a terminal's shell ends (closing its tab or the panel doesn't) */
 export const Power = icon(LPower);
 /** 모두 보기: a worktree's terminals as cards (TermRows.tsx) */
