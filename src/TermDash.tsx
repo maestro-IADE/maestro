@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
-import { Bot, ChevronRight, Folder, FolderOpen, FolderPlus, Pencil, Play, Plus, Power, RotateCcw, SquareTerminal, Trash2, X } from "./icons";
-import { layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
+import { Bot, ChevronRight, FolderPlus, Pencil, Play, Plus, Power, RotateCcw, SquareTerminal, Trash2, X } from "./icons";
+import { isDefaultGroup, layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
 import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
 import { useStore, type TermTab } from "./store";
@@ -102,15 +102,13 @@ function FolderRow({ folder, entry, cards, render, dragging, holds, start }: {
             [
               { label: entry.open ? "접기" : "펴기", onSelect: () => lay.toggle(folder, entry.id) },
               { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => lay.setRenaming(entry.id) },
-              "sep",
-              { label: "그룹 풀기", icon: <X size={14} />, onSelect: () => lay.unfold(folder, entry.id) },
+              ...(isDefaultGroup(entry) ? [] : ["sep" as const, { label: "그룹 풀기", icon: <X size={14} />, onSelect: () => lay.unfold(folder, entry.id) }]),
             ],
             { owner: e.currentTarget },
           );
         }}
       >
         <ChevronRight size={14} className="card-folder-caret" />
-        {entry.open ? <FolderOpen size={14} /> : <Folder size={14} />}
         {renaming ? (
           <input
             className="card-folder-name-edit"
@@ -274,11 +272,12 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
   for (const c of agentCmds) cards.set(`agent:${c.path}#${c.pid}`, <AgentCommandCard {...c} />);
   const present = [...cards.keys()];
   const entries = layout(drag?.items ?? items, present);
-  if (!entries.length) return <>{empty ?? <p className="term-dash-empty muted">터미널이 없어요</p>}</>;
+  // nothing at all (기본 alone, empty): the empty state
+  if (!present.length && entries.length < 2) return <>{empty ?? <p className="term-dash-empty muted">터미널이 없어요</p>}</>;
 
-  const top = entries.map((e) => ("card" in e ? e.card : `folder:${e.folder.id}`));
-  const order = entries.flatMap((e) => ("card" in e ? [e.card] : [`folder:${e.folder.id}`, ...e.cards]));
-  const groupOf = (key: string) => entries.find((e) => "folder" in e && e.cards.includes(key));
+  const top = entries.map((e) => `folder:${e.folder.id}`);
+  const order = entries.flatMap((e) => [`folder:${e.folder.id}`, ...e.cards]);
+  const groupOf = (key: string) => entries.find((e) => e.cards.includes(key));
   const start = (key: string) => {
     remeasure();
     overSeen.current = false;
@@ -314,7 +313,7 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
     if (!hit.n.classList.contains("card-slot")) {
       if (!group) return;
       if (!isGroup) {
-        const g = entries.find((e) => "folder" in e && e.folder.id === group) as { cards: string[] } | undefined;
+        const g = entries.find((e) => e.folder.id === group);
         if (g && !g.cards.includes(d.key)) aim(null, group);
         return;
       }
@@ -331,7 +330,7 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
     const after = order.indexOf(d.key) > order.indexOf(key);
     if (after && !past) return aim(key, into);
     if (!after && past) {
-      const row = into ? ((groupOf(key) as { cards: string[] } | undefined)?.cards ?? []) : top;
+      const row = into ? (groupOf(key)?.cards ?? []) : top;
       aim(row[row.indexOf(key) + 1] ?? null, into);
     }
   };
@@ -359,22 +358,18 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
         setDrag(null);
       }}
     >
-      {entries.map((e) =>
-        "card" in e ? (
-          render(e.card, null)
-        ) : (
-          <FolderRow
-            key={e.folder.id}
-            folder={folder}
-            entry={e.folder}
-            cards={e.cards}
-            render={render}
-            dragging={drag?.key === `folder:${e.folder.id}`}
-            holds={!!drag && !drag.key.startsWith("folder:") && e.cards.includes(drag.key)}
-            start={start}
-          />
-        ),
-      )}
+      {entries.map((e) => (
+        <FolderRow
+          key={e.folder.id}
+          folder={folder}
+          entry={e.folder}
+          cards={e.cards}
+          render={render}
+          dragging={drag?.key === `folder:${e.folder.id}`}
+          holds={!!drag && !drag.key.startsWith("folder:") && e.cards.includes(drag.key)}
+          start={start}
+        />
+      ))}
     </div>
   );
 }
