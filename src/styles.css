@@ -1429,11 +1429,14 @@ div.term-card-line { background: none; border-color: transparent; padding: 0; }
 .run-card { cursor: auto; }
 .run-icon { color: var(--mae-muted); }
 .run-card div.term-card-line { padding: 0 10px; background: var(--mae-bg); border-color: var(--mae-border); }
+/* a 예약 실행's ▶ outside its command's box, at its left */
+.run-row { display: flex; align-items: center; gap: 4px; margin: 0 8px 8px 4px; }
+.run-row > .term-card-line { flex: 1; min-width: 0; margin: 0; }
+.run-row > .run-go { flex: none; width: 28px; height: 28px; color: var(--mae-text-2); }
+.run-row > .run-go:hover:not(:disabled) { color: var(--mae-accent); }
 .run-card div.term-card-line:focus-within { border-color: var(--mae-focus); }
 .term-card-line > .run-go { flex: none; width: 24px; height: 24px; margin-left: -6px; color: var(--mae-text-2); }
 .agent-cmd-line > .run-go { margin-left: 0; margin-right: -6px; }
-.term-card > header > .run-edit { width: 24px; height: 24px; margin-right: -6px; color: var(--mae-muted); }
-.term-card > header > .run-edit:hover { color: var(--mae-text); }
 .term-card-line > .run-go:hover:not(:disabled) { color: var(--mae-accent); }
 .agent-cmd-line > .run-go:hover:not(:disabled) { color: var(--mae-err); }
 /* a terminal's name being edited (TermName.tsx), on its card or its tab */

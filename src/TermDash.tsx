@@ -421,8 +421,8 @@ function AgentCommandCard({ path, who, pid, command, started }: AgentCommand & {
 }
 
 /**
- * A 예약 실행 not running here, as it was saved (changed only in its popup): its name, its shell and folder when not
- * the default, ✎, and ▶ before its command.
+ * A 예약 실행 not running here, as it was saved (changed only in its popup, from the right-click menu): its name, its
+ * shell and folder when not the default, and ▶ left of its command's box.
  */
 function RunCard({ root, folder, run }: { root: string; folder: string; run: ProjectRun }) {
   const shells = useShells();
@@ -453,17 +453,17 @@ function RunCard({ root, folder, run }: { root: string; folder: string; run: Pro
         </span>
         <span className="spacer" />
         <span className="muted ellipsis">{where || "예약 실행"}</span>
-        <button className="icon run-edit" title="편집" aria-label={run.name + " 편집"} onClick={edit}>
-          <Pencil size={14} />
-        </button>
       </header>
-      <div className="term-card-line">
+      {/* ▶ outside the command's box, at its left; 편집 is in the right-click menu, as a terminal card's 이름 바꾸기 */}
+      <div className="run-row">
         <button className="icon run-go" title="실행" aria-label={run.name + " 실행"} onClick={start}>
           <Play size={14} />
         </button>
-        <span className="term-card-cmd ellipsis" title={run.command}>
-          {run.command}
-        </span>
+        <div className="term-card-line">
+          <span className="term-card-cmd ellipsis" title={run.command}>
+            {run.command}
+          </span>
+        </div>
       </div>
     </section>
   );
