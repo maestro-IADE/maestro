@@ -569,6 +569,15 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .menu-key { flex: none; margin-left: 16px; font: var(--fs-meta) var(--mae-mono); color: var(--mae-muted); }
 .menu-item[data-danger], .menu-item[data-danger] .menu-icon { color: var(--mae-err); }
 .menu-sep { margin: 4px 6px; border: 0; border-top: 1px solid var(--mae-line); }
+/* a setting that is on (✓ on the right), and a row of icon choices (Menu.tsx `choices`) */
+.menu-check { flex: none; margin-left: 16px; color: var(--mae-text-2); }
+.menu-choices { gap: 2px; cursor: default; }
+.menu-choices > .menu-icon { margin-right: 6px; }
+.menu-choices:hover { background: none; }
+.menu-choices > .menu-label { margin-right: 16px; }
+.menu-choice { flex: none; width: 24px; height: 24px; color: var(--mae-muted); border-radius: var(--mae-r-badge); }
+.menu-choice:hover { color: var(--mae-text); background: var(--mae-hover); }
+.menu-choice[aria-checked="true"] { color: var(--mae-accent); }
 /* the model chip's panel (RunPicker.tsx): the models on the left, the reasoning levels on the right, a small name
    over each column, each row's tick at its end */
 .menu-heading { padding: 4px 10px 2px; font-size: var(--fs-meta); color: var(--mae-muted); cursor: default; user-select: none; }

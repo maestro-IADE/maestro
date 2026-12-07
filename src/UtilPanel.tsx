@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Check, Ellipsis, ExternalLink, Plus, SquareTerminal } from "./icons";
+import { AppWindow, ArrowLeft, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
@@ -60,20 +60,24 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
     setPeek(null);
     if (here) show(here, id);
   };
-  // ⋯: make one, pop the shown terminal out, where a card opens its terminal, where the panel docks (the current one checked)
+  // ⋯: make one, pop the shown terminal out, where a card opens its terminal, where the panel docks (its icons kept,
+  // as a browser's developer tools keep "Dock side")
   const more = (owner: Element) => {
     const set = useSettings.getState().set;
-    const on = (yes: boolean) => (yes ? <Check size={14} /> : undefined);
     openMenu(
       owner,
       [
         ...(here ? [...newItems(here), "sep" as const] : []),
-        ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }, "sep" as const] : []),
-        { label: "카드를 유틸에서 열기", icon: on(!opensTab), onSelect: () => set({ termOpen: "util" }) },
-        { label: "카드를 탭에서 열기", icon: on(opensTab), onSelect: () => set({ termOpen: "tab" }) },
+        ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
+        { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
         "sep",
-        { label: "아래에 붙이기", icon: on(dock === "bottom"), onSelect: () => set({ utilDock: "bottom" }) },
-        { label: "오른쪽에 붙이기", icon: on(dock === "right"), onSelect: () => set({ utilDock: "right" }) },
+        {
+          label: "붙는 곳",
+          choices: [
+            { icon: <PanelBottom size={14} />, title: "아래에 붙이기", on: dock === "bottom", onSelect: () => set({ utilDock: "bottom" }) },
+            { icon: <PanelRight size={14} />, title: "오른쪽에 붙이기", on: dock === "right", onSelect: () => set({ utilDock: "right" }) },
+          ],
+        },
       ],
       { owner },
     );

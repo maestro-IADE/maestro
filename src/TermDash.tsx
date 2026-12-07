@@ -43,7 +43,7 @@ export function termStatus(t: TermTab, end: { code: number | null } | undefined)
 const CARD_MIME = "application/x-maestro-card";
 
 /** A card's place in the grid, dragged by itself (not from its boxes). */
-function Slot({ id, dragging, start, over, children }: { id: string; dragging: boolean; start: (key: string) => void; over: () => void; children: ReactNode }) {
+function Slot({ id, dragging, start, children }: { id: string; dragging: boolean; start: (key: string) => void; children: ReactNode }) {
   return (
     <div
       className="card-slot"
@@ -57,7 +57,6 @@ function Slot({ id, dragging, start, over, children }: { id: string; dragging: b
         e.dataTransfer.effectAllowed = "move";
         start(id);
       }}
-      onDragOver={over}
     >
       {children}
     </div>
@@ -65,7 +64,7 @@ function Slot({ id, dragging, start, over, children }: { id: string; dragging: b
 }
 
 /** A group of cards: ▸ name (count), a click opens or shuts it. Cards dragged over its head or its empty room go in. */
-function FolderRow({ folder, entry, cards, render, dragging, holds, start, overHead, overRoom }: {
+function FolderRow({ folder, entry, cards, render, dragging, holds, start }: {
   folder: string;
   entry: CardFolder;
   cards: string[];
@@ -75,8 +74,6 @@ function FolderRow({ folder, entry, cards, render, dragging, holds, start, overH
   /** the card being dragged would land in it */
   holds: boolean;
   start: (key: string) => void;
-  overHead: () => void;
-  overRoom: () => void;
 }) {
   const lay = useCardLayout.getState();
   const renaming = useCardLayout((s) => s.renaming === entry.id);
@@ -97,7 +94,6 @@ function FolderRow({ folder, entry, cards, render, dragging, holds, start, overH
           e.dataTransfer.effectAllowed = "move";
           start(`folder:${entry.id}`);
         }}
-        onDragOver={overHead}
         onClick={() => !renaming && lay.toggle(folder, entry.id)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -138,7 +134,7 @@ function FolderRow({ folder, entry, cards, render, dragging, holds, start, overH
         <span className="muted">{cards.length}</span>
       </div>
       {entry.open && (
-        <div className="term-dash-grid card-folder-body" onDragOver={(e) => !(e.target as HTMLElement).closest(".card-slot") && overRoom()}>
+        <div className="term-dash-grid card-folder-body">
           {cards.length ? cards.map((k) => render(k, entry.id)) : <p className="card-folder-empty muted">카드를 여기로 끌어 놓으세요</p>}
         </div>
       )}
@@ -198,6 +194,20 @@ function useSlide(grid: React.RefObject<HTMLDivElement | null>, animate: React.M
     animate.current = false;
   });
   return () => measure(false);
+}
+
+/** where `n` lies on screen without the slides in flight (its own and those of the cards or groups holding it, up to `grid`) */
+function placeOf(n: HTMLElement, grid: HTMLElement) {
+  let dx = 0;
+  let dy = 0;
+  for (let e: HTMLElement | null = n; e && e !== grid; e = e.parentElement) {
+    if (!e.dataset.key) continue;
+    const s = shiftOf(e);
+    dx += s.x;
+    dy += s.y;
+  }
+  const r = n.getBoundingClientRect();
+  return { left: r.left - dx, top: r.top - dy, right: r.right - dx, bottom: r.bottom - dy, width: r.width, height: r.height };
 }
 
 function slide(n: HTMLElement, dx: number, dy: number) {
@@ -283,23 +293,50 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
     const next = moved(d.items, present, d.key, before, into);
     if (JSON.stringify(next) !== JSON.stringify(d.items)) setDrag({ key: d.key, items: next });
   };
-  /** over card `key` (in group `into`): the dragged one takes its place, the card stepping toward where it came from */
-  const overCard = (key: string, into: string | null) => {
+  /**
+   * The pointer at (x, y) during a drag: what lies under it decides. Places are measured without the slides in
+   * flight, so a card sliding under the pointer never sends the dragged one back. Over a card the dragged one takes
+   * its place only once the pointer is past the card's middle (across a row: left/right; between rows or in one
+   * column: up/down), so the two never trade places back and forth.
+   */
+  const hover = (x: number, y: number) => {
     const d = dragNow.current;
-    if (!d || key === d.key || (d.key.startsWith("folder:") && into)) return;
-    if (order.indexOf(d.key) > order.indexOf(key)) return aim(key, into);
-    const row = into ? (groupOf(key) as { cards: string[] } | undefined)?.cards ?? [] : top;
-    aim(row[row.indexOf(key) + 1] ?? null, into);
-  };
-  const overGroup = (id: string, head: boolean) => {
-    const d = dragNow.current;
-    if (!d) return;
-    if (d.key.startsWith("folder:")) return head && overCard(`folder:${id}`, null);
-    const g = entries.find((e) => "folder" in e && e.folder.id === id);
-    if (g && "cards" in g && !g.cards.includes(d.key)) aim(null, id);
+    const el = grid.current;
+    if (!d || !el) return;
+    const isGroup = d.key.startsWith("folder:");
+    const hits = [...el.querySelectorAll<HTMLElement>(".card-slot[data-key], .card-folder-head, .card-folder-body")]
+      .map((n) => ({ n, r: placeOf(n, el) }))
+      .filter(({ r }) => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+    const hit = hits.find((h) => h.n.classList.contains("card-slot")) ?? hits.find((h) => h.n.classList.contains("card-folder-head")) ?? hits[0];
+    if (!hit) return;
+    const group = hit.n.closest<HTMLElement>(".card-folder")?.dataset.key?.slice(7) ?? null;
+    // a group's head or its empty room: a card goes in, at its end
+    if (!hit.n.classList.contains("card-slot")) {
+      if (!group) return;
+      if (!isGroup) {
+        const g = entries.find((e) => "folder" in e && e.folder.id === group) as { cards: string[] } | undefined;
+        if (g && !g.cards.includes(d.key)) aim(null, group);
+        return;
+      }
+      if (!hit.n.classList.contains("card-folder-head")) return;
+    }
+    const key = hit.n.classList.contains("card-slot") ? hit.n.dataset.key! : `folder:${group}`;
+    const into = hit.n.classList.contains("card-slot") ? group : null;
+    if (key === d.key || (isGroup && into)) return;
+    const self = el.querySelector<HTMLElement>(`[data-key="${CSS.escape(d.key)}"]`);
+    const me = self ? placeOf(self, el) : null;
+    const r = hit.r;
+    const sameRow = !!me && me.top < r.bottom && r.top < me.bottom && r.width < el.clientWidth * 0.9;
+    const past = sameRow ? x > r.left + r.width / 2 : y > r.top + r.height / 2;
+    const after = order.indexOf(d.key) > order.indexOf(key);
+    if (after && !past) return aim(key, into);
+    if (!after && past) {
+      const row = into ? ((groupOf(key) as { cards: string[] } | undefined)?.cards ?? []) : top;
+      aim(row[row.indexOf(key) + 1] ?? null, into);
+    }
   };
   const render = (key: string, into: string | null) => (
-    <Slot key={key} id={key} dragging={drag?.key === key} start={start} over={() => overCard(key, into)}>
+    <Slot key={key} id={key} dragging={drag?.key === key} start={start}>
       {cards.get(key)}
     </Slot>
   );
@@ -312,6 +349,7 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
         overSeen.current = true;
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
+        hover(e.clientX, e.clientY);
       }}
       onDrop={(e) => {
         const d = dragNow.current;
@@ -334,8 +372,6 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
             dragging={drag?.key === `folder:${e.folder.id}`}
             holds={!!drag && !drag.key.startsWith("folder:") && e.cards.includes(drag.key)}
             start={start}
-            overHead={() => overGroup(e.folder.id, true)}
-            overRoom={() => overGroup(e.folder.id, false)}
           />
         ),
       )}
