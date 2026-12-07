@@ -1369,6 +1369,25 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-dash-empty { margin: 24px 0; text-align: center; }
 /* at least a third of the row each (so 3 columns at most), at least 260px, the whole row when narrower */
 .term-dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(260px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; align-items: start; }
+/* a card's place (TermDash.tsx Slot): dragged to reorder; a card dropped on it goes before it, marked by a line in the gap on its left (nothing moves) */
+.card-slot { position: relative; min-width: 0; }
+.card-slot > .term-card { height: 100%; }
+.card-slot[data-drop]::before { content: ""; position: absolute; left: -7px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--mae-focus); }
+/* a folder of cards, one level (TermDash.tsx FolderRow): its own row; its head opens or shuts it, a card dropped on it goes in */
+.card-folder { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.card-folder-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; margin: 0 -8px; color: var(--mae-text-2); font-size: var(--fs-body); cursor: pointer; user-select: none; transition: background var(--mae-color) var(--mae-color-ease); }
+.card-folder-head:hover { background: var(--mae-hover); }
+.card-folder-head[data-drop] { background: color-mix(in srgb, var(--mae-focus) 18%, transparent); }
+.card-folder-head > svg { flex: none; }
+.card-folder-caret { color: var(--mae-muted); transition: transform var(--mae-dur) var(--mae-ease); }
+.card-folder[data-open] .card-folder-caret { transform: rotate(90deg); }
+.card-folder-name { flex: 0 1 auto; min-width: 0; color: var(--mae-text); }
+.card-folder-name-edit { width: 160px; min-width: 0; height: 22px; padding: 0 6px; font-size: inherit; }
+.card-folder-head > .muted { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.card-folder-body { padding-left: 20px; }
+.card-folder-empty { grid-column: 1 / -1; margin: 0; padding: 12px 0; font-size: var(--fs-meta); text-align: center; border: 1px dashed var(--mae-border); }
+.run-card > header > .muted.ellipsis { flex: 0 1 auto; min-width: 0; }
+.term-form .mono { font-family: var(--mae-mono); }
 /* a card: a head (what it runs) and under it, edge to edge, the line to send it a command; the whole card opens it */
 .term-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); cursor: pointer; transition: border-color var(--mae-color) var(--mae-color-ease); }
 .term-card:hover { border-color: var(--mae-line-strong); }
@@ -1398,7 +1417,6 @@ div.term-card-line { background: none; border-color: transparent; padding: 0; }
 .term-card > header > .run-edit:hover { color: var(--mae-text); }
 .term-card-line > .run-go:hover:not(:disabled) { color: var(--mae-accent); }
 .agent-cmd-line > .run-go:hover:not(:disabled) { color: var(--mae-err); }
-.run-name { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 8px; font-size: var(--fs-body); }
 /* a terminal's name being edited (TermName.tsx), on its card or its tab */
 .term-name-edit { width: 140px; min-width: 0; height: 22px; padding: 0 6px; font-size: inherit; }
 .xterm-bar { padding: 4px 10px; border-bottom: 1px solid var(--mae-border); background: var(--mae-panel); cursor: auto; }

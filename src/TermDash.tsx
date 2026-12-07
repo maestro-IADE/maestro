@@ -1,20 +1,30 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
-import { Bot, Check, Ellipsis, Pencil, Play, Plus, Power, RotateCcw, SquareTerminal, Trash2, X } from "./icons";
-import { useAgentCommands, useRunDraft, useRuns } from "./runs";
+import { Bot, ChevronRight, Folder, FolderOpen, FolderPlus, Pencil, Play, Plus, Power, RotateCcw, SquareTerminal, Trash2, X } from "./icons";
+import { layout, useCardLayout, type CardFolder } from "./cardLayout";
+import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
-import { openTab, useStore, type TermTab } from "./store";
+import { useStore, type TermTab } from "./store";
 import { TermIcon, TermName, useTermRunning } from "./TermName";
 import { useTermState } from "./termState";
 import { openMenu, pointOf } from "./ui/Menu";
 
-/** [+] of the 유틸 panel's cards: a new terminal of `folder`, or a new 예약 실행 to write. */
+/** the project `folder` (a worktree's, or the project's own) belongs to */
+const rootOf = (folder: string) => {
+  const s = useStore.getState();
+  return s.worktrees.find((w) => sameFolder(w.folder, folder))?.root ?? s.repos.find((r) => sameFolder(r.root, folder))?.root ?? null;
+};
+
+/** [+] of the 유틸 panel's cards: a new terminal, a new 예약 실행 (each its popup), or a new folder of cards. */
 export function newMenu(owner: Element, folder: string) {
+  const root = rootOf(folder);
+  const form = useTermForm.getState().open;
   openMenu(
     owner,
     [
-      { label: "새 터미널", icon: <SquareTerminal size={14} />, onSelect: () => void useStore.getState().addTerminal(folder) },
-      { label: "새 예약 실행", icon: <Play size={14} />, onSelect: () => useRunDraft.getState().set(folder) },
+      { label: "새 터미널", icon: <SquareTerminal size={14} />, onSelect: () => form({ kind: "term", folder }) },
+      ...(root ? [{ label: "새 예약 실행", icon: <Play size={14} />, onSelect: () => form({ kind: "run", folder, root }) }] : []),
+      { label: "새 폴더", icon: <FolderPlus size={14} />, onSelect: () => useCardLayout.getState().addFolder(folder) },
     ],
     { owner },
   );
@@ -29,11 +39,147 @@ export function termStatus(t: TermTab, end: { code: number | null } | undefined)
   return { text: `종료 코드 ${end.code ?? "?"}`, running: false, bad: end.code !== 0 };
 }
 
+/** a card dragged in the 유틸 panel: its key (cardLayout.ts), or "folder:<id>" */
+const CARD_MIME = "application/x-maestro-card";
+let dragging: string | null = null;
+
+/** Where a dragged card would land on this slot: before it (its left edge marked), or into a folder. */
+function useDrop(onDrop: (key: string) => void) {
+  const [over, setOver] = useState(false);
+  return {
+    over,
+    props: {
+      onDragOver: (e: React.DragEvent) => {
+        if (!e.dataTransfer.types.includes(CARD_MIME)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        setOver(true);
+      },
+      onDragLeave: (e: React.DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false),
+      onDrop: (e: React.DragEvent) => {
+        const key = e.dataTransfer.getData(CARD_MIME) || dragging;
+        setOver(false);
+        if (!key) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onDrop(key);
+      },
+    },
+  };
+}
+
+/** A card's place in the grid: dragged by itself (not from its boxes), a drop before it. */
+function Slot({ id, onDropBefore, children }: { id: string; onDropBefore: (key: string) => void; children: ReactNode }) {
+  const drop = useDrop((key) => key !== id && onDropBefore(key));
+  return (
+    <div
+      className="card-slot"
+      data-drop={drop.over || undefined}
+      draggable
+      onDragStart={(e) => {
+        // a box in it (a command being typed) keeps its own drag (selecting text)
+        if ((e.target as HTMLElement).closest("input, textarea")) return e.preventDefault();
+        dragging = id;
+        e.dataTransfer.setData(CARD_MIME, id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onDragEnd={() => (dragging = null)}
+      {...drop.props}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** A folder of cards: ▸ name (count), a click opens or shuts it; a card dropped on its head goes in, at the end. */
+function FolderRow({ folder, entry, cards, render, onDropBefore, onDropInto }: {
+  folder: string;
+  entry: CardFolder;
+  cards: string[];
+  render: (key: string, into: string) => ReactNode;
+  /** a folder dropped on its head: before it */
+  onDropBefore: (key: string) => void;
+  /** a card dropped on its head or its empty room: in it, at the end */
+  onDropInto: (key: string) => void;
+}) {
+  const lay = useCardLayout.getState();
+  const renaming = useCardLayout((s) => s.renaming === entry.id);
+  const [name, setName] = useState(entry.name);
+  const self = `folder:${entry.id}`;
+  const head = useDrop((key) => key !== self && (key.startsWith("folder:") ? onDropBefore(key) : onDropInto(key)));
+  const room = useDrop((key) => !key.startsWith("folder:") && onDropInto(key));
+  const done = (keep: boolean) => {
+    if (keep) lay.renameFolder(folder, entry.id, name);
+    else setName(entry.name);
+    lay.setRenaming(null);
+  };
+  return (
+    <div className="card-folder" data-open={entry.open || undefined}>
+      <div
+        className="card-folder-head"
+        data-drop={head.over || undefined}
+        draggable={!renaming}
+        onDragStart={(e) => {
+          dragging = `folder:${entry.id}`;
+          e.dataTransfer.setData(CARD_MIME, `folder:${entry.id}`);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onDragEnd={() => (dragging = null)}
+        onClick={() => !renaming && lay.toggle(folder, entry.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu(
+            pointOf(e),
+            [
+              { label: entry.open ? "접기" : "펴기", onSelect: () => lay.toggle(folder, entry.id) },
+              { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => lay.setRenaming(entry.id) },
+              "sep",
+              { label: "폴더 풀기", icon: <X size={14} />, onSelect: () => lay.unfold(folder, entry.id) },
+            ],
+            { owner: e.currentTarget },
+          );
+        }}
+        {...head.props}
+      >
+        <ChevronRight size={14} className="card-folder-caret" />
+        {entry.open ? <FolderOpen size={14} /> : <Folder size={14} />}
+        {renaming ? (
+          <input
+            className="card-folder-name-edit"
+            autoFocus
+            value={name}
+            maxLength={40}
+            onFocus={(e) => e.currentTarget.select()}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => done(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") done(true);
+              if (e.key === "Escape") done(false);
+            }}
+          />
+        ) : (
+          <span className="card-folder-name ellipsis" onDoubleClick={(e) => (e.stopPropagation(), lay.setRenaming(entry.id))}>
+            {entry.name}
+          </span>
+        )}
+        <span className="muted">{cards.length}</span>
+      </div>
+      {entry.open && (
+        <div className="term-dash-grid card-folder-body" {...room.props}>
+          {cards.length ? cards.map((k) => render(k, entry.id)) : <p className="card-folder-empty muted">카드를 여기로 끌어 놓으세요</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
- * The cards of a worktree's terminals in the 유틸 panel: `open` says where a card opens its terminal.
- * 터미널 종료 (and 닫기 of one that ended) takes it out of the list, every view of it with it. Before them the project's
- * 예약 실행 that don't run here now (one that does is its terminal's card), and a new one being written. `empty`: what
- * shows when there is nothing at all.
+ * The cards of a worktree in the 유틸 panel (docs/features/ui/util-panel.md): the project's 예약 실행 that don't run
+ * here now (one that does is its terminal's card), its terminals, and what its agents run through their shells, in
+ * the order the user dragged them, some in folders (cardLayout.ts). `open` says where a card opens its terminal.
+ * `empty`: what shows when there is nothing at all.
  */
 export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs: TermTab[]; open: (t: TermTab) => void; empty?: ReactNode }) {
   const ended = useTermState((s) => s.ended);
@@ -43,23 +189,47 @@ export function TermCards({ folder, tabs, open, empty }: { folder: string; tabs:
   const list = useTermList((s) => s.terms);
   const live = new Set(list.filter((t) => t.run && sameFolder(t.cwd, folder)).map((t) => t.run));
   const idle = runs.filter((r) => !live.has(r.name));
-  const drafting = useRunDraft((s) => s.folder !== null && sameFolder(s.folder, folder));
   // the agents working in this folder, and what they run through their shells
   const worktrees = useStore((s) => s.worktrees);
   const agents = worktrees.filter((w) => sameFolder(w.folder, folder));
   const byAgent = useAgentCommands(agents.map((w) => w.path));
   const agentCmds = agents.flatMap((w) => (byAgent[w.path] ?? []).map((c) => ({ ...c, path: w.path, who: w.name })));
-  if (!tabs.length && !idle.length && !agentCmds.length && !(drafting && root)) return <>{empty ?? <p className="term-dash-empty muted">터미널이 없어요</p>}</>;
+  const items = useCardLayout((s) => s.items(folder));
+  const lay = useCardLayout.getState();
+  // dropped on the grid itself (past the last card): at the end, at the top
+  const end = useDrop((k) => move(k, null, null));
+
+  const cards = new Map<string, ReactNode>();
+  if (root) for (const r of idle) cards.set(`run:${r.name}`, <RunCard root={root} folder={folder} run={r} />);
+  for (const t of tabs) cards.set(`term:${t.id}`, <TermCard tab={t} end={ended[t.id]} open={() => open(t)} close={() => useStore.getState().endTerm(t.id)} />);
+  for (const c of agentCmds) cards.set(`agent:${c.path}#${c.pid}`, <AgentCommandCard {...c} />);
+  const present = [...cards.keys()];
+  const entries = layout(items, present);
+  if (!entries.length) return <>{empty ?? <p className="term-dash-empty muted">터미널이 없어요</p>}</>;
+
+  const move = (key: string, before: string | null, into: string | null) => lay.move(folder, present, key, before, into);
+  const render = (key: string, into: string | null) => (
+    <Slot key={key} id={key} onDropBefore={(k) => !(k.startsWith("folder:") && into) && move(k, key, into)}>
+      {cards.get(key)}
+    </Slot>
+  );
   return (
-    <div className="term-dash-grid">
-      {drafting && root && <RunEditor root={root} done={() => useRunDraft.getState().set(null)} />}
-      {root && idle.map((r) => <RunCard key={r.name} root={root} folder={folder} run={r} />)}
-      {tabs.map((t) => (
-        <TermCard key={t.id} tab={t} end={ended[t.id]} open={() => open(t)} close={() => useStore.getState().endTerm(t.id)} />
-      ))}
-      {agentCmds.map((c) => (
-        <AgentCommandCard key={c.path + c.pid} {...c} />
-      ))}
+    <div className="term-dash-grid" {...end.props}>
+      {entries.map((e) =>
+        "card" in e ? (
+          render(e.card, null)
+        ) : (
+          <FolderRow
+            key={e.folder.id}
+            folder={folder}
+            entry={e.folder}
+            cards={e.cards}
+            render={render}
+            onDropBefore={(k) => move(k, `folder:${e.folder.id}`, null)}
+            onDropInto={(k) => move(k, null, e.folder.id)}
+          />
+        ),
+      )}
     </div>
   );
 }
@@ -111,20 +281,15 @@ function AgentCommandCard({ path, who, pid, command, started }: AgentCommand & {
 }
 
 /**
- * A 예약 실행 not running here: its name, ✎ to change it, and the line with ▶ before its command (Enter does the same).
- * The command can be changed for this once before running it; 명령 저장 keeps the change.
+ * A 예약 실행 not running here, as it was saved (changed only in its popup): its name, its shell and folder when not
+ * the default, ✎, and ▶ before its command.
  */
 function RunCard({ root, folder, run }: { root: string; folder: string; run: ProjectRun }) {
-  const [text, setText] = useState(run.command);
-  const [editing, setEditing] = useState(false);
-  useEffect(() => setText(run.command), [run.command]);
+  const shells = useShells();
   const err = useStore.getState().setError;
-  if (editing) return <RunEditor root={root} from={run} done={() => setEditing(false)} />;
-  const start = () => {
-    const command = text.trim();
-    if (command) useStore.getState().addTerminal(folder, { name: run.name, command, run: run.name });
-  };
-  const changed = text.trim() !== run.command && !!text.trim();
+  const start = () => useStore.getState().addTerminal(folder, { name: run.name, command: run.command, run: run.name, shell: run.shell, dir: run.dir });
+  const edit = () => useTermForm.getState().open({ kind: "run", folder, root, run });
+  const where = [run.shell && (shells.find((s) => s.id === run.shell)?.name ?? run.shell), run.dir].filter(Boolean).join(" · ");
   return (
     <section
       className="term-card run-card"
@@ -134,8 +299,7 @@ function RunCard({ root, folder, run }: { root: string; folder: string; run: Pro
           pointOf(e),
           [
             { label: "실행", icon: <Play size={14} />, onSelect: start },
-            { label: "편집", icon: <Pencil size={14} />, onSelect: () => setEditing(true) },
-            ...(changed ? [{ label: "명령 저장", icon: <Check size={14} />, onSelect: () => void ipc.putProjectRun(root, run.name, text).catch(err) }] : []),
+            { label: "편집", icon: <Pencil size={14} />, onSelect: edit },
             "sep" as const,
             { label: "지우기", icon: <Trash2 size={14} />, danger: true, onSelect: () => void ipc.removeProjectRun(root, run.name).catch(err) },
           ],
@@ -148,81 +312,18 @@ function RunCard({ root, folder, run }: { root: string; folder: string; run: Pro
           {run.name}
         </span>
         <span className="spacer" />
-        <span className="muted">예약 실행</span>
-        <button className="icon run-edit" title="편집" aria-label={run.name + " 편집"} onClick={() => setEditing(true)}>
+        <span className="muted ellipsis">{where || "예약 실행"}</span>
+        <button className="icon run-edit" title="편집" aria-label={run.name + " 편집"} onClick={edit}>
           <Pencil size={14} />
         </button>
       </header>
-      <form
-        className="term-card-line"
-        onSubmit={(e) => {
-          e.preventDefault();
-          start();
-        }}
-      >
-        <button type="submit" className="icon run-go" title="실행" aria-label={run.name + " 실행"} disabled={!text.trim()}>
+      <div className="term-card-line">
+        <button className="icon run-go" title="실행" aria-label={run.name + " 실행"} onClick={start}>
           <Play size={14} />
         </button>
-        <input value={text} onChange={(e) => setText(e.target.value)} aria-label={run.name + " 명령"} spellCheck={false} />
-      </form>
-    </section>
-  );
-}
-
-/** what the command box of a new 예약 실행 shows, and what Tab in it fills in */
-const RUN_EXAMPLE = "npm run dev";
-
-/**
- * A 예약 실행 being written (새 예약 실행, `from` absent) or changed (편집): its name and command; Enter (or 저장) saves
- * it to the project, Esc or 취소 drops it. A new name renames it. Tab in an empty command box fills in the example.
- */
-function RunEditor({ root, from, done }: { root: string; from?: ProjectRun; done: () => void }) {
-  const [name, setName] = useState(from?.name ?? "");
-  const [command, setCommand] = useState(from?.command ?? "");
-  const ok = !!name.trim() && !!command.trim();
-  const save = () => {
-    if (!ok) return;
-    const renamed = from && from.name !== name.trim();
-    ipc
-      .putProjectRun(root, name, command)
-      .then(() => (renamed ? ipc.removeProjectRun(root, from.name) : undefined))
-      .then(done, useStore.getState().setError);
-  };
-  const keys = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") done();
-    if (e.key === "Enter") {
-      e.preventDefault();
-      save();
-    }
-  };
-  return (
-    <section className="term-card run-card run-draft">
-      <header>
-        <input className="run-name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={keys} placeholder="이름" aria-label="예약 실행 이름" autoFocus spellCheck={false} maxLength={40} />
-        <button className="ghost" onClick={done}>
-          취소
-        </button>
-        <button className="ghost" onClick={save} disabled={!ok}>
-          저장
-        </button>
-      </header>
-      <div className="term-card-line">
-        <Play size={14} className="run-icon" />
-        <input
-          value={command}
-          onChange={(e) => setCommand(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Tab" && !e.shiftKey && !command) {
-              e.preventDefault();
-              setCommand(RUN_EXAMPLE);
-              return;
-            }
-            keys(e);
-          }}
-          placeholder={RUN_EXAMPLE}
-          aria-label="예약 실행 명령"
-          spellCheck={false}
-        />
+        <span className="term-card-cmd ellipsis" title={run.command}>
+          {run.command}
+        </span>
       </div>
     </section>
   );

@@ -82,6 +82,7 @@ import {
   SquareTerminal as LSquareTerminal,
   Toolbox as LToolbox,
   PanelBottom as LPanelBottom,
+  AppWindow as LAppWindow,
   Power as LPower,
   LayoutGrid as LLayoutGrid,
   Star,
@@ -135,6 +136,8 @@ export const PencilRuler = icon(LPencilRuler);
 export const PanelRight = icon(LPanelRight);
 /** 유틸 docked under the stage (UtilPanel.tsx) */
 export const PanelBottom = icon(LPanelBottom);
+/** a card of the 유틸 panel opens its terminal in a tab (UtilPanel.tsx) */
+export const AppWindow = icon(LAppWindow);
 /**
  * The panel icons with their side filled in: the top bar shows these while that panel is open (Lucide has no filled
  * ones; same frame, size and stroke as PanelLeft / PanelRight).

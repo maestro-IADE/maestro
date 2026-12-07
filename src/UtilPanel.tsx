@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ExternalLink, Folder, GitBranch, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
+import { AppWindow, ArrowLeft, ExternalLink, Folder, GitBranch, PanelBottom, PanelRight, Plus, SquareTerminal } from "./icons";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
@@ -8,6 +8,7 @@ import { newMenu, TermCards } from "./TermDash";
 import { listen } from "@tauri-apps/api/event";
 import { TermIcon, TermName } from "./TermName";
 import { useTermState } from "./termState";
+import { TermFormHost } from "./TermForm";
 import { TermRows } from "./TermRows";
 import { TermView } from "./TermView";
 
@@ -36,14 +37,16 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const hereRepo = here ? repos.find((r) => sameFolder(r.root, here)) : undefined;
   // an agent's `maestro run start` (control.rs): a terminal of the list in its folder, its command typed in, its card shown
   useEffect(() => {
-    const un = listen<{ cwd: string; name: string; command: string }>("maestro://run", (e) => {
-      useStore.getState().addTerminal(e.payload.cwd, { name: e.payload.name, command: e.payload.command });
+    const un = listen<{ cwd: string; name: string; command: string; shell?: string | null; dir?: string | null }>("maestro://run", (e) => {
+      const p = e.payload;
+      useStore.getState().addTerminal(p.cwd, { name: p.name, command: p.command, run: p.name, shell: p.shell ?? undefined, dir: p.dir ?? undefined });
       show(e.payload.cwd, null);
       showUtil();
     });
     return () => void un.then((f) => f());
   }, []);
   const ended = useTermState((s) => (shown ? s.ended[shown.id] : undefined));
+  const opensTab = useSettings((s) => s.termOpen === "tab");
   // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same)
   const tab = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -81,6 +84,16 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
           <span className="spacer" />
+          {/* where a card opens its terminal: here (default), or pressed, a tab of the stage */}
+          <button
+            className="icon rp-act"
+            title={opensTab ? "카드를 누르면 탭에서 열기" : "카드를 누르면 유틸에서 열기"}
+            aria-label="카드를 누르면 탭에서 열기"
+            aria-pressed={opensTab}
+            onClick={() => useSettings.getState().set({ termOpen: opensTab ? "util" : "tab" })}
+          >
+            <AppWindow size={14} />
+          </button>
           {/* where it docks, as a browser's developer tools offer it: the one it is in pressed */}
           <span className="util-dock" role="group" aria-label="붙는 곳">
             <button className="icon rp-act" title="아래에 붙이기" aria-label="아래에 붙이기" aria-pressed={dock === "bottom"} onClick={() => useSettings.getState().set({ utilDock: "bottom" })}>
@@ -127,7 +140,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
                   <TermCards
                     folder={here}
                     tabs={mine}
-                    open={(t) => show(here, t.id)}
+                    open={(t) => (opensTab ? useStore.getState().popOutSideTerm(t.id) : show(here, t.id))}
                     empty={
                       <div className="term-dash-empty">
                         <button className="ghost" onClick={(e) => newMenu(e.currentTarget, here)}>
@@ -151,6 +164,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
           )}
         </div>
       </div>
+      <TermFormHost />
       {peek &&
         createPortal(
           <div

@@ -2,7 +2,7 @@
 title: 유틸 패널 (오른쪽이나 아래에 붙는 도구 패널, 첫 도구는 터미널)
 area: ui
 status: in-progress
-files: [src/UtilPanel.tsx, src/termList.ts, src/runs.ts, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
+files: [src/UtilPanel.tsx, src/termList.ts, src/runs.ts, src/cardLayout.ts, src/TermForm.tsx, src/TermRows.tsx, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
 related: [features/orchestration/maestro-cli.md, features/ui/terminal-tab.md, features/ui/side-panels.md, features/ui/stage-tabs.md, features/ui/window-frame.md]
 updated: 2026-12-08
 ---
@@ -21,21 +21,25 @@ updated: 2026-12-08
   - 아래: 가운데 화면의 탭과 분할 밑에, 가운데 화면 틀 안에 붙어요. 사이드바와 오른쪽 패널은 위아래로 그대로예요. 위 경계를 끌어 높이를 바꿔요(140–900px, 기본 280). 옆으로 넓어서 IDE의 터미널 패널처럼 오른쪽에 터미널 목록(220px)이 함께 떠요. 터미널 탭에 호버하면 나오는 목록과 같아요(이름, 도는 명령이나 끝난 모습, "모두 보기"). 고른 줄이 지금 보는 것이에요.
   - 경계를 더블클릭하면 기본값이에요. 보임 상태, 붙는 곳, 너비, 높이는 저장돼요.
 - **배경:** 다른 패널보다 어두운 바탕(터미널과 같은 색)이에요.
-- **머리:** 터미널 탭(아이콘 `SquareTerminal`, 그 워크트리의 터미널 수), 오른쪽 끝 붙는 곳 아이콘 둘. 터미널 탭에 호버하면 그 워크트리의 터미널 목록이 아래로 떠요(가운데 "터미널" 탭의 호버 목록과 같아요). 고르면 그 터미널을, "모두 보기"나 탭 클릭은 카드를 보여줘요.
+- **머리:** 터미널 탭(아이콘 `SquareTerminal`, 그 워크트리의 터미널 수), 오른쪽 끝에 [카드를 누르면 탭에서 열기](`AppWindow`, 눌려 있으면 카드를 누를 때 그 터미널을 가운데 탭으로 열어요. 기본은 꺼짐: 패널 안에서 열어요)와 붙는 곳 아이콘 둘. 터미널 탭에 호버하면 그 워크트리의 터미널 목록이 아래로 떠요. 고르면 그 터미널을 패널에서, "모두 보기"나 탭 클릭은 카드를 보여줘요.
 - **둘째 줄**
-  - 카드를 볼 때: 어느 워크트리인지(브랜치, 프로젝트 폴더면 "<프로젝트> · 원본"), [+] 새로 만들기(메뉴: 새 터미널 · 새 예약 실행).
+  - 카드를 볼 때: 어느 워크트리인지(브랜치, 프로젝트 폴더면 "<프로젝트> · 원본"), [+] 새로 만들기(메뉴: 새 터미널 · 새 예약 실행 · 새 폴더).
   - 터미널 하나를 볼 때: [←] 카드로, 아이콘, 이름(더블클릭으로 바꾸기), 끝났으면 "종료 N", 오른쪽 끝 [탭으로 꺼내기].
 - **어느 워크트리:** 화면에 있는 워크트리(오른쪽 패널과 같은 것)를 따라가요. 사이드바 워크트리 카드의 터미널 버튼을 누르면 그 워크트리의 카드로 바뀌어요(다른 워크트리로 화면을 옮기기 전까지).
-- **새 터미널:** [+] → "새 터미널"이면 카드가 바로 하나 생겨요(그 터미널로 들어가지 않아요). 셸도 바로 떠요. 아무것도 없으면 가운데에 [+ 새로 만들기]가 있어요.
+- **새 터미널:** [+] → "새 터미널"이면 팝업이 떠요. 이름(비우면 셸 이름), 셸(이 PC에서 찾은 것: PowerShell 7 · Windows PowerShell · 명령 프롬프트 · Git Bash · WSL, macOS·Linux는 zsh · bash · fish · sh, 기본이 맨 위), 폴더(워크트리 안 하위 폴더, 비우면 맨 위). 그대로 Enter면 기본 셸로 바로 만들어져요. 카드가 생기고 셸이 떠요(그 터미널로 들어가지 않아요). 아무것도 없으면 가운데에 [+ 새로 만들기]가 있어요.
 - **예약 실행:** 프로젝트에 저장해 둔 명령이에요(앱의 프로젝트 설정 `project.json`). 그 프로젝트의 모든 워크트리 카드 맨 앞에 떠요.
-  - 카드: 이름, "예약 실행", [✎ 편집]. 아래 줄은 [▶ 실행] 다음에 명령이 미리 쓰인 칸이에요. Enter도 실행이에요. 칸에서 명령을 고쳐 한 번만 돌릴 수도 있어요.
-  - 편집: 카드가 쓰는 카드로 바뀌어요(이름, 명령, [취소] [저장]). 이름을 바꾸면 그 이름으로 옮겨요.
-  - 실행하면 그 명령을 쳐 넣은 새 터미널이 이름 그대로 생기고, 그동안 예약 실행 카드는 그 터미널 카드로 바뀌어요. 그 터미널이 목록에서 빠지면 예약 실행 카드가 돌아와요.
-  - 우클릭: 실행 · 편집 · 명령 저장(칸에서 고쳤을 때) · ─ · 지우기.
-  - 만들기: [+] → "새 예약 실행"이면 맨 앞에 쓰는 카드가 생겨요(이름, 명령, [취소] [저장], Enter 저장, Esc 취소). 이름은 40자, 명령은 한 줄이에요. 같은 이름이면 명령을 고쳐 써요. 명령 칸이 비어 있을 때 Tab을 누르면 자리표시 `npm run dev`가 채워져요.
-  - 에이전트와 런북: `maestro run add --name 이름 --command 명령`으로 저장하고, `maestro run start --command 명령`(또는 `--name 예약실행`)으로 사용자가 보는 터미널을 띄워요. → [maestro CLI](../orchestration/maestro-cli.md)
+  - 카드(정적): 이름, 셸·폴더(기본이 아니면, 아니면 "예약 실행"), [✎ 편집]. 아래 줄은 [▶ 실행] 다음에 저장된 명령이에요. 카드에서는 고치지 않아요.
+  - 편집: 만들 때와 같은 팝업이에요(이름, 명령, 셸, 폴더). 이름을 바꾸면 그 자리에서 이름만 바뀌어요(다른 예약 실행과 같은 이름이면 오류).
+  - 실행하면 그 셸로 그 폴더에서 새 터미널이 이름 그대로 생기고 명령이 쳐 넣어져요. 그동안 예약 실행 카드는 그 터미널 카드로 바뀌어요. 그 터미널이 목록에서 빠지면 예약 실행 카드가 돌아와요.
+  - 우클릭: 실행 · 편집 · ─ · 지우기.
+  - 만들기: [+] → "새 예약 실행"이면 팝업이 떠요(이름, 명령, 셸, 폴더, [취소] [저장], Enter 저장, Esc 취소). 이름은 40자, 명령은 한 줄, 폴더는 워크트리 안 상대 경로예요(`..`·드라이브는 안 돼요). 명령 칸이 비어 있을 때 Tab을 누르면 자리표시 `npm run dev`가 채워져요.
+  - 에이전트와 런북: `maestro run add --name 이름 --command 명령 [--shell 셸] [--dir 하위폴더]`로 저장하고, `maestro run start --command 명령`(또는 `--name 예약실행`)으로 사용자가 보는 터미널을 띄워요. → [maestro CLI](../orchestration/maestro-cli.md)
 - **에이전트가 실행한 명령:** 그 폴더의 에이전트가 제 셸로 돌리는 명령(dev 서버, watch, 긴 빌드)이 5초 넘게 돌면 읽기 전용 카드로 떠요. 에이전트 이름, 몇 분째인지, 명령, [종료](그 명령과 그 아래 프로세스를 끝내요). 출력은 에이전트의 것이라 보이지 않아요. 3초마다 다시 보고, 끝나면 사라져요.
 - **카드:** 터미널 카드예요(→ [터미널 탭](terminal-tab.md) "터미널 카드"). 오른쪽에 붙으면 한 줄에 하나, 아래에 붙으면 셋까지예요.
+- **순서와 폴더:** 카드는 끌어서 순서를 바꿔요. 예약 실행·터미널·에이전트 명령이 섞여도 돼요. 카드 위에 놓으면 그 앞으로 가고(왼쪽 틈에 줄이 보여요), 빈 곳에 놓으면 맨 끝이에요. 카드 안의 입력 칸에서는 끌리지 않아요.
+  - 폴더: [+] → "새 폴더"(이름이 바로 쓰는 칸이 돼요). 한 단계만이에요. 폴더 머리는 한 줄을 다 쓰고, 누르면 접고 펴요(▸ 아이콘, 이름, 든 카드 수). 카드를 머리나 펼친 폴더의 빈 곳에 놓으면 들어가고, 폴더 안 카드 위에 놓으면 그 앞이에요. 꺼내려면 폴더 밖에 놓아요. 폴더 머리를 다른 폴더 머리에 놓으면 그 앞으로 가요.
+  - 폴더 우클릭: 접기/펴기 · 이름 바꾸기(이름 더블클릭도) · ─ · 폴더 풀기(든 카드는 그 자리에 남아요).
+  - 순서와 폴더는 워크트리마다 이 PC에 저장돼요(창끼리 같아요). 새 카드는 맨 끝에 붙어요.
 - **한 목록:** 터미널은 워크트리마다 한 목록이에요. 유틸 패널의 카드·목록과 가운데 터미널 탭이 모두 같은 터미널을 보여요. 같은 터미널을 유틸과 탭에 함께 띄워도 같은 셸이에요.
 - **탭으로 꺼내기:** 그 터미널을 그 프로젝트 탭 묶음의 터미널 탭으로 열어 보여주고, 패널은 카드로 돌아가요. 셸은 이어져요.
 - **유틸에서 보기:** 가운데 터미널 탭(프로젝트 공간의 터미널 탭, 워크트리 공간 "터미널" 탭에서 보고 있는 것)의 우클릭 메뉴예요. 유틸 패널이 열리고 그 터미널을 보여요. 탭은 그대로 있어요. 새 창에는 없어요.
@@ -57,13 +61,14 @@ updated: 2026-12-08
 - **종료:** `store.endTerm(id)`: 모든 묶음과 기억된 탭에서 그 터미널 탭을 닫고, 목록에서 빼고, 끝난 상태를 지우고, `term_stop`. `TermView`의 종료 코드 0과 [닫기]도 이걸 불러요. 탭 닫기(`closeTab`)는 화면만 내려요.
 - **새 터미널:** `store.addTerminal(cwd)`: 이름을 붙여 목록에만 넣어요(카드가 생기고 유틸 패널이 셸을 띄워요). `openTerminal(cwd, place?)`은 그 뒤 탭으로 열거나(`openTerminalTab`) 패널을 그 워크트리 카드로 열어요(`SHOW_UTIL` 이벤트).
 - **사이드바 버튼:** `openTermGroup(folder)`: 패널을 그 워크트리 카드로(새 창이면 그 워크트리 터미널을 모두 탭으로).
-- **카드:** `TermDash.tsx`의 `TermCards({folder, tabs, open, empty})`(`open`으로 어디서 열지 정해요). 순서: 쓰는 중인 예약 실행(`RunEditor`, 편집도 같은 것), 돌지 않는 예약 실행(`RunCard`), 터미널, 에이전트 명령(`AgentCommandCard`).
-- **[+] 메뉴:** `TermDash.tsx` `newMenu(owner, folder)`. "새 예약 실행"은 `runs.ts` `useRunDraft.set(folder)`.
-- **호버 목록과 아래 목록:** `TermsTab.tsx` `TermRows({terms, on, pick, all})`를 가운데 "터미널" 탭의 호버 목록, 유틸 터미널 탭의 호버 목록(`createPortal`, 250ms 뒤 열리고 200ms 뒤 닫혀요), 아래에 붙었을 때의 `.util-list`가 같이 써요.
-- **예약 실행 저장:** `project.rs` `ProjectSettings.runs: Vec<Run{name, command}>`, `check_run`(둘 다 필요, 줄바꿈 금지, 이름 40자), `put_run`. 명령 `project_runs`·`put_project_run`·`remove_project_run`, 바뀌면 `maestro://runs`(root). 프런트는 `runs.ts` `useRuns(root)`.
-- **실행:** `store.addTerminal(cwd, {name, command, run})`. 목록의 `command`는 셸이 처음 뜰 때 `term_start(id, cwd, command)`가 한 번 쳐 넣고(Enter까지), 그 뒤 `typed`로 표시해 앱을 다시 켜도 다시 치지 않아요([다시 시작]은 다시 쳐요). `run`(예약 실행 이름)이 있는 터미널이 돌면 그 예약 실행 카드가 숨어요.
-- **`maestro run start`:** `control.rs`가 `maestro://run {root, cwd, name, command, by}`를 보내고, 유틸 패널이 `addTerminal` 후 그 폴더 카드를 열어요.
+- **카드:** `TermDash.tsx`의 `TermCards({folder, tabs, open, empty})`(`open`으로 어디서 열지 정해요). 카드마다 키(`run:<이름>`, `term:<id>`, `agent:<경로>#<pid>`)로 `cardLayout.ts` `layout(items, present)`가 순서와 폴더대로 놓아요. 끌기는 `Slot`(`application/x-maestro-card`), 폴더는 `FolderRow`. 바꾸기는 `moved(items, present, key, before, into)`(보이는 그대로의 순서를 먼저 고정하고 옮겨요). `useCardLayout`(`localStorage` `maestro.cardLayout`, 워크트리 폴더 키마다).
+- **[+] 메뉴:** `TermDash.tsx` `newMenu(owner, folder)`. 팝업은 `TermForm.tsx`(`runs.ts` `useTermForm`, 유틸 패널이 `TermFormHost`를 띄워요). 셸 목록은 `term_shells`(term.rs `shells`, `runs.ts` `useShells`가 한 번 읽어요).
+- **호버 목록과 아래 목록:** `TermRows.tsx` `TermRows({terms, on, pick, all})`를 유틸 터미널 탭의 호버 목록(`createPortal`, 250ms 뒤 열리고 200ms 뒤 닫혀요)과 아래에 붙었을 때의 `.util-list`가 같이 써요.
+- **예약 실행 저장:** `project.rs` `ProjectSettings.runs: Vec<Run{name, command, shell?, dir?}>`, `check_run`(둘 다 필요, 줄바꿈 금지, 이름 40자), `check_dir`(상대 경로, `..`·드라이브 금지), `put_run(runs, run, was)`(`was`: 바꾸기 전 이름, 그 자리를 지켜요). 명령 `project_runs`·`put_project_run`·`remove_project_run`, 바뀌면 `maestro://runs`(root). 프런트는 `runs.ts` `useRuns(root)`.
+- **실행:** `store.addTerminal(cwd, {name, command, run, shell, dir})`. 터미널의 `cwd`는 늘 워크트리 폴더(그 워크트리의 터미널로 세요)이고, `dir`이 있으면 `TermView`가 그 아래에서 셸을 띄워요. `term_start(id, cwd, command, shell)`: `shell`은 `term::shell_argv_of`(없거나 이 PC에 없으면 기본). 목록의 `command`는 셸이 처음 뜰 때 한 번 쳐 넣고(Enter까지), 그 뒤 `typed`로 표시해 앱을 다시 켜도 다시 치지 않아요([다시 시작]은 다시 쳐요). `run`(예약 실행 이름)이 있는 터미널이 돌면 그 예약 실행 카드가 숨어요.
+- **`maestro run start`:** `control.rs`가 `maestro://run {root, cwd, name, command, shell, dir, by}`를 보내고, 유틸 패널이 `addTerminal` 후 그 폴더 카드를 열어요.
 - **에이전트 명령:** `main.rs` `agent_commands(paths)`가 살아 있는 에이전트의 프로세스(`Runtime::pid`)부터 `term.rs` `agent_commands`로 내려가요. 에이전트를 감싼 셸(`cmd /c claude`) 아래는 에이전트 자신, 에이전트 아래 셸이 띄운 셸 아닌 프로그램이 명령이에요(그 아래는 명령의 일부). 명령줄에 "mcp"가 있으면 도구 서버라 건너뛰어요. 5초(`AGENT_COMMAND_AGE_MS`) 넘은 것만이에요. [종료]는 `stop_agent_command(path, pid)`: 지금도 그 에이전트의 명령인지 다시 보고 `proc::kill_tree`. 프런트 `runs.ts` `useAgentCommands(paths)`(3초마다).
+- **카드를 누르면:** `settings.termOpen`("util" | "tab", 기본 util). tab이면 `popOutSideTerm(id)`로 가운데 탭에서 열어요.
 
 ## 제약과 알려진 문제
 
@@ -76,6 +81,8 @@ updated: 2026-12-08
 - 새 창에서 연 터미널도 메인 창의 유틸 패널이 셸을 돌려요(메인 창이 늘 떠 있어서 문제는 없어요).
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "그리고 블럭들 dnd로 위치 바꿀 수도 있어야 할 듯.. 아 그리고 새 예약 실행 만들 떄 팝업창 띄워서 cmd 같은 환경이라던가 이런것도 설정 할 수 있게 하고. 편집 할 때도 실행팝업 띄워서 해야 할 거 같아. 블럭 자체는 그냥 정적으로 두고... 그리고 새 터미널 만드는 것도... 팝업으로 환경 같은거 선택하고 해야 할듯?", "그리고 클릭시 터미널열리는 위치도 정할 수 있게 해줘.", "폴더링도 가능하게 해줘. 1뎁스만... 약간 토글 느낌으로 접었다 펴서 볼 수도 있고", 고른 것: 팝업 항목 "셸 종류, 작업 폴더", 새 터미널 "팝업, Enter면 바로", 끌기 "모두 섞어서", 클릭 위치 "유틸 패널 머리 아이콘"): 새 터미널과 예약 실행은 팝업에서 만들고 고쳐요. 셸과 폴더를 고를 수 있고, 새 터미널은 Enter 한 번이면 예전처럼 바로 생겨서 평소 쓰임이 무거워지지 않아요. 예약 실행 카드는 정적이에요. 카드는 종류와 상관없이 끌어 순서를 바꾸고, 한 단계 폴더에 넣어 접었다 펴요. 순서와 폴더는 팀과 나눌 것이 아니라서 이 PC에만 저장해요. 카드를 누를 때 열리는 곳은 머리 아이콘 하나로 바꿔요.
 
 - 2026-12-08 (사용자: "예약 실행 편집 버튼 있으면 좋겠고. > 버튼이 커맨드 앞에었으면 좋겠어. 그리고 npm run dev 플레이스 홀더에서 탭 누르면 자동 완성 까지 해줘"): 예약 실행 카드 머리에 [✎ 편집]을 두고, ▶를 명령 칸 앞으로 옮겼어요(터미널 카드의 › 자리). 새 예약 실행과 편집은 같은 쓰는 카드예요. 빈 명령 칸에서 Tab은 자리표시를 채워요.
 

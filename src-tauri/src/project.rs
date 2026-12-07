@@ -49,11 +49,16 @@ pub struct ProjectSettings {
     pub runs: Vec<Run>,
 }
 
-/// One 예약 실행: its name (unique in the project) and the one-line command typed into a new terminal's shell.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// One 예약 실행: its name (unique in the project) and the one-line command typed into a new terminal's shell, the
+/// shell (term.rs `shells` id; none: the default) and the folder under the worktree it runs in (none: the worktree's).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Run {
     pub name: String,
     pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
 }
 
 fn default_copy_files() -> Vec<String> {
@@ -117,7 +122,20 @@ pub fn check_run(name: &str, command: &str) -> Result<Run, String> {
     if name.chars().count() > 40 {
         return Err("예약 실행의 이름은 40자까지예요".into());
     }
-    Ok(Run { name: name.to_string(), command: command.to_string() })
+    Ok(Run { name: name.to_string(), command: command.to_string(), ..Default::default() })
+}
+
+/// A 예약 실행's folder checked: relative to the worktree, "/" between parts, no "..", none for its top.
+pub fn check_dir(dir: &str) -> Result<Option<String>, String> {
+    let d = dir.trim().replace('\\', "/");
+    let d = d.trim_matches('/');
+    if d.is_empty() || d == "." {
+        return Ok(None);
+    }
+    if d.contains(':') || d.split('/').any(|p| p == "..") {
+        return Err("폴더는 워크트리 안의 상대 경로로 써 주세요 (예: apps/web)".into());
+    }
+    Ok(Some(d.split('/').filter(|p| !p.is_empty() && *p != ".").collect::<Vec<_>>().join("/")))
 }
 
 /// The project's 예약 실행 after `change` (which may fail); saved and answered. Err: `change`'s, or a newer file.
@@ -129,12 +147,19 @@ pub fn update_runs(home: &Path, root: &str, change: impl FnOnce(&mut Vec<Run>) -
     Ok(s.runs)
 }
 
-/// Adds a 예약 실행, or changes the command of the one of that name (its place kept).
-pub fn put_run(runs: &mut Vec<Run>, run: Run) {
-    match runs.iter_mut().find(|r| r.name == run.name) {
-        Some(r) => r.command = run.command,
+/// Adds a 예약 실행, or changes the one of that name (its place kept). `was`: the name it had (a rename), whose place
+/// it takes. Err: the new name is another one's.
+pub fn put_run(runs: &mut Vec<Run>, run: Run, was: Option<&str>) -> Result<(), String> {
+    let was = was.filter(|w| *w != run.name);
+    if was.is_some() && runs.iter().any(|r| r.name == run.name) {
+        return Err(format!("'{}' 예약 실행이 이미 있어요", run.name));
+    }
+    let at = was.unwrap_or(&run.name).to_string();
+    match runs.iter_mut().find(|r| r.name == at) {
+        Some(r) => *r = run,
         None => runs.push(run),
     }
+    Ok(())
 }
 
 pub fn prep(home: &Path, root: &str) -> Prep {
@@ -389,5 +414,26 @@ mod tests {
         assert!(e.contains("v2"), "{e}");
         assert_eq!(std::fs::read_to_string(&f).unwrap(), newer);
         let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn saved_commands() {
+        assert_eq!(check_dir(" ./ ").unwrap(), None);
+        assert_eq!(check_dir("apps\\web/").unwrap().as_deref(), Some("apps/web"));
+        assert!(check_dir("../x").is_err());
+        assert!(check_dir("C:/x").is_err());
+        let mut runs = vec![check_run("dev", "npm run dev").unwrap(), check_run("test", "npm test").unwrap()];
+        let mut web = check_run("web", "pnpm dev").unwrap();
+        web.dir = Some("apps/web".into());
+        put_run(&mut runs, web, Some("dev")).unwrap();
+        assert_eq!(runs.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["web", "test"], "a rename keeps its place");
+        assert!(put_run(&mut runs, check_run("test", "x").unwrap(), Some("web")).is_err(), "onto another's name");
+        put_run(&mut runs, check_run("test", "npm t").unwrap(), None).unwrap();
+        assert_eq!(runs[1].command, "npm t");
     }
 }

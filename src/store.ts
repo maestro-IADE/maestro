@@ -86,6 +86,10 @@ export type TermTab = {
   command?: string;
   /** the 예약 실행 it was started from (its card stands in for it until the terminal ends) */
   run?: string;
+  /** the shell it runs (term.rs `shells` id; none: the default) */
+  shell?: string;
+  /** the folder under `cwd` its shell starts in (a 예약 실행's); `cwd` stays the worktree's, whose terminal it is */
+  dir?: string;
 };
 export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean; against?: string } | TermTab) & { preview?: boolean };
 /** `against`: the commit a diff compares with (the whole branch, from where it left the base); none: HEAD. */
@@ -282,7 +286,7 @@ type Store = {
    */
   openTerminal: (cwd: string, place?: "side" | "center") => void;
   /** a new terminal in folder `cwd`, into the list only (its card shows; termList.ts): a 새 터미널 that stays on the cards */
-  addTerminal: (cwd: string, from?: { name?: string; command?: string; run?: string }) => TermTab;
+  addTerminal: (cwd: string, from?: { name?: string; command?: string; run?: string; shell?: string; dir?: string }) => TermTab;
   /** terminal `id`'s tab is called `name` (wherever it is) */
   renameTerm: (id: string, name: string) => void;
   /** a terminal's tab, opened or shown again (in the group of its project) */
@@ -1116,10 +1120,10 @@ export const useStore = create<Store>((set, get) => ({
   addTerminal: (cwd, from) => {
     // the shell's name (or the 예약 실행's), numbered when the same worktree already has a terminal of that name (pwsh 2, pwsh 3 …)
     const taken = new Set(termsIn(useTermList.getState().terms, cwd).map((t) => t.name));
-    const base = from?.name?.trim() || shellName;
+    const base = from?.name?.trim() || from?.shell || shellName;
     let name = base;
     for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
-    const tab: TermTab = { kind: "term", id: newGroupId(), cwd, name, ...(from?.command ? { command: from.command } : {}), ...(from?.run ? { run: from.run } : {}) };
+    const tab: TermTab = { kind: "term", id: newGroupId(), cwd, name, ...(from?.command ? { command: from.command } : {}), ...(from?.run ? { run: from.run } : {}), ...(from?.shell ? { shell: from.shell } : {}), ...(from?.dir ? { dir: from.dir } : {}) };
     useTermList.getState().add(tab);
     return tab;
   },

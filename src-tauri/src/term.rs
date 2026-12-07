@@ -58,6 +58,74 @@ pub fn shell_argv() -> Vec<String> {
     }
 }
 
+/// A shell a terminal can run (`shells`): its id ("pwsh", "cmd", "gitbash", "wsl", "zsh" …), what the picker says,
+/// and how it starts.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Shell {
+    pub id: String,
+    pub name: String,
+    #[serde(skip)]
+    pub argv: Vec<String>,
+}
+
+/// The shells found on this computer, the default (`shell_argv`) first: the new terminal and 예약 실행 pickers.
+pub fn shells() -> Vec<Shell> {
+    let sh = |id: &str, name: &str, argv: Vec<String>| Shell { id: id.into(), name: name.into(), argv };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()).collect();
+    let mut out = Vec::new();
+    #[cfg(windows)]
+    {
+        if let Some(p) = crate::cli::find_in("pwsh", dirs.clone(), true) {
+            out.push(sh("pwsh", "PowerShell 7", vec![p.to_string_lossy().into_owned(), "-NoLogo".into()]));
+        }
+        if let Some(p) = crate::cli::find_in("powershell", dirs.clone(), true) {
+            out.push(sh("powershell", "Windows PowerShell", vec![p.to_string_lossy().into_owned(), "-NoLogo".into()]));
+        }
+        out.push(sh("cmd", "명령 프롬프트", vec![std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())]));
+        // Git Bash: git's own bash (git.exe sits in <Git>/cmd), else where Git installs
+        let from_git = crate::cli::find_in("git", dirs.clone(), true).and_then(|g| Some(g.parent()?.parent()?.join("bin").join("bash.exe")));
+        let installed = ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"].iter().filter_map(|v| std::env::var_os(v)).flat_map(|d| {
+            let d = PathBuf::from(d);
+            [d.join("Git").join("bin").join("bash.exe"), d.join("Programs").join("Git").join("bin").join("bash.exe")]
+        });
+        if let Some(b) = from_git.into_iter().chain(installed).find(|p| p.is_file()) {
+            out.push(sh("gitbash", "Git Bash", vec![b.to_string_lossy().into_owned(), "-l".into()]));
+        }
+        let wsl = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("wsl.exe"));
+        if let Some(w) = wsl.filter(|w| w.is_file()) {
+            out.push(sh("wsl", "WSL", vec![w.to_string_lossy().into_owned()]));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        for (id, name) in [("zsh", "zsh"), ("bash", "bash"), ("fish", "fish"), ("sh", "sh")] {
+            let found = crate::cli::find_in(id, dirs.clone(), false).or_else(|| Some(PathBuf::from(format!("/bin/{id}"))).filter(|p| p.is_file()));
+            if let Some(p) = found {
+                out.push(sh(id, name, vec![p.to_string_lossy().into_owned(), "-l".into()]));
+            }
+        }
+    }
+    // the default first (as it is, even when it is none of the above: $SHELL)
+    let default = shell_argv();
+    match out.iter().position(|s| stem(&s.argv[0]) == stem(&default[0])) {
+        Some(i) => {
+            let d = out.remove(i);
+            out.insert(0, d);
+        }
+        None => {
+            let id = stem(&default[0]);
+            out.insert(0, sh(&id, &id, default));
+        }
+    }
+    out
+}
+
+/// How shell `id` starts (`shells`); the default for none, or one this computer doesn't have.
+pub fn shell_argv_of(id: Option<&str>) -> Vec<String> {
+    id.filter(|i| !i.is_empty()).and_then(|i| shells().into_iter().find(|s| s.id == i)).map_or_else(shell_argv, |s| s.argv)
+}
+
 /// The variable that names a terminal's result file (`done_file`) in its shell.
 pub const DONE_ENV: &str = "MAESTRO_TERM_DONE";
 

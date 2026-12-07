@@ -54,7 +54,9 @@ export function TermView({ tab, active }: { tab: TermTab; active: boolean }) {
         // the app starts again after a restart of its own (the list keeps `typed`)
         const listed = useTermList.getState().terms.find((t) => t.id === tab.id);
         const command = listed?.command && (!listed.typed || run > 0) ? listed.command : undefined;
-        return ipc.termStart(tab.id, tab.cwd, command).then((k) => (command && useTermList.getState().typed(tab.id), k));
+        // its shell, in its folder (a 예약 실행's under the worktree)
+        const cwd = listed?.dir ? `${tab.cwd.replace(/[\\/]+$/, "")}/${listed.dir}` : tab.cwd;
+        return ipc.termStart(tab.id, cwd, command, listed?.shell).then((k) => (command && useTermList.getState().typed(tab.id), k));
       };
 
   return (

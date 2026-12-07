@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
-import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
+import { ipc, type AgentCommand, type ProjectRun, type Shell } from "./ipc";
 
 /**
  * 예약 실행 (docs/features/ui/util-panel.md): a project's saved commands (project.rs `runs`), read again whenever any
@@ -23,11 +23,27 @@ export function useRuns(root: string | null): ProjectRun[] {
   return runs;
 }
 
-/** The folder whose cards show a new 예약 실행 being written (새 예약 실행); null: none. */
-export const useRunDraft = create<{ folder: string | null; set: (folder: string | null) => void }>((set) => ({
-  folder: null,
-  set: (folder) => set({ folder }),
+/**
+ * The popup of a new terminal, a new 예약 실행, or one being changed (TermForm.tsx): `folder` the worktree's, `root`
+ * its project (where 예약 실행 are kept).
+ */
+export type TermFormReq = { kind: "term"; folder: string } | { kind: "run"; folder: string; root: string; run?: ProjectRun };
+export const useTermForm = create<{ req: TermFormReq | null; open: (r: TermFormReq) => void; close: () => void }>((set) => ({
+  req: null,
+  open: (req) => set({ req }),
+  close: () => set({ req: null }),
 }));
+
+/** The shells a terminal can run here (term.rs `shells`), the default first: read once. */
+let shellList: Promise<Shell[]> | null = null;
+export function useShells(): Shell[] {
+  const [got, setGot] = useState<Shell[]>([]);
+  useEffect(() => {
+    shellList ??= ipc.termShells().catch(() => []);
+    void shellList.then(setGot);
+  }, []);
+  return got;
+}
 
 /**
  * What the agents of `paths` (worktree paths) run through their shells, looked at every 3 s while shown: their

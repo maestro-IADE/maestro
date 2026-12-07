@@ -2137,7 +2137,7 @@ fn setup_stop(state: State<AppState>, id: String) {
 /// A terminal tab's shell (term.rs): started in `cwd`, or the one already running for that tab. Its key is what the
 /// tab's XTerm reads and writes through the pty_* commands.
 #[tauri::command]
-async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String, command: Option<String>) -> Result<String, String> {
+async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String, command: Option<String>, shell: Option<String>) -> Result<String, String> {
     term::check_id(&id)?;
     let key = term::key(&id);
     // one start at a time per terminal (two views of one tab, a dev build's double effect): the second sees the first
@@ -2153,7 +2153,7 @@ async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd:
     let done = term::done_file(&id);
     let _ = std::fs::create_dir_all(done.parent().unwrap_or(Path::new(".")));
     let _ = std::fs::remove_file(&done);
-    let (argv, mut env) = term::with_results(term::shell_argv(), &std::env::temp_dir().join("maestro-terms").join("shell"));
+    let (argv, mut env) = term::with_results(term::shell_argv_of(shell.as_deref()), &std::env::temp_dir().join("maestro-terms").join("shell"));
     env.push((term::DONE_ENV.to_string(), done.to_string_lossy().into_owned()));
     let a = Agent::run(app.clone(), &key, &argv, Path::new(&cwd), &env)?;
     // a 예약 실행's (or `maestro run start`'s) terminal: its command typed in, once, into the new shell (it reads it at
@@ -2324,10 +2324,16 @@ async fn stop_agent_command(state: State<'_, AppState>, path: String, pid: u32) 
     .map_err(|e| e.to_string())?
 }
 
-/// The shell a new terminal runs, by its name ("pwsh", "cmd", "zsh" …): a new terminal's name.
+/// The shells a terminal can run, the default first (the new terminal and 예약 실행 pickers).
 #[tauri::command]
-fn term_shell() -> String {
-    let argv = term::shell_argv();
+async fn term_shells() -> Vec<term::Shell> {
+    tauri::async_runtime::spawn_blocking(term::shells).await.unwrap_or_default()
+}
+
+/// The shell a new terminal runs (`shell`, else the default), by its name ("pwsh", "cmd", "zsh" …): a new terminal's name.
+#[tauri::command]
+fn term_shell(shell: Option<String>) -> String {
+    let argv = term::shell_argv_of(shell.as_deref());
     let first = argv.first().map(String::as_str).unwrap_or("sh");
     let base = first.rsplit(['/', '\\']).next().unwrap_or(first).to_lowercase();
     base.strip_suffix(".exe").map(str::to_string).unwrap_or(base)
@@ -2426,9 +2432,11 @@ fn project_runs(app: AppHandle, root: String) -> Result<Vec<project::Run>, Strin
 /// Saves a 예약 실행 (a new one, or the command of the one of that name); answers the project's list. Every window
 /// reads it again ("maestro://runs"). Err: an empty name or command, more than one line, a newer Maestro's file.
 #[tauri::command]
-fn put_project_run(app: AppHandle, root: String, name: String, command: String) -> Result<Vec<project::Run>, String> {
-    let run = project::check_run(&name, &command)?;
-    let runs = project::update_runs(&home(&app)?, &root, |l| Ok(project::put_run(l, run)))?;
+fn put_project_run(app: AppHandle, root: String, name: String, command: String, shell: Option<String>, dir: Option<String>, was: Option<String>) -> Result<Vec<project::Run>, String> {
+    let mut run = project::check_run(&name, &command)?;
+    run.shell = shell.filter(|s| !s.is_empty());
+    run.dir = project::check_dir(dir.as_deref().unwrap_or(""))?;
+    let runs = project::update_runs(&home(&app)?, &root, |l| project::put_run(l, run, was.as_deref()))?;
     let _ = app.emit("maestro://runs", &root);
     Ok(runs)
 }
@@ -3542,6 +3550,7 @@ fn main() {
             term_start,
             term_stop,
             term_running,
+            term_shells,
             agent_commands,
             stop_agent_command,
             term_shell,

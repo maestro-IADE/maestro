@@ -49,7 +49,7 @@ export const useTermList = create<TermList>((set, get) => ({
   on: null,
   add: (t) => {
     if (get().terms.some((x) => x.id === t.id)) return;
-    const terms = [...get().terms, { kind: "term" as const, id: t.id, cwd: t.cwd, name: t.name, ...(t.setup ? { setup: true } : {}), ...(t.command ? { command: t.command } : {}), ...(t.run ? { run: t.run } : {}) }];
+    const terms = [...get().terms, { kind: "term" as const, id: t.id, cwd: t.cwd, name: t.name, ...(t.setup ? { setup: true } : {}), ...(t.command ? { command: t.command } : {}), ...(t.run ? { run: t.run } : {}), ...(t.shell ? { shell: t.shell } : {}), ...(t.dir ? { dir: t.dir } : {}) }];
     save(terms);
     set({ terms });
   },
