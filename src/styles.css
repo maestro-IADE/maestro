@@ -2773,3 +2773,11 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 .book-item .book-open { visibility: hidden; }
 .book-item:hover .book-open { visibility: visible; }
 .book-list button.icon { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; }
+
+/* tooltips (ui/tooltip.ts): every title in the app, in a small box of the app's own under the element. The first line
+   in the text colour, the rest quieter; at most 320 wide, lines kept as written. Fades in over 120 ms */
+.app-tip { position: fixed; z-index: 10000; max-width: 320px; padding: 6px 9px; border-radius: 8px; background: var(--mae-panel-2); border: 1px solid var(--mae-line-strong); box-shadow: var(--mae-shadow); font-size: 12px; line-height: 1.45; color: var(--mae-text); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity 120ms var(--mae-ease), transform 120ms var(--mae-ease); }
+.app-tip[data-show] { opacity: 1; transform: none; }
+.app-tip-head { font-weight: 500; }
+.app-tip-more { margin-top: 2px; color: var(--mae-muted); font-size: var(--fs-meta); }
+@media (prefers-reduced-motion: reduce) { .app-tip { transition: none; transform: none; } }

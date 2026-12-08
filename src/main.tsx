@@ -7,6 +7,7 @@ import { loadAgents } from "./agents";
 import { IS_WINDOW } from "./store";
 import { blockPageMenu } from "./ui/nativeMenu";
 import { hideDragImages } from "./ui/dragImage";
+import { installTooltips } from "./ui/tooltip";
 // bundled, so the app looks the same offline: Geist for Latin, Geist Mono for figures and code, Pretendard for Korean
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
@@ -17,6 +18,8 @@ import "./styles.css";
 blockPageMenu();
 // no see-through copy of a dragged element under the pointer, in every window (ui/dragImage.ts)
 hideDragImages();
+// every `title` shows in the app's own tooltip box (ui/tooltip.ts)
+installTooltips();
 
 // the agent catalog first: names, logos and pickers read it synchronously
 loadAgents()
