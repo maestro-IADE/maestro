@@ -8,6 +8,7 @@ mod acp_setup;
 mod agent;
 mod antigravity;
 mod approval;
+mod browser;
 mod canvas;
 mod catalog;
 mod claude;
@@ -3405,6 +3406,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(AppState::default())
         .manage(workspace::Workspace::default())
+        .manage(browser::Browser::default())
         .setup(|app| {
             // state files that can't be used (durable.rs) are told in a warning dialog, from the loads below on
             let h = app.handle().clone();
@@ -3623,6 +3625,7 @@ fn main() {
             file_at_head,
             load_canvas_state,
             save_canvas_state,
+            browser::browser_start,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maestro")
@@ -3631,6 +3634,8 @@ fn main() {
             // the layout is written as it is before the windows close (workspace.json)
             tauri::RunEvent::ExitRequested { .. } => app.state::<workspace::Workspace>().app_closing(),
             tauri::RunEvent::Exit => {
+                // the headless browser of 웹 (browser.rs)
+                browser::stop(&app.state::<browser::Browser>());
                 // in parallel: each kill waits for taskkill
                 let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().cloned().collect();
                 std::thread::scope(|s| {

@@ -986,6 +986,17 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .util-list-resizer::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 3px; width: 2px; border-radius: 1px; background: var(--mae-accent); opacity: 0; transition: opacity var(--mae-dur) var(--mae-ease); }
 .util-list-resizer:hover::after, .util-list-resizer[data-on]::after { opacity: .6; }
 .util-cards { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+/* 웹 (WebView.tsx): the address row, then the page's picture filling the rest (the page is as big as it) */
+.web-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.web-bar { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--mae-border); }
+.web-bar > .icon:disabled { opacity: .4; }
+.web-addr { flex: 1; min-width: 0; height: 26px; margin-left: 4px; padding: 0 8px; font-size: var(--fs-body); }
+.web-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; }
+.web-screen[data-blank] { background: var(--mae-panel); }
+.web-screen[data-blank] > img { visibility: hidden; }
+.web-screen > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; user-select: none; }
+.web-keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
+.web-error { position: absolute; left: 12px; right: 12px; top: 12px; margin: 0; }
 .rp-head > .rp-act.icon { align-self: center; }
 
 

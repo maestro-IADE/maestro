@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { AppWindow, Ellipsis, ExternalLink, Globe, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { WebView } from "./WebView";
 import { useStore } from "./store";
 import { useCardLayout } from "./cardLayout";
 import { useSettings } from "./settings";
@@ -47,7 +48,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const wt = worktrees.find((w) => w.path === selectedPath && w.root === activeRoot);
   const repo = repos.find((r) => r.root === activeRoot);
   const base = wt?.folder ?? repo?.root ?? null;
-  const { terms, folder, on, show } = useTermList();
+  const { terms, folder, on, show, tool } = useTermList();
   // the panel follows the worktree on screen (a sidebar button may point it elsewhere until the next change)
   useEffect(() => {
     const now = useTermList.getState().folder;
@@ -87,6 +88,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const pick = (id: string | null) => {
     window.clearTimeout(timer.current);
     setPeek(null);
+    useTermList.getState().setTool("term");
     if (here) show(here, id);
   };
   // ⋯: where the panel docks (위치, first), make one, pop the shown terminal out, where a card opens its terminal (its icons kept,
@@ -125,7 +127,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             ref={tab}
             className="rp-tab"
             role="tab"
-            aria-selected
+            aria-selected={tool === "term"}
             aria-haspopup="listbox"
             title="터미널"
             aria-label={`터미널, ${mine.length}개`}
@@ -136,6 +138,9 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             <SquareTerminal size={16} />
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
+          <button className="rp-tab" role="tab" aria-selected={tool === "web"} title="웹" aria-label="웹" onClick={() => useTermList.getState().setTool("web")}>
+            <Globe size={16} />
+          </button>
           {/* just the tabs and ⋯: what a tab shows (a terminal, its name, back to the cards) its hover list tells */}
           <span className="spacer" />
           <button className="icon rp-act" title="더 보기" aria-label="더 보기" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}>
@@ -144,7 +149,8 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
         </div>
         <div className="util-body">
           <div className="util-main">
-            {!shown && (
+            {tool === "web" && (here ? <WebView key={here} folder={here} /> : <p className="term-dash-empty muted">프로젝트를 고르세요</p>)}
+            {tool === "term" && !shown && (
               <div className="util-cards nokey">
                 {!here ? (
                   <p className="term-dash-empty muted">프로젝트를 고르세요</p>
@@ -165,11 +171,11 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
               </div>
             )}
             {terms.map((t) => (
-              <TermView key={t.id} tab={t} active={shown?.id === t.id} />
+              <TermView key={t.id} tab={t} active={tool === "term" && shown?.id === t.id} />
             ))}
           </div>
           {/* docked at the bottom it is wide: the list beside it, as an IDE's terminal panel has it */}
-          {dock === "bottom" && here && (
+          {dock === "bottom" && here && tool === "term" && (
             <>
               <div
                 className="util-list-resizer"

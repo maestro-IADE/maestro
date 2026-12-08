@@ -3,7 +3,7 @@ title: 유틸 패널 (오른쪽이나 아래에 붙는 도구 패널, 첫 도구
 area: ui
 status: in-progress
 files: [src/UtilPanel.tsx, src/termList.ts, src/runs.ts, src/cardLayout.ts, src/TermForm.tsx, src/TermRows.tsx, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
-related: [features/orchestration/maestro-cli.md, features/ui/terminal-tab.md, features/ui/side-panels.md, features/ui/stage-tabs.md, features/ui/window-frame.md]
+related: [features/ui/web-panel.md, features/orchestration/maestro-cli.md, features/ui/terminal-tab.md, features/ui/side-panels.md, features/ui/stage-tabs.md, features/ui/window-frame.md]
 updated: 2026-12-08
 ---
 
@@ -22,6 +22,7 @@ updated: 2026-12-08
   - 경계를 더블클릭하면 기본값이에요. 보임 상태, 위치, 너비, 높이는 저장돼요.
 - **배경:** 다른 패널보다 어두운 바탕(터미널과 같은 색)이에요.
 - **머리(한 줄):** 왼쪽에 터미널 탭(아이콘 `SquareTerminal`, 그 워크트리의 터미널 수), 오른쪽 끝에 ⋯ 하나예요. 터미널 탭에 호버하면 그 워크트리의 터미널 목록이 아래로 떠요. 목록에서 고르면 그 터미널을 패널에서 보여주고, "모두 보기"나 탭을 누르면 카드를 보여줘요.
+  - 터미널 탭 오른쪽에 웹 탭(`Globe`, "웹")이 있어요. 워크트리의 브라우저 페이지예요 → [웹](web-panel.md). 웹을 보는 동안 아래에 붙인 패널의 오른쪽 목록은 숨어요.
   - 카드를 볼 때나 터미널 하나를 볼 때나 `[터미널 N]` … `[⋯]`이에요. 워크트리 이름, 보고 있는 터미널의 이름, [←]는 없어요. 유틸은 터미널만의 자리가 아니라서, 그 탭이 무엇을 보여 주는지와 카드로 돌아가기("모두 보기")는 탭의 호버 목록이 맡아요.
   - ⋯ 메뉴: 위치 `[PanelBottom] [PanelRight]`(이름은 왼쪽 끝부터) · ─ · 새 터미널 · 새 예약 실행 · 새 그룹 · ─ · 탭으로 꺼내기(`ExternalLink`, 터미널을 볼 때) · 카드를 탭에서 열기(`AppWindow`, 켜져 있으면 오른쪽에 ✓) · 탭 닫으면 터미널 종료(`Power`, ✓). 머리에 있던 아이콘은 메뉴 안에서도 같아요. "카드를 탭에서 열기"가 켜져 있으면 카드를 누를 때 그 터미널을 가운데 탭으로 열어요(기본은 꺼짐: 패널 안에서 열어요). "탭 닫으면 터미널 종료"는 가운데 터미널 탭의 ×를 정해요(→ [터미널 탭](terminal-tab.md) "탭 닫기").
 - **어느 워크트리:** 화면에 있는 워크트리(오른쪽 패널과 같은 것)를 따라가요. 사이드바 워크트리 카드의 새 터미널 버튼을 누르면 그 워크트리로 바뀌어요(다른 워크트리로 화면을 옮기기 전까지).
@@ -134,3 +135,4 @@ updated: 2026-12-08
 - 2026-12-08 (사용자: "오버나 우측창에서 우클릭으로 터미널 종료 할 수도 있게해줘. 그리고 탭에서 닫을 떄는 터미널을 종료할지 아니면 그냥 닫기만 할 지 물어봤으면 좋겠네"): 호버 목록과 아래 목록의 줄에도 카드와 같은 우클릭 메뉴를 붙였어요(터미널 종료 포함). 가운데 터미널 탭을 ×나 가운데 클릭으로 닫으면 그 자리에 작은 메뉴가 떠서 "탭만 닫기" · "터미널 종료"를 골라요(→ [터미널 탭](terminal-tab.md)).
 - 2026-12-08 (사용자: "블럭 우클릭 열기는 여는 위치를 선택할 수 있게해줘"): 카드·목록 줄 우클릭의 "열기"를 "위치"처럼 아이콘 둘이 있는 한 줄로 바꿨어요(유틸에서 · 탭에서). 그냥 누를 때 여는 곳은 설정 그대로이고, 메뉴에서 고르는 건 그 한 번만이에요. 화면에서 확인하지 않았어요.
 - 2026-12-08 (사용자: "탭만 닫기 터미널 동료는 설정 ...에서 미리 설정해두는 걸로 하자.. ux적으로 별로다. 두번에 걸쳐 닫는 게 말이야. 대신 터미널종료로 설정되어 있는 경우에만 경고 팝업 띄워서 탭만 닫을지 아니면 종료할지 선택. 이런 구조로 가보자"): 바로 앞에서 ×마다 띄우던 "탭만 닫기 · 터미널 종료" 메뉴를 없앴어요. 대신 ⋯에 "탭 닫으면 터미널 종료"(기본 꺼짐)를 두고, 켰을 때만 ×가 경고 창을 띄워 종료할지 탭만 닫을지 골라요. 꺼져 있으면 ×는 묻지 않고 탭만 닫아요.
+- 2026-12-08 (사용자: "둘 다 하자. 웹 탭부터 시작해줘"): 유틸 패널에 두 번째 도구로 웹 탭을 더했어요(→ [웹](web-panel.md)).

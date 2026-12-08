@@ -81,6 +81,7 @@ import {
   Square as LSquare,
   SquareTerminal as LSquareTerminal,
   Puzzle as LPuzzle,
+  Globe as LGlobe,
   PanelBottom as LPanelBottom,
   AppWindow as LAppWindow,
   Power as LPower,
@@ -166,6 +167,8 @@ export const MessageCircleQuestion = icon(LMessageCircleQuestion);
 export const SquareTerminal = icon(LSquareTerminal);
 /** 유틸 (UtilPanel.tsx): the top bar's button, "유틸에서 보기" */
 export const Puzzle = icon(LPuzzle);
+/** 웹 (WebView.tsx): the 유틸 panel's tab beside 터미널 */
+export const Globe = icon(LGlobe);
 /** the top bar's 유틸 button while the panel is open: Puzzle filled in (Lucide has no filled one; same path, size and stroke) */
 export const PuzzleFilled = ({ size = 16, className }: { size?: number; className?: string }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
