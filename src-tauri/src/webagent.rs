@@ -125,6 +125,16 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
     }
 }
 
+/// The same from the app, without an agent: a development build only (the dev tools' checks of `maestro web`, run
+/// through the app's own page). `folder` stands for the agent's.
+#[tauri::command]
+pub async fn dev_web(app: AppHandle, folder: String, what: String, input: Value) -> Result<Value, String> {
+    if !cfg!(debug_assertions) {
+        return Err("개발 빌드에서만 돼요".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || handle(&app, &folder, &what, &input)).await.map_err(|e| e.to_string())?
+}
+
 /// what was given as an address: a scheme kept, a host given one (http for this computer, https elsewhere)
 fn address(typed: &str) -> Result<String, String> {
     let t = typed.trim();
