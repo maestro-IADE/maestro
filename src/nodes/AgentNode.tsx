@@ -1127,7 +1127,7 @@ const REF_ICON: Record<string, React.ReactNode> = {
 };
 
 /** What was sent: what went ahead of it (refEnvelope.ts) as chips, a click shows one's text; then the words typed, a
-    long message folded to 12 lines with 더 보기. */
+    long message cut at 6 lines (…) with 펼치기 in small muted words under it, beside its time. */
 function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
   const { refs, rest } = useMemo(() => splitRefs(it.text), [it.text]);
   const [open, setOpen] = useState<number | null>(null);
@@ -1155,16 +1155,17 @@ function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
       {rest && (
         <div ref={bubble} className="bubble" data-clamp={!full || undefined}>
           {rest}
-          {/* folded: the bubble's bottom fades into a ⌄ over it; open: a ⌃ under the text */}
-          {(long || full) && (
-            <button className="msg-fold" data-open={full || undefined} title={full ? "접기" : "더 보기"} aria-label={full ? "접기" : "더 보기"} onClick={() => setFull(!full)}>
-              {full ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </button>
-          )}
         </div>
       )}
       {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
-      <MsgMeta at={it.at} text={it.text} shown={last} />
+      <div className="msg-user-foot">
+        {rest && (long || full) && (
+          <button className="msg-fold" onClick={() => setFull(!full)}>
+            {full ? "접기" : "펼치기"}
+          </button>
+        )}
+        <MsgMeta at={it.at} text={it.text} shown={last} />
+      </div>
     </div>
   );
 }
