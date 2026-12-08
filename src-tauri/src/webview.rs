@@ -6,6 +6,10 @@
 //! command hops there. The page's address, loading and title come back as `web://page` / `web://title`; a new window it
 //! asks for comes back as `web://open` (shown in the same view).
 //!
+//! A worktree has several pages (탭); each is its own view, keyed `<folder>#<tab>`. Only the one on screen is shown.
+//! `web_snap` gives a picture of a view (WebView2's capture): drawn in its place while something of the app covers it,
+//! and on 모두 보기's cards.
+//!
 //! 요소 고르기 (`web_pick`): a script put into the page outlines what the pointer is over; a click sends that element
 //! back through the view's own message channel (`window.ipc.postMessage`) as `web://picked`. Any page can post on that
 //! channel, so a message counts only while picking is on for that view and only with that round's secret.
@@ -286,4 +290,64 @@ pub async fn web_pick(app: AppHandle, key: String, on: bool) -> Result<(), Strin
         let _ = app.emit("web://pick", json!({ "key": key, "on": on && res.is_ok() }));
         res
     })
+}
+
+/// a page (탭) closed: its view goes (and its browser process with the last one)
+#[tauri::command]
+pub async fn web_close(app: AppHandle, key: String) -> Result<(), String> {
+    unpick(&key);
+    on_main(&app, move |_| {
+        let gone = VIEWS.with(|v| v.borrow_mut().remove(&key));
+        drop(gone);
+        Ok(())
+    })
+}
+
+/// a picture of the view as it is on screen (a PNG `data:` address)
+#[tauri::command]
+pub async fn web_snap(app: AppHandle, key: String) -> Result<String, String> {
+    let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
+    on_main(&app, move |_| VIEWS.with(|v| capture(v.borrow().get(&key).ok_or("웹 화면이 없어요".to_string())?, tx)))?;
+    rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|_| "그림을 받지 못했어요".to_string())?.map(|b64| format!("data:image/png;base64,{b64}"))
+}
+
+#[cfg(windows)]
+fn capture(view: &WebView, done: std::sync::mpsc::Sender<Result<String, String>>) -> Result<(), String> {
+    use base64::Engine;
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+    use windows::Win32::System::Com::IStream;
+    use wry::WebViewExtWindows;
+
+    let core = unsafe { view.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+    let stream: IStream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.map_err(|e| e.to_string())?;
+    let read = stream.clone();
+    let handler = CapturePreviewCompletedHandler::create(Box::new(move |res| {
+        let out = res.map_err(|e| e.to_string()).and_then(|_| read_all(&read)).map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+        let _ = done.send(out);
+        Ok(())
+    }));
+    unsafe { core.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &handler) }.map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn read_all(s: &windows::Win32::System::Com::IStream) -> Result<Vec<u8>, String> {
+    use windows::Win32::System::Com::{STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
+    unsafe {
+        let mut st = STATSTG::default();
+        s.Stat(&mut st, STATFLAG_NONAME).map_err(|e| e.to_string())?;
+        s.Seek(0, STREAM_SEEK_SET, None).map_err(|e| e.to_string())?;
+        let mut buf = vec![0u8; st.cbSize as usize];
+        let mut got = 0u32;
+        s.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut got)).ok().map_err(|e| e.to_string())?;
+        buf.truncate(got as usize);
+        Ok(buf)
+    }
+}
+
+#[cfg(not(windows))]
+fn capture(_view: &WebView, _done: std::sync::mpsc::Sender<Result<String, String>>) -> Result<(), String> {
+    Err("이 OS에서는 아직 그림을 받지 않아요".into())
 }

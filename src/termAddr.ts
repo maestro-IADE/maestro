@@ -4,7 +4,7 @@ import { b64ToBytes } from "./ipc";
 import { IS_WINDOW } from "./store";
 import { sameFolder, showUtil, useTermList } from "./termList";
 import { useTermState } from "./termState";
-import { go } from "./web";
+import { openUrl } from "./web";
 import type { PtyDataPayload, PtyExitPayload } from "./types";
 
 /**
@@ -79,7 +79,8 @@ export function openInWeb(folder: string, url: string) {
   list.show(folder, null);
   list.setTool("web");
   showUtil();
-  return go(folder, url);
+  openUrl(folder, url);
+  return Promise.resolve();
 }
 
 /** a terminal's Ctrl+click: http(s) in the worktree's 웹 page; with Shift (or another kind, or a pop-out window,

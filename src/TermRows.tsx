@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, LayoutGrid, Pencil, Play, Power, Square, Trash2, X } from "./icons";
+import { ChevronRight, LayoutGrid, Pencil, Play, Plus, Power, Square, Trash2, X } from "./icons";
 import { openMenu, pointOf } from "./ui/Menu";
 import { useTermForm } from "./runs";
 import { ipc } from "./ipc";
@@ -23,7 +23,7 @@ const endTerm = (id: string) => useStore.getState().endTerm(id);
  * (selected; null: the cards, undefined: neither); `pick` shows a terminal, `all` the cards. A group with no row is
  * left out. Right-click: the same menu as its card (TermDash.tsx), 터미널 종료 among it.
  */
-export function TermRows({ folder, terms, on, pick, all }: { folder: string; terms: Listed[]; on?: string | null; pick: (t: Listed) => void; all: () => void }) {
+export function TermRows({ folder, terms, on, pick, all, add }: { folder: string; terms: Listed[]; on?: string | null; pick: (t: Listed) => void; all: () => void; add?: () => void }) {
   const ended = useTermState((s) => s.ended);
   const running = useTermState((s) => s.running);
   const items = useCardLayout((s) => s.items(folder));
@@ -88,6 +88,12 @@ export function TermRows({ folder, terms, on, pick, all }: { folder: string; ter
         <LayoutGrid size={14} />
         <span>모두 보기</span>
       </button>
+      {add && (
+        <button className="terms-item" onClick={add}>
+          <Plus size={14} />
+          <span>새 터미널</span>
+        </button>
+      )}
     </>
   );
 }

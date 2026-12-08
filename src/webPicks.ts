@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { useStore } from "./store";
-import { fk, useWeb } from "./web";
+import { fk, folderOfKey, tabsOf, useWeb, vk } from "./web";
 
 /**
  * 요소 고르기 (docs/features/ui/web-panel.md): an element picked in a worktree's 웹 page (webview.rs `web_pick`) waits as
@@ -39,9 +39,11 @@ export const pickLine = (p: Picked) =>
     "```",
   ].join("\n");
 
-/** picking on or off in `folder`'s page */
-export const pick = (folder: string, on: boolean) =>
-  invoke("web_pick", { key: fk(folder), on }).catch((e) => useWeb.setState({ error: String(e) }));
+/** picking on or off in `folder`'s tab shown */
+export const pick = (folder: string, on: boolean) => {
+  const id = tabsOf(useWeb.getState(), folder).on;
+  if (id) void invoke("web_pick", { key: vk(folder, id), on }).catch((e) => useWeb.setState({ error: String(e) }));
+};
 
 void listen<{ key: string; on: boolean }>("web://pick", (e) =>
   useWeb.setState((s) => ({ picking: { ...s.picking, [e.payload.key]: e.payload.on } })),
@@ -52,8 +54,9 @@ void listen<Omit<Picked, "id"> & { key: string }>("web://picked", (e) => {
   const { key, ...p } = e.payload;
   // the worktree's agent on screen; else its own (the one whose folder it is); else any agent working there
   const s = useStore.getState();
-  const mine = s.worktrees.filter((w) => fk(w.folder) === key);
-  const to = mine.find((w) => w.path === s.selectedPath) ?? mine.find((w) => fk(w.path) === key) ?? mine[0];
+  const folder = folderOfKey(key);
+  const mine = s.worktrees.filter((w) => fk(w.folder) === folder);
+  const to = mine.find((w) => w.path === s.selectedPath) ?? mine.find((w) => fk(w.path) === folder) ?? mine[0];
   if (!to) return useWeb.setState({ error: "보낼 에이전트가 없어요" });
   usePicks.setState((st) => ({ by: { ...st.by, [to.path]: [...(st.by[to.path] ?? []), { id: ++seq, ...p }] } }));
 });
