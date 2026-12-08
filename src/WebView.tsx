@@ -255,8 +255,8 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
 
 /**
  * A blank tab's start: what the worktree's terminals serve now (실행 중: a click opens it here), and its project's
- * 예약 실행 (a click starts it, or waits on it when it already runs, and opens here the address it prints). Each a
- * box; nothing to list, nothing drawn.
+ * 예약 실행 (a click starts it, or waits on it when it already runs, and opens here the address it prints). Each its
+ * name over a box of rows; nothing to list, nothing drawn.
  */
 function WebStart({ folder }: { folder: string }) {
   const terms = useTermList((s) => s.terms);
@@ -285,8 +285,9 @@ function WebStart({ folder }: { folder: string }) {
   return (
     <div className="web-start">
       {live.length > 0 && (
-        <div className="web-start-list">
+        <section className="web-start-group">
           <div className="web-start-label">실행 중</div>
+          <div className="web-start-list">
           {live.map(({ t, url }) => (
             <button key={t.id} className="web-start-row" onClick={() => go(folder, url)}>
               <Globe size={14} />
@@ -294,15 +295,18 @@ function WebStart({ folder }: { folder: string }) {
               <span className="web-start-meta mono ellipsis">{url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
             </button>
           ))}
-        </div>
+          </div>
+        </section>
       )}
       {idle.length > 0 && (
-        <div className="web-start-list">
+        <section className="web-start-group">
           <div className="web-start-label">예약 실행</div>
-          {idle.map((r) => (
-            <StartRow key={r.name} folder={folder} run={r} term={ofRun.get(r.name)} waiting={!!wait && wait.id === ofRun.get(r.name)?.id} onWait={setWait} />
-          ))}
-        </div>
+          <div className="web-start-list">
+            {idle.map((r) => (
+              <StartRow key={r.name} folder={folder} run={r} term={ofRun.get(r.name)} waiting={!!wait && wait.id === ofRun.get(r.name)?.id} onWait={setWait} />
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );
