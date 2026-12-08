@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { keepDragImage } from "./ui/dragImage";
 import { ipc } from "./ipc";
 import { FileIcon } from "./fileIcons";
 import { arrange, FILE_SORTS, FIND_IN_FILES, findInFiles, type DirItem, type FindInFiles } from "./fileFindModel";
@@ -423,6 +424,7 @@ function TreeItem({ base, rel, name, isDir, ignored, depth }: { base: string; re
           chip.append(name);
           document.body.append(chip);
           e.dataTransfer.setDragImage(chip, 14, 14);
+          keepDragImage(e.nativeEvent);
           requestAnimationFrame(() => chip.remove());
         }}
         // a click previews the file in the reusable tab, a double click keeps its tab (VS Code)

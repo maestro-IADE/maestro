@@ -4,6 +4,10 @@
 import { deepStrictEqual, equal } from "node:assert/strict";
 import {
   activeTab,
+  dashFolder,
+  dashOf,
+  spaceOf,
+  termsOf,
   folderEnd,
   folderOfTab,
   folderTabs,
@@ -406,6 +410,30 @@ equal(sameTab(wt(A), file(A, "x.ts")), false);
   // at a place: together there, as `placeBlockAt` orders them
   deepStrictEqual(ids(withBlock(has, [a1, a2], a1, KNOWN, 3).tabs), ids(placeBlockAt(has.tabs, [a1, a2], 3)));
   deepStrictEqual(ids(withBlock(has, [a1, a2], a1, KNOWN, 3).tabs), ids([b1, loose, a1, a2]));
+}
+
+
+// a worktree's terminals dashboard: no tab, `term` = dash:<folder key>; on screen it is that worktree's space
+{
+  equal(dashOf("C:/P/A/"), "dash:c:/p/a");
+  equal(dashFolder(dashOf(A)), "c:/p/a");
+  equal(dashFolder("x1"), null);
+  equal(dashFolder(null), null);
+  const ta = term("ta", `${A}/sub`);
+  const tb = term("tb", B);
+  const tabs = [a1, ta, b1, tb, term("ta2", A)];
+  deepStrictEqual(termsOf(tabs, "c:/p/a", KNOWN).map((t) => t.id), ["ta", "ta2"]);
+  const g = { tabs, path: null, editor: null, zone: null, term: dashOf(A) };
+  const on = activeTab(groupView(g))!;
+  equal(on.kind, "term");
+  equal(folderOfTab(on, KNOWN), "c:/p/a");
+  equal(spaceOf(g, KNOWN), "c:/p/a");
+  // showing it keeps an agent of that worktree under it
+  const shown = showing({ ...g, term: null, path: B }, { kind: "term", id: dashOf(A), cwd: "c:/p/a", name: "" }, KNOWN);
+  equal(shown.term, "dash:c:/p/a");
+  equal(shown.path, A);
+  // closing a terminal while the dashboard shows: the dashboard stays
+  equal(withoutTabs(g, [ta], KNOWN).term, "dash:c:/p/a");
 }
 
 console.log("tabs-check: ok");

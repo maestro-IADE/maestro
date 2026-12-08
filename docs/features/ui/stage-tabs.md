@@ -2,9 +2,9 @@
 title: 가운데 화면 탭 (프로젝트 공간과 워크트리 공간, 워크트리의 캔버스 탭, 에이전트의 채팅 탭, 미리보기 탭, 뒤로/앞으로)
 area: ui
 status: done
-files: [src/StageTabs.tsx, src/tabModel.ts, scripts/tabs-check.ts, src/Workspace.tsx, src/agentActions.ts, src/agents.tsx, src/worktreeModel.ts, src/ui/useShortcuts.ts, src/shortcuts.ts, src/ui/Menu.tsx, src/status.tsx, src/ui/Confirm.tsx, src/store.ts, src/App.tsx, src/CodeView.tsx, src/RightPanel.tsx, src/Sidebar.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/styles.css, src/agentMenu.tsx, src/menuModel.ts, src/AddAgentPopup.tsx]
+files: [src/StageTabs.tsx, src/TermsTab.tsx, src/tabModel.ts, scripts/tabs-check.ts, src/Workspace.tsx, src/agentActions.ts, src/agents.tsx, src/worktreeModel.ts, src/ui/useShortcuts.ts, src/shortcuts.ts, src/ui/Menu.tsx, src/status.tsx, src/ui/Confirm.tsx, src/store.ts, src/App.tsx, src/CodeView.tsx, src/RightPanel.tsx, src/Sidebar.tsx, src/Canvas.tsx, src/ProjectMap.tsx, src/nodes/AgentNode.tsx, src/styles.css, src/agentMenu.tsx, src/menuModel.ts, src/AddAgentPopup.tsx]
 related: [features/ui/window-frame.md, features/ui/shortcuts.md, features/canvas/two-level-canvas.md, features/editor/code-editor.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/ui/terminal-tab.md, features/orchestration/same-folder-workers.md, features/worktrees/worktree-agents.md]
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # 가운데 화면 탭
@@ -52,7 +52,7 @@ updated: 2026-12-05
 - **워크트리 탭, 에이전트 탭:** 위 "두 공간"과 표를 봐요.
 - **영역 탭:** 캔버스의 영역 하나를 자기 탭으로 연 것이에요(캔버스에서 영역 Ctrl+더블클릭, 또는 우클릭 → "새 탭에서 열기"). 앞 아이콘은 `Frame` 14, 이름은 영역 이름, 툴팁은 "에이전트 › 영역". `WHOLE`이 아닌 영역이 있는 탭이에요(`StageTab`의 `zone`, `zoneName`). 같은 워크트리의 캔버스 탭과 따로 있어요. → [영역](../canvas/zones.md) "새 탭에서 열기"
 - **파일 탭:** 파일 아이콘과 이름. 변경 비교면 비교 아이콘이 붙어요.
-- **터미널 탭:** 그 폴더의 셸이에요. → [터미널 탭](terminal-tab.md)
+- **터미널 탭:** 그 폴더의 셸이에요. 터미널마다 탭 하나예요(2026-12-08부터 묶지 않아요). 카드와 목록은 유틸 패널에 있어요. → [터미널 탭](terminal-tab.md)
 - 파일이나 터미널 탭을 열면 그 아래 깔리는 에이전트도 그 워크트리의 것으로 바뀌어요(그 워크트리의 에이전트 탭이 열려 있을 때). 그래서 사이드바 선택과 오른쪽 패널이 같은 워크트리를 가리켜요.
   - 그 워크트리의 에이전트가 꺼져 있으면(슬립, 앱을 켠 뒤 아직 안 켜진 것) 바뀌지 않고 아래에 있던 에이전트가 그대로예요. 파일이나 터미널을 열었다고 꺼 둔 에이전트가 켜지지 않아요. 켜려면 그 에이전트의 탭이나 사이드바 줄을 눌러요.
 - 탭은 프로젝트마다 따로예요.
@@ -166,7 +166,7 @@ updated: 2026-12-05
 - `navTarget(s, dir)`는 갈 수 있는(`navValid`) 가장 가까운 기록을 찾아요. `goNav(dir)`는 그 위치를 그대로 되살리고, 탭이 없으면 미리보기로 다시 만들어요.
 
 **화면**
-- `StageTabs`는 한 줄 `.stage-tabs`를 그려요. 탭은 `group.tabs`를 `tabShows`로 거른 것을 그 순서대로(`renderTab`) 그리고, 맨 앞에 프로젝트 탭(`.home`), 맨 끝에 `button.inner-add`("+", `addMenu`, 화면 탭의 워크트리가 있을 때)를 둬요. `.stage-body`는 그대로예요. 파일·터미널 탭은 어느 워크트리가 화면에 있든 모두 마운트돼 있어요(셸과 저장 안 한 편집이 워크트리를 오가도 남아요).
+- `StageTabs`는 한 줄 `.stage-tabs`를 그려요. 탭은 `group.tabs`를 `tabShows`로 거른 것을 그 순서대로(`renderTab`) 그리고(워크트리 공간이면 그 워크트리의 터미널은 첫 것 자리에 `TermsTab` 하나), 맨 앞에 프로젝트 탭(`.home`), 맨 끝에 `button.inner-add`("+", `addMenu`, 화면 탭의 워크트리가 있을 때)를 둬요. `.stage-body`는 그대로예요. 파일·터미널 탭은 어느 워크트리가 화면에 있든 모두 마운트돼 있어요(셸과 저장 안 한 편집이 워크트리를 오가도 남아요).
 - 워크트리 탭은 `renderTab`의 `isCanvasTab` 갈래예요: `data-kind="worktree"`, 이름은 그 워크트리의 이름, 앞 아이콘은 `pickUrgent`가 고른 에이전트의 `AgentTabIcon`(없으면 `GitBranch`), 에이전트 중 새 응답이 있으면 `data-unread`. 에이전트 탭은 `data-kind="agent"`예요.
 - 끌기 데이터는 탭 `{ tab, root, from }`, 프로젝트 탭 `{ group }`이에요. `dragging`(Workspace.tsx)에는 끄는 탭의 묶음과 `folderOfTab`을 적어 둬요. 끌기가 끝나거나 놓이면(`dropOn`) 비워요(다른 묶음으로 옮겨 간 탭은 떠난 탭 줄에 `dragend`가 오지 않아요).
 - 넘침 계산·휠·열린 탭 보이기는 `useRowScroll`이에요. 왼쪽은 탭 목록(`.stage-tab-list`, 가로 스크롤), 오른쪽(`.tab-actions`)은 분할과 묶음 메뉴예요. 메뉴는 `openMenu`(ui/Menu.tsx)로 열어요.

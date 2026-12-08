@@ -36,6 +36,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("say", "--text 설명  (내 캔버스에 한 줄 설명을 띄워요: 지금 화면이 무엇인지 사용자에게 말해요. draw·show·ask·step·state·focus·tidy의 --say(그림 파일의 \"say\")와 같은 것이에요: 그 명령이 놓는 것과 함께 뜨고 잠시 뒤 사라져요. 설명 하나가 한 걸음이에요: 사용자가 '눌러서 넘기기'로 보면 설명마다 다음을 눌러야 그 그림이 나타나요. 줄바꿈 없는 120자 안의 한 줄. 설명이 붙은 명령 어디에나 --play 제목을 더하면 그 걸음부터 새 플레이가 그 제목으로 시작해요: 첫 걸음이 아니라 플레이 전체를 줄인 30자 안의 제목. --source \"파일|파일\"은 그 플레이가 설명하는 원본(코드, 문서, 메모리 파일)이에요: 사용자가 플레이를 보다가 그림을 고치면 끝날 때 그 원본에 반영할지 물어요)"),
     ("focus", "--title 이름 [--say 설명]  (내 캔버스의 화면을 그 블록·영역·질문·보기 블록으로 옮겨요. 설명하는 순서대로 화면을 넘길 때 써요)"),
     ("tidy", "[--area 영역] [--say 설명]  (내 캔버스의 배치를 한 번 맞춰요: 영역 안의 블록을 줄 맞추고 크기를 맞추고, 그린 것들을 빈틈 없이 다시 놓아요. --area: 그 영역 안만. 여러 번 나눠 그린 뒤 마지막에 한 번 써요. 에이전트·프롬프트 블록은 옮기지 않아요)"),
+    ("run start", "--command 명령 [--name 이름] [--shell 셸] [--dir 하위폴더] [--group 그룹] | --name 예약실행 [--group 그룹]  (내 폴더에 사용자가 보는 Maestro 터미널을 새로 띄우고 그 명령을 쳐 넣어요. 유틸 패널에 카드로 떠서 사용자가 출력을 보고 이어 쓰고 끌 수 있어요. dev 서버·watch·빌드 감시처럼 오래 도는 명령은 내 셸 대신 이걸로 돌려요. --name만 주면 그 이름의 예약 실행을 돌려요. --group: 그 카드를 내 워크트리 유틸 패널의 그 이름 그룹에 넣어요(없으면 만들어요. 안 주면 기본 그룹). 답: started(이름), cwd. 돌고 있는 터미널의 출력은 못 읽어요)"),
+    ("run list", "이 프로젝트의 예약 실행(저장해 둔 명령: name, command). 사용자가 유틸 패널의 카드에서 눌러 돌려요"),
+    ("run add", "--name 이름 --command 명령 [--shell pwsh|powershell|cmd|gitbash|wsl|zsh|bash|fish] [--dir 워크트리 안 하위 폴더] [--group 그룹]  (예약 실행을 저장해요: 사용자가 유틸 패널 카드에서 한 번에 돌릴 명령. 같은 이름이면 명령을 고쳐요. 명령은 한 줄. 런북에서 프로젝트의 자주 쓰는 명령을 등록할 때 써요. --group: 그 카드를 내 워크트리 유틸 패널의 그 이름 그룹에 넣어요(없으면 만들어요. 다른 워크트리에서는 기본 그룹))"),
+    ("run remove", "--name 이름  (예약 실행을 지워요. 돌고 있는 터미널은 그대로예요)"),
     ("relation list", "이 프로젝트의 관계(선의 종류): 내장(지휘·지시·참조·기본 관계)과 선언된 것, 각자의 뜻과 모양. 새로 선언하기 전에 먼저 보고 다시 써요"),
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
@@ -306,6 +310,53 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             // (the selection is the worktree's canvas's: every agent of the folder reads the same one)
             let picked = state.selection.lock().unwrap().get(&me.folder.to_lowercase()).cloned();
             Ok(json!({ "selected": picked.unwrap_or_else(|| json!([])) }))
+        }
+        "run/list" => Ok(json!({ "runs": crate::project::runs(&home(app)?, &root) })),
+        "run/add" => {
+            let mut run = crate::project::check_run(&arg("name"), &arg("command"))?;
+            run.shell = Some(arg("shell")).filter(|s| !s.is_empty());
+            run.dir = crate::project::check_dir(&arg("dir"))?;
+            let name = run.name.clone();
+            let runs = crate::project::update_runs(&home(app)?, &root, |l| crate::project::put_run(l, run, None))?;
+            let _ = app.emit("maestro://runs", &root);
+            // its card into a group of the caller's worktree (cardLayout.ts `putIn`; the layout lives in the window)
+            let group = arg("group");
+            if !group.is_empty() {
+                let _ = app.emit("maestro://card-group", json!({ "cwd": me.folder, "key": format!("run:{name}"), "group": group }));
+            }
+            Ok(json!({ "saved": name, "runs": runs, "group": Some(group).filter(|g| !g.is_empty()) }))
+        }
+        "run/remove" => {
+            let name = arg("name");
+            let runs = crate::project::update_runs(&home(app)?, &root, |l| {
+                let before = l.len();
+                l.retain(|r| r.name != name);
+                if l.len() == before { Err(format!("'{name}' 예약 실행이 없어요 (maestro run list)")) } else { Ok(()) }
+            })?;
+            let _ = app.emit("maestro://runs", &root);
+            Ok(json!({ "removed": name, "runs": runs }))
+        }
+        "run/start" => {
+            // a saved one by its name, or a command of the agent's own (its name: the given one, else the command)
+            let runs = crate::project::runs(&home(app)?, &root);
+            let r = if arg("command").is_empty() {
+                runs.iter().find(|r| r.name == arg("name")).cloned().ok_or_else(|| format!("'{}' 예약 실행이 없어요 (maestro run list)", arg("name")))?
+            } else {
+                let c = arg("command");
+                let n = if arg("name").is_empty() { c.chars().take(40).collect::<String>() } else { arg("name") };
+                let mut r = crate::project::check_run(&n, &c)?;
+                r.shell = Some(arg("shell")).filter(|s| !s.is_empty());
+                r.dir = crate::project::check_dir(&arg("dir"))?;
+                r
+            };
+            let name = r.name.clone();
+            // its card: the 예약 실행's when one has that name (TermDash.tsx `runTermsOf`), else the terminal's own
+            let saved = runs.iter().any(|x| x.name == name);
+            let group = Some(arg("group")).filter(|g| !g.is_empty());
+            // the main window makes it: a terminal of the list (termList.ts) in the caller's folder (or the run's folder
+            // under it), its card shown (in group `group` when given)
+            let _ = app.emit("maestro://run", json!({ "root": root, "cwd": me.folder, "name": r.name, "command": r.command, "shell": r.shell, "dir": r.dir, "by": me.name, "saved": saved, "group": group }));
+            Ok(json!({ "started": name, "cwd": me.folder, "dir": r.dir, "group": group }))
         }
         "relation/list" => Ok(crate::relations::listing(&crate::relations::load(&home(app)?, &root))),
         "relation/remove" => {

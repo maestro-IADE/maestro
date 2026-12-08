@@ -29,9 +29,10 @@ import { SystemDashboard } from "./LibraryPanel";
 import { LogoLoading, LogoMotion, Spinner } from "./LogoMotion";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
-import { WHOLE } from "./tabModel";
+import { dashFolder, knownFolders, termsOf, WHOLE } from "./tabModel";
 import { activeTab, fileKey, groupView, navTarget, SYSTEM_ROOT, useAttentionCount, useStore, useVisibleRoots, type Group, type Layout, type Side, type StageTab, type SystemView, type TermTab } from "./store";
 import { TermView } from "./TermView";
+import { termsIn, useTermList } from "./termList";
 import { AttentionButton } from "./nodes/Attention";
 import { ipc } from "./ipc";
 import type { AgentRuntimePayload, AgentStatePayload, AgentSwitchPayload, Approval, MergeDonePayload, MergeRequest, PrPollPayload, PullRequest, TuiWait } from "./types";
@@ -49,6 +50,7 @@ export const TAB_MIME = "application/x-maestro-tab";
 export type TabDrag =
   | { tab: StageTab; root: string; from: string }
   | { folder: string; root: string; from: string }
+  // a worktree's terminals, its 터미널 tab (TermsTab.tsx): they move together
   | { group: string }
   // from the sidebar: an agent row, a project head, the 문서·런북 rows (opened where they land, nothing moves)
   | { open: "agent"; path: string; root: string }
@@ -458,7 +460,7 @@ function GroupView({ group, focused, inWindow, alone = false }: { group: Group; 
             </Suspense>
           )}
           {/* terminals too: each stays mounted, so its shell's screen survives tab switches */}
-          {root && termTabs.map((t) => <TermView key={t.id} groupId={group.id} tab={t} active={group.term === t.id} />)}
+          {root && termTabs.map((t) => <TermView key={t.id} tab={t} active={group.term === t.id} />)}
           {zone && (
             <div
               className="drop-layer"

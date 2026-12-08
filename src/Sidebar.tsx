@@ -13,7 +13,7 @@ import { openProjectForm } from "./ui/ProjectForm";
 import { branchPrefix, maestroBaseArg, nextAgentBranch } from "./agentForm";
 import { keysOf, tip } from "./shortcuts";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { activeTab, groupView, selectAttention, SYSTEM_ROOT, usePr, useStore, type NewAgentTarget, type SystemView, type Worktree } from "./store";
+import { activeTab, groupView, IS_WINDOW, selectAttention, SYSTEM_ROOT, usePr, useStore, type NewAgentTarget, type SystemView, type Worktree } from "./store";
 import { knownFolders, spaceOf } from "./tabModel";
 import { sidebarDrag } from "./Workspace";
 import { useSettings } from "./settings";
@@ -1196,15 +1196,18 @@ function SessionRow({ row, compact, selectedPath, kids, folded, hiddenWaiting }:
         )}
       </span>
       <span className="sess-more">
-        {/* the user's own shell in this worktree's folder, a tab of its project (TermView.tsx) */}
+        {/* a new terminal in this worktree (its card lands in 기본), opened where cards open: the 유틸 panel, or a tab (UtilPanel.tsx) */}
         <button
           type="button"
           className="icon"
-          title="터미널 열기"
-          aria-label="터미널 열기"
+          title="새 터미널"
+          aria-label="새 터미널"
           onClick={(e) => {
             e.stopPropagation();
-            useStore.getState().openTerminal(w.folder);
+            const s = useStore.getState();
+            const tab = s.addTerminal(w.folder);
+            if (IS_WINDOW || useSettings.getState().termOpen === "tab") s.openTerminalTab(tab, true);
+            else s.showTermSide(tab);
           }}
           onDoubleClick={(e) => e.stopPropagation()}
         >

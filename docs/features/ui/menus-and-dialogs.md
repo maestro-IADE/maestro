@@ -126,14 +126,14 @@ updated: 2026-12-05
 ## 구현
 
 - `src/ui/Menu.tsx`
-  - `openMenu(at, items, { owner?, minWidth?, corner? })`. `corner`: 요소의 오른쪽 아래 모서리를 기준으로 열어요(요소 위로, 오른쪽 끝을 맞춰서. 위에 자리가 없으면 아래로). 상자 아래쪽 오른편에 있는 것(입력창의 칩)에 써요. `at`은 `{ x, y }`(우클릭, `pointOf(e)`) 또는 요소(⋯ 버튼, 그 아래에 열림). 항목은 `{ label, icon?, shortcut?, danger?, disabled?, onSelect }` 또는 구분선 `"sep"`. `closeMenu()`.
+  - `openMenu(at, items, { owner?, minWidth?, corner? })`. `corner`: 요소의 오른쪽 아래 모서리를 기준으로 열어요(요소 위로, 오른쪽 끝을 맞춰서. 위에 자리가 없으면 아래로). 상자 아래쪽 오른편에 있는 것(입력창의 칩)에 써요. `at`은 `{ x, y }`(우클릭, `pointOf(e)`) 또는 요소(⋯ 버튼, 그 아래에 열림). 항목은 `{ label, icon?, shortcut?, danger?, disabled?, checked?, onSelect }`(`checked`: 켜진 설정, 오른쪽에 ✓), 아이콘 고르기 줄 `{ label, choices: [{ icon, title, on?, onSelect }] }`(브라우저 개발자 도구의 "Dock side"처럼 이름 뒤에 아이콘 버튼들, 지금 것이 칠해져요. 앞 아이콘이 없어 이름은 왼쪽 끝부터예요. 화살표로는 건너뛰어요), 또는 구분선 `"sep"`. `closeMenu()`.
   - 모듈 안에 열린 메뉴 하나(`current`)를 두고 `useSyncExternalStore`로 `<MenuHost />`가 읽어요. `MenuHost`는 `document.body` 포털로 그리고, 창마다 `WindowLayers`(Workspace.tsx)에 한 번 있어요(메인 창, 분리 창).
   - 위치: `useLayoutEffect`에서 크기를 재고(`place`) 그리기 전에 자리를 정해요. 재기 전에는 `visibility: hidden`이라 화면 밖에 한 프레임도 보이지 않아요.
   - `owner`(기본: `at`이 요소면 그 요소)에 열린 동안 `data-menu-open`을 붙여요. 줄의 덮는 hover 버튼이 이 속성으로 계속 보여요.
   - 닫기: `window`의 캡처 `pointerdown`(메뉴 밖), `wheel`(메뉴 밖), `scroll`(`scrollClosesMenu(target, anchor, inMenu)`: 스크롤한 것이 문서이거나 메뉴의 기준 요소를 품을 때만. 기준 요소는 ⋯ 버튼이면 그 버튼, 우클릭이면 열 때 그 점의 요소(`elementFromPoint`)), `blur`, `resize`. 테스트: `scripts/chrome-check.ts`. ⋯ 버튼을 눌러 닫은 직후의 클릭은 같은 메뉴를 다시 열지 않아요(`shutBy`, 0.8초).
   - 키: 열린 동안 `window` 캡처 `keydown`을 먼저 받아 전파를 끊어요(확인 창과 같은 방식). IME 조합 중이면 건드리지 않아요.
   - 루트 클래스 `menu nodrag nopan nowheel`: React Flow가 이 클래스 아래의 끌기·이동·휠을 무시해요.
-  - 스타일(styles.css): `.menu`(z-index 65: 대화상자 50·토스트 60 위, 확인 창 70 아래), `.menu-item[data-hot|data-danger]`, `.menu-icon`, `.menu-label`, `.menu-key`, `.menu-sep`. 높이는 `var(--h-head)`.
+  - 스타일(styles.css): `.menu`(z-index 65: 대화상자 50·토스트 60 위, 확인 창 70 아래), `.menu-item[data-hot|data-danger]`, `.menu-icon`, `.menu-label`, `.menu-key`, `.menu-sep`, `.menu-check`, `.menu-choices`·`.menu-choice[aria-checked]`. 높이는 `var(--h-head)`.
 - 워크트리·에이전트 메뉴
   - `src/menuModel.ts`(순수): `MenuId`, `MenuFacts { hasAgent, chatOnly, off, primary, projectFolder, agents }`, `isUnion(f)`(`primary && agents <= 1`), `menuIds(scope, facts)`, `without(ids, skip)`(뺀 뒤 맨 앞·맨 끝·겹친 구분선을 정리). `agents`는 `visibleIn`(worktreeModel.ts)의 수라 보고하고 닫힌 도우미는 세지 않아요. 시험 `scripts/menu-check.ts`: 합친 목록이 나누기 전 순서 + `addAgent`인지, Lead에 `merge`가 없는지, 워크트리 목록에 에이전트의 것이 없는지, 첫 에이전트의 목록에 빨간 항목이 없는지, 헤더 ⋯의 목록, 어떤 조합에서도 구분선이 끝에 오거나 겹치지 않는지.
   - `src/agentMenu.tsx`: `worktreeItems(p, at, { skip?, only? })`(`p` = 폴더의 첫 에이전트), `agentItems(w, at, { skip?, only?, toggle? })`, `openWorktreeMenu(at, folder, owner?)`, `openAgentMenu(at, w, owner?, opts?)`, `useAgentMenu(w, scope = "agent")` → `{ open, busy, dialog: null }`. `at`은 에이전트 추가 팝업이 뜰 자리예요(요소면 그 아래). `skip`은 그 자리에 이미 있는 항목을 빼요(헤더 ⋯: 열기 · 고정 탭으로 열기. 탭: 열기 · 분할 · 새 창과 빨간 항목). `only`는 탭 메뉴가 빨간 항목만 맨 끝에 따로 붙일 때 써요. `toggle`은 헤더의 보기 전환(대화를 옮김)이고, 없으면 `showAgentAs`(그 에이전트의 보기만 바꿈)예요.
@@ -141,7 +141,8 @@ updated: 2026-12-05
 - 에이전트 추가 팝업: 스토어 `addAgent: { root, folder, at, adapterId? } | null`, `openAddAgent`, `closeAddAgent`. `WindowLayers`의 `AddAgentHost`(Workspace.tsx)가 `AddAgentPopup`(src/AddAgentPopup.tsx)을 `document.body` 포털로 그려요. 루트 클래스 `menu add-agent nodrag nopan nowheel`, `role="dialog"`, 자리는 메뉴의 `place`. 닫기는 `window`의 캡처 `keydown`(Esc)·`pointerdown`·`wheel`(팝업 밖)과 `blur`·`resize`예요. 제출은 `addAgentNow(root, folder, adapterId, { name, model, permissionMode })`(agentActions.ts)이고, 실패는 `setError` 뒤 그대로 둬요. 스타일 `.menu.add-agent`, `.add-agent-kinds`, `.add-agent-field`.
 - 폐기: 메뉴 항목이 `discardWorktree(p)` / `dropAgent(w)`(src/discard.tsx, 모듈 상태 `useDiscardState`)를 불러요. 묻는 글은 `src/discardText.ts`, 잃는 작업 창은 `WindowLayers`의 `<DiscardHost />`가 창마다 하나 그려요. → [워크트리 폐기](../worktrees/discard-worktree.md)
 - `src/ui/Confirm.tsx`
-  - `ask({ title, body?, list?, confirm, danger? }): Promise<boolean>`. 모듈 안의 대기열(`queue`)에 넣고, 확인하면 `true`, 취소하면 `false`로 풀려요.
+  - `ask({ title, body?, list?, confirm, danger?, alt? }): Promise<boolean>`. 모듈 안의 대기열(`queue`)에 넣고, 확인하면 `true`, 취소하면 `false`로 풀려요.
+  - `askOr(...)`: `alt`(취소와 확인 사이의 덜 센 버튼, 예: 터미널 탭의 "탭만 닫기")까지 있는 것. `"ok"` · `"alt"` · `null`(취소, Esc, 바깥 클릭)로 풀려요. Tab은 취소 → alt → 확인을 돌아요.
   - `<ConfirmHost />`: `useSyncExternalStore`로 대기열을 읽어 맨 앞 요청 하나를 `document.body` 포털로 그려요. 창마다 한 번 마운트해요: 메인 창 `App`(App.tsx), 분리 창 `WorkspaceWindow`(Workspace.tsx). 마운트된 곳이 없으면 요청은 대기열에서 기다려요.
   - 키: 창이 떠 있는 동안 `window`의 캡처 단계 `keydown`을 먼저 받아 전파를 끊어요(xterm, React Flow, 창 단축키가 받지 않음). Esc = 취소. Enter는 포커스가 창의 버튼이면 브라우저 기본 동작(그 버튼 누르기), 아니면 위험하지 않을 때만 확인. Tab은 두 버튼 사이를 돌아요. IME 조합 중(`isComposing`)이면 건드리지 않아요.
   - 포커스: 처음에 위험이면 취소, 아니면 확인 버튼. `document`의 `focusin`(캡처)이 창 밖으로 간 포커스를 되돌려요. 닫힐 때 열리기 전의 `activeElement`로 돌려줘요.
@@ -168,6 +169,10 @@ updated: 2026-12-05
 - 에이전트가 여럿인 폴더에서 캔버스·지도의 첫 에이전트 카드는 워크트리 메뉴라, 그 에이전트의 설정·슬립·읽음은 사이드바 에이전트 줄이나 헤더 ⋯에서 해요.
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "탭만 닫기 터미널 동료는 설정 ...에서 미리 설정해두는 걸로 하자.. ux적으로 별로다. 두번에 걸쳐 닫는 게 말이야. 대신 터미널종료로 설정되어 있는 경우에만 경고 팝업 띄워서 탭만 닫을지 아니면 종료할지 선택. 이런 구조로 가보자"): 확인 창에 세 번째 버튼(`alt`, `askOr`)을 더했어요. 첫 사용처는 터미널 탭의 × 경고 창 [취소] [탭만 닫기] [종료]예요.
+
+- 2026-12-08 (사용자: "그리고 이것처럼 아이콘 표지는 ... 안에서도 유지 했으면 하는데", 개발자 도구 Dock side 그림과 함께): 공용 메뉴에 켜짐 ✓(`checked`)와 아이콘 고르기 줄(`choices`)을 더했어요. 유틸 패널 머리의 아이콘들을 ⋯ 안으로 옮기면서 아이콘을 그대로 쓰기 위해서예요. → [유틸 패널](util-panel.md)
 
 - 2026-12-04 (워크트리를 그릇으로 올리는 작업의 넷째 단계): 에이전트 메뉴를 워크트리 메뉴와 에이전트 메뉴로 나눴어요. 한 폴더에 에이전트가 여럿이면 "폐기", "병합·PR 요청", "터미널 열기"가 에이전트마다 되풀이돼 누구의 것인지 흐렸어요. 에이전트가 하나인 워크트리는 합친 메뉴라 예전과 같고, "에이전트 추가" 하나만 늘었어요.
   - 합친 메뉴의 "열기" · "고정 탭으로 열기"는 처음에는 예전처럼 그 에이전트를 열게 했어요(워크트리 탭으로 가면 그 폴더의 파일이나 준비 터미널이 대신 열려서 행을 누른 것과 달라서). 지금은 워크트리의 탭(캔버스)이 곧 워크트리의 한 공간이라 워크트리 메뉴의 열기는 어디서든 그 탭이고, 에이전트의 채팅은 사이드바의 에이전트 줄에서 열어요. → [가운데 화면 탭](stage-tabs.md) 결정 기록

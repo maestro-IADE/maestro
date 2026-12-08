@@ -2137,7 +2137,7 @@ fn setup_stop(state: State<AppState>, id: String) {
 /// A terminal tab's shell (term.rs): started in `cwd`, or the one already running for that tab. Its key is what the
 /// tab's XTerm reads and writes through the pty_* commands.
 #[tauri::command]
-async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String) -> Result<String, String> {
+async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String, command: Option<String>, shell: Option<String>) -> Result<String, String> {
     term::check_id(&id)?;
     let key = term::key(&id);
     // one start at a time per terminal (two views of one tab, a dev build's double effect): the second sees the first
@@ -2149,7 +2149,18 @@ async fn term_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd:
     if !Path::new(&cwd).is_dir() {
         return Err(format!("폴더가 없어요: {cwd}"));
     }
-    let a = Agent::run(app.clone(), &key, &term::shell_argv(), Path::new(&cwd), &[])?;
+    // a new shell has finished no command yet: the last one's result goes
+    let done = term::done_file(&id);
+    let _ = std::fs::create_dir_all(done.parent().unwrap_or(Path::new(".")));
+    let _ = std::fs::remove_file(&done);
+    let (argv, mut env) = term::with_results(term::shell_argv_of(shell.as_deref()), &std::env::temp_dir().join("maestro-terms").join("shell"));
+    env.push((term::DONE_ENV.to_string(), done.to_string_lossy().into_owned()));
+    let a = Agent::run(app.clone(), &key, &argv, Path::new(&cwd), &env)?;
+    // a 예약 실행's (or `maestro run start`'s) terminal: its command typed in, once, into the new shell (it reads it at
+    // its first prompt; a running shell is never typed into again)
+    if let Some(c) = command.map(|c| c.trim().to_string()).filter(|c| !c.is_empty() && !c.contains(['\n', '\r'])) {
+        let _ = a.write(format!("{c}\r").as_bytes());
+    }
     state.agents.lock().unwrap().insert(key.clone(), Arc::new(a));
     state.terms.lock().unwrap().insert(key.clone(), cwd);
     Ok(key)
@@ -2220,7 +2231,112 @@ async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String>
     if let Some(a) = gone {
         a.kill();
     }
+    let _ = std::fs::remove_file(term::done_file(&id));
     Ok(())
+}
+
+/// What terminals `ids` run (their cards, TermDash.tsx): by id, the shell, the newest program in it and the last command
+/// it finished (its result file, `term::with_results`). A terminal
+/// whose shell isn't running is left out.
+#[tauri::command]
+async fn term_running(state: State<'_, AppState>, ids: Vec<String>) -> Result<HashMap<String, term::Running>, String> {
+    let roots: Vec<(String, u32, u64)> = ids
+        .into_iter()
+        .filter_map(|id| {
+            let a = state.get(&term::key(&id)).filter(|a| a.alive())?;
+            let rt = a.shared_runtime();
+            Some((id, rt.pid()?, rt.started()))
+        })
+        .collect();
+    if roots.is_empty() {
+        return Ok(HashMap::new());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let procs = term::look();
+        roots
+            .into_iter()
+            .filter_map(|(id, pid, since)| {
+                let mut r = term::running(&procs, pid, since)?;
+                r.last = std::fs::read_to_string(term::done_file(&id)).ok().and_then(|t| term::parse_done(&t));
+                Some((id, r))
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// How long an agent's command has run before its card shows: a quick `git status` comes and goes unseen.
+const AGENT_COMMAND_AGE_MS: u64 = 5_000;
+
+/// The agents' processes, by worktree path (`paths`): (path, pid, started) for those alive with a process.
+fn agent_roots(state: &AppState, paths: Vec<String>) -> Vec<(String, u32, u64)> {
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let a = state.get(&path).filter(|a| a.alive())?;
+            let rt = a.shared_runtime();
+            Some((path, rt.pid()?, rt.started()))
+        })
+        .collect()
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// What the agents of `paths` run through their shells now (dev servers, watchers, long builds), by path: the
+/// 유틸 panel's cards of them (docs/features/ui/util-panel.md "에이전트가 실행한 명령").
+#[tauri::command]
+async fn agent_commands(state: State<'_, AppState>, paths: Vec<String>) -> Result<HashMap<String, Vec<term::AgentCommand>>, String> {
+    let roots = agent_roots(&state, paths);
+    if roots.is_empty() {
+        return Ok(HashMap::new());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let procs = term::look();
+        let now = now_ms();
+        roots
+            .into_iter()
+            .map(|(path, pid, since)| {
+                let got = term::agent_commands(&procs, pid, since, now, AGENT_COMMAND_AGE_MS);
+                (path, got)
+            })
+            .filter(|(_, got)| !got.is_empty())
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Ends a command the agent of `path` runs (`agent_commands`), and everything under it; only one it does run.
+#[tauri::command]
+async fn stop_agent_command(state: State<'_, AppState>, path: String, pid: u32) -> Result<(), String> {
+    let Some((_, root, since)) = agent_roots(&state, vec![path]).pop() else { return Err("에이전트가 실행 중이 아니에요".into()) };
+    tauri::async_runtime::spawn_blocking(move || {
+        if !term::agent_commands(&term::look(), root, since, u64::MAX, 0).iter().any(|c| c.pid == pid) {
+            return Err("이미 끝났어요".to_string());
+        }
+        proc::kill_tree(pid);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The shells a terminal can run, the default first (the new terminal and 예약 실행 pickers).
+#[tauri::command]
+async fn term_shells() -> Vec<term::Shell> {
+    tauri::async_runtime::spawn_blocking(term::shells).await.unwrap_or_default()
+}
+
+/// The shell a new terminal runs (`shell`, else the default), by its name ("pwsh", "cmd", "zsh" …): a new terminal's name.
+#[tauri::command]
+fn term_shell(shell: Option<String>) -> String {
+    let argv = term::shell_argv_of(shell.as_deref());
+    let first = argv.first().map(String::as_str).unwrap_or("sh");
+    let base = first.rsplit(['/', '\\']).next().unwrap_or(first).to_lowercase();
+    base.strip_suffix(".exe").map(str::to_string).unwrap_or(base)
 }
 
 /// Stops the terminals running in `folder` or under it (before the folder is deleted); whether there were any.
@@ -2305,6 +2421,32 @@ async fn set_merge_mode(app: AppHandle, root: String, mode: String) -> Result<()
 #[tauri::command]
 fn project_prep(app: AppHandle, root: String) -> Result<project::Prep, String> {
     Ok(project::prep(&home(&app)?, &root))
+}
+
+/// 예약 실행 (util-panel.md): the project's saved commands, in their order.
+#[tauri::command]
+fn project_runs(app: AppHandle, root: String) -> Result<Vec<project::Run>, String> {
+    Ok(project::runs(&home(&app)?, &root))
+}
+
+/// Saves a 예약 실행 (a new one, or the command of the one of that name); answers the project's list. Every window
+/// reads it again ("maestro://runs"). Err: an empty name or command, more than one line, a newer Maestro's file.
+#[tauri::command]
+fn put_project_run(app: AppHandle, root: String, name: String, command: String, shell: Option<String>, dir: Option<String>, was: Option<String>) -> Result<Vec<project::Run>, String> {
+    let mut run = project::check_run(&name, &command)?;
+    run.shell = shell.filter(|s| !s.is_empty());
+    run.dir = project::check_dir(dir.as_deref().unwrap_or(""))?;
+    let runs = project::update_runs(&home(&app)?, &root, |l| project::put_run(l, run, was.as_deref()))?;
+    let _ = app.emit("maestro://runs", &root);
+    Ok(runs)
+}
+
+/// Takes the 예약 실행 of that name out of the project's list (none of that name: nothing changes).
+#[tauri::command]
+fn remove_project_run(app: AppHandle, root: String, name: String) -> Result<Vec<project::Run>, String> {
+    let runs = project::update_runs(&home(&app)?, &root, |l| Ok(l.retain(|r| r.name != name)))?;
+    let _ = app.emit("maestro://runs", &root);
+    Ok(runs)
 }
 
 /// Changes either 워크트리 준비 setting (None: kept); answers what is saved. Err: a pattern outside the project
@@ -3368,6 +3510,9 @@ fn main() {
             set_merge_mode,
             project_prep,
             set_project_prep,
+            project_runs,
+            put_project_run,
+            remove_project_run,
             pr_readiness,
             list_prs,
             refresh_prs,
@@ -3404,6 +3549,11 @@ fn main() {
             setup_stop,
             term_start,
             term_stop,
+            term_running,
+            term_shells,
+            agent_commands,
+            stop_agent_command,
+            term_shell,
             prep_term,
             agent_catalog,
             agent_models,

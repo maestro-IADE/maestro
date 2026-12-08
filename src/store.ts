@@ -4,6 +4,8 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ipc } from "./ipc";
 import { useSettings } from "./settings";
+import { showUtil, termsIn, underFolder, useTermList } from "./termList";
+import { useTermState } from "./termState";
 import { insertAt, leaves, withSizes, without, type Layout, type Side } from "./layout";
 import { withToast, type Toast } from "./ui/toastList";
 import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } from "./attention";
@@ -74,7 +76,21 @@ export const SYSTEM_ROOT = "maestro:system";
  * terminal (docs/features/ui/terminal-tab.md) is the user's shell in folder `cwd`, `id` its process key (`term:<id>`);
  * with `setup`, a new worktree's 준비 터미널 instead (its setup running, prep.rs), named '준비'.
  */
-export type TermTab = { kind: "term"; id: string; cwd: string; name: string; setup?: boolean };
+export type TermTab = {
+  kind: "term";
+  id: string;
+  cwd: string;
+  name: string;
+  setup?: boolean;
+  /** typed into its new shell (a 예약 실행's, `maestro run start`'s; termList.ts keeps whether it was) */
+  command?: string;
+  /** the 예약 실행 it was started from (its card stands in for it until the terminal ends) */
+  run?: string;
+  /** the shell it runs (term.rs `shells` id; none: the default) */
+  shell?: string;
+  /** the folder under `cwd` its shell starts in (a 예약 실행's); `cwd` stays the worktree's, whose terminal it is */
+  dir?: string;
+};
 export type StageTab = ({ kind: "wt"; path: string; layout?: "full" | "canvas"; zone?: string; zoneName?: string } | { kind: "file"; base: string; rel: string; diff: boolean; against?: string } | TermTab) & { preview?: boolean };
 /** `against`: the commit a diff compares with (the whole branch, from where it left the base); none: HEAD. */
 type Editor = { base: string; rel: string; diff: boolean; against?: string };
@@ -134,6 +150,9 @@ export function panelBase(s: { repos: { root: string }[]; activeRoot: string | n
   return wt?.folder ?? s.repos.find((r) => r.root === s.activeRoot)?.root ?? null;
 }
 export const newGroupId = () => Math.random().toString(36).slice(2, 10);
+/** the shell new terminals run, by name (`term_shell`): their name. Asked once; "터미널" until it answers. */
+let shellName = "터미널";
+ipc.termShell().then((n) => (shellName = n || shellName), () => {});
 
 /** This webview is a pop-out window (`?ws=1`, from the backend's pool), not the main window. */
 export const IS_WINDOW = new URLSearchParams(location.search).has("ws");
@@ -261,10 +280,28 @@ type Store = {
   openArea: (path: string, zone: string, zoneName: string, pin?: boolean) => void;
   /** a file over the stage (in the group of its project); null takes it off the stage, its tab stays */
   openEditor: (e: Editor | null, pin?: boolean) => void;
-  /** a new terminal (the user's shell) in folder `cwd` (a project or an agent's), a tab of that project's group */
-  openTerminal: (cwd: string) => void;
+  /**
+   * a new terminal (the user's shell) in folder `cwd` (a project or an agent's): in the 유틸 panel, or a tab of that
+   * project's group (`place`, else settings `termPlace`)
+   */
+  openTerminal: (cwd: string, place?: "side" | "center") => void;
+  /** a new terminal in folder `cwd`, into the list only (its card shows; termList.ts): a 새 터미널 that stays on the cards */
+  addTerminal: (cwd: string, from?: { name?: string; command?: string; run?: string; shell?: string; dir?: string }) => TermTab;
+  /** terminal `id`'s tab is called `name` (wherever it is) */
+  renameTerm: (id: string, name: string) => void;
   /** a terminal's tab, opened or shown again (in the group of its project) */
   openTerminalTab: (tab: TermTab, pin?: boolean) => void;
+  /** worktree `folder`'s terminals: the 유틸 panel's cards (a window of its own: its tabs) */
+  openTermGroup: (folder: string) => void;
+  /** a terminal of the list in a tab of its project's group (탭으로 꺼내기), shown there; the panel goes back to its cards */
+  popOutSideTerm: (id: string) => void;
+  /** a terminal shown in the 유틸 panel (its tab, if any, stays) */
+  showTermSide: (tab: TermTab) => void;
+  /**
+   * terminal `id` ends (termList.ts): out of the list, its tabs closed in every group and every project's remembered
+   * tabs, its shell stopped. Closing a tab alone (closeTab) only takes that view away.
+   */
+  endTerm: (id: string) => void;
   /**
    * a new worktree's '준비' tab (its setup terminal, "prep://setup"), added to the tabs of project `root` without
    * showing it: in a group showing the project, else among its remembered tabs. Main window only.
@@ -701,6 +738,12 @@ let liveTerms = new Set<string>();
 function stopGoneTerms(ws: WS) {
   if (IS_WINDOW) return;
   const now = termIds(ws);
+  // a terminal lives while it is in the list (termList.ts): a tab is a view of it, and one opened as a tab (an older
+  // workspace's, a '준비' tab, one opened in a tab) joins the list
+  const list = useTermList.getState();
+  const listed = new Set(list.terms.map((t) => t.id));
+  for (const g of [...Object.values(ws.groups), ...Object.values(ws.parked)]) for (const t of g.tabs) if (t.kind === "term" && !listed.has(t.id)) list.add(t);
+  for (const t of useTermList.getState().terms) now.add(t.id);
   for (const id of liveTerms) if (!now.has(id)) void ipc.termStop(id).catch(() => {});
   liveTerms = now;
 }
@@ -887,6 +930,9 @@ export const useStore = create<Store>((set, get) => ({
   },
   removeRepo: async (root) => {
     await ipc.removeRepo(root);
+    // its terminals end (in the project folder or one of its worktrees')
+    const folders = [root, ...get().worktrees.filter((w) => w.root === root).map((w) => w.folder)];
+    for (const t of useTermList.getState().terms) if (folders.some((f) => underFolder(t.cwd, f))) get().endTerm(t.id);
     const repos = get().repos.filter((r) => r.root !== root);
     set((s) => ({ repos, worktrees: s.worktrees.filter((w) => w.root !== root) }));
     const spare = newGroupId();
@@ -954,6 +1000,8 @@ export const useStore = create<Store>((set, get) => ({
     const whole = isPrimaryKey(path);
     const goneAgent = (p: string) => same(p, path) || (whole && folderKey(p) === folderKey(path));
     set((s) => ({ worktrees: s.worktrees.filter((w) => !goneAgent(w.path)) }));
+    // its terminals leave the list too (the backend stopped their shells; their tabs go below), unless the folder stays
+    if (!get().repos.some((r) => same(r.root, path))) for (const t of useTermList.getState().terms) if (underFolder(t.cwd, path)) useTermList.getState().remove(t.id);
     // the discarded worktree's tab and its files' tabs go with it, in every group of every window and every parked project
     apply((ws) => {
       // terminals in the folder or under it (the backend stops those, main.rs `stop_terms_under`), unless the folder
@@ -1069,20 +1117,39 @@ export const useStore = create<Store>((set, get) => ({
     const root = rootOf(get(), path);
     apply((ws) => onFocused(routeTo(ws, root), (g) => ({ ...g, path, editor: null, term: null, zone, tabs: withTab(g.tabs, { kind: "wt", path, zone, zoneName, layout: "canvas" }, pin) })));
   },
-  openTerminal: (cwd) => {
-    const s = get();
-    const root = rootOf(s, cwd);
-    if (!root) return;
-    // the folder's name, numbered when this project already has terminals of that name (Lead 2, Lead 3 …)
-    const base = s.worktrees.find((w) => same(w.path, cwd))?.name ?? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "터미널";
-    const taken = new Set(
-      Object.values(s.ws.groups)
-        .concat(Object.values(s.ws.parked) as Group[])
-        .flatMap((g) => g.tabs.flatMap((t) => (t.kind === "term" ? [t.name] : []))),
-    );
+  addTerminal: (cwd, from) => {
+    // the shell's name (or the 예약 실행's), numbered when the same worktree already has a terminal of that name (pwsh 2, pwsh 3 …)
+    const taken = new Set(termsIn(useTermList.getState().terms, cwd).map((t) => t.name));
+    const base = from?.name?.trim() || from?.shell || shellName;
     let name = base;
     for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
-    s.openTerminalTab({ kind: "term", id: newGroupId(), cwd, name }, true);
+    const tab: TermTab = { kind: "term", id: newGroupId(), cwd, name, ...(from?.command ? { command: from.command } : {}), ...(from?.run ? { run: from.run } : {}), ...(from?.shell ? { shell: from.shell } : {}), ...(from?.dir ? { dir: from.dir } : {}) };
+    useTermList.getState().add(tab);
+    return tab;
+  },
+  openTerminal: (cwd, place) => {
+    const s = get();
+    if (!rootOf(s, cwd)) return;
+    // where: as asked, else where terminals open (settings `termPlace`); a pop-out window has no 유틸 panel
+    const side = !IS_WINDOW && (place ?? useSettings.getState().termPlace) === "side";
+    const tab = s.addTerminal(cwd);
+    if (!side) return s.openTerminalTab(tab, true);
+    // in the 유틸 panel: its card, among the worktree's
+    useTermList.getState().show(cwd, null);
+    showUtil();
+  },
+  renameTerm: (id, name) => {
+    const to = name.trim();
+    if (!to) return;
+    useTermList.getState().rename(id, to);
+    apply((ws) => {
+      const fix = <T extends Parked>(g: T): T => (g.tabs.some((t) => t.kind === "term" && t.id === id) ? { ...g, tabs: g.tabs.map((t) => (t.kind === "term" && t.id === id ? { ...t, name: to } : t)) } : g);
+      return {
+        ...ws,
+        groups: Object.fromEntries(Object.entries(ws.groups).map(([k, g]) => [k, fix(g)])),
+        parked: Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, fix(p)])),
+      };
+    });
   },
   renameFiles: (base, from, to) => {
     const moved = (r: string) => (r === from ? to : r.startsWith(`${from}/`) ? to + r.slice(from.length) : null);
@@ -1124,6 +1191,37 @@ export const useStore = create<Store>((set, get) => ({
     const known = knownFolders(get().worktrees, root);
     const visible = tabShows(get());
     apply((ws) => onFocused(routeTo(ws, root), (g) => showing({ ...g, tabs: withTab(g.tabs, tab, pin) }, tab, known, visible)));
+  },
+  openTermGroup: (folder) => {
+    // a window of its own has no 유틸 panel: the worktree's terminals open there as tabs
+    if (IS_WINDOW) return termsIn(useTermList.getState().terms, folder).forEach((t, i, all) => get().openTerminalTab(t, i === all.length - 1));
+    useTermList.getState().show(folder, null);
+    showUtil();
+  },
+  popOutSideTerm: (id) => {
+    const list = useTermList.getState();
+    const tab = list.terms.find((t) => t.id === id);
+    if (!tab) return;
+    get().openTerminalTab(tab, true);
+    if (list.on === id) list.show(list.folder, null);
+  },
+  showTermSide: (tab) => {
+    useTermList.getState().show(tab.cwd, tab.id);
+    showUtil();
+  },
+  endTerm: (id) => {
+    for (const [gid, g] of Object.entries(get().ws.groups)) {
+      const tab = g.tabs.find((t) => t.kind === "term" && t.id === id);
+      if (tab) get().closeTab(tab, gid);
+    }
+    apply((ws) => {
+      if (!Object.values(ws.parked).some((p) => p.tabs.some((t) => t.kind === "term" && t.id === id))) return ws;
+      const parked = Object.fromEntries(Object.entries(ws.parked).map(([r, p]) => [r, { ...p, tabs: p.tabs.filter((t) => !(t.kind === "term" && t.id === id)), term: p.term === id ? null : p.term }]));
+      return { ...ws, parked };
+    });
+    useTermList.getState().remove(id);
+    useTermState.getState().setEnded(id, null);
+    void ipc.termStop(id).catch(() => {});
   },
   addSetupTab: (root, tab) => {
     if (IS_WINDOW) return;

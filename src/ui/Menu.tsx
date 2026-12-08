@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { scrollClosesMenu } from "./menuScroll";
+import { Check } from "../icons";
 
 /**
  * The app's one menu (docs/features/ui/menus-and-dialogs.md): `openMenu(at, items)` from a click or a right click,
@@ -22,9 +23,15 @@ export type MenuItem =
       /** destructive: red text */
       danger?: boolean;
       disabled?: boolean;
+      /** on: a ✓ on the right (a setting that is on) */
+      checked?: boolean;
       onSelect: () => void;
     }
+  /** a row of icon buttons after its label, the one chosen now pressed (as a browser's developer tools show "Dock side") */
+  | { label: string; choices: MenuChoice[] }
   | "sep";
+
+export type MenuChoice = { icon: ReactNode; title: string; on?: boolean; onSelect: () => void };
 
 /** Where it opens: at a point (a right click), or under an element (a ⋯ button). */
 export type MenuAt = { x: number; y: number } | Element;
@@ -116,7 +123,7 @@ export function place(at: MenuAt, w: number, h: number, corner = false) {
 function Menu({ open }: { open: Open }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const enabled = open.items.map((it, i) => (it !== "sep" && !it.disabled ? i : -1)).filter((i) => i >= 0);
+  const enabled = open.items.map((it, i) => (it !== "sep" && !("choices" in it) && !it.disabled ? i : -1)).filter((i) => i >= 0);
   const [hot, setHot] = useState(-1);
   const hotRef = useRef(hot);
   hotRef.current = hot;
@@ -129,7 +136,7 @@ function Menu({ open }: { open: Open }) {
 
   const pick = (i: number) => {
     const it = open.items[i];
-    if (!it || it === "sep" || it.disabled) return;
+    if (!it || it === "sep" || "choices" in it || it.disabled) return;
     closeMenu();
     it.onSelect();
   };
@@ -202,6 +209,28 @@ function Menu({ open }: { open: Open }) {
       {open.items.map((it, i) =>
         it === "sep" ? (
           <hr key={`sep-${i}`} className="menu-sep" />
+        ) : "choices" in it ? (
+          <div key={`${i}-${it.label}`} className="menu-item menu-choices" role="group" aria-label={it.label}>
+            <span className="menu-label ellipsis">{it.label}</span>
+            {it.choices.map((c) => (
+              <button
+                key={c.title}
+                type="button"
+                role="menuitemradio"
+                aria-checked={!!c.on}
+                className="icon menu-choice"
+                title={c.title}
+                aria-label={c.title}
+                tabIndex={-1}
+                onClick={() => {
+                  closeMenu();
+                  c.onSelect();
+                }}
+              >
+                {c.icon}
+              </button>
+            ))}
+          </div>
         ) : (
           <button
               key={`${i}-${it.label}`}
@@ -219,6 +248,7 @@ function Menu({ open }: { open: Open }) {
               <span className="menu-icon" aria-hidden>{it.icon}</span>
               <span className="menu-label ellipsis">{it.label}</span>
               {it.shortcut && <kbd className="menu-key">{it.shortcut}</kbd>}
+              {it.checked && <Check size={14} className="menu-check" aria-hidden />}
           </button>
         ),
       )}

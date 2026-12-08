@@ -5,11 +5,13 @@ import type { MenuId } from "./menuModel";
 import { waitsAt } from "./attention";
 import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
-import { ask, askDiscardEdits } from "./ui/Confirm";
+import { ask, askDiscardEdits, askOr } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Plus, Settings2, SquareTerminal, X } from "./icons";
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, Power, Puzzle } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
 import { folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf } from "./tabModel";
+import { TermName } from "./TermName";
+import { useTermState } from "./termState";
 import { agentsIn, primaryOf, visibleIn } from "./worktreeModel";
 import { dragging, dropOn, TAB_MIME, type TabDrag } from "./Workspace";
 import { useSettings } from "./settings";
@@ -142,8 +144,15 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   };
 
   const isDirty = (t: StageTab) => t.kind === "file" && dirtyFiles.includes(fileKey(t.base, t.rel));
-  const close = async (t: StageTab) => {
+  // `ends`: the × or a middle click on a terminal's tab, which follows the 유틸 panel's ⋯ "탭 닫으면 터미널 종료"
+  // (settings `termClose`): off, the tab only (the shell runs on, its card stays); on, it asks first — 종료, or the tab only
+  const close = async (t: StageTab, ends = false) => {
     if (t.kind === "file" && isDirty(t) && !(await askDiscardEdits(t.rel))) return;
+    if (ends && t.kind === "term" && !t.setup && useSettings.getState().termClose === "end") {
+      const a = await askOr({ title: "터미널을 종료할까요?", body: t.name, confirm: "종료", alt: "탭만 닫기", danger: true });
+      if (a === "ok") return useStore.getState().endTerm(t.id);
+      if (a !== "alt") return;
+    }
     closeTab(t, group.id);
   };
   // every tab but `keep` (null: every tab, the project stays): asks first only about unsaved edits
@@ -202,6 +211,14 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
     } else if (w) {
       about = agentItems(w, at, { skip: TAB_SKIP });
       red = agentItems(w, at, { only: ["discard", "dropAgent"] });
+    } else if (t.kind === "term") {
+      about = [
+        { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(t.id) },
+        // the same terminal in the 유틸 panel (a pop-out window has none)
+        ...(!inWindow ? [{ label: "유틸에서 보기", icon: <Puzzle size={14} />, onSelect: () => useStore.getState().showTermSide(t) }] : []),
+      ];
+      // closing the tab only takes this view away: ending the shell is its own item
+      red = [{ label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => useStore.getState().endTerm(t.id) }];
     }
     const items = sections(
       [
@@ -312,7 +329,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
         }}
         onDoubleClick={() => pinTab(t, group.id)}
         // middle click closes, as in browsers and editors
-        onAuxClick={(e) => e.button === 1 && close(t)}
+        onAuxClick={(e) => e.button === 1 && void close(t, true)}
         onContextMenu={(e) => {
           e.preventDefault();
           tabMenu(pointOf(e), t, e.currentTarget);
@@ -341,7 +358,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
             <FileIcon path={t.kind === "file" ? t.rel : name} />
           </span>
         )}
-        <span className="tab-label ellipsis">{name}</span>
+        {t.kind === "term" ? <TermName tab={t} className="tab-label ellipsis" /> : <span className="tab-label ellipsis">{name}</span>}
         {t.kind === "file" && t.diff && (
           <span className="tab-diff" title="변경 비교" aria-label="변경 비교">
             <GitCompare size={12} />
@@ -354,7 +371,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
           aria-label={`${name} 닫기`}
           onClick={(e) => {
             e.stopPropagation();
-            close(t);
+            void close(t, true);
           }}
         >
           <X size={12} />

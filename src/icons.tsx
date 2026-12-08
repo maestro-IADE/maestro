@@ -80,6 +80,11 @@ import {
   Slash as LSlash,
   Square as LSquare,
   SquareTerminal as LSquareTerminal,
+  Puzzle as LPuzzle,
+  PanelBottom as LPanelBottom,
+  AppWindow as LAppWindow,
+  Power as LPower,
+  LayoutGrid as LLayoutGrid,
   Star,
   Trash2 as LTrash2,
   UserRound,
@@ -129,6 +134,10 @@ export const Settings2 = icon(LSettings2);
 export const PanelLeft = icon(LPanelLeft);
 export const PencilRuler = icon(LPencilRuler);
 export const PanelRight = icon(LPanelRight);
+/** 유틸 docked under the stage (UtilPanel.tsx) */
+export const PanelBottom = icon(LPanelBottom);
+/** a card of the 유틸 panel opens its terminal in a tab (UtilPanel.tsx) */
+export const AppWindow = icon(LAppWindow);
 /**
  * The panel icons with their side filled in: the top bar shows these while that panel is open (Lucide has no filled
  * ones; same frame, size and stroke as PanelLeft / PanelRight).
@@ -155,6 +164,18 @@ export const EyeOff = icon(LEyeOff);
 /** 승인 대기 (the status glyph, status.tsx) */
 export const MessageCircleQuestion = icon(LMessageCircleQuestion);
 export const SquareTerminal = icon(LSquareTerminal);
+/** 유틸 (UtilPanel.tsx): the top bar's button, "유틸에서 보기" */
+export const Puzzle = icon(LPuzzle);
+/** the top bar's 유틸 button while the panel is open: Puzzle filled in (Lucide has no filled one; same path, size and stroke) */
+export const PuzzleFilled = ({ size = 16, className }: { size?: number; className?: string }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
+    <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />
+  </svg>
+);
+/** 터미널 종료: a terminal's shell ends (closing its tab or the panel doesn't) */
+export const Power = icon(LPower);
+/** 모두 보기: a worktree's terminals as cards (TermRows.tsx) */
+export const LayoutGrid = icon(LLayoutGrid);
 export const Shield = icon(LShield);
 export const MessageSquare = icon(LMessageSquare);
 export const Maximize2 = icon(LMaximize2);

@@ -3,8 +3,8 @@ title: 사이드바와 양쪽 패널 (숨기기, 레일, 너비 조절, 프로�
 area: ui
 status: done
 files: [src/App.tsx, src/Sidebar.tsx, src/ui/ImportDialog.tsx, src/ui/ProjectForm.tsx, src-tauri/src/main.rs, src-tauri/src/project.rs, src/ipc.ts, src/types.ts, src/sidebarModel.ts, src/discard.tsx, src/agentActions.ts, src/settingsMigrate.ts, src/RightPanel.tsx, src/rightPanelModel.ts, src/styles.css, src/store.ts, src/settings.ts, src/status.tsx, src/ui/Confirm.tsx, src/ui/Menu.tsx, src/ui/useShortcuts.ts, src/Workspace.tsx, src/attention.ts, src/AgentSettingsDialog.tsx, src/worktreeModel.ts, scripts/sidebar-check.ts, scripts/worktree-model-check.ts, src/agentMenu.tsx, src/menuModel.ts, src/discardText.ts]
-related: [features/orchestration/same-folder-workers.md, features/ui/attention.md, features/ui/add-project.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md, features/ui/split-and-windows.md, features/ui/shortcuts.md, features/orchestration/worker-hierarchy.md, features/worktrees/discard-worktree.md, features/worktrees/external-worktrees.md, features/editor/file-explorer.md, features/canvas/canvas-controls.md, features/worktrees/worktree-agents.md]
-updated: 2026-12-05
+related: [features/ui/util-panel.md, features/orchestration/same-folder-workers.md, features/ui/attention.md, features/ui/add-project.md, features/ui/window-frame.md, features/ui/menus-and-dialogs.md, features/ui/split-and-windows.md, features/ui/shortcuts.md, features/orchestration/worker-hierarchy.md, features/worktrees/discard-worktree.md, features/worktrees/external-worktrees.md, features/editor/file-explorer.md, features/canvas/canvas-controls.md, features/worktrees/worktree-agents.md]
+updated: 2026-12-08
 ---
 
 # 사이드바와 양쪽 패널
@@ -16,6 +16,8 @@ updated: 2026-12-05
 ## 동작
 
 **숨기기**
+- 오른쪽 패널 왼쪽에는 [유틸 패널](util-panel.md)(터미널)이 하나 더 쌓여요. 위쪽 막대에서 오른쪽 패널 버튼 바로 왼쪽 버튼이에요.
+- 사이드바 워크트리 카드 머리의 터미널 버튼("새 터미널")은 그 워크트리에 새 터미널을 만들고 바로 열어요. → [유틸 패널](util-panel.md)
 - 위쪽 막대의 패널 아이콘으로 숨기고 보여요. 접히는 움직임은 모션 설정을 따라요.
 - 숨긴 패널의 내용은 그대로 살아 있어서, 다시 열면 펼친 폴더 같은 상태가 남아 있어요.
 
@@ -57,7 +59,7 @@ updated: 2026-12-05
   1. 새 워크트리
   2. Lead 만들기(Lead가 있으면 "Lead 열기": Lead를 고정 탭으로 열어요)
   3. 분할로 열기: 지금 묶음 오른쪽에 분할로 열어요. 이미 보이고 있으면 그 묶음으로 가요. 예전 "프로젝트 더블클릭"이 여기로 옮겨졌어요. → [워크스페이스](split-and-windows.md)
-  4. 터미널 열기: 프로젝트 폴더의 셸(Lead 카드 머리의 터미널 버튼과 같아요).
+  4. 터미널 열기: 프로젝트 폴더의 새 셸(터미널 위치 설정을 따라 유틸 패널이나 탭에서 열려요).
   5. 탐색기에서 열기, 그리고 PATH에 있는 편집기마다 "VS Code로 열기" 등. → [메뉴, 확인 창, 토스트](menus-and-dialogs.md) "밖에서 열기"
   6. 프로젝트 설정…: 설정 창의 프로젝트 섹션(병합 방식)을 열어요.
   7. 폴더 경로 복사
@@ -99,7 +101,7 @@ updated: 2026-12-05
   - 이름은 첫 에이전트의 이름(워크트리 이름 노릇)이에요. 프로젝트 폴더(Lead가 일하는 폴더)면 이름 뒤에 집 아이콘(`Home` 14, "프로젝트 폴더")이 붙어요.
   - 둘째 줄(16px)은 이름이 브랜치와 다를 때만 브랜치를 보여 주고, 그 뒤에 PR이에요. 둘 다 없으면 둘째 줄이 없고 머리는 한 줄이에요. 기다리는 이유는 머리에 쓰지 않아요(에이전트 줄마다 자기 것을 보여요). 폐기 점검·삭제 중에는 "확인 중…" / "지우는 중…"이에요.
   - 머리는 선택된 행이 되지 않아요. 안의 에이전트가 화면에 열려 있으면 이름이 500 진한 글자가 돼요(`data-active`). 새 응답이 하나라도 있어도 같아요. 읽음은 에이전트 줄마다 바꿔요.
-  - 누르면 그 워크트리 공간으로 가서 메인 탭인 캔버스가 열려요(더블클릭도 같아요). → [가운데 화면 탭](stage-tabs.md) "두 공간" 끌어 놓으면 그 폴더의 에이전트 중 지금 화면에 열린 것, 없으면 첫 에이전트의 탭이 열려요. 마우스를 올리면 오른쪽 위에 버튼 셋이 나와요: `SquareTerminal` "터미널 열기"(그 워크트리 폴더의 셸, → [터미널 탭](terminal-tab.md)), `Plus` "추가"(메뉴: `GitBranch` "하위 워크트리…" = 이 워크트리 아래에 새 워크트리, 새 에이전트 창 · `Bot` "하위 에이전트…" = 이 워크트리에 에이전트를 하나 더, 버튼 아래에 작은 팝업. 에이전트가 없는 카드에는 없어요), ⋯ "워크트리 메뉴". 우클릭도 워크트리 메뉴예요(아래 "행 메뉴").
+  - 누르면 그 워크트리 공간으로 가서 메인 탭인 캔버스가 열려요(더블클릭도 같아요). → [가운데 화면 탭](stage-tabs.md) "두 공간" 끌어 놓으면 그 폴더의 에이전트 중 지금 화면에 열린 것, 없으면 첫 에이전트의 탭이 열려요. 마우스를 올리면 오른쪽 위에 버튼 셋이 나와요: `SquareTerminal` "터미널"(그 워크트리의 터미널 모음: 유틸 패널의 카드, 위치를 가운데로 두면 모음 화면, → [유틸 패널](util-panel.md)), `Plus` "추가"(메뉴: `GitBranch` "하위 워크트리…" = 이 워크트리 아래에 새 워크트리, 새 에이전트 창 · `Bot` "하위 에이전트…" = 이 워크트리에 에이전트를 하나 더, 버튼 아래에 작은 팝업. 에이전트가 없는 카드에는 없어요), ⋯ "워크트리 메뉴". 우클릭도 워크트리 메뉴예요(아래 "행 메뉴").
 - **"에이전트 N개"**(24px, 흐린 글자, 오른쪽 `ChevronDown`): 에이전트가 둘 이상일 때만 있어요. 누르면 아래 에이전트 줄을 접어요. 에이전트가 하나인 카드는 접히지 않아요(전에 접어 둔 카드도 그 줄이 그대로 보여요). 펼친 목록(`.wt-agents`)은 그 안의 에이전트 채팅이 화면에 있을 때만 한 면(반경 10, 호버 색)으로 묶여요. 그때 그 에이전트는 옅은 선택 면에 가장 밝은 글자(`--mae-strong`), 나머지 에이전트의 이름과 모델은 흐린 글자예요. 선택된 에이전트가 없으면 면도 흐림도 없어요. 프로젝트도 같은 결로 이름만 가려요: 화면에 있는 프로젝트의 이름은 가장 밝은 글자, 다른 프로젝트의 이름은 한 단계 흐린 글자(둘째 글자색)예요. 화면에 있는 프로젝트는 머리부터 그 아래 카드까지 전체(`.repo[data-active]`)에 어두운 띠(검정 14%, 모든 테마)가 목록의 왼쪽 끝부터 오른쪽 끝까지 모서리 없이 깔려서(음수 여백과 같은 안쪽 여백이라 내용은 움직이지 않아요) 프로젝트가 어디까지인지 보여요.
 - **에이전트 줄의 모델 이름**(모노, 흐린 글자, 오른쪽): 마우스를 올려 ⋯가 나오면 모델 이름이 20px 왼쪽으로 비켜서 ⋯ 바로 왼쪽에 붙어요(⋯가 덮지 않아요). 폭이 좁아지면 에이전트 이름이 줄기 전에 모델 이름이 통째로 사라져요(`.sess-line`: 이름과 모델을 감싼 줄바꿈 상자의 둘째 줄로 넘어가 잘려요).
 - **접힌 카드**: "에이전트 N개"와 줄들이 사라지고 테두리 없는 24px 한 줄이 남아요. 가장 급한 상태 글리프(승인 대기 > 작업 중 > 새 응답 > 쉬는 중 > 꺼짐) → 에이전트들의 로고 14(순서대로) → 오른쪽 끝 `ChevronRight`예요. 툴팁은 "에이전트 N개"이고 누르면 펴요. 접힌 카드는 앱을 다시 켜도 접혀 있어요(localStorage `maestro.foldedCards`). 위의 하위 워크트리 접기와는 따로예요.

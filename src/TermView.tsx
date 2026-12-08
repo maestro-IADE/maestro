@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import { XTerm } from "./nodes/XTerm";
 import { useStore, type TermTab } from "./store";
+import { useTermState } from "./termState";
+import { useTermList } from "./termList";
 import type { PtyExitPayload } from "./types";
 
 /**
@@ -12,14 +14,17 @@ import type { PtyExitPayload } from "./types";
  * ending on its own (`exit`) closes the tab; ending with an error leaves a bar to start it again or close it.
  * A '준비' tab (`setup`) shows a new worktree's setup instead (prep.rs): never a shell of its own, it stays when the
  * setup ends, with how it went; one whose setup is gone (the app restarted) closes.
+ * How it ended and its restarts live in `useTermState`, so the worktree's terminals dashboard sees and starts them too.
  */
-export function TermView({ groupId, tab, active }: { groupId: string; tab: TermTab; active: boolean }) {
+export function TermView({ tab, active }: { tab: TermTab; active: boolean }) {
   const key = `term:${tab.id.toLowerCase()}`;
   // how it ended, when that shows a bar (`code` null: it stopped without one)
-  const [end, setEnd] = useState<{ code: number | null } | null>(null);
+  const end = useTermState((s) => s.ended[tab.id]) ?? null;
+  const setEnd = (e: { code: number | null } | null) => useTermState.getState().setEnded(tab.id, e);
   // a new shell remounts the terminal
-  const [run, setRun] = useState(0);
-  const close = () => useStore.getState().closeTab(tab, groupId);
+  const run = useTermState((s) => s.runs[tab.id]) ?? 0;
+  // the terminal ends (the list's, termList.ts): every view of it goes
+  const close = () => useStore.getState().endTerm(tab.id);
 
   useEffect(() => {
     const un = listen<PtyExitPayload>("pty://exit", (e) => {
@@ -28,12 +33,9 @@ export function TermView({ groupId, tab, active }: { groupId: string; tab: TermT
       else setEnd({ code: e.payload.code });
     });
     return () => void un.then((f) => f());
-  }, [key, groupId]);
+  }, [key]);
 
-  const again = () => {
-    setEnd(null);
-    setRun((n) => n + 1);
-  };
+  const again = () => useTermState.getState().rerun(tab.id);
 
   const start = tab.setup
     ? () =>
@@ -45,7 +47,17 @@ export function TermView({ groupId, tab, active }: { groupId: string; tab: TermT
           // gone: the tab goes too (no error to show)
           () => (close(), new Promise<string>(() => {})),
         )
-    : () => ipc.termStart(tab.id, tab.cwd);
+    : // one that ended shows how (another view of it, a panel moved): no new shell until 다시 시작
+      () => {
+        if (useTermState.getState().ended[tab.id]) return Promise.resolve(key);
+        // a 예약 실행's command goes into its first shell and into one started again (다시 시작), not into the shell
+        // the app starts again after a restart of its own (the list keeps `typed`)
+        const listed = useTermList.getState().terms.find((t) => t.id === tab.id);
+        const command = listed?.command && (!listed.typed || run > 0) ? listed.command : undefined;
+        // its shell, in its folder (a 예약 실행's under the worktree)
+        const cwd = listed?.dir ? `${tab.cwd.replace(/[\\/]+$/, "")}/${listed.dir}` : tab.cwd;
+        return ipc.termStart(tab.id, cwd, command, listed?.shell).then((k) => (command && useTermList.getState().typed(tab.id), k));
+      };
 
   return (
     <div className="term-view nokey" hidden={!active}>
