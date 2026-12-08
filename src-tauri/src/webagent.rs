@@ -70,6 +70,16 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
             need(app, &key)?;
             let text = arg("text");
             let r = arg("ref");
+            // a select: the option of that text (or value) chosen, as the user's pick would (its dropdown is the
+            // system's, out of the page's reach)
+            let chosen = if r.is_empty() { Value::Null } else { js(app, &key, &format!("(() => {{ const el = window.__maestroRefs?.get({r}); if (!el || el.tagName !== 'SELECT') return null; const t = {t}.trim(); const o = [...el.options].find((o) => o.text.trim() === t) || [...el.options].find((o) => o.value === t) || [...el.options].find((o) => o.text.includes(t)); if (!o) return {{ missing: [...el.options].map((o) => o.text.trim()) }}; el.value = o.value; el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.dispatchEvent(new Event('change', {{ bubbles: true }})); return {{ chose: o.text.trim() }}; }})()", r = json!(r.trim().trim_start_matches('[').trim_end_matches(']')), t = json!(text)))? };
+            if let Some(m) = chosen["missing"].as_array() {
+                return Err(format!("'{text}' 보기가 없어요 (보기: {})", m.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(" | ")));
+            }
+            if let Some(c) = chosen["chose"].as_str() {
+                after(app, &key);
+                return here(app, &key, &format!("'{c}'을(를) 골랐어요"));
+            }
             if !r.is_empty() {
                 // its place clicked (a real focus, as a person would), then what was there selected when replacing
                 let at = point(app, &key, &r)?;
@@ -319,7 +329,7 @@ const READ: &str = r###"(() => {
     if (by) { const t = by.split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" "); if (clean(t)) return clean(t); }
     if (el.getAttribute("aria-label")) return clean(el.getAttribute("aria-label"));
     if (el.labels && el.labels.length) return clean([...el.labels].map((l) => l.innerText).join(" "));
-    const own = clean(el.innerText);
+    const own = /^(SELECT|INPUT|TEXTAREA)$/.test(el.tagName) ? "" : clean(el.innerText);
     if (own) return own;
     return clean(el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("alt") || el.querySelector?.("img[alt]")?.alt || el.getAttribute("name") || "");
   };

@@ -192,7 +192,7 @@ fn watch(app: &AppHandle, key: &str, view: &WebView) {
         let _ = unsafe { s.SetIsBuiltInErrorPageEnabled(false) };
     }
     let (a, k) = (app.clone(), key.to_string());
-    let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |sender: Option<ICoreWebView2>, args| {
         let Some(args) = args else { return Ok(()) };
         let mut ok = windows::core::BOOL::default();
         let mut st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
@@ -218,10 +218,9 @@ fn watch(app: &AppHandle, key: &str, view: &WebView) {
             | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
             | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
             | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "cert",
-            _ => {
-                eprintln!("[web] a load failed: WebView2 status {}", st.0);
-                "other"
-            }
+            // a refused connection comes as UNKNOWN: on this computer that's a server not up
+            COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN if sender.as_ref().is_some_and(|s| local(&source(s))) => "refused",
+            _ => "other",
         };
         nav_done(&k, (!ok).then(|| why.to_string()));
         let _ = a.emit("web://done", json!({ "key": k, "ok": ok, "why": why }));
@@ -229,6 +228,23 @@ fn watch(app: &AppHandle, key: &str, view: &WebView) {
     }));
     let mut token = 0i64;
     let _ = unsafe { core.add_NavigationCompleted(&handler, &mut token) };
+}
+
+/// the address a view is at (or was going to)
+#[cfg(windows)]
+fn source(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> String {
+    let mut p = windows::core::PWSTR::null();
+    if unsafe { core.Source(&mut p) }.is_err() {
+        return String::new();
+    }
+    webview2_com::CoTaskMemPWSTR::from(p).to_string()
+}
+
+/// an address on this computer (localhost, 127.x, 0.0.0.0, [::1])
+fn local(url: &str) -> bool {
+    let host = url.split("://").nth(1).unwrap_or(url).split(['/', '?', '#']).next().unwrap_or("");
+    let host = if host.starts_with('[') { host.split(']').next().map(|h| format!("{h}]")).unwrap_or_default() } else { host.split(':').next().unwrap_or("").to_string() };
+    host.eq_ignore_ascii_case("localhost") || host.starts_with("127.") || host == "0.0.0.0" || host == "[::1]"
 }
 
 #[cfg(not(windows))]
@@ -522,4 +538,17 @@ fn read_all(s: &windows::Win32::System::Com::IStream) -> Result<Vec<u8>, String>
 #[cfg(not(windows))]
 fn capture(_view: &WebView, _done: std::sync::mpsc::Sender<Result<String, String>>) -> Result<(), String> {
     Err("이 OS에서는 아직 그림을 받지 않아요".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn local_addresses() {
+        assert!(super::local("http://localhost:5173/"));
+        assert!(super::local("http://127.0.0.1:8080/x"));
+        assert!(super::local("http://[::1]:3000/"));
+        assert!(super::local("http://0.0.0.0:8000"));
+        assert!(!super::local("https://example.com/"));
+        assert!(!super::local("https://localhost.example.com/"));
+    }
 }

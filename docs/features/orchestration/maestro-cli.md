@@ -65,7 +65,7 @@ updated: 2026-12-04
 | `maestro web open` | `--url 주소`(필수) | 내 워크트리 웹의 에이전트 탭에서 그 주소를 열고 불러오기가 끝날 때까지(30초까지) 기다려요. 사용자가 같은 탭을 보고 넘겨받을 수 있어요. 답 `{url, title}`, 못 열면 `failed`(refused·dns·timeout·lost·cert·other)와 `note`. 주소에 scheme이 없으면 이 컴퓨터는 http, 다른 곳은 https. → [웹](../ui/web-panel.md) "에이전트가 쓰기" |
 | `maestro web read` | 없음 | 에이전트 탭의 페이지를 줄글로: 글, `#` 제목, 누르거나 채울 것은 `[e번호] 종류 "이름"`(값, 체크·선택·꺼짐, 링크 주소, select의 보기). 답 `{url, title, page, elements}`, 24000자를 넘으면 앞부분만과 `note`. 번호는 다음 read 전까지 유효해요 |
 | `maestro web click` | `--ref e번호`(필수) | 그 요소를 보이게 스크롤하고 그 자리를 마우스로 눌러요(진짜 마우스 이벤트). 답 `{url, title, note}` |
-| `maestro web type` | `[--ref e번호] --text 글 [--clear true] [--enter true]` | 그 요소를 눌러 커서를 두고 글을 넣어요(`--clear`: 있던 글을 고른 뒤 덮어써요, `--enter`: 끝에 Enter). `--ref` 없으면 지금 커서 자리에 |
+| `maestro web type` | `[--ref e번호] --text 글 [--clear true] [--enter true]` | 그 요소를 눌러 커서를 두고 글을 넣어요(`--clear`: 있던 글을 고른 뒤 덮어써요, `--enter`: 끝에 Enter). `--ref` 없으면 지금 커서 자리에. select면 그 글(또는 value)의 보기를 골라요(없으면 보기 목록과 함께 오류) |
 | `maestro web key` | `--key 키`(필수) | Enter, Tab, Escape, Backspace, Delete, Space, 화살표, Home, End, PageUp, PageDown, 또는 글자 하나를 눌러요 |
 | `maestro web shot` | `[--file 경로.png]` | 에이전트 탭 화면을 PNG로 저장해요(없으면 `~/.maestro/shots/web-<시각>.png`, 상대 경로는 내 폴더 기준). 답 `{file}` |
 | `maestro web eval` | `--js 식`(필수) | 페이지에서 JavaScript 식을 돌려 값을 받아요(Promise면 기다려요). 답 `{value}`, 예외면 오류 |

@@ -73,9 +73,9 @@ updated: 2026-12-08
   - 페이지 조작은 WebView2의 `CallDevToolsProtocolMethod`(`devtools`, 디버깅 포트를 열지 않아요)로 해요. 서버 스레드에서 `on_main`으로 부르고 답을 채널로 20초까지 기다려요.
   - `open`: `load_url` 후 `NavigationCompleted` 횟수(`nav_count`)가 바뀔 때까지(30초) 기다리고, `document.readyState`가 complete가 될 때까지(10초) 기다려요. 실패면 `nav_fail`의 이유를 `failed`로 돌려줘요.
   - `read`: `Runtime.evaluate`로 `READ` 스크립트를 돌려요. 숨긴 요소(display none, visibility hidden, aria-hidden)는 빼고, 누르거나 채울 것(링크, 버튼, 입력, select, textarea, summary, role, contenteditable, onclick)에 `e번호`를 매겨 `window.__maestroRefs`(Map)에 둬요. 블록 요소마다 줄을 나누고 shadow DOM 안까지 읽어요. iframe 안은 못 읽어요. 비밀번호 값은 "(가림)"이에요.
-  - `click`: 요소를 `scrollIntoView(center)` 한 뒤 가운데 좌표로 `Input.dispatchMouseEvent`(moved, pressed, released). `type`: 같은 클릭 후 `--clear`면 `select()`(또는 selectAll), `Input.insertText`, `--enter`면 Enter 키. `key`: `Input.dispatchKeyEvent`(keyDown/rawKeyDown, keyUp). 누른 뒤 0.3초 쉬고 readyState를 기다려요.
+  - `click`: 요소를 `scrollIntoView(center)` 한 뒤 가운데 좌표로 `Input.dispatchMouseEvent`(moved, pressed, released). `type`: 같은 클릭 후 `--clear`면 `select()`(또는 selectAll), `Input.insertText`, `--enter`면 Enter 키. select는 누르지 않고(드롭다운이 시스템 것이라 페이지 밖이에요) 글이나 value가 맞는 보기를 `value`로 고르고 input·change 이벤트를 보내요. `key`: `Input.dispatchKeyEvent`(keyDown/rawKeyDown, keyUp). 누른 뒤 0.3초 쉬고 readyState를 기다려요.
   - `shot`: `Page.captureScreenshot`(png)을 파일로. `eval`: `Runtime.evaluate`(returnByValue, awaitPromise), 예외는 오류로.
-- **열 수 없는 페이지(`webview.rs` `watch`, `WebView.tsx` `WebFail`):** 화면을 만들 때 WebView2의 기본 오류 페이지를 끄고(`SetIsBuiltInErrorPageEnabled(false)`) `NavigationCompleted`를 들어요. 끝날 때마다 `web://done {key, ok, why}`를 보내요(`why`: refused·dns·timeout·lost·cert·other, 다른 불러오기에 밀려 그만둔 `OPERATION_CANCELED`는 안 보내요). `web.ts`는 `pages[key].fail`에 담고, 실패면 그 화면의 그림을 지워요. 실패한 동안 화면(자식 웹뷰)은 숨기고 그 칸에 `WebFail`을 그려요. 실패한 페이지의 새로고침(`step` reload)은 `location.reload()`가 아니라 그 주소로 `web_go`예요(문서가 브라우저의 오류 문서라서요). `chrome-error:` 주소는 탭 주소로 받지 않아요. 로컬 주소면 `useFound`(termAddr.ts)를 구독해서 실패 뒤 같은 origin이 찍히면 다시 열어요. Windows 밖에서는 아직 브라우저 자체 오류 페이지예요.
+- **열 수 없는 페이지(`webview.rs` `watch`, `WebView.tsx` `WebFail`):** 화면을 만들 때 WebView2의 기본 오류 페이지를 끄고(`SetIsBuiltInErrorPageEnabled(false)`) `NavigationCompleted`를 들어요. 끝날 때마다 `web://done {key, ok, why}`를 보내요(`why`: refused·dns·timeout·lost·cert·other. 연결 거부는 WebView2가 UNKNOWN(0)으로 줘서, 그 주소(`Source`)가 이 컴퓨터면 refused로 봐요, 다른 불러오기에 밀려 그만둔 `OPERATION_CANCELED`는 안 보내요). `web.ts`는 `pages[key].fail`에 담고, 실패면 그 화면의 그림을 지워요. 실패한 동안 화면(자식 웹뷰)은 숨기고 그 칸에 `WebFail`을 그려요. 실패한 페이지의 새로고침(`step` reload)은 `location.reload()`가 아니라 그 주소로 `web_go`예요(문서가 브라우저의 오류 문서라서요). `chrome-error:` 주소는 탭 주소로 받지 않아요. 로컬 주소면 `useFound`(termAddr.ts)를 구독해서 실패 뒤 같은 origin이 찍히면 다시 열어요. Windows 밖에서는 아직 브라우저 자체 오류 페이지예요.
 - **새로고침 키(`WebView.tsx`):** `WebPage`가 window의 keydown을 듣고, 대상이 그 웹 보기(`.web-view`) 안일 때만 F5·Ctrl/⌘+R을 막고 `step(folder, "reload")`를 불러요. 페이지에 포커스가 있으면 키가 브라우저 화면으로 가서 WebView2가 직접 새로고침해요(자식 웹뷰는 브라우저 단축키가 켜져 있어요).
 - **자리 맞추기(`WebView.tsx`):** 주소 줄 아래 빈 칸(`.web-screen`)의 위치·크기를 매 프레임 읽어, 바뀌었을 때만 `web_place`로 보내요(CSS 픽셀 = 창의 논리 픽셀). 패널을 끌어 크기를 바꾸거나 사이드바 폭이 바뀌어도 따라가요.
   - 숨기기: 웹 탭이 아닐 때(보기가 사라짐), 창이 안 보일 때, 앱의 메뉴·대화상자·팝오버·호버 목록(`.menu`, `.modal-backdrop`, `.terms-list`, `.tb-popover`, `[role=dialog]`, `[role=menu]`)이 그 칸에 겹칠 때.
@@ -89,7 +89,9 @@ updated: 2026-12-08
 
 ## 제약과 알려진 문제
 
-- 에이전트 조작은 Windows에서만 돼요(WebView2의 DevTools 통로). 앱에서 아직 확인하지 않았어요(`cargo check`와 타입 검사만).
+- 에이전트 조작은 Windows에서만 돼요(WebView2의 DevTools 통로).
+- 확인한 것(2026-12-08, dev 빌드의 `dev_web` 명령으로, 에이전트 탭을 보지 않는 채로): 로컬 폼 페이지에서 open(불러오기 기다림), read(제목·글·입력·비밀번호·select·체크박스·버튼·링크에 번호), type(입력, `--clear` 덮어쓰기, `--enter` 폼 제출), click(체크박스, onclick 버튼), key(Tab), shot(1280×800 화면, 배율 2라 2560×1600 PNG), eval(값, 예외), 꺼진 로컬 서버 열기, 없는 번호·모르는 키의 오류.
+- `dev_web`(webagent.rs): 개발 빌드에서만 되는 앱 명령이에요. 에이전트 없이 앱 화면에서 `maestro web`과 같은 일을 해요(`folder`가 에이전트 폴더 대신이에요). 확인용이에요.
 - 에이전트는 워크트리마다 탭 하나를 같이 써요(같은 폴더의 에이전트 여럿이 동시에 쓰면 서로 겹쳐요). iframe 안은 읽지도 누르지도 못해요.
 - 창이 최소화되면 에이전트 탭도 그림을 멈출 수 있어요(스크린샷이 늦거나 오지 않아요).
 - 앞으로·뒤로 버튼은 갈 곳이 없어도 켜져 있어요(브라우저가 갈 수 있는지 알려주지 않아요).
