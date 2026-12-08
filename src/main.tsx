@@ -6,6 +6,8 @@ import { WorkspaceWindow } from "./Workspace";
 import { loadAgents } from "./agents";
 import { IS_WINDOW } from "./store";
 import { blockPageMenu } from "./ui/nativeMenu";
+import { installTooltips } from "./ui/tooltip";
+import { blockBrowserKeys } from "./ui/browserKeys";
 import { hideDragImages } from "./ui/dragImage";
 // bundled, so the app looks the same offline: Geist for Latin, Geist Mono for figures and code, Pretendard for Korean
 import "@fontsource-variable/geist";
@@ -15,6 +17,10 @@ import "./styles.css";
 
 // only the app's own right-click menus, in every window (ui/nativeMenu.ts)
 blockPageMenu();
+// every `title` shows in the app's own tooltip box (ui/tooltip.ts)
+installTooltips();
+// none of the WebView's browser keys that leave or bend the page (ui/browserKeys.ts)
+blockBrowserKeys();
 // no see-through copy of a dragged element under the pointer, in every window (ui/dragImage.ts)
 hideDragImages();
 

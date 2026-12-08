@@ -1,4 +1,5 @@
 import { openMenu, pointOf } from "./Menu";
+import { FRAME_KEY_GUARD } from "./browserKeys";
 
 // Right clicks (docs/features/ui/menus-and-dialogs.md "우클릭"): only the app's own menus open. The WebView's page
 // menu (뒤로, 새로고침, 다른 이름으로 저장, 인쇄, 검사) never shows, in any window, nor in a page a view block shows
@@ -7,12 +8,12 @@ import { openMenu, pointOf } from "./Menu";
 // elsewhere (a chat reply) gets an app menu with 복사.
 
 /**
- * `html` (a page a view block shows in a sandboxed frame) with the same rule inside it: the frame's own document
- * never reaches this window's listener. Put after a doctype, so the page keeps its standards mode.
+ * `html` (a page a view block shows in a sandboxed frame) with the same rule inside it, and the browser keys' rule
+ * (browserKeys.ts): the frame's own document never reaches this window's listeners. Put after a doctype, so the page keeps its standards mode.
  */
 export function withPageMenuBlocked(html: string): string {
   const guard =
-    "<script>addEventListener('contextmenu',function(e){var t=e.target;if(!(t&&t.closest&&t.closest('input,textarea,[contenteditable]')))e.preventDefault()},true)</script>";
+    "<script>addEventListener('contextmenu',function(e){var t=e.target;if(!(t&&t.closest&&t.closest('input,textarea,[contenteditable]')))e.preventDefault()},true);" + FRAME_KEY_GUARD + "</script>";
   const m = /^\s*<!doctype[^>]*>/i.exec(html);
   return m ? m[0] + guard + html.slice(m[0].length) : guard + html;
 }

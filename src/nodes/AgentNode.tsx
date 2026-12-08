@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { copyText } from "../agentActions";
@@ -533,10 +533,12 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
  * One agent in its own worktree, as a chat or as its real terminal (same process either way).
  * Used as a canvas block and as the full-screen agent view (`inTab`).
  *
- * Its header (32px, docs/features/agents/chat-view.md "헤더") shows what the tab can't: in a tab, no name or state
- * (the tab has them) but the agent's name and branch; on a canvas block, its state and name and the agent's logo.
- * Then the chips (permission, the Maestro's merge mode, "터미널로 실행 중" when the chat fell back), hidden on a block
- * narrower than 420px; on the right a switch's note, 중단 while it works, the view switch, `extra` and the ⋯ menu.
+ * On a canvas block, its header (32px, docs/features/agents/chat-view.md "헤더"): its state, name and the agent's
+ * logo, then the chips (permission, the Maestro's merge mode, "터미널로 실행 중" when the chat fell back), hidden on a
+ * block narrower than 420px; on the right a switch's note, 중단 while it works, the view switch, `extra` and the ⋯ menu.
+ * In a tab there is no header row: the tab has the name, the agent and the branch (its tooltip), and the rest floats
+ * in the pane's top-right corner (`agent-float`), the same in every pane of a split, so nothing moves when you go
+ * from one pane to another.
  *
  * Chat or terminal: the app's 에이전트 보기, or this agent's own for now (`useAgentView`, the store's
  * `viewOverride`), the same in every place it shows. The view switch moves the conversation (`useRuntimeSwitch`) and
@@ -573,21 +575,11 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
   // which moves the conversation
   const menu = (at: Element) => openAgentMenu(at, wt, at, { toggle: (to) => void toggle(to), skip: ["open", "openPinned"] });
 
-  return (
-    <div className={className} data-view={view}>
-      <header className="agent-head">
-        {!inTab && <AgentGlyph w={wt} />}
-        {!inTab && <b className="agent-name ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>}
-        <AgentKind wt={wt} named={inTab} />
-        {inTab && (
-          <span className="agent-branch" title={wt.path}>
-            <GitBranch size={12} />
-            <span className="ellipsis">{wt.branch}</span>
-          </span>
-        )}
-        <HeadChips wt={wt} run={view === "cli" || lod} />
-        <span className="spacer" />
-        {sw.state?.phase === "switching" ? (
+  const head = (
+    <>
+      {inTab ? <RunButton wt={wt} run={view === "cli"} /> : <HeadChips wt={wt} run={view === "cli" || lod} />}
+      {!inTab && <span className="spacer" />}
+      {sw.state?.phase === "switching" ? (
           <span className="muted small switch-note"><Spinner /> 전환 중…</span>
         ) : waiting ? (
           <span className="muted small switch-note ellipsis" title="지금 턴이 끝나면 대화를 넘겨요">
@@ -595,15 +587,25 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
             <button className="link small" onClick={() => ipc.stop(wt.path).catch(setError)}>지금 중단하고 전환</button>
           </span>
         ) : null}
-        {running && wt.adapterId && (
-          <button className="head-stop nodrag" title={sw.acp ? "지금 작업을 멈춰요" : "지금 작업을 멈춰요 (터미널의 Esc)"} onClick={() => ipc.stop(wt.path).catch(setError)}>
+        {/* 중단 belongs where the work is: the message box's send button is 중단 while it works, and the terminal
+            has Esc. Only a block zoomed out (no message box, no terminal) keeps it up here */}
+        {running && wt.adapterId && lod && (
+          <button className="head-stop nodrag" title="지금 작업을 멈춰요" onClick={() => ipc.stop(wt.path).catch(setError)}>
             <Square size={12} />
             중단
           </button>
         )}
         {wt.adapterId && (
-          <button className="icon nodrag" title={flip.label} aria-label={flip.label} aria-busy={!!sw.state || undefined} onClick={() => void toggle(flip.to)}>
+          // seen the other way than the app's 에이전트 보기 for now: a dot on the switch says so (no band over the view)
+          <button
+            className="icon nodrag view-switch"
+            title={view !== global ? `${flip.label}\n이 에이전트만 잠시 ${view === "cli" ? "터미널로" : "채팅으로"} 보고 있어요` : flip.label}
+            aria-label={flip.label}
+            aria-busy={!!sw.state || undefined}
+            onClick={() => void toggle(flip.to)}
+          >
             {flip.to === "cli" ? <SquareTerminal size={14} /> : <MessageSquare size={14} />}
+            {view !== global && <span className="view-dot" aria-hidden />}
           </button>
         )}
         {extra}
@@ -611,7 +613,21 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
         <button className="icon nodrag" title="에이전트 메뉴" aria-label="에이전트 메뉴" onClick={(e) => menu(e.currentTarget)}>
           <Ellipsis size={14} />
         </button>
-      </header>
+    </>
+  );
+
+  return (
+    <div className={className} data-view={view}>
+      {inTab ? (
+        <div className="agent-float">{head}</div>
+      ) : (
+        <header className="agent-head">
+          <AgentGlyph w={wt} />
+          <b className="agent-name ellipsis" title={`${wt.name}\n브랜치 ${wt.branch}`}>{wt.name}</b>
+          <AgentKind wt={wt} />
+          {head}
+        </header>
+      )}
       {rows}
       {!wt.adapterId ? (
         <AttachAgent wt={wt} />
@@ -625,7 +641,6 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
         <>
           {view === "cli" ? (
             <>
-              {view !== global && <ViewBand onBack={() => void toggle("chat")} />}
               <ApprovalCards path={wt.path} />
               {sw.acp ? (
                 // starts on the terminal when nothing runs; while the chat runtime holds the conversation (here or in
@@ -673,17 +688,16 @@ function AgentTag({ wt }: { wt: Worktree }) {
 }
 
 /**
- * Which agent runs it, in a header: the logo and its name (`named`, in a tab), or the logo alone (a canvas block).
+ * Which agent runs it, in a canvas block's header: its logo (a tab names it in its tooltip).
  * The tooltip says what runs the chat when it's the chat runtime.
  */
-function AgentKind({ wt, named }: { wt: Worktree; named: boolean }) {
+function AgentKind({ wt }: { wt: Worktree }) {
   if (!wt.adapterId) return null;
   const label = agentLabel(wt.adapterId);
   const title = wt.runtime === "acp" ? `${label}\n채팅: ${chatEngine(wt.adapterId)}` : label;
   return (
     <span className="agent-kind" title={title}>
       <AgentLogo id={wt.adapterId} size={14} />
-      {named && <span className="ellipsis">{label}</span>}
     </span>
   );
 }
@@ -697,6 +711,40 @@ function AgentKind({ wt, named }: { wt: Worktree; named: boolean }) {
  * box instead (`Composer`), where the next message is written; the terminal view has no message box, so they stay up
  * here.
  */
+/**
+ * Full screen, among the floating buttons: the header's chips folded into one icon of the same 24px as the others.
+ * Its menu: 권한 and 모델 (terminal view only: the chat has them on the message box), each opening the chip's own panel
+ * at this button; the Lead's 병합; "터미널로 실행 중" when the chat fell back. A dot on the icon while something warns
+ * (모두 허용 in the terminal view, the fallback). Nothing to list: no button.
+ */
+function RunButton({ wt, run }: { wt: Worktree; run: boolean }) {
+  const menus = useRunMenus(wt);
+  const at = useRef<HTMLButtonElement>(null);
+  if (!wt.adapterId) return null;
+  const s = useStore.getState();
+  const perm = run && wt.permissionMode ? permissionOf(wt.permissionMode) : null;
+  const note = wt.runtimeNote;
+  const fellBack = wt.runtime === "pty" && !!note?.message && note.kind !== "forced";
+  const model = `${menus.modelName}${menus.effortName ? ` · ${menus.effortName}` : ""}`;
+  const items: MenuItem[] = [];
+  if (perm) items.push({ label: `권한 · ${perm.short}`, onSelect: () => at.current && menus.perm(at.current) });
+  if (run) items.push({ label: `모델 · ${model}`, onSelect: () => at.current && menus.model(at.current) });
+  if (wt.isMaestro) items.push({ label: `병합 · ${wt.mergeMode === "pr" ? "PR" : "로컬"}`, onSelect: () => s.openSettings({ section: "projects", root: wt.root }) });
+  if (fellBack) items.push({ label: "터미널로 실행 중…", onSelect: () => s.openSettings({ section: "agents", agent: wt.adapterId }) });
+  if (!items.length) return null;
+  const warn = !!perm?.warn || fellBack;
+  const tip = [perm?.short, run ? model : null, fellBack ? note!.message : null].filter(Boolean).join("\n");
+  return (
+    <>
+      <button ref={at} className="icon nodrag" title={tip || "실행 설정"} aria-label="실행 설정" aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, items)}>
+        <Settings2 size={14} />
+        {warn && <span className="view-dot" data-tone="warn" aria-hidden />}
+      </button>
+      {menus.panel}
+    </>
+  );
+}
+
 function HeadChips({ wt, run }: { wt: Worktree; run: boolean }) {
   const menus = useRunMenus(wt);
   const perm = wt.permissionMode ? permissionOf(wt.permissionMode) : null;
@@ -1241,15 +1289,6 @@ export function RichText({ text, className = "msg-text" }: { text: string; class
  * Over the terminal of an agent seen on the terminal for now (its exception, the app's 에이전트 보기 being the
  * chat): says so, and goes back to the chat (the same switch as the header's icon).
  */
-function ViewBand({ onBack }: { onBack: () => void }) {
-  return (
-    <div className="view-band small" role="status">
-      <span className="ellipsis">이 에이전트를 잠시 터미널로 보고 있어요</span>
-      <span aria-hidden>·</span>
-      <button className="link small" onClick={onBack}>채팅으로 돌아가기</button>
-    </div>
-  );
-}
 
 /**
  * The agent's terminal waits for an answer only the CLI view can give (a permission handed to the CLI or out of time,
@@ -1283,8 +1322,14 @@ function useQueued(path: string, acp: boolean): QueuedPrompt[] {
     setItems([]);
     if (!acp) return;
     let gone = false;
-    ipc.queuedPrompts(path).then((q) => !gone && setItems(q)).catch(() => {});
-    const un = listen<QueuePayload>("agent://queue", (e) => samePath(e.payload.worktreePath, path) && setItems(e.payload.items));
+    // a telling that came while the first read was on its way is newer than that read: the read is dropped then
+    let heard = false;
+    ipc.queuedPrompts(path).then((q) => !gone && !heard && setItems(q)).catch(() => {});
+    const un = listen<QueuePayload>("agent://queue", (e) => {
+      if (!samePath(e.payload.worktreePath, path)) return;
+      heard = true;
+      setItems(e.payload.items);
+    });
     return () => {
       gone = true;
       un.then((f) => f());
@@ -1295,7 +1340,7 @@ function useQueued(path: string, acp: boolean): QueuedPrompt[] {
 
 /**
  * Cards above the composer, one per waiting message (as Orca's queue): its text, then 끼워 넣기 (into the running turn
- * now), 수정 (back into the box) and 삭제.
+ * now; only when the runtime can, `steer`), 수정 (back into the box) and 삭제.
  */
 function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt[]; onEdit: (q: QueuedPrompt) => void }) {
   const setError = useStore((s) => s.setError);
@@ -1307,9 +1352,11 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
         <div key={q.n} className="queue-card">
           <span className="queue-text" title={q.text}>{q.text}</span>
           {!!q.files.length && <span className="muted small">+{q.files.length}</span>}
-          <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
-            <CornerDownRight size={14} />
-          </button>
+          {q.steer && (
+            <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
+              <CornerDownRight size={14} />
+            </button>
+          )}
           <button className="icon" title="수정" aria-label="수정" onClick={() => void take(q.n).then((got) => got && onEdit(got))}>
             <Pencil size={14} />
           </button>
@@ -1692,7 +1739,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && running && acp) {
             e.preventDefault();
             if (e.shiftKey) {
-              if (queued[0]) ipc.steerPrompt(path, queued[0].n).catch(setError);
+              if (queued[0]?.steer) ipc.steerPrompt(path, queued[0].n).catch(setError);
             } else send(text, true);
             return;
           }
