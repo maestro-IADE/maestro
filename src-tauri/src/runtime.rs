@@ -75,6 +75,8 @@ pub struct QueuedPrompt {
     pub n: u64,
     pub text: String,
     pub files: Vec<String>,
+    /// it can go into the running turn now (the runtime can steer): the card's 끼워 넣기 shows only then
+    pub steer: bool,
 }
 
 /// What `Runtime::prompt` did with a message.

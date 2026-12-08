@@ -573,5 +573,6 @@ export type GitState = {
 };
 
 /** A message the user sent while the agent works, waiting in the chat runtime's queue ("agent://queue", `queued_prompts`). */
-export type QueuedPrompt = { n: number; text: string; files: string[] };
+/** `steer`: the runtime can put it into the running turn (the card's 끼워 넣기, Ctrl+Shift+Enter) */
+export type QueuedPrompt = { n: number; text: string; files: string[]; steer: boolean };
 export type QueuePayload = { worktreePath: string; items: QueuedPrompt[] };

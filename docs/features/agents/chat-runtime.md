@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src-tauri/src/acp.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/proc.rs, src-tauri/src/acp_setup.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/control.rs, src-tauri/src/project.rs, src-tauri/src/pty.rs, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/nodes/Attention.tsx, src/App.tsx, src/settingsMigrate.ts, src/nodes/ApprovalCards.tsx, src/settings/AgentsSection.tsx, src/settings/agentState.ts, src/store.ts, src/Workspace.tsx, src/ipc.ts, src/types.ts]
 related: [architecture/agent-runtime.md, architecture/runtime-events.md, architecture/acp-runtime-research.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/cli-install.md, features/ui/settings-dialog.md, features/ui/attention.md, features/ui/add-project.md, reference/storage-layout.md]
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # 채팅 런타임
@@ -62,7 +62,7 @@ Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 
 - 설치: `acp_install(id)`(진행은 `acp://install`), `acp_install_cancel(id)`. npm의 stdout·stderr는 바이트로 끝까지 읽어 줄마다 `from_utf8_lossy`로 바꿔요(`run_logged`): UTF-8이 아닌 줄(한국어 Windows의 cmd.exe·lifecycle 스크립트가 내는 CP949)에서 읽기를 멈추면 npm이 아무도 안 읽는 파이프에 쓰다 EPIPE로 죽어요. npm이 끝나면 읽기 스레드가 다 읽을 때까지(최대 2초) 남은 줄을 받은 뒤 결과를 정해서, 실패 문구 "npm이 실패했어요: …"의 마지막 줄이 정말 마지막 줄이에요. 방식: `set_chat_runtime(id, "auto"|"pty")`(다음 시작부터). 상태: `cli_status(recheck?)`의 `agents[].acp`, `node`(`recheck: true` = "다시 확인", 막힘도 풀어요).
 - 화면에 알리는 이벤트: `agent://runtime { worktreePath, runtime, note }`(시작·폴백·전환), `agent://switch { worktreePath, pending }`(턴 끝을 기다리는 중, `null` = 교체 없이 끝남), `agent://commands { worktreePath }`(어댑터의 명령 목록이 왔어요). `agent_ready`·`list_worktrees`에 `runtime`, `runtimeNote`.
 - 설정 바로 바꾸기: `AcpRuntime::apply_live(LiveChange { mode, model, effort })`. 모드 → 모델 → 추론 수준 순서예요(모델이 바뀌면 어댑터가 추론 수준을 다시 맞출 수 있어서). 하나라도 거절되면 Err이고, 부른 쪽(`update_agent`)이 다시 시작으로 넘어가요(다시 시작은 meta의 값을 처음부터 다 넣어요). 확인: `acp_live_settings`(무시된 시험, 실제 어댑터)에서 plan + sonnet + high, 기본값으로 되돌리기가 통하고 모르는 모델은 거절돼요.
-- 대기열: `Queued`에 사용자가 쓴 글(`raw`)과 첨부(`files`)도 있어요. `queued()`는 에이전트 메모(`kept`)를 뺀 목록, `unqueue(n)`은 꺼내기, `steer(n)`은 꺼내서 `steer_now`. 대기열이 바뀔 때마다(넣기, 보내려고 꺼내기, Stop의 `drop_queued`, 어댑터 종료, 빼기, 끼워 넣기) `AcpCtx.on_queue`가 `agent://queue`를 내요. `steer_now`는 `_session/steering { sessionId, prompt, _meta.steering.idleBehavior: "promptRequired" }`를 보내요. `injected`면 끝, `promptRequired`(그사이 턴이 끝남)나 오류면 대기열 맨 앞으로 돌려요. Ctrl+Enter(`Prompt.steer`)는 보내는 중인 프롬프트가 있고 대기열이 비었을 때만 바로 `steer_now`, 아니면 보통 프롬프트예요.
+- 대기열: `Queued`에 사용자가 쓴 글(`raw`)과 첨부(`files`)도 있어요. `queued()`는 에이전트 메모(`kept`)를 뺀 목록, `unqueue(n)`은 꺼내기, `steer(n)`은 꺼내서 `steer_now`. 대기열이 바뀔 때마다(넣기, 보내려고 꺼내기, Stop의 `drop_queued`, 어댑터 종료, 빼기, 끼워 넣기) `AcpCtx.on_queue`가 `agent://queue`를 내요. 알림은 늘 대기열 잠금(`send`)을 쥔 채로 내요(Codex도 같아요): 놓은 뒤에 내면 보내려고 꺼낸 쪽의 "빈 대기열"이 넣은 쪽의 "이게 기다려요"보다 먼저 닿아, 이미 보낸 글이 카드로 남았어요. 화면(`useQueued`)도 처음 읽어 온 목록이 그사이 온 알림보다 늦게 닿으면 버려요. `steer_now`는 `_session/steering { sessionId, prompt, _meta.steering.idleBehavior: "promptRequired" }`를 보내요. `injected`면 끝, `promptRequired`(그사이 턴이 끝남)나 오류면 대기열 맨 앞으로 돌려요. Ctrl+Enter(`Prompt.steer`)는 보내는 중인 프롬프트가 있고 대기열이 비었을 때만 바로 `steer_now`, 아니면 보통 프롬프트예요.
 - 실패한 턴: `settle_plan`(응답 오류)과 `exited()`(큐에 남은 프롬프트)가 `close_turn(Failed, None)`을 부르면 `TurnTracker::close_with_notice`가 `turnEnded(failed)` 앞에 `notice(failed, transcript::failure_note(error, message))`(항목 `<turnId>:acp`)를 넣어요. `failure_note`는 `acp` 오류에만 "에이전트 오류: " 앞말을 붙여요. `TurnOutcome.message`는 그대로라 에이전트 실패 메모는 원래 글을 읽어요.
 - 실시간 글: `delta`(항목 `live:<n>:<k>`, `seq: null`). → [공통 이벤트](../../architecture/runtime-events.md#acp-런타임-매핑)
 - 환경: `acp_env`가 호스트 세션 변수와 `CLAUDE_CODE_ENTRYPOINT`를 지우고 `CLAUDE_CODE_EXECUTABLE=<사용자 claude>`를 넣어요. `ANTHROPIC_*`는 남겨요.
@@ -94,6 +94,7 @@ Claude Code의 채팅 뷰는 터미널(TUI)에 글을 붙여넣는 대신 **ACP 
 
 ## 결정 기록
 
+- 2026-12-07 (사용자: "코파일럿 테스트 하고 있는데 끼워넣기 상황이 아닌데도 끼워넣기 ui 가 나오네..."): 에이전트가 쉬고 있을 때 보낸 글이 대기 카드로 남던 것을 고쳤어요. 보내기는 대기열에 넣고 바로 꺼내 보내는데, 두 알림을 잠금을 놓은 뒤에 내서 순서가 뒤집힐 수 있었어요(마지막에 닿은 "이게 기다려요"가 카드를 남김). 이제 대기열을 바꾼 그 잠금 안에서 알려요. Claude Code와 Codex도 같은 코드라 같이 고쳐졌어요.
 - 2026-12-01 (사용자: "대기 카드 해 줘", Orca와 맞추는 작업의 세 번째): 대기열을 화면에 보이고 끼워 넣기(`_session/steering`)를 붙였어요. 어댑터 0.102.0의 `steer()`는 돌고 있는 턴의 입력 흐름에 사용자 메시지를 바로 넣어요(생성을 끊거나 도구 호출 사이에 들어가고, 앞에서 돌던 도구는 백그라운드로). `promptRequired`를 고른 것은 턴이 이미 끝났을 때 어댑터가 따로 턴을 띄우지 않고 Maestro가 보통 `session/prompt`로 보내서, 턴 하나에 응답 하나라는 대기열의 규칙이 지켜지게 하려는 것이에요.
 
 - 2026-12-01 (사용자: Orca와 Maestro 비교 뒤 터미널 입력 다음으로 "채팅 입력창"): Stop이 큐의 내 글도 취소하게 했어요(`drop_queued`). Orca의 멈춤이 대기 중인 글을 같이 지워서, Stop을 눌렀는데 줄 서 있던 글이 바로 이어 도는 것이 Orca에서 넘어온 사람에게 어긋나요. 취소 시점의 마지막 번호(`stop_upto`)까지만 지워서 Stop 뒤에 보낸 글은 가요. 에이전트 메모(`kept`)는 잃으면 안 돼서 남겨요. 지운 글은 `Failed`가 아니라 `Cancelled` + `Interrupted` 알림으로 닫아요. `Failed`면 에이전트의 Lead에게 "워커 실패" 메모가 가요.
