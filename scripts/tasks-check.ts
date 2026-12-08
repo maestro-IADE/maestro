@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, boardRows, issueBranch, newIssueUrl, repoName, stateWord, taskName, taskPrompt, type TaskRow } from "../src/tasksModel.ts";
+import { ago, boardRows, issueBranch, newIssueUrl, repoName, stateWord, subParts, taskName, taskPrompt, type TaskRow } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -68,5 +68,11 @@ equal(stateWord({ state: "MERGED", isDraft: false }), "병합됨");
 // newIssueUrl
 equal(newIssueUrl("o/r"), "https://github.com/o/r/issues/new");
 equal(newIssueUrl("ghe.example.com/o/r"), "https://ghe.example.com/o/r/issues/new");
+
+// subParts: the second line says what each part is; an open row shows no state word
+const sub = (r: Partial<TaskRow> & { slug: string }) => subParts({ ...row(78, "2026-12-08T11:00:00Z"), ...r }, now).map((p) => p.text);
+deepStrictEqual(sub({ slug: "o/maestro", author: "ann" }), ["#78", "maestro", "ann 작성", "1시간 전 바뀜"]);
+deepStrictEqual(sub({ slug: "o/r", author: "", assignees: ["bo", "cy"], state: "MERGED" }), ["#78", "r", "담당 bo, cy", "1시간 전 바뀜", "병합됨"]);
+deepStrictEqual(sub({ slug: "o/r", isDraft: true, updatedAt: "" }), ["#78", "r", "a 작성", "초안"]);
 
 console.log("tasks-check: ok");

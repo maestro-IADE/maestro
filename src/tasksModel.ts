@@ -94,3 +94,21 @@ export const newIssueUrl = (slug: string): string => {
   const parts = slug.split("/");
   return parts.length >= 3 ? `https://${parts.join("/")}/issues/new` : `https://github.com/${slug}/issues/new`;
 };
+
+/**
+ * A row's quiet second line, in parts (the board puts " · " between them): number, repo, author, assignees, when it
+ * last changed, and its state when it isn't simply open. Each says what it is, so the list needs no column heads.
+ */
+export function subParts(r: Pick<BoardRow, "number" | "slug" | "author" | "assignees" | "updatedAt" | "state" | "isDraft">, now: number): Array<{ text: string; hint: string }> {
+  const out = [
+    { text: `#${r.number}`, hint: "번호" },
+    { text: repoName(r.slug), hint: r.slug },
+  ];
+  if (r.author) out.push({ text: `${r.author} 작성`, hint: "작성자" });
+  if (r.assignees.length) out.push({ text: `담당 ${r.assignees.join(", ")}`, hint: "담당자" });
+  const when = ago(r.updatedAt, now);
+  if (when) out.push({ text: `${when} 바뀜`, hint: r.updatedAt });
+  const state = stateWord(r);
+  if (state !== "열림") out.push({ text: state, hint: "상태" });
+  return out;
+}

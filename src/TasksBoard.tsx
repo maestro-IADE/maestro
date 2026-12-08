@@ -5,7 +5,7 @@ import { useSettings } from "./settings";
 import { useStore } from "./store";
 import { CircleDot, ExternalLink, GitPullRequest, Play, Plus, RefreshIcon, Search } from "./icons";
 import { agentBlocker, defaultAgentOf, infoOf, permissionFor } from "./agents";
-import { ago, boardRows, issueBranch, newIssueUrl, repoName, stateWord, taskName, taskPrompt, type BoardRow, type TaskKind, type TaskQuery, type TaskRow, type TaskState } from "./tasksModel";
+import { boardRows, issueBranch, newIssueUrl, stateWord, subParts, taskName, taskPrompt, type BoardRow, type TaskKind, type TaskQuery, type TaskRow, type TaskState } from "./tasksModel";
 
 /**
  * 작업 (docs/features/ui/tasks-board.md): the projects' GitHub issues or PRs in one list, read through the user's `gh`
@@ -171,21 +171,27 @@ export function TasksBoard() {
           <div className="tasks-list" role="list" data-loading={loading || undefined}>
             {rows.map((r) => (
               <div key={r.url} className="tasks-row" role="listitem" data-state={r.state.toLowerCase()} data-draft={r.isDraft || undefined}>
-                <span className="tasks-kind" title={stateWord(r)}>{pr ? <GitPullRequest size={14} /> : <CircleDot size={14} />}</span>
-                <span className="tasks-num">#{r.number}</span>
-                <span className="tasks-title">
-                  <span className="ellipsis" title={r.title}>{r.title}</span>
-                  {r.labels.map((l) => (
-                    <span key={l.name} className="tasks-label" style={{ "--label": `#${l.color || "888888"}` } as React.CSSProperties}>
-                      {l.name}
-                    </span>
-                  ))}
-                </span>
-                <span className="tasks-meta ellipsis" title={r.slug}>{repoName(r.slug)}</span>
-                <span className="tasks-meta ellipsis" title={`작성 ${r.author}`}>{r.author}</span>
-                <span className="tasks-meta ellipsis" title={r.assignees.length ? `담당 ${r.assignees.join(", ")}` : "담당 없음"}>{r.assignees.join(", ") || "—"}</span>
-                <span className="tasks-state">{stateWord(r)}</span>
-                <span className="tasks-meta tasks-when" title={r.updatedAt}>{ago(r.updatedAt, now)}</span>
+                <span className="tasks-kind" title={stateWord(r)}>{pr ? <GitPullRequest size={16} /> : <CircleDot size={16} />}</span>
+                {/* the title leads; labels after it give way first when narrow; the rest is one quiet line under it */}
+                <div className="tasks-main">
+                  <div className="tasks-line">
+                    <span className="tasks-title" title={r.title}>{r.title}</span>
+                    {r.labels.length > 0 && (
+                      <span className="tasks-labels">
+                        {r.labels.map((l) => (
+                          <span key={l.name} className="tasks-label" style={{ "--label": `#${l.color || "888888"}` } as React.CSSProperties}>
+                            {l.name}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </div>
+                  <div className="tasks-sub">
+                    {subParts(r, now).map((p, i) => (
+                      <span key={i} title={p.hint}>{p.text}</span>
+                    ))}
+                  </div>
+                </div>
                 <span className="tasks-acts">
                   <button className="icon" title="브라우저에서 열기" aria-label="브라우저에서 열기" onClick={() => void ipc.openLink(r.url).catch(setError)}>
                     <ExternalLink size={14} />
