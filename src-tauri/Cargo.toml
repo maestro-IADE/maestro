@@ -32,6 +32,10 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shel
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
 
+# macOS: the page clipped to the window's round corners (webview.rs `round_corners`), the version tauri already builds
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-process = "2"
 # registered first in main(): a second launch focuses the running window and exits

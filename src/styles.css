@@ -412,10 +412,12 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .dev-log li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; padding: 8px 10px; border: 1px solid var(--mae-border); border-radius: 8px; background: var(--mae-panel); }
 .dev-log li > .muted { grid-row: span 2; font-family: var(--mae-mono); }
 .dev-log li > span:last-child { color: var(--mae-text-2); }
-/* macOS: its own three buttons (tauri.macos.conf.json, at 14, 18) sit over the bar's left end, so the bar starts after
-   them; 와이드's left group is shorter by as much, so the tabs still start over the stage */
-:root[data-os="mac"] .topbar { padding-left: 84px; }
-:root[data-os="mac"][data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 89px); }
+/* macOS: its own three buttons (tauri.macos.conf.json, at 14, 20) sit over the bar's left end, so the bar starts after
+   them (not in full screen, where they're gone); 와이드's left group is shorter by as much, so the tabs still start
+   over the stage. The bar's right end keeps 8px from the window's round corner. */
+:root[data-os="mac"]:not([data-fullscreen]) .topbar { padding-left: 84px; }
+:root[data-os="mac"]:not([data-fullscreen])[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 89px); }
+:root[data-os="mac"] .topbar > .tb-trail, :root[data-os="mac"] .ws-window > .topbar { padding-right: 8px; }
 .win-controls { display: flex; align-self: stretch; margin-left: 4px; }
 .win-controls button { width: 46px; height: var(--h-chrome); border: 0; border-radius: 0; background: none; color: var(--mae-muted); display: grid; place-items: center; }
 .win-controls button:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
