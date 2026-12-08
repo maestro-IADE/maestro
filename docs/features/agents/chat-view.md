@@ -2,7 +2,7 @@
 title: 채팅 뷰
 area: agents
 status: done
-files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts]
+files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts, src/refEnvelope.ts]
 related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md, features/agents/chat-pr-card.md]
 updated: 2026-12-08
 ---
@@ -65,6 +65,8 @@ updated: 2026-12-08
   - 터미널 방식(PTY)은 카드가 없어요. Claude Code가 일하는 중 입력을 자기 방식으로 받아요.
 - **`@이름`:** 맨 앞의 `@`로 에이전트나 같은 워크트리의 다른 에이전트를 골라 `@이름 내용`을 그 에이전트에게 보내요. 이름이 같으면 에이전트에게 가요. 빈칸 안내는 같은 워크트리에 다른 에이전트가 있으면 "메시지 입력 · /로 명령어 · @로 에이전트", 에이전트만 있으면 "메시지 입력 · /로 명령어 · @로 에이전트"예요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md) "에이전트 목록과 @멘션"
 - **터미널 칩:** 유틸 패널 터미널 카드의 "에이전트에게"로 붙은 터미널 출력이에요(터미널 아이콘, 이름, 실패면 빨간 코드). 보내면 명령·종료 코드·출력이 메시지 앞에 들어가요. → [유틸 패널](../ui/util-panel.md)
+- **보낸 메시지의 참조:** 입력창 칩(런북, 터미널 출력, 웹 요소)과 캔버스 선택은 메시지 앞에 봉투(`<maestro-ref kind="…" title="…">` … `</maestro-ref>`)로 싸여 들어가요. 에이전트는 그 글을 그대로 읽고, 대화의 내 말풍선에는 글 대신 말풍선 위에 작은 칩(종류 아이콘과 이름: 런북 제목, `dev · 코드 1`, `button.primary`, 캔버스 선택)으로만 보여요. 칩을 누르면 그 아래에 들어간 글이 고정폭 상자(높이 240까지, 스크롤)로 펼쳐지고, 다시 누르면 접혀요. ↑ 이전 메시지 불러오기에도 내가 친 글만 나와요.
+- **긴 메시지 접기:** 내 말풍선이 12줄을 넘으면 12줄까지만 보이고 끝이 흐려지며, 아래 오른쪽에 "더 보기"가 붙어요. 누르면 다 보이고 "접기"로 바뀌어요.
 - **웹 요소 칩:** 유틸 패널 웹에서 고른 요소가 칩(점선 네모·화살표 아이콘과 요소 이름)으로 붙어요. 보내면 주소·선택자·글자·HTML 조각이 메시지 앞에 글로 들어가요. → [웹](../ui/web-panel.md)
 - **이미지 붙여넣기:** 글 없이 이미지만 있는 클립보드(스크린샷)를 붙여 넣으면 임시 폴더에 저장하고 첨부 칩으로 붙여요(`save_paste_image`). 보낼 때 다른 첨부처럼 `@경로`로 가요.
 - **생각:** 에이전트의 생각(thinking)이 흐린 한 줄 "생각"(도는 중이면 "생각 중")과 첫 줄로 보여요. 누르면 펼쳐서 전체를 봐요. 빈 생각은 그리지 않아요.
@@ -154,6 +156,7 @@ updated: 2026-12-08
 
 ## 결정 기록
 
+- 2026-12-08 (사용자: "에이전트에게 보낼때 내부적으로 참조하거나 하는 프롬프트 들이 다 인풋으로 들어가는 문제와... 내 인풋이 너무 길어져도 채팅기록이 초과치를 숨기거나 하는 기능이 없어."): 칩으로 붙인 것(런북, 터미널 출력, 웹 요소, 캔버스 선택)이 보낸 뒤 내 말풍선에 글로 다 펼쳐지던 것을, 봉투로 싸서 보내고 말풍선에서는 칩으로 접어 보이게 했어요(누르면 펼쳐요). 에이전트가 받는 글은 같아요. 긴 내 메시지는 12줄에서 접고 "더 보기"를 뒀어요. 예전에 보낸 메시지(봉투 없이 간 것)는 그대로 보여요.
 - 2026-12-04 (사용자: "정지 버튼이 전송 버튼 옆에 생기더라??"): 중단을 보내기 옆에 따로 두지 않고 보내기 자리에서 바꿔 보여요. 일하는 중에 글을 쓰면 보내기가 다시 나와서 이어 보낼 수 있어요.
 
 - 2026-12-04 (사용자: "마크 밑에 텍스트도 넣자. '에이전트 종류'와 무슨 작업을 해볼까요?"): 빈 대화의 로고 아래에 한 줄을 넣었어요. 종류 이름(Claude Code, Codex, Antigravity)이 모두 받침 없이 끝나서 조사는 "와"로 고정했어요. 같은 날 (사용자: "'어떤' 이 좋겠다. 그리고 글자 좀 굵었으면 좋겠네?") "무슨"을 "어떤"으로, 글자를 흐린 보통 글자에서 굵게 바꿨어요. 이어서 (사용자: "살짝 더 폰트를 크게... 그리고 할 수 있는 작업을 좀아래에서 작은텍스트로 설명하면 좋겠는데") 18px로 키우고 할 수 있는 일을 작게 더했어요. 이어서 (사용자: "너무 길어... 그리고 '그림'이라는 단어는 지양하자 '시각'이란 더 좋은 말이 있잖아. 한 줄 처리 할 수 있는라이팅으로 바꿔") 한 줄로 줄였어요. 화면 문구에 "그림" 대신 "시각"을 써요.

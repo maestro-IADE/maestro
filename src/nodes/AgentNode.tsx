@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { copyText } from "../agentActions";
@@ -9,6 +9,7 @@ import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
 import { clearPicks, dropPick, pickLine, picksOf, usePicks } from "../webPicks";
 import { clearTermRefs, dropTermRef, termRefLine, termRefsOf, useTermRefs } from "../termRefs";
+import { splitRefs, wrapRef } from "../refEnvelope";
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
@@ -1118,16 +1119,59 @@ function MsgMeta({ at, text, shown }: { at?: number; text: string; shown: boolea
   );
 }
 
+const REF_ICON: Record<string, React.ReactNode> = {
+  runbook: <BookOpen size={12} />,
+  terminal: <SquareTerminal size={12} />,
+  web: <SquareDashedMousePointer size={12} />,
+  canvas: <LayoutGrid size={12} />,
+};
+
+/** What was sent: what went ahead of it (refEnvelope.ts) as chips, a click shows one's text; then the words typed, a
+    long message folded to 12 lines with 더 보기. */
+function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
+  const { refs, rest } = useMemo(() => splitRefs(it.text), [it.text]);
+  const [open, setOpen] = useState<number | null>(null);
+  const [full, setFull] = useState(false);
+  const [long, setLong] = useState(false);
+  const bubble = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bubble.current;
+    if (el && !full) setLong(el.scrollHeight > el.clientHeight + 2);
+  }, [rest, full]);
+  const shownRef = open !== null ? refs[open] : null;
+  return (
+    <div className="msg-user">
+      {!!refs.length && (
+        <div className="msg-refs">
+          {refs.map((r, i) => (
+            <button key={i} className="msg-ref" aria-expanded={open === i} title={r.title} onClick={() => setOpen(open === i ? null : i)}>
+              {REF_ICON[r.kind] ?? <Paperclip size={12} />}
+              <span className="ellipsis">{r.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {shownRef && <pre className="msg-ref-body">{shownRef.body}</pre>}
+      {rest && (
+        <div ref={bubble} className="bubble" data-clamp={!full || undefined} data-fade={(long && !full) || undefined}>
+          {rest}
+        </div>
+      )}
+      {rest && (long || full) && (
+        <button className="link small msg-more" onClick={() => setFull(!full)}>
+          {full ? "접기" : "더 보기"}
+        </button>
+      )}
+      {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
+      <MsgMeta at={it.at} text={it.text} shown={last} />
+    </div>
+  );
+}
+
 const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
   switch (it.kind) {
     case "user":
-      return (
-        <div className="msg-user">
-          <div className="bubble">{it.text}</div>
-          {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
-          <MsgMeta at={it.at} text={it.text} shown={last} />
-        </div>
-      );
+      return <UserMsg it={it} last={last} />;
     case "text":
       return (
         <div className="msg-agent">
@@ -1455,7 +1499,17 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
     try {
       // what's selected on the canvas goes in front of a message (not of a slash command or a shell line)
       const plain = !/^[/!]/.test(t);
-      const ahead = plain ? [book && bookLine(book), ...termRefs.map(termRefLine), ...picks.map(pickLine), prefix].filter(Boolean).join("\n\n") : "";
+      // each in its envelope (refEnvelope.ts): the agent reads it, the chat shows it as a chip, not as typed text
+      const ahead = plain
+        ? [
+            book && wrapRef("runbook", book.title, bookLine(book)),
+            ...termRefs.map((r) => wrapRef("terminal", r.code !== null ? `${r.name} · 코드 ${r.code}` : r.name, termRefLine(r))),
+            ...picks.map((p) => wrapRef("web", p.tag, pickLine(p))),
+            prefix && wrapRef("canvas", "캔버스 선택", prefix),
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+        : "";
       if (plain && book) gate.loosen(path, true);
       await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files, steer);
       useStore.getState().pinTab({ kind: "wt", path }); // worked in, so its tab stays (no longer a preview)
