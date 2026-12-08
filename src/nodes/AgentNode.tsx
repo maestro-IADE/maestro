@@ -1127,17 +1127,16 @@ const REF_ICON: Record<string, React.ReactNode> = {
 };
 
 /** What was sent: what went ahead of it (refEnvelope.ts) as chips, a click shows one's text; then the words typed, a
-    long message cut at 6 lines (…) with 펼치기 in small muted words under it, beside its time. */
+    long message (over 6 lines or 400 characters) cut there, `… 펼치기` going on in the bubble; opened, 접기 under its end. */
 function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
   const { refs, rest } = useMemo(() => splitRefs(it.text), [it.text]);
   const [open, setOpen] = useState<number | null>(null);
   const [full, setFull] = useState(false);
-  const [long, setLong] = useState(false);
-  const bubble = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = bubble.current;
-    if (el && !full) setLong(el.scrollHeight > el.clientHeight + 2);
-  }, [rest, full]);
+  const cut = useMemo(() => {
+    const head = rest.split("\n").slice(0, 6).join("\n");
+    const short = (head.length > 400 ? head.slice(0, 400) : head).trimEnd();
+    return short.length < rest.trimEnd().length ? short : null;
+  }, [rest]);
   const shownRef = open !== null ? refs[open] : null;
   return (
     <div className="msg-user">
@@ -1153,19 +1152,26 @@ function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
       )}
       {shownRef && <pre className="msg-ref-body">{shownRef.body}</pre>}
       {rest && (
-        <div ref={bubble} className="bubble" data-clamp={!full || undefined}>
-          {rest}
+        <div className="bubble">
+          {cut && !full ? (
+            <>
+              {cut}…{" "}
+              <button className="msg-fold" onClick={() => setFull(true)}>
+                펼치기
+              </button>
+            </>
+          ) : (
+            rest
+          )}
+          {cut && full && (
+            <button className="msg-fold" data-open onClick={() => setFull(false)}>
+              접기
+            </button>
+          )}
         </div>
       )}
       {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
-      <div className="msg-user-foot">
-        {rest && (long || full) && (
-          <button className="msg-fold" onClick={() => setFull(!full)}>
-            {full ? "접기" : "펼치기"}
-          </button>
-        )}
-        <MsgMeta at={it.at} text={it.text} shown={last} />
-      </div>
+      <MsgMeta at={it.at} text={it.text} shown={last} />
     </div>
   );
 }
