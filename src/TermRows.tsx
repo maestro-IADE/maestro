@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Bot, ChevronRight, LayoutGrid, Pencil, Play, Plus, Power, Square, Trash2, X } from "./icons";
+import { Bot, ChevronRight, Globe, LayoutGrid, Pencil, Play, Plus, Power, Square, Trash2, X } from "./icons";
 import { attachTerm } from "./termRefs";
+import { foundFor, useFound, useFoundOf, webButton } from "./termAddr";
 import { openMenu, pointOf } from "./ui/Menu";
 import { useTermForm } from "./runs";
 import { ipc } from "./ipc";
@@ -27,6 +28,7 @@ const endTerm = (id: string) => useStore.getState().endTerm(id);
 export function TermRows({ folder, terms, on, pick, all, add }: { folder: string; terms: Listed[]; on?: string | null; pick: (t: Listed) => void; all: () => void; add?: () => void }) {
   const ended = useTermState((s) => s.ended);
   const running = useTermState((s) => s.running);
+  const found = useFound((s) => s.by);
   const items = useCardLayout((s) => s.items(folder));
   const root = useStore((s) => s.worktrees.find((w) => sameFolder(w.folder, folder))?.root ?? s.repos.find((r) => sameFolder(r.root, folder))?.root ?? null);
   const runs = useRuns(root);
@@ -66,8 +68,15 @@ export function TermRows({ folder, terms, on, pick, all, add }: { folder: string
       >
         <TermIcon running={running[t.id]} size={14} />
         <span className="ellipsis">{t.name}</span>
-        {/* running: what it runs (nothing at the prompt); else how it ended */}
-        <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
+        {/* serving an address (termAddr.ts): a 웹 button for it; else running: what it runs (nothing at the prompt);
+            else how it ended */}
+        {st.running && foundFor(found, running, t.id) ? (
+          <span {...webButton(t.cwd, foundFor(found, running, t.id)!)}>
+            <Globe size={14} />
+          </span>
+        ) : (
+          <span className={`ellipsis ${st.bad ? "err" : "muted"}`}>{st.running && !t.setup ? (running[t.id]?.command ?? "") : st.text}</span>
+        )}
         <span className="term-dot" data-state={termDot(t, ended[t.id], running[t.id])} aria-hidden />
       </button>,
     );
@@ -105,6 +114,8 @@ function RunRow({ root, folder, run, term, on, pick }: { root: string; folder: s
   const ended = useTermState((s) => (term ? s.ended[term.id] : undefined));
   const { running, st, busy, start, stop } = useRunControl(folder, run, term, ended);
   const what = st ? (st.running && !term?.setup ? (running?.command ?? "") : st.text) : run.command;
+  // what it serves (a dev server's address): a 웹 button in place of its command
+  const url = useFoundOf(term?.id ?? "");
   return (
     <div
       role="option"
@@ -130,7 +141,13 @@ function RunRow({ root, folder, run, term, on, pick }: { root: string; folder: s
     >
       {term ? <TermIcon running={running} size={14} /> : <Play size={14} className="muted" />}
       <span className="ellipsis">{run.name}</span>
-      <span className={`ellipsis ${st?.bad ? "err" : "muted"}`}>{what}</span>
+      {term && st?.running && url ? (
+        <span {...webButton(term.cwd, url)}>
+          <Globe size={14} />
+        </span>
+      ) : (
+        <span className={`ellipsis ${st?.bad ? "err" : "muted"}`}>{what}</span>
+      )}
       {/* not started: no dot, but its room kept so the rows' dots line up */}
       <span className="term-dot" data-state={term ? termDot(term, ended, running) : "none"} aria-hidden />
       <RunButton name={run.name} busy={busy} start={start} stop={stop} className="terms-run-go" />

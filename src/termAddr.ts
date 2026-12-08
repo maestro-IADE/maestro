@@ -61,6 +61,24 @@ export function useFoundOf(termId: string): string | null {
   return atPrompt ? null : found;
 }
 
+/** the same for a list of rows (one read of both stores) */
+export const foundFor = (by: Record<string, Found>, running: Record<string, { program: string | null } | undefined>, termId: string) => {
+  const r = running[termId];
+  return r && !r.program ? null : (by[termId.toLowerCase()]?.url ?? null);
+};
+
+/** a row's 웹 button: the address it serves, opened in the worktree's 웹 page */
+export const webButton = (folder: string, url: string) => ({
+  role: "button",
+  className: "terms-web",
+  title: `웹에서 열기 · ${url}`,
+  "aria-label": "웹에서 열기",
+  onClick: (e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    void openInWeb(folder, url);
+  },
+});
+
 /** the newest address a terminal of `folder` printed */
 export function useFoundIn(folder: string): { url: string; name: string } | null {
   const by = useFound((s) => s.by);
