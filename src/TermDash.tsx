@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
-import { AppWindow, Bot, ChevronRight, FolderPlus, Globe, Pencil, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
+import { AppWindow, Bot, ChevronRight, FolderPlus, Globe, Pencil, Share, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
 import { openInWeb, useFoundOf } from "./termAddr";
 import { attachTerm } from "./termRefs";
 import { isDefaultGroup, layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
@@ -583,15 +583,15 @@ function RunCard({ root, folder, run, term, end, open, close }: {
 function RefButton({ onClick }: { onClick: () => void }) {
   return (
     <button
-      className="term-ref ghost"
-      title="에이전트에게 출력 붙이기"
+      className="term-ref icon"
+      title="에이전트에게"
+      aria-label="에이전트에게"
       onClick={(e) => {
         e.stopPropagation();
         onClick();
       }}
     >
-      <Bot size={12} />
-      에이전트에게
+      <Share size={13} />
     </button>
   );
 }

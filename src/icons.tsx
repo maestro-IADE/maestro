@@ -82,6 +82,7 @@ import {
   SquareTerminal as LSquareTerminal,
   Puzzle as LPuzzle,
   Globe as LGlobe,
+  Share as LShare,
   SquareDashedMousePointer as LSquareDashedMousePointer,
   PanelBottom as LPanelBottom,
   AppWindow as LAppWindow,
@@ -170,6 +171,7 @@ export const SquareTerminal = icon(LSquareTerminal);
 export const Puzzle = icon(LPuzzle);
 /** 웹 (WebView.tsx): the 유틸 panel's tab beside 터미널 */
 export const Globe = icon(LGlobe);
+export const Share = icon(LShare);
 export const SquareDashedMousePointer = icon(LSquareDashedMousePointer);
 /** the top bar's 유틸 button while the panel is open: Puzzle filled in (Lucide has no filled one; same path, size and stroke) */
 export const PuzzleFilled = ({ size = 16, className }: { size?: number; className?: string }) => (
