@@ -980,6 +980,7 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .util-list > .terms-item { flex: none; border-radius: 0; padding: 0 12px; }
 .util-list > .terms-sep { margin: 4px 0; }
 .util-list .terms-item { border-radius: 0; padding: 0 12px; }
+.util-list .terms-group { row-gap: 0; }
 .util-list .terms-group-head { border-radius: 0; padding: 0 12px; }
 /* the list's left edge (UtilPanel.tsx): dragged for its width, a line shows on hover and while dragging */
 .util-list-resizer { flex: none; width: 8px; margin: 0 -4px; position: relative; z-index: 2; cursor: col-resize; touch-action: none; }
@@ -1388,7 +1389,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-bar { display: flex; align-items: center; gap: 8px; }
 .term-bar > .spacer { flex: 1; }
 /* a worktree's terminals as rows (TermRows.tsx): the 유틸 terminal tab's hover list, and its list docked at the bottom */
-.terms-list { position: fixed; z-index: 65; min-width: 220px; max-width: 360px; padding: 4px; display: grid; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
+.terms-list { position: fixed; z-index: 65; min-width: 220px; max-width: 360px; padding: 4px; display: grid; row-gap: 2px; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .terms-item { display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: 28px; padding: 0 10px; font-size: var(--fs-body); text-align: left; color: var(--mae-text); background: none; border: 0; border-radius: var(--mae-r-item); }
 .terms-item > .ellipsis { flex: 1; min-width: 0; }
 .terms-item > :last-child:not(.ellipsis) { flex: none; font-size: 11px; }
@@ -1404,7 +1405,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .terms-item > .terms-run-go:hover { color: var(--mae-accent); background: var(--mae-hover); }
 .terms-item > .terms-run-go.run-stop:hover { color: var(--mae-err); }
 /* a group of the rows (TermRows.tsx): ▸ name count, its rows under it, not indented */
-.terms-group { display: grid; }
+.terms-group { display: grid; row-gap: 2px; }
 .terms-group-head { display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 24px; padding: 0 10px; font-size: var(--fs-meta); text-align: left; color: var(--mae-text-2); background: none; border: 0; border-radius: var(--mae-r-item); }
 .terms-group-head:hover { background: var(--mae-hover); }
 .terms-group-head > .ellipsis { flex: 0 1 auto; min-width: 0; }
