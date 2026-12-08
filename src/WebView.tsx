@@ -19,6 +19,22 @@ export function WebView({ folder }: { folder: string }) {
   const [addr, setAddr] = useState("");
   const [editing, setEditing] = useState(false);
   const slot = useRef<HTMLDivElement>(null);
+  // the bar's names: the system tooltip opens downward, under the page (a native view above the app), so the bar
+  // draws its own, above
+  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  const tipWait = useRef(0);
+  const tipOf = (text: string | undefined) => ({
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      window.clearTimeout(tipWait.current);
+      if (text) tipWait.current = window.setTimeout(() => setTip({ text, x: r.right, y: r.top }), 500);
+    },
+    onMouseLeave: () => {
+      window.clearTimeout(tipWait.current);
+      setTip(null);
+    },
+  });
+  useEffect(() => () => window.clearTimeout(tipWait.current), []);
   const addrBox = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -73,13 +89,13 @@ export function WebView({ folder }: { folder: string }) {
           void go(folder, addr).catch((err) => useWeb.setState({ error: String(err) }));
         }}
       >
-        <button type="button" className="icon" title="뒤로" aria-label="뒤로" disabled={blank} onClick={() => void step(folder, "back")}>
+        <button type="button" className="icon" {...tipOf("뒤로")} aria-label="뒤로" disabled={blank} onClick={() => void step(folder, "back")}>
           <ArrowLeft size={14} />
         </button>
-        <button type="button" className="icon" title="앞으로" aria-label="앞으로" disabled={blank} onClick={() => void step(folder, "forward")}>
+        <button type="button" className="icon" {...tipOf("앞으로")} aria-label="앞으로" disabled={blank} onClick={() => void step(folder, "forward")}>
           <ArrowRight size={14} />
         </button>
-        <button type="button" className="icon" title={page?.loading ? "멈추기" : "새로고침"} aria-label={page?.loading ? "멈추기" : "새로고침"} disabled={blank} onClick={() => void step(folder, page?.loading ? "stop" : "reload")}>
+        <button type="button" className="icon" {...tipOf(page?.loading ? "멈추기" : "새로고침")} aria-label={page?.loading ? "멈추기" : "새로고침"} disabled={blank} onClick={() => void step(folder, page?.loading ? "stop" : "reload")}>
           {page?.loading ? <X size={14} /> : <RotateCcw size={14} />}
         </button>
         <input
@@ -88,7 +104,7 @@ export function WebView({ folder }: { folder: string }) {
           value={addr}
           placeholder="주소"
           spellCheck={false}
-          title={page?.title || undefined}
+          {...tipOf(page?.title || undefined)}
           onFocus={(e) => {
             setEditing(true);
             e.currentTarget.select();
@@ -105,15 +121,23 @@ export function WebView({ folder }: { folder: string }) {
         <button
           type="button"
           className="icon"
-          title={picking ? "고르기 그만" : "요소 고르기"}
+          {...tipOf(picking ? "고르기 그만" : "요소 고르기")}
           aria-label={picking ? "고르기 그만" : "요소 고르기"}
           aria-pressed={picking}
           disabled={blank}
-          onClick={() => void pick(folder, !picking)}
+          onClick={() => {
+            setTip(null);
+            void pick(folder, !picking);
+          }}
         >
           <SquareDashedMousePointer size={14} />
         </button>
       </form>
+      {tip && (
+        <div className="web-tip" style={{ right: Math.max(4, window.innerWidth - tip.x), bottom: window.innerHeight - tip.y + 4 }}>
+          {tip.text}
+        </div>
+      )}
       <div ref={slot} className="web-screen" data-blank={blank || undefined}>
         {error && <p className="web-error err">{error}</p>}
       </div>

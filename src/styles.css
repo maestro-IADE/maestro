@@ -990,8 +990,10 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .web-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .web-bar { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--mae-border); }
 .web-bar > .icon:disabled { opacity: .4; }
+.web-bar > .icon { flex: none; width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--mae-r-input); }
 .web-bar > .icon[aria-pressed="true"] { background: var(--mae-selected); color: var(--mae-accent); }
-.web-addr { flex: 1; min-width: 0; height: 26px; margin-left: 4px; padding: 0 8px; font-size: var(--fs-body); }
+.web-tip { position: fixed; z-index: 60; pointer-events: none; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; font-size: 12px; line-height: 18px; color: var(--mae-text); background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-input); box-shadow: var(--mae-shadow); }
+.web-addr { flex: 1; min-width: 0; height: 26px; margin: 0 4px; padding: 0 8px; font-size: var(--fs-body); }
 .web-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; }
 .web-screen[data-blank] { background: var(--mae-panel); }
 .web-error { position: absolute; left: 12px; right: 12px; top: 12px; margin: 0; }
