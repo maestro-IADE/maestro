@@ -1389,7 +1389,7 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .term-bar > .spacer { flex: 1; }
 /* a worktree's terminals as rows (TermRows.tsx): the 유틸 terminal tab's hover list, and its list docked at the bottom */
 .terms-list { position: fixed; z-index: 65; min-width: 220px; max-width: 360px; padding: 4px; display: grid; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
-.terms-item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; font-size: var(--fs-body); text-align: left; color: var(--mae-text); background: none; border: 0; border-radius: var(--mae-r-item); }
+.terms-item { display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: 28px; padding: 0 10px; font-size: var(--fs-body); text-align: left; color: var(--mae-text); background: none; border: 0; border-radius: var(--mae-r-item); }
 .terms-item > .ellipsis { flex: 1; min-width: 0; }
 .terms-item > :last-child:not(.ellipsis) { flex: none; font-size: 11px; }
 .terms-item > .ellipsis + .ellipsis { flex: 0 1 auto; max-width: 55%; font-size: 11px; }
