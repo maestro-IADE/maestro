@@ -5,9 +5,14 @@
 //! app's and from the user's own browser. A view is not `Send`: they live on the main thread (`VIEWS`), and every
 //! command hops there. The page's address, loading and title come back as `web://page` / `web://title`; a new window it
 //! asks for comes back as `web://open` (shown in the same view).
+//!
+//! 요소 고르기 (`web_pick`): a script put into the page outlines what the pointer is over; a click sends that element
+//! back through the view's own message channel (`window.ipc.postMessage`) as `web://picked`. Any page can post on that
+//! channel, so a message counts only while picking is on for that view and only with that round's secret.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use serde_json::json;
@@ -18,6 +23,44 @@ use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBu
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
     static CONTEXT: RefCell<Option<WebContext>> = const { RefCell::new(None) };
+}
+
+/// the views picking now: (key, that round's secret)
+static PICKING: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// `key` stops picking; whether it was
+fn unpick(key: &str) -> bool {
+    let mut p = PICKING.lock().unwrap_or_else(|e| e.into_inner());
+    let had = p.iter().any(|(k, _)| k == key);
+    p.retain(|(k, _)| k != key);
+    had
+}
+
+/// a message from `key`'s page: a pick (or Esc) of this round, or nothing
+fn heard(app: &AppHandle, key: &str, body: &str) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return };
+    let ours = PICKING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(k, n)| k == key && v["n"].as_str() == Some(n.as_str()));
+    if !ours {
+        return;
+    }
+    unpick(key);
+    if v["kind"] == "picked" {
+        let s = |f: &str, max: usize| v[f].as_str().unwrap_or("").chars().take(max).collect::<String>();
+        let _ = app.emit(
+            "web://picked",
+            json!({
+                "key": key,
+                "url": s("url", 2000),
+                "title": s("title", 200),
+                "selector": s("selector", 500),
+                "tag": s("tag", 200),
+                "text": s("text", 500),
+                "html": s("html", 1500),
+                "rect": v["rect"].clone(),
+            }),
+        );
+    }
+    let _ = app.emit("web://pick", json!({ "key": key, "on": false }));
 }
 
 /// where the view goes, in the window's CSS pixels (the app's view fills the window, so they are its logical pixels)
@@ -50,12 +93,16 @@ fn make(app: &AppHandle, key: &str, url: &str, at: Place) -> Result<WebView, Str
     CONTEXT.with(|c| {
         let mut c = c.borrow_mut();
         let ctx = c.get_or_insert_with(|| WebContext::new(Some(dir)));
-        let (a1, a2, a3) = (app.clone(), app.clone(), app.clone());
-        let (k1, k2, k3) = (key.to_string(), key.to_string(), key.to_string());
+        let (a1, a2, a3, a4) = (app.clone(), app.clone(), app.clone(), app.clone());
+        let (k1, k2, k3, k4) = (key.to_string(), key.to_string(), key.to_string(), key.to_string());
         WebViewBuilder::new_with_web_context(ctx)
             .with_url(url)
             .with_bounds(rect(at))
             .with_on_page_load_handler(move |e, url| {
+                // a new page has no picker in it any more
+                if matches!(e, PageLoadEvent::Started) && unpick(&k1) {
+                    let _ = a1.emit("web://pick", json!({ "key": k1, "on": false }));
+                }
                 let _ = a1.emit("web://page", json!({ "key": k1, "url": url, "loading": matches!(e, PageLoadEvent::Started) }));
             })
             .with_document_title_changed_handler(move |title| {
@@ -65,6 +112,7 @@ fn make(app: &AppHandle, key: &str, url: &str, at: Place) -> Result<WebView, Str
                 let _ = a3.emit("web://open", json!({ "key": k3, "url": url }));
                 NewWindowResponse::Deny
             })
+            .with_ipc_handler(move |req| heard(&a4, &k4, req.body()))
             .build_as_child(&window)
             .map_err(|e| format!("웹 화면을 만들지 못했어요: {e}"))
     })
@@ -122,4 +170,120 @@ pub async fn web_step(app: AppHandle, key: String, what: String) -> Result<(), S
 #[tauri::command]
 pub async fn web_blur(app: AppHandle, key: String) -> Result<(), String> {
     on_main(&app, move |_| VIEWS.with(|v| v.borrow().get(&key).map(|w| w.focus_parent().map_err(|e| e.to_string())).unwrap_or(Ok(()))))
+}
+
+/// The page's picker: an outline and a label (`button.primary 120×32`) on what the pointer is over, a click sends it,
+/// Esc gives up. Clicks and keys don't reach the page meanwhile. `__N__` is the round's secret.
+const PICKER: &str = r##"(() => {
+  if (window.__maestroPickStop) window.__maestroPickStop();
+  const N = "__N__";
+  const send = (m) => window.ipc.postMessage(JSON.stringify(Object.assign({ n: N }, m)));
+  const box = document.createElement("div");
+  const label = document.createElement("div");
+  const look = document.createElement("style");
+  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #2f6feb;background:rgba(47,111,235,.12);display:none";
+  label.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;font:12px/18px ui-monospace,Consolas,monospace;color:#fff;background:#2f6feb;padding:0 6px;white-space:nowrap;display:none";
+  look.textContent = "*{cursor:crosshair!important}";
+  document.documentElement.append(box, label, look);
+  let cur = null;
+  const name = (el) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += "#" + el.id;
+    const cls = [...el.classList].slice(0, 2);
+    if (cls.length) s += "." + cls.join(".");
+    return s;
+  };
+  const esc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
+  const selector = (el) => {
+    const parts = [];
+    for (let e = el; e && e.nodeType === 1 && e !== document.documentElement; e = e.parentElement) {
+      if (e.id) { parts.unshift("#" + esc(e.id)); break; }
+      let s = e.tagName.toLowerCase();
+      const p = e.parentElement;
+      if (p) {
+        const same = [...p.children].filter((c) => c.tagName === e.tagName);
+        if (same.length > 1) s += ":nth-of-type(" + (same.indexOf(e) + 1) + ")";
+      }
+      parts.unshift(s);
+      if (e === document.body) break;
+    }
+    return parts.join(" > ");
+  };
+  const show = () => {
+    if (!cur) return;
+    const r = cur.getBoundingClientRect();
+    Object.assign(box.style, { display: "block", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+    label.textContent = name(cur) + " " + Math.round(r.width) + "×" + Math.round(r.height);
+    const top = r.top >= 20 ? r.top - 20 : Math.min(r.bottom, innerHeight - 18);
+    Object.assign(label.style, { display: "block", left: Math.max(0, Math.min(r.left, innerWidth - label.offsetWidth)) + "px", top: top + "px" });
+  };
+  const over = (e) => {
+    const el = e.target;
+    if (!(el instanceof Element) || el === box || el === label) return;
+    cur = el;
+    show();
+  };
+  const block = (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
+  const click = (e) => {
+    block(e);
+    const el = cur;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    stop();
+    send({
+      kind: "picked",
+      url: location.href,
+      title: document.title,
+      selector: selector(el),
+      tag: name(el),
+      text: (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 500),
+      html: el.outerHTML.slice(0, 1500),
+      rect: { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) },
+    });
+  };
+  const key = (e) => {
+    if (e.key !== "Escape") return;
+    block(e);
+    stop();
+    send({ kind: "cancel" });
+  };
+  const on = [["mouseover", over], ["click", click], ["mousedown", block], ["mouseup", block], ["pointerdown", block], ["pointerup", block], ["auxclick", block], ["keydown", key]];
+  const moved = () => show();
+  const stop = () => {
+    for (const [t, f] of on) removeEventListener(t, f, true);
+    removeEventListener("scroll", moved, true);
+    removeEventListener("resize", moved, true);
+    box.remove();
+    label.remove();
+    look.remove();
+    delete window.__maestroPickStop;
+  };
+  for (const [t, f] of on) addEventListener(t, f, true);
+  addEventListener("scroll", moved, true);
+  addEventListener("resize", moved, true);
+  window.__maestroPickStop = stop;
+})();"##;
+
+/// picking on (the picker put into the page, the view given the keyboard for Esc) or off
+#[tauri::command]
+pub async fn web_pick(app: AppHandle, key: String, on: bool) -> Result<(), String> {
+    on_main(&app, move |app| {
+        let res = VIEWS.with(|v| {
+            let v = v.borrow();
+            let view = v.get(&key).ok_or("웹 화면이 없어요".to_string())?;
+            unpick(&key);
+            if on {
+                let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+                let secret = format!("{:x}{:x}", nanos, std::process::id() as u128 * 2654435761);
+                PICKING.lock().unwrap_or_else(|e| e.into_inner()).push((key.clone(), secret.clone()));
+                view.evaluate_script(&PICKER.replace("__N__", &secret)).map_err(|e| e.to_string())?;
+                let _ = view.focus();
+            } else {
+                let _ = view.evaluate_script("window.__maestroPickStop && window.__maestroPickStop()");
+            }
+            Ok::<(), String>(())
+        });
+        let _ = app.emit("web://pick", json!({ "key": key, "on": on && res.is_ok() }));
+        res
+    })
 }

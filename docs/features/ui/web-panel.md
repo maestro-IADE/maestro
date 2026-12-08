@@ -2,8 +2,8 @@
 title: 웹 (유틸 패널의 브라우저)
 area: ui
 status: in-progress
-files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css]
-related: [features/ui/util-panel.md, features/ui/browser-tab.md]
+files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx]
+related: [features/ui/util-panel.md, features/ui/browser-tab.md, features/agents/chat-view.md]
 updated: 2026-12-08
 ---
 
@@ -17,10 +17,15 @@ updated: 2026-12-08
 
 - **열기:** 유틸 패널 머리의 지구본 탭(`Globe`, "웹")이에요. 터미널 탭 바로 오른쪽에 있어요. 터미널 탭이나 터미널 카드를 누르면 다시 터미널로 가요.
 - **페이지:** 워크트리마다 하나예요. 화면의 워크트리를 바꾸면 그 워크트리의 페이지로 바뀌어요. 마지막으로 연 주소는 이 컴퓨터에 남아서, 앱을 다시 켜면 그 주소로 다시 열려요. 한 번도 연 적 없는 워크트리는 빈 패널에 주소 입력만 있어요.
-- **주소 줄(높이 36):** [← 뒤로] [→ 앞으로] [↻ 새로고침(불러오는 중에는 × 멈추기)] [주소 입력]. 주소 입력에 마우스를 올리면 페이지 제목이 나와요.
+- **주소 줄(높이 36):** [← 뒤로] [→ 앞으로] [↻ 새로고침(불러오는 중에는 × 멈추기)] [주소 입력] [요소 고르기]. 주소 입력에 마우스를 올리면 페이지 제목이 나와요.
   - Enter로 열어요. `http://` 같은 앞부분이 없으면 붙여요. 이 컴퓨터(`localhost`, `127.…`)는 http, 다른 곳은 https예요. 점·포트가 없는 말이나 띄어쓰기가 있으면 Google 검색이에요.
   - 아무것도 연 적이 없으면 주소 입력에 바로 커서가 가요. Esc는 입력을 그만두고 페이지 주소로 돌려놔요.
 - **페이지:** 진짜 브라우저(Windows는 WebView2, 곧 Edge)라 클릭, 스크롤, 입력, 한글, 복사·붙여넣기, 마우스 모양, 영상이 평소 브라우저와 같아요.
+- **요소 고르기:** 주소 줄 끝의 점선 네모·화살표 버튼(`SquareDashedMousePointer`, "요소 고르기")이에요. 페이지를 연 뒤에만 켜져요.
+  - 켜면 버튼이 눌린 색이 되고, 페이지에서 마우스가 올라간 요소에 파란 테두리와 이름표(`button.primary 120×32`)가 붙어요. 마우스 모양은 십자예요.
+  - 클릭하면 그 요소를 골라요. 고르는 동안 클릭·키는 페이지에 가지 않아요(링크가 열리지 않아요). Esc나 버튼을 다시 누르면 그만둬요. 다른 페이지로 넘어가거나 웹 탭을 떠나도 그만둬요.
+  - 고른 요소는 그 워크트리의 화면에 있는 에이전트 입력창에 **칩**으로 붙어요(칩 글자는 요소 이름, 툴팁은 선택자와 주소). 칩의 X로 뺄 수 있고, 여러 개 붙일 수 있어요.
+  - 보내면 칩이 메시지 앞에 글로 풀려 들어가요: `[웹 요소] 주소`, `선택자:`, `요소: 이름 · 너비×높이 (x, y)`(페이지 기준 위치), `글자:`(보이는 글, 500자까지), HTML 조각(1500자까지, 코드 블록). `/` 명령이나 `!` 셸 줄에는 붙지 않고 칩이 남아요.
 - **새 창:** 페이지가 새 창(새 탭 링크, `window.open`)을 열면 같은 화면에서 그 주소로 가요.
 - **겹침:** 브라우저 화면은 앱 화면 위에 따로 떠 있어서, 메뉴·대화상자·팝오버·호버 목록이 그 자리에 겹치면 그동안 브라우저 화면이 잠깐 숨어요.
 - **로그인:** 사이트 로그인은 Maestro 웹 전용 폴더(`~/.maestro/web`)에 남아요. 앱 화면이나 평소 쓰는 Chrome·Edge와 따로예요.
@@ -33,9 +38,15 @@ updated: 2026-12-08
   - 웹뷰는 `Send`가 아니라서 메인 스레드의 `thread_local`(`VIEWS`)에 두고, 명령(async)은 `run_on_main_thread`로 넘겨서 답을 기다려요.
   - 명령: `web_place(key, url, at, visible)`(자리·보이기, 처음 보일 때 `url`로 만들기, 보이는 건 하나만), `web_go`(주소 열기, 아직 없으면 아무것도 안 하고 다음 `web_place`가 그 주소로 만들어요), `web_step`(back·forward·reload·stop을 페이지 JS로), `web_blur`.
   - 알림: `web://page {key, url, loading}`(불러오기 시작·끝), `web://title {key, title}`, `web://open {key, url}`(새 창 요청, 막고 같은 화면에서 열어요).
+  - 요소 고르기 `web_pick(key, on)`: 켜면 고르기 스크립트(`PICKER`)를 `evaluate_script`로 페이지에 넣고 브라우저 화면에 키보드를 줘요(Esc 때문에). 스크립트는 window 캡처 단계에서 mouseover·click·mousedown·keydown 등을 가로채고, 고르면 `window.ipc.postMessage`(wry의 메시지 통로, `with_ipc_handler`)로 보내요. 끄면 `window.__maestroPickStop()`.
+  - 이 통로는 어떤 페이지든 쓸 수 있어서, 고르기가 켜진 그 화면에서 그 회차의 비밀값(`n`)이 맞는 메시지만 받아요(`PICKING`, 한 번 받으면 꺼져요). 글자는 길이를 잘라서 넘겨요.
+  - 알림: `web://pick {key, on}`(켜짐·꺼짐), `web://picked {key, url, title, selector, tag, text, html, rect}`. 페이지 불러오기가 시작되면 고르기를 끄고 `web://pick`을 보내요.
+  - 선택자: 위로 올라가며 `id`가 있으면 `#id`에서 멈추고, 아니면 태그에 같은 태그 형제가 있을 때 `:nth-of-type(n)`을 붙여 ` > `로 이어요.
 - **자리 맞추기(`WebView.tsx`):** 주소 줄 아래 빈 칸(`.web-screen`)의 위치·크기를 매 프레임 읽어, 바뀌었을 때만 `web_place`로 보내요(CSS 픽셀 = 창의 논리 픽셀). 패널을 끌어 크기를 바꾸거나 사이드바 폭이 바뀌어도 따라가요.
   - 숨기기: 웹 탭이 아닐 때(보기가 사라짐), 창이 안 보일 때, 앱의 메뉴·대화상자·팝오버·호버 목록(`.menu`, `.modal-backdrop`, `.terms-list`, `.tb-popover`, `[role=dialog]`, `[role=menu]`)이 그 칸에 겹칠 때.
-- **상태(`web.ts`):** `useWeb.pages`(워크트리 키별 `{url, title, loading}`), 마지막 주소 localStorage `maestro.webLast`, 주소 해석 `addressOf`.
+- **상태(`web.ts`):** `useWeb.pages`(워크트리 키별 `{url, title, loading}`), `useWeb.picking`(고르는 중인 화면), 마지막 주소 localStorage `maestro.webLast`, 주소 해석 `addressOf`.
+- **고른 요소(`webPicks.ts`):** `usePicks.by`(에이전트 경로별 고른 요소 목록), `pick(folder, on)`, `pickLine`(메시지에 들어가는 글). `web://picked`를 받으면 그 폴더에서 일하는 에이전트 중 화면에 있는 것(`selectedPath`), 없으면 그 폴더가 제 경로인 에이전트, 없으면 첫 에이전트에게 붙여요. 아무도 없으면 "보낼 에이전트가 없어요".
+- **입력창(`AgentNode.tsx` `Composer`):** 칩 줄(`.chips`)에 런북 칩 다음, 파일 칩 앞에 그려요. 보통 메시지를 보낼 때 런북 줄 다음에 `pickLine`들을 붙이고, 보낸 뒤 `clearPicks`.
 - **유틸 패널:** `termList.tool`("term" | "web")이 보이는 탭이에요. 터미널을 보여주는 일(`show(폴더, id)`)은 터미널 탭으로 돌려요. 웹일 때 아래에 붙인 패널의 오른쪽 목록은 숨겨요.
 
 ## 제약과 알려진 문제
@@ -44,9 +55,12 @@ updated: 2026-12-08
 - 앱의 메뉴가 겹치면 브라우저 화면이 통째로 잠깐 사라져요(그 자리에 그림을 남기는 건 아직 없어요).
 - 앱이 단축키로 쓰는 키는 브라우저에 포커스가 있는 동안 앱으로 가지 않아요(브라우저가 받아요).
 - macOS·Linux에서는 아직 확인하지 않았어요.
+- 요소 고르기는 iframe 안이나 shadow DOM 안의 요소를 고르지 못해요(바깥 틀이 골라져요).
+- 요소 고르기는 앱 안에서 아직 확인하지 않았어요(타입 검사와 `cargo check`만).
 
 ## 결정 기록
 
-- 2026-12-08 (사용자: "그럼 이게 지금 보이는게 이미지란 말이야?" → "원래 이런거야? 클로드로 지금 띄우고 있는 것도 같은거야?" → "ade의 방식이 아니잖아 그러면... 실제 브라우저로..."): 첫 버전은 창 없는 Edge의 화면을 그림(screencast)으로 받아 그렸는데, 그건 원격 브라우저를 지켜보는 방식이지 사용자가 직접 쓰는 앱 안 브라우저의 방식이 아니었어요(흐림, 마우스 모양, 반응). 진짜 브라우저 화면으로 바꿨어요. 지난번 실패 원인은 Tauri `unstable`이 앱 자신의 화면까지 자식 웹뷰로 바꾼 것이라(tauri-runtime-wry 2.12.3 소스에서 확인), 그 기능 없이 wry `build_as_child`로 브라우저만 자식으로 붙였어요. 시험 브랜치(`feat/web-native`)에서 만들었고, 앱 안에서는 아직 확인하지 않았어요.
+- 2026-12-08 (사용자: "잘된다. 혹시 요소 선택 기능도 가능해??" → "첨부 칩으로 가자"): 페이지의 요소를 골라 에이전트에게 넘기는 기능을 넣었어요. 넘기는 방법은 입력창에 바로 글을 넣는 것과 칩으로 붙이는 것 중 칩을 골랐어요(파일 첨부·런북과 같은 자리, 보낼 때 글로 풀려요). 결과는 wry의 메시지 통로로 받는데, 아무 페이지나 보낼 수 있는 통로라 고르는 동안·그 회차 비밀값일 때만 받아요.
+- 2026-12-08 (사용자: "그럼 이게 지금 보이는게 이미지란 말이야?" → "원래 이런거야? 클로드로 지금 띄우고 있는 것도 같은거야?" → "ade의 방식이 아니잖아 그러면... 실제 브라우저로..."): 첫 버전은 창 없는 Edge의 화면을 그림(screencast)으로 받아 그렸는데, 그건 원격 브라우저를 지켜보는 방식이지 사용자가 직접 쓰는 앱 안 브라우저의 방식이 아니었어요(흐림, 마우스 모양, 반응). 진짜 브라우저 화면으로 바꿨어요. 지난번 실패 원인은 Tauri `unstable`이 앱 자신의 화면까지 자식 웹뷰로 바꾼 것이라(tauri-runtime-wry 2.12.3 소스에서 확인), 그 기능 없이 wry `build_as_child`로 브라우저만 자식으로 붙였어요. 시험 브랜치(`feat/web-native`)에서 만들었고, 사용자가 앱에서 확인했어요("잘된다").
 - 2026-12-08 (사용자: "화질이 구린데??"): 그림 방식일 때 배율과 JPEG 때문에 흐렸어요. 화면 배율로 띄우고 PNG로 바꿨다가, 위 결정으로 그림 방식 자체를 뺐어요.
 - 2026-12-08 (사용자: "클로드는 어디까지 되어 있지? 에이전트 조작까지인가?" → "둘 다 하자. 웹 탭부터 시작해줘"): 유틸 패널에 웹 탭을 먼저 만들고, 에이전트가 같은 페이지를 다루는 것(#54)은 다음 단계로 했어요.

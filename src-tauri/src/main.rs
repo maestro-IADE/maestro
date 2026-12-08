@@ -3628,6 +3628,7 @@ fn main() {
             webview::web_go,
             webview::web_step,
             webview::web_blur,
+            webview::web_pick,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maestro")

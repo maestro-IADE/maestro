@@ -11,7 +11,12 @@ export type WebPage = { url: string; title: string; loading: boolean };
 
 export const fk = (folder: string) => folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
-export const useWeb = create<{ pages: Record<string, WebPage>; error: string | null }>(() => ({ pages: {}, error: null }));
+/** `picking`: the views picking an element now (webPicks.ts) */
+export const useWeb = create<{ pages: Record<string, WebPage>; error: string | null; picking: Record<string, boolean> }>(() => ({
+  pages: {},
+  error: null,
+  picking: {},
+}));
 
 const LAST = "maestro.webLast";
 export const lastOf = (folder: string): string | null => {

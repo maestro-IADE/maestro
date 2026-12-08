@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, RotateCcw, X } from "./icons";
+import { ArrowLeft, ArrowRight, RotateCcw, SquareDashedMousePointer, X } from "./icons";
 import { fk, go, lastOf, place, step, useWeb, type Place } from "./web";
+import { pick } from "./webPicks";
 
 /** what the app draws on top of everything (menus, dialogs, popups, hover lists): the native view, always above the
     app's own, would cover them, so it steps aside while one overlaps it */
@@ -14,6 +15,7 @@ const OVER = ".menu, .modal-backdrop, .terms-list, .tb-popover, [role='dialog'],
 export function WebView({ folder }: { folder: string }) {
   const page = useWeb((s) => s.pages[fk(folder)] ?? null);
   const error = useWeb((s) => s.error);
+  const picking = useWeb((s) => !!s.picking[fk(folder)]);
   const [addr, setAddr] = useState("");
   const [editing, setEditing] = useState(false);
   const slot = useRef<HTMLDivElement>(null);
@@ -50,6 +52,7 @@ export function WebView({ folder }: { folder: string }) {
     return () => {
       cancelAnimationFrame(raf);
       void place(folder, { x: 0, y: 0, w: 1, h: 1 }, false);
+      if (useWeb.getState().picking[fk(folder)]) void pick(folder, false);
     };
   }, [folder]);
 
@@ -99,6 +102,17 @@ export function WebView({ folder }: { folder: string }) {
             }
           }}
         />
+        <button
+          type="button"
+          className="icon"
+          title={picking ? "고르기 그만" : "요소 고르기"}
+          aria-label={picking ? "고르기 그만" : "요소 고르기"}
+          aria-pressed={picking}
+          disabled={blank}
+          onClick={() => void pick(folder, !picking)}
+        >
+          <SquareDashedMousePointer size={14} />
+        </button>
       </form>
       <div ref={slot} className="web-screen" data-blank={blank || undefined}>
         {error && <p className="web-error err">{error}</p>}
