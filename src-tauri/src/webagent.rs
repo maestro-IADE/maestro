@@ -29,17 +29,24 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
     match what {
         "open" => {
             let url = address(&arg("url"))?;
-            ensure(app, &key)?;
             let before = webview::nav_count(&key);
-            let (k, u) = (key.clone(), url.clone());
-            on_main(app, move |_| VIEWS.with(|v| v.borrow().get(&k).ok_or("웹 화면이 없어요".to_string())?.load_url(&u).map_err(|e| e.to_string())))?;
+            // a new page is made at the address; one already there goes to it
+            if !ensure(app, &key, &url)? {
+                let (k, u) = (key.clone(), url.clone());
+                on_main(app, move |_| VIEWS.with(|v| v.borrow().get(&k).ok_or("웹 화면이 없어요".to_string())?.load_url(&u).map_err(|e| e.to_string())))?;
+            }
             // its load ended (or 30 s), then the page settled
             let t = Instant::now();
             while webview::nav_count(&key) == before && t.elapsed() < Duration::from_secs(30) {
                 std::thread::sleep(Duration::from_millis(100));
             }
             settle(app, &key);
-            here(app, &key, "페이지를 열었어요. `maestro web read`로 읽고 [e번호]로 누르거나 써요")
+            let mut out = here(app, &key, "페이지를 열었어요. `maestro web read`로 읽고 [e번호]로 누르거나 써요")?;
+            // a failed page is the browser's error document: the address asked for instead
+            if out.get("failed").is_some() {
+                out["url"] = json!(url);
+            }
+            Ok(out)
         }
         "read" => {
             need(app, &key)?;
@@ -148,14 +155,14 @@ fn address(typed: &str) -> Result<String, String> {
     Ok(format!("{}://{t}", if local { "http" } else { "https" }))
 }
 
-/// the agent page made (parked) when it isn't yet; the app adds its tab
-fn ensure(app: &AppHandle, key: &str) -> Result<(), String> {
-    let k = key.to_string();
-    let made = on_main(app, move |app| webview::park_new(app, &k))?;
+/// the agent page made (parked, at `url`) when it isn't yet, and the app adds its tab; whether it was made now
+fn ensure(app: &AppHandle, key: &str, url: &str) -> Result<bool, String> {
+    let (k, u) = (key.to_string(), url.to_string());
+    let made = on_main(app, move |app| webview::park_new(app, &k, &u))?;
     if made {
         let _ = app.emit("web://agent", json!({ "key": key }));
     }
-    Ok(())
+    Ok(made)
 }
 
 fn need(app: &AppHandle, key: &str) -> Result<(), String> {

@@ -74,12 +74,12 @@ pub(crate) fn has(key: &str) -> bool {
     VIEWS.with(|v| v.borrow().contains_key(key))
 }
 
-/// An agent's page made (parked) when it isn't there yet (main thread); whether it was made now.
-pub(crate) fn park_new(app: &AppHandle, key: &str) -> Result<bool, String> {
+/// An agent's page made (parked, at `url`) when it isn't there yet (main thread); whether it was made now.
+pub(crate) fn park_new(app: &AppHandle, key: &str, url: &str) -> Result<bool, String> {
     if has(key) {
         return Ok(false);
     }
-    let view = make(app, key, "about:blank", parked())?;
+    let view = make(app, key, url, parked())?;
     VIEWS.with(|v| v.borrow_mut().insert(key.to_string(), view));
     Ok(true)
 }
@@ -218,7 +218,10 @@ fn watch(app: &AppHandle, key: &str, view: &WebView) {
             | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
             | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
             | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "cert",
-            _ => "other",
+            _ => {
+                eprintln!("[web] a load failed: WebView2 status {}", st.0);
+                "other"
+            }
         };
         nav_done(&k, (!ok).then(|| why.to_string()));
         let _ = a.emit("web://done", json!({ "key": k, "ok": ok, "why": why }));
