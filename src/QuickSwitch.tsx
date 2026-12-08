@@ -11,7 +11,7 @@ import { isImeComposing } from "./ime";
 import { selectAttention, useAttentionCount, useStore, type Worktree } from "./store";
 import { nextItem } from "./attention";
 import { useSettings } from "./settings";
-import { Bell, BookOpen, FileText, Folder, FolderOpen, FolderPlus, Link, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
+import { Bell, BookOpen, FileText, Folder, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
 
 // 빠른 이동 (Ctrl+K, docs/features/ui/quick-switch.md): a palette over the agents, the projects and the app's actions,
 // built from the store. Which rows match what was typed is quickModel.ts (pure, tested by scripts/quick-check.ts).
@@ -132,6 +132,7 @@ function useEntries(panels?: PanelToggles): Entry[] {
           ]
         : []),
       { id: "docs", kind: "action", label: "문서", keywords: ["docs"], icon: <FileText size={14} />, run: () => s().openSystem("docs") },
+      { id: "tasks", kind: "action", label: "작업", keywords: ["tasks", "issues", "github", "이슈"], icon: <ListTodo size={14} />, run: () => s().openSystem("tasks") },
       { id: "playbooks", kind: "action", label: "런북", keywords: ["runbook", "playbook"], icon: <BookOpen size={14} />, run: () => s().openSystem("playbooks") },
     ];
     return [...agents, ...projects, ...actions];

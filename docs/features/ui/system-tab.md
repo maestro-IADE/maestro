@@ -1,17 +1,17 @@
 ---
-title: 시스템 (문서·런북 대시보드)
+title: 시스템 (작업·문서·런북 대시보드)
 area: ui
 status: done
-files: [src/LibraryPanel.tsx, src/sharedDocs.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/store.ts, src/styles.css, src-tauri/src/library.rs]
-related: [features/orchestration/library-and-personas.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/ui/terms.md]
-updated: 2026-11-20
+files: [src/LibraryPanel.tsx, src/TasksBoard.tsx, src/sharedDocs.ts, src/StageTabs.tsx, src/Workspace.tsx, src/Sidebar.tsx, src/store.ts, src/styles.css, src-tauri/src/library.rs]
+related: [features/ui/tasks-board.md, features/orchestration/library-and-personas.md, features/ui/stage-tabs.md, features/ui/side-panels.md, features/ui/split-and-windows.md, features/ui/terms.md]
+updated: 2026-12-08
 ---
 
 # 시스템
 
 ## 요약
 
-Maestro가 관리하는 공용 문서(페르소나, 지침, PRD, 디자인, RAG)와 런북을 카드로 보여 주는 대시보드예요. 사이드바 바닥의 `문서`·`런북`을 누르면 **다른 프로젝트를 여는 것과 똑같이** 열려요. 묶음의 첫 탭이 보고 있는 보드 이름("문서" 또는 "런북")의 프로젝트 탭이 되고, 거기서 연 문서는 그 뒤 탭으로 붙어요.
+Maestro가 관리하는 공용 문서(페르소나, 지침, PRD, 디자인, RAG)와 런북을 카드로 보여 주는 대시보드예요. 같은 자리에 프로젝트들의 GitHub 이슈·PR 보드 [작업](tasks-board.md)도 열려요. 사이드바 바닥의 `문서`·`런북`을 누르면 **다른 프로젝트를 여는 것과 똑같이** 열려요. 묶음의 첫 탭이 보고 있는 보드 이름("문서" 또는 "런북")의 프로젝트 탭이 되고, 거기서 연 문서는 그 뒤 탭으로 붙어요.
 
 ## 동작
 
@@ -42,6 +42,8 @@ Maestro가 관리하는 공용 문서(페르소나, 지침, PRD, 디자인, RAG)
 - 탭 이름은 묶음이 아니라 창의 `systemView` 하나를 따라요. 대시보드 자체도 같은 값을 보여서, 한 창에서 시스템을 두 묶음으로 나눠 열어도 두 탭 이름과 보드는 늘 같아요.
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: "방금 올린 이슈 바로 작업해보자. "작업" 기능 말이야", 이슈 #78): 세 번째 보드 `작업`(`ListTodo`)을 문서 위에 더했어요. 탭 이름은 "작업", 툴팁은 "모든 프로젝트의 GitHub 이슈와 PR". → [작업](tasks-board.md)
 
 - 2026-11-20 (사용자: "문서 런북 토글은 좌측 사이드에 있는데 또 화면 안에 있을 필요가 없는 거 같은데?"): 보드 머리 막대의 `문서 | 런북` 전환을 뺐어요. 사이드바의 두 줄과 같은 일을 했고, 지금 보는 보드는 탭 이름이 말해 줘요. `SystemDashboard`는 이제 `view`만 받아요. 비게 된 머리 막대 왼쪽에는 보드 이름을 넣었어요(사용자: "머리 막대 왼쪽에 보드 이름 넣어줘").
 

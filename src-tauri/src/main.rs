@@ -45,6 +45,7 @@ mod stream;
 mod term;
 mod termio;
 mod transcript;
+mod tasks;
 mod tui_wait;
 mod usage;
 mod util;
@@ -2465,6 +2466,20 @@ async fn pr_readiness(app: AppHandle, root: String, recheck: Option<bool>) -> Re
     tauri::async_runtime::spawn_blocking(move || github::readiness(&github::Tools::system(), &root, &base, recheck.unwrap_or(false), merge::now_ms())).await.map_err(|e| e.to_string())
 }
 
+/// 작업 board (tasks.rs): one project's GitHub issues or PRs for `query`.
+#[tauri::command]
+async fn task_list(app: AppHandle, root: String, query: tasks::TaskQuery) -> Result<tasks::TaskList, String> {
+    let base = base_branch(&app, &root);
+    tauri::async_runtime::spawn_blocking(move || tasks::list(&github::Tools::system(), &root, &base, &query)).await.map_err(|e| e.to_string())?
+}
+
+/// 작업's 시작: one issue or PR with its body (a PR's branch fetched for its worktree).
+#[tauri::command]
+async fn task_detail(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskDetail, String> {
+    let base = base_branch(&app, &root);
+    tauri::async_runtime::spawn_blocking(move || tasks::detail(&github::Tools::system(), &root, &base, &kind, number)).await.map_err(|e| e.to_string())?
+}
+
 /// Every pull request the app knows (cards mounted after the event fired, and after a restart).
 #[tauri::command]
 fn list_prs(prs: State<pr::Prs>) -> Vec<pr::PrRecord> {
@@ -3520,6 +3535,8 @@ fn main() {
             put_project_run,
             remove_project_run,
             pr_readiness,
+            task_list,
+            task_detail,
             list_prs,
             refresh_prs,
             merge_pr,
