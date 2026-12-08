@@ -7,7 +7,7 @@ import { useStore } from "./store";
 import { useCardLayout } from "./cardLayout";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
-import { newItems, newMenu, TermCards } from "./TermDash";
+import { newItems, TermCards, TermEmpty } from "./TermDash";
 import { openMenu } from "./ui/Menu";
 import { listen } from "@tauri-apps/api/event";
 import { TermFormHost } from "./TermForm";
@@ -179,13 +179,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
                     folder={here}
                     tabs={mine}
                     open={(t) => (opensTab ? useStore.getState().popOutSideTerm(t.id) : show(here, t.id))}
-                    empty={
-                      <div className="term-dash-empty">
-                        <button className="ghost" onClick={(e) => newMenu(e.currentTarget, here)}>
-                          <Plus size={14} />새로 만들기
-                        </button>
-                      </div>
-                    }
+                    empty={<TermEmpty folder={here} add={add} />}
                   />
                 )}
               </div>

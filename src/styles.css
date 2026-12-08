@@ -1424,6 +1424,8 @@ header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 .terms-item > .term-dot { margin-left: 2px; }
 /* a worktree's terminals dashboard (TermDash.tsx): one card per terminal */
 .term-dash-empty { margin: 24px 0; text-align: center; }
+.util-empty { flex: 1; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--mae-muted); }
+.util-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 /* at least a third of the row each (so 3 columns at most), at least 260px, the whole row when narrower */
 .term-dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(260px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; align-items: start; }
 /* a card's place (TermDash.tsx Slot): dragged to reorder; a card dropped on it goes before it, marked by a line in the gap on its left (nothing moves) */

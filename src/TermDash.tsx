@@ -27,6 +27,26 @@ export function newItems(folder: string): MenuItem[] {
   ];
 }
 
+/** no terminal and no 예약 실행 here: its icon, and the two ways to start one, in the middle of the panel */
+export function TermEmpty({ folder, add }: { folder: string; add: () => void }) {
+  const root = rootOf(folder);
+  return (
+    <div className="util-empty">
+      <SquareTerminal size={32} strokeWidth={1.25} />
+      <div className="util-empty-acts">
+        <button onClick={add}>
+          <Plus size={14} />새 터미널
+        </button>
+        {root && (
+          <button className="ghost" onClick={() => useTermForm.getState().open({ kind: "run", folder, root })}>
+            <Play size={14} />새 예약 실행
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function newMenu(owner: Element, folder: string) {
   openMenu(owner, newItems(folder), { owner });
 }
