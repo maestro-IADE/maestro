@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, RotateCcw, SquareDashedMousePointer, X } from "./icons";
+import { ArrowLeft, ArrowRight, Globe, RotateCcw, SquareDashedMousePointer, X } from "./icons";
+import { useFoundIn } from "./termAddr";
 import { fk, go, lastOf, place, step, useWeb, type Place } from "./web";
 import { pick } from "./webPicks";
 
@@ -12,10 +13,21 @@ const OVER = ".menu, .modal-backdrop, .terms-list, .tb-popover, [role='dialog'],
  * browser view (webview.rs, a native child of the window) is kept over — its place followed every frame (the panel
  * moves and resizes with the layout), hidden while this isn't shown or something of the app's overlaps it.
  */
+/** the page is already at that server (its scheme, host and port) */
+const sameAddr = (a: string, b: string | undefined) => {
+  try {
+    return !!b && new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+};
+
 export function WebView({ folder }: { folder: string }) {
   const page = useWeb((s) => s.pages[fk(folder)] ?? null);
   const error = useWeb((s) => s.error);
   const picking = useWeb((s) => !!s.picking[fk(folder)]);
+  // what a terminal here serves (termAddr.ts), offered while the page is elsewhere
+  const found = useFoundIn(folder);
   const [addr, setAddr] = useState("");
   const [editing, setEditing] = useState(false);
   const slot = useRef<HTMLDivElement>(null);
@@ -118,6 +130,20 @@ export function WebView({ folder }: { folder: string }) {
             }
           }}
         />
+        {found && !sameAddr(found.url, page?.url) && (
+          <button
+            type="button"
+            className="web-found ghost"
+            {...tipOf(`${found.name} · ${found.url}`)}
+            onClick={() => {
+              setTip(null);
+              void go(folder, found.url).catch((err) => useWeb.setState({ error: String(err) }));
+            }}
+          >
+            <Globe size={12} />
+            {found.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+          </button>
+        )}
         <button
           type="button"
           className="icon"

@@ -2,7 +2,7 @@
 title: 웹 (유틸 패널의 브라우저)
 area: ui
 status: in-progress
-files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx]
+files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx, src/termAddr.ts, src/nodes/XTerm.tsx, src/TermDash.tsx]
 related: [features/ui/util-panel.md, features/ui/browser-tab.md, features/agents/chat-view.md]
 updated: 2026-12-08
 ---
@@ -26,6 +26,11 @@ updated: 2026-12-08
   - 클릭하면 그 요소를 골라요. 고르는 동안 클릭·키는 페이지에 가지 않아요(링크가 열리지 않아요). Esc나 버튼을 다시 누르면 그만둬요. 다른 페이지로 넘어가거나 웹 탭을 떠나도 그만둬요.
   - 고른 요소는 그 워크트리의 화면에 있는 에이전트 입력창에 **칩**으로 붙어요(칩 글자는 요소 이름, 툴팁은 선택자와 주소). 칩의 X로 뺄 수 있고, 여러 개 붙일 수 있어요.
   - 보내면 칩이 메시지 앞에 글로 풀려 들어가요: `[웹 요소] 주소`, `선택자:`, `요소: 이름 · 너비×높이 (x, y)`(페이지 기준 위치), `글자:`(보이는 글, 500자까지), HTML 조각(1500자까지, 코드 블록). `/` 명령이나 `!` 셸 줄에는 붙지 않고 칩이 남아요.
+- **터미널과 잇기:**
+  - 터미널(유틸 터미널, 에이전트 터미널 모두)의 링크를 Ctrl+클릭(⌘클릭)하면 그 터미널 워크트리의 웹에서 열려요. 유틸 패널이 닫혀 있으면 열리고 웹 탭으로 바뀌어요. Ctrl+Shift+클릭은 평소 브라우저로 열어요. 따로 뗀 창의 터미널은 평소 브라우저예요.
+  - 유틸 터미널에 이 컴퓨터 주소(`http://localhost:5173/`, `127.0.0.1`, `0.0.0.0`, `[::1]`, 포트가 있는 것)가 찍히면 기억해요. dev 서버가 띄운 주소예요.
+  - 그 터미널 카드(터미널 카드, 실행 카드) 머리에 지구본과 주소(`localhost:5173`)가 작게 붙어요. 누르면 웹에서 열려요. 터미널이 끝나거나, 셸이 프롬프트로 돌아온 걸 알면 사라져요.
+  - 웹 주소 줄에도 그 워크트리 터미널이 마지막으로 찍은 주소가 같은 모양으로 붙어요(요소 고르기 버튼 왼쪽). 페이지가 이미 그 주소(같은 scheme·host·port)에 있으면 숨어요. 이름표에는 터미널 이름과 전체 주소가 나와요.
 - **새 창:** 페이지가 새 창(새 탭 링크, `window.open`)을 열면 같은 화면에서 그 주소로 가요.
 - **겹침:** 브라우저 화면은 앱 화면 위에 따로 떠 있어서, 메뉴·대화상자·팝오버·호버 목록이 그 자리에 겹치면 그동안 브라우저 화면이 잠깐 숨어요.
 - **로그인:** 사이트 로그인은 Maestro 웹 전용 폴더(`~/.maestro/web`)에 남아요. 앱 화면이나 평소 쓰는 Chrome·Edge와 따로예요.
@@ -46,6 +51,7 @@ updated: 2026-12-08
   - 숨기기: 웹 탭이 아닐 때(보기가 사라짐), 창이 안 보일 때, 앱의 메뉴·대화상자·팝오버·호버 목록(`.menu`, `.modal-backdrop`, `.terms-list`, `.tb-popover`, `[role=dialog]`, `[role=menu]`)이 그 칸에 겹칠 때.
 - **상태(`web.ts`):** `useWeb.pages`(워크트리 키별 `{url, title, loading}`), `useWeb.picking`(고르는 중인 화면), 마지막 주소 localStorage `maestro.webLast`, 주소 해석 `addressOf`.
 - **고른 요소(`webPicks.ts`):** `usePicks.by`(에이전트 경로별 고른 요소 목록), `pick(folder, on)`, `pickLine`(메시지에 들어가는 글). `web://picked`를 받으면 그 폴더에서 일하는 에이전트 중 화면에 있는 것(`selectedPath`), 없으면 그 폴더가 제 경로인 에이전트, 없으면 첫 에이전트에게 붙여요. 아무도 없으면 "보낼 에이전트가 없어요".
+- **터미널 주소(`termAddr.ts`):** `pty://data` 중 키가 `term:`인 것(유틸 터미널)을 글로 풀어 ANSI를 지우고 마지막 로컬 주소를 찾아요(앞 배치의 끝 300자를 이어 붙여 둘로 잘린 주소도 찾아요). `useFound.by`(터미널 id별 `{url, at}`), `pty://exit`이면 지워요. `useFoundOf(id)`(셸이 프롬프트로 돌아왔다고 알려진 동안은 null), `useFoundIn(folder)`(그 폴더 터미널 중 가장 최근), `openInWeb(folder, url)`(`show(folder)`·`setTool("web")`·`showUtil()`·`go`), `opensInWeb`(Ctrl+클릭을 웹으로 보낼지: http(s), Shift 없음, 뗀 창 아님, cwd 있음). 카드의 `FoundLink`(TermDash.tsx), 주소 줄의 `.web-found`, 카드의 `.term-found`.
 - **입력창(`AgentNode.tsx` `Composer`):** 칩 줄(`.chips`)에 런북 칩 다음, 파일 칩 앞에 그려요. 보통 메시지를 보낼 때 런북 줄 다음에 `pickLine`들을 붙이고, 보낸 뒤 `clearPicks`.
 - **유틸 패널:** `termList.tool`("term" | "web")이 보이는 탭이에요. 터미널을 보여주는 일(`show(폴더, id)`)은 터미널 탭으로 돌려요. 웹일 때 아래에 붙인 패널의 오른쪽 목록은 숨겨요.
 
@@ -60,6 +66,7 @@ updated: 2026-12-08
 
 ## 결정 기록
 
+- 2026-12-08 (사용자: "그럼 이제 터미널과의 연결성도 있었으면 하는데?" → 고른 것: "링크를 웹 탭에서 열기", "dev 서버 주소 자동 감지"): 터미널 링크의 Ctrl+클릭을 평소 브라우저에서 워크트리의 웹으로 바꾸고(Shift를 더하면 평소 브라우저), 터미널이 찍은 로컬 주소를 카드와 웹 주소 줄에 여는 버튼으로 붙였어요. 실행 카드에 주소를 저장하는 것과 페이지 오류를 터미널처럼 보여주는 것은 고르지 않았어요.
 - 2026-12-08 (사용자: "히팅 박스가 조금 별로고 호버 설명이 웹 뒤로 가려져..."): 주소 줄 버튼을 가로로 긴 기본 아이콘 버튼에서 주소 입력 높이에 맞춘 26×26 정사각형으로 바꿨어요. `title` 툴팁은 앱 화면 위에 따로 뜬 브라우저 화면 아래로 가려져서, 주소 줄만 자기 이름표(`.web-tip`)를 위쪽에 그려요.
 - 2026-12-08 (사용자: "잘되긴 하는데 프레임이 조금 부담스럽네. 라이트 하게 가져가보자"): 고르기 테두리를 2px 진한 파랑·12% 채움에서 1px·5% 채움으로, 이름표를 12px 꽉 찬 파랑에서 11px 반투명·둥근 모서리로 가볍게 했어요.
 - 2026-12-08 (사용자: "잘된다. 혹시 요소 선택 기능도 가능해??" → "첨부 칩으로 가자"): 페이지의 요소를 골라 에이전트에게 넘기는 기능을 넣었어요. 넘기는 방법은 입력창에 바로 글을 넣는 것과 칩으로 붙이는 것 중 칩을 골랐어요(파일 첨부·런북과 같은 자리, 보낼 때 글로 풀려요). 결과는 wry의 메시지 통로로 받는데, 아무 페이지나 보낼 수 있는 통로라 고르는 동안·그 회차 비밀값일 때만 받아요.

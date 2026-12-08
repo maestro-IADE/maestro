@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src/nodes/XTerm.tsx, src/nodes/termKeys.ts, src-tauri/src/termio.rs, scripts/term-keys-check.ts, src/nodes/AgentNode.tsx, src/settingsMigrate.ts, src/agentActions.ts, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/pty.rs, src-tauri/src/stream.rs, src-tauri/src/tui_wait.rs]
 related: [features/agents/codex.md, features/agents/chat-runtime.md, architecture/agent-runtime.md, features/agents/chat-view.md, features/agents/approvals.md]
-updated: 2026-12-03
+updated: 2026-12-08
 ---
 
 # CLI 뷰
@@ -29,7 +29,7 @@ CLI 뷰(화면 글로는 "터미널")는 에이전트의 실제 터미널 화면
   - macOS는 ⌘C·⌘V가 xterm의 것이고, Ctrl+V는 에이전트에게 그대로 가요(Claude의 이미지 붙여넣기 키).
 - **끌어놓기:** 오른쪽 파일 트리에서 파일을 끌어 터미널에 놓으면 경로를 넣어요. 터미널 폴더 아래면 상대 경로, 아니면 전체 경로예요. 공백이나 셸 기호가 있으면 따옴표로 감싸요. 탐색기에서 끌어온 이미지는 붙여넣기처럼 저장한 사본의 경로를 넣어요. 웹뷰는 OS 파일의 실제 위치를 모르기 때문이에요. 이미지가 아닌 OS 파일은 넣지 않고 "밖에서 끌어온 파일은 이미지만 넣을 수 있어요"를 띄워요.
 - **찾기:** Ctrl+F(⌘F)를 누르면 오른쪽 위에 찾기 칸이 떠요. Enter는 다음, Shift+Enter는 이전, Esc는 닫기예요. 골라 둔 글이 있으면 그 첫 줄로 시작해요. readline의 Ctrl+F(커서 오른쪽)는 → 키로 하면 돼요.
-- **링크:** 웹 주소는 Ctrl+클릭(⌘클릭)으로 기본 브라우저에서 열려요. http/https만 열어요.
+- **링크:** 웹 주소는 Ctrl+클릭(⌘클릭)으로 그 워크트리의 유틸 패널 웹에서 열려요(→ [웹](../ui/web-panel.md)). Ctrl+Shift+클릭이나 따로 뗀 창에서는 기본 브라우저예요.
 - **글자 폭:** 이모지 같은 글자의 폭을 Unicode 11 표로 세요(Orca와 같아요).
 - 터미널이 자기 선택지로 답을 기다리는 동안(채팅 뷰가 잠겨 있을 때) 여기서 Enter, 숫자(1–9), Esc, Ctrl+C를 치면 그 상태가 풀리고 채팅 입력창이 다시 열려요. 화살표로 고르는 건 상태를 바꾸지 않아요. → [승인](approvals.md)
 

@@ -11,6 +11,7 @@ import { useStore, useWorktree } from "../store";
 import { FULL_MIME } from "../RightPanel";
 import { ChevronDown, ChevronUp, X } from "../icons";
 import { dropPath, fileB64, IMAGE_EXT, keyAction, typedPath } from "./termKeys";
+import { openInWeb, opensInWeb } from "../termAddr";
 import type { AgentRuntimePayload, PtyDataPayload, PtySnapshot } from "../types";
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -52,8 +53,15 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
     term.loadAddon(search);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
-    // Ctrl+click (Cmd on macOS) opens a link in the browser, as Windows Terminal and VS Code do
-    term.loadAddon(new WebLinksAddon((e, uri) => void ((isMac ? e.metaKey : e.ctrlKey) && ipc.openLink(uri).catch(setError))));
+    // Ctrl+click (Cmd on macOS) opens a link, as Windows Terminal and VS Code do: in the worktree's 웹 page
+    // (termAddr.ts); with Shift too, in the system's browser
+    term.loadAddon(
+      new WebLinksAddon((e, uri) => {
+        if (!(isMac ? e.metaKey : e.ctrlKey)) return;
+        if (opensInWeb(uri, e.shiftKey, cwd)) void openInWeb(cwd, uri).catch(setError);
+        else ipc.openLink(uri).catch(setError);
+      }),
+    );
     term.open(host.current!);
     fit.fit();
     termRef.current = term;

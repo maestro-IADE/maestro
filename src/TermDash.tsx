@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
-import { AppWindow, Bot, ChevronRight, FolderPlus, Pencil, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
+import { AppWindow, Bot, ChevronRight, FolderPlus, Globe, Pencil, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
+import { openInWeb, useFoundOf } from "./termAddr";
 import { isDefaultGroup, layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
 import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
@@ -539,6 +540,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
           {run.name}
         </span>
         <span className="spacer" />
+        {term && st?.running && <FoundLink tab={term} />}
         {st && !st.running ? <span className={st.bad ? "err" : "muted"}>{st.text}</span> : failed !== null ? <span className="err">코드 {failed}</span> : <span className="muted ellipsis">{where || "예약 실행"}</span>}
         {dot && <span className="term-dot" data-state={dot} aria-hidden />}
       </header>
@@ -552,6 +554,25 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         </div>
       </div>
     </section>
+  );
+}
+
+/** the address the terminal's program serves (termAddr.ts): opens it in the worktree's 웹 page */
+function FoundLink({ tab }: { tab: TermTab }) {
+  const url = useFoundOf(tab.id);
+  if (!url) return null;
+  return (
+    <button
+      className="term-found ghost"
+      title={`웹에서 열기 · ${url}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        void openInWeb(tab.cwd, url).catch(useStore.getState().setError);
+      }}
+    >
+      <Globe size={12} />
+      {url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+    </button>
   );
 }
 
@@ -601,6 +622,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
           </span>
         )}
         <span className="spacer" />
+        {st.running && <FoundLink tab={tab} />}
         {(!st.running || tab.setup) && <span className={st.bad ? "err" : "muted"}>{st.text}</span>}
         {failed !== null && <span className="err">코드 {failed}</span>}
         <span className="term-dot" data-state={dot} aria-hidden />
