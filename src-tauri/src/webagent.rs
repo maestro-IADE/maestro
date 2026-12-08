@@ -328,7 +328,8 @@ const READ: &str = r###"(() => {
     const by = el.getAttribute("aria-labelledby");
     if (by) { const t = by.split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" "); if (clean(t)) return clean(t); }
     if (el.getAttribute("aria-label")) return clean(el.getAttribute("aria-label"));
-    if (el.labels && el.labels.length) return clean([...el.labels].map((l) => l.innerText).join(" "));
+    // a label's own words (a control inside it, as <label>요금제 <select>…, isn't part of its name)
+    if (el.labels && el.labels.length) return clean([...el.labels].map((l) => { const c = l.cloneNode(true); c.querySelectorAll("select,input,textarea,button").forEach((x) => x.remove()); return c.textContent; }).join(" "));
     const own = /^(SELECT|INPUT|TEXTAREA)$/.test(el.tagName) ? "" : clean(el.innerText);
     if (own) return own;
     return clean(el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("alt") || el.querySelector?.("img[alt]")?.alt || el.getAttribute("name") || "");

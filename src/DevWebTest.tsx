@@ -38,7 +38,7 @@ const FORM = `<!doctype html><html><head><meta charset="utf-8"><title>웹 시험
 <label><input type="checkbox" id="cb" style="display:inline"> 기억하기</label>
 <button id="go" onclick="document.getElementById('out').textContent='눌림:'+document.getElementById('em').value+':'+document.getElementById('cb').checked">들어가기</button>
 <div id="out"></div>
-<a href="#next">다음 페이지</a>
+<a href="#next" onclick="document.getElementById('out3').textContent='다음'">다음 페이지</a><div id="out3"></div>
 <div style="display:none"><button>숨은 버튼</button></div>
 <form onsubmit="event.preventDefault();document.getElementById('out2').textContent='제출:'+this.q.value"><input name="q" placeholder="검색"></form>
 <div id="out2"></div></body></html>`;
@@ -67,9 +67,9 @@ const STEPS: Step[] = [
   { title: "보기 고르기", what: "type", input: (c) => ({ ref: ref(c, "select"), text: "팀" }), check: async (_, ask) => expect(await ask("document.getElementById('sel').value"), "팀", "요금제"), see: "요금제가 '팀'" },
   { title: "검색하고 Enter", what: "type", input: (c) => ({ ref: ref(c, "search"), text: "고양이", enter: "true" }), check: async (_, ask) => expect(await ask("document.getElementById('out2').textContent"), "제출:고양이", "제출 결과"), see: "맨 아래에 '제출:고양이'" },
   { title: "키 누르기", what: "key", input: () => ({ key: "Tab" }), see: "검색 칸에서 다음으로 커서가 넘어가요" },
-  { title: "링크 누르기", what: "click", input: (c) => ({ ref: ref(c, "link") }), check: (o) => (String(o.url ?? "").endsWith("#next") ? null : `주소: ${o.url}`), see: "답의 url이 #next로 끝나요" },
+  { title: "링크 누르기", what: "click", input: (c) => ({ ref: ref(c, "link") }), check: async (_, ask) => expect(await ask("document.getElementById('out3').textContent"), "다음", "링크 아래 글"), see: "링크 아래에 '다음'" },
   { title: "화면 찍기", what: "shot", input: () => ({ file: "web-shot.png" }), check: (o) => (o.file ? null : "file 없음"), see: "답의 file에 PNG 경로(~/.maestro/dev/web/web-shot.png)" },
-  { title: "JS 돌리기", what: "eval", input: () => ({ js: "document.querySelectorAll('input').length" }), check: (o) => expect(o.value, 5, "입력 칸 수"), see: "답의 value가 5" },
+  { title: "JS 돌리기", what: "eval", input: () => ({ js: "document.querySelectorAll('input').length" }), check: (o) => expect(o.value, 4, "입력 칸 수"), see: "답의 value가 4 (이메일, 비밀번호, 체크박스, 검색)" },
   { title: "없는 번호", what: "click", input: () => ({ ref: "e999" }), fails: true, see: "'e999 요소가 없어요' 오류" },
   { title: "모르는 키", what: "key", input: () => ({ key: "F13x" }), fails: true, see: "누를 수 있는 키 목록과 함께 오류" },
   { title: "페이지 오류", what: "eval", input: () => ({ js: "nope.x" }), fails: true, see: "ReferenceError가 오류로 와요" },
