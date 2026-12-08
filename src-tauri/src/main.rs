@@ -9,6 +9,7 @@ mod agent;
 mod antigravity;
 mod approval;
 mod webview;
+mod webagent;
 mod canvas;
 mod catalog;
 mod claude;

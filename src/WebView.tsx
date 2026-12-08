@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CloudOff, Globe, LayoutGrid, Play, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
+import { ArrowLeft, ArrowRight, Bot, CloudOff, Globe, LayoutGrid, Play, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
 import { foundFor, useFound } from "./termAddr";
 import { sameFolder, useTermList } from "./termList";
 import { useTermState } from "./termState";
@@ -7,7 +7,7 @@ import { useRuns } from "./runs";
 import { runTermsOf, useRunControl } from "./TermDash";
 import { useStore, type TermTab } from "./store";
 import type { ProjectRun } from "./ipc";
-import { closeTab, go, newTab, place, showTab, snap, step, tabName, tabsOf, useWeb, vk, type Place } from "./web";
+import { AGENT_TAB, closeTab, go, newTab, place, showTab, snap, step, tabName, tabsOf, useWeb, vk, type Place } from "./web";
 import { pick } from "./webPicks";
 
 /** what the app draws on top of everything (menus, dialogs, popups, hover lists): the native view, always above the
@@ -41,7 +41,7 @@ function WebCards({ folder }: { folder: string }) {
           <section key={t.id} className="web-card" title={t.url !== "about:blank" ? t.url : undefined} onClick={() => showTab(folder, t.id)}>
             <div className="web-card-shot">{shot ? <img src={shot.src} alt="" /> : <Globe size={20} />}</div>
             <footer>
-              <Globe size={12} />
+              {t.id === AGENT_TAB ? <Bot size={12} /> : <Globe size={12} />}
               <span className="ellipsis">{tabName(t)}</span>
               <button
                 className="icon"
@@ -379,7 +379,7 @@ export function WebRows({ folder, done }: { folder: string; done: () => void }) 
     <>
       {tabs.list.map((t) => (
         <button key={t.id} role="option" aria-selected={tabs.on === t.id} className="terms-item" title={t.url !== "about:blank" ? t.url : undefined} onClick={() => shown(t.id)}>
-          <Globe size={14} />
+          {t.id === AGENT_TAB ? <Bot size={14} /> : <Globe size={14} />}
           <span className="ellipsis">{tabName(t)}</span>
           <span
             role="button"

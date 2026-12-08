@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
+import { useTermList } from "./termList";
 
 /**
  * 웹's pages (docs/features/ui/web-panel.md): each worktree has its tabs, each one real browser view (webview.rs,
@@ -74,8 +75,12 @@ const patchTab = (key: string, p: Partial<WebTab>) => {
 const patch = (key: string, p: Partial<WebPage>) =>
   useWeb.setState((s) => ({ pages: { ...s.pages, [key]: { ...(s.pages[key] ?? { url: "about:blank", title: "", loading: false }), ...p } } }));
 
-/** what a tab is called: its title, else its host, else 새 탭 */
-export const tabName = (t: WebTab) => t.title || (t.url !== "about:blank" ? t.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : "") || "새 탭";
+/** the tab an agent drives (webagent.rs `maestro web …`): one per worktree */
+export const AGENT_TAB = "agent";
+
+/** what a tab is called: its title, else its host, else 새 탭 (에이전트 for the agent's) */
+export const tabName = (t: WebTab) =>
+  t.title || (t.url !== "about:blank" ? t.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : "") || (t.id === AGENT_TAB ? "에이전트" : "새 탭");
 
 void listen<{ key: string; url: string; loading: boolean }>("web://page", (e) => {
   // the browser's error document stands in for the address that failed: the address stays
@@ -99,6 +104,13 @@ void listen<{ key: string; ok: boolean; why: string }>("web://done", (e) => {
       const { [key]: _s, ...snaps } = s.snaps;
       return { snaps };
     });
+});
+// an agent opened its page (webagent.rs): its tab, last in the list; shown when the panel is on this worktree's 웹
+void listen<{ key: string }>("web://agent", (e) => {
+  const { folder, id } = split(e.payload.key);
+  setTabs(folder, (t) => (t.list.some((x) => x.id === id) ? t : { ...t, list: [...t.list, { id, url: "about:blank", title: "" }] }));
+  const l = useTermList.getState();
+  if (l.tool === "web" && l.folder && fk(l.folder) === folder) showTab(folder, id);
 });
 // a new window the page asked for (a target=_blank link, window.open): a new tab beside it
 void listen<{ key: string; url: string }>("web://open", (e) => {

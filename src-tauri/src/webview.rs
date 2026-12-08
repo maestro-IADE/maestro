@@ -25,8 +25,63 @@ use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
 thread_local! {
-    static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
+    pub(crate) static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
     static CONTEXT: RefCell<Option<WebContext>> = const { RefCell::new(None) };
+}
+
+/// where the last view shown was (its size is an agent page's while parked: webagent.rs)
+static LAST_AT: Mutex<Option<Place>> = Mutex::new(None);
+
+/// each view's loads ended so far, and how the last one failed (`watch`): an agent waits on the count (webagent.rs)
+static NAVS: Mutex<Vec<(String, u64, Option<String>)>> = Mutex::new(Vec::new());
+
+pub(crate) fn nav_count(key: &str) -> u64 {
+    NAVS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, ..)| k == key).map(|(_, n, _)| *n).unwrap_or(0)
+}
+pub(crate) fn nav_fail(key: &str) -> Option<String> {
+    NAVS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, ..)| k == key).and_then(|(.., f)| f.clone())
+}
+fn nav_done(key: &str, fail: Option<String>) {
+    let mut n = NAVS.lock().unwrap_or_else(|e| e.into_inner());
+    match n.iter_mut().find(|(k, ..)| k == key) {
+        Some(e) => {
+            e.1 += 1;
+            e.2 = fail;
+        }
+        None => n.push((key.to_string(), 1, fail)),
+    }
+}
+
+/// An agent's page (`<folder>#agent`, webagent.rs) is never hidden: off screen it is parked outside the window, still
+/// shown, so it keeps drawing for the agent. Any other view is hidden.
+fn conceal(key: &str, view: &WebView) {
+    if key.ends_with("#agent") {
+        let _ = view.set_bounds(rect(parked()));
+        let _ = view.set_visible(true);
+    } else {
+        let _ = view.set_visible(false);
+    }
+}
+
+fn parked() -> Place {
+    let last = *LAST_AT.lock().unwrap_or_else(|e| e.into_inner());
+    let (w, h) = last.map(|p| (p.w, p.h)).unwrap_or((1280.0, 800.0));
+    Place { x: -30000.0, y: 0.0, w, h }
+}
+
+/// whether `key` has a view
+pub(crate) fn has(key: &str) -> bool {
+    VIEWS.with(|v| v.borrow().contains_key(key))
+}
+
+/// An agent's page made (parked) when it isn't there yet (main thread); whether it was made now.
+pub(crate) fn park_new(app: &AppHandle, key: &str) -> Result<bool, String> {
+    if has(key) {
+        return Ok(false);
+    }
+    let view = make(app, key, "about:blank", parked())?;
+    VIEWS.with(|v| v.borrow_mut().insert(key.to_string(), view));
+    Ok(true)
 }
 
 /// the views picking now: (key, that round's secret)
@@ -81,7 +136,7 @@ fn rect(p: Place) -> Rect {
 }
 
 /// `f` on the main thread, its answer waited for (the commands are async, so this never waits on itself)
-fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let a = app.clone();
     app.run_on_main_thread(move || {
@@ -165,6 +220,7 @@ fn watch(app: &AppHandle, key: &str, view: &WebView) {
             | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "cert",
             _ => "other",
         };
+        nav_done(&k, (!ok).then(|| why.to_string()));
         let _ = a.emit("web://done", json!({ "key": k, "ok": ok, "why": why }));
         Ok(())
     }));
@@ -174,6 +230,31 @@ fn watch(app: &AppHandle, key: &str, view: &WebView) {
 
 #[cfg(not(windows))]
 fn watch(_app: &AppHandle, _key: &str, _view: &WebView) {}
+
+/// One DevTools protocol method on the view (WebView2's own channel, no debugging port), its JSON answer sent to `done`
+/// (main thread).
+#[cfg(windows)]
+pub(crate) fn devtools(view: &WebView, method: &str, params: &str, done: std::sync::mpsc::Sender<Result<serde_json::Value, String>>) -> Result<(), String> {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows::core::HSTRING;
+    use wry::WebViewExtWindows;
+
+    let core = unsafe { view.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |res, json| {
+        let out = match res {
+            Ok(()) => serde_json::from_str(&json).map_err(|e| e.to_string()),
+            Err(e) => Err(if json.is_empty() { e.to_string() } else { json }),
+        };
+        let _ = done.send(out);
+        Ok(())
+    }));
+    unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &handler) }.map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn devtools(_view: &WebView, _method: &str, _params: &str, _done: std::sync::mpsc::Sender<Result<serde_json::Value, String>>) -> Result<(), String> {
+    Err("이 OS에서는 아직 에이전트가 웹을 쓰지 못해요".into())
+}
 
 /// The worktree's view (`key`) at `at`, shown or hidden; made (at `url`) the first time it is shown.
 #[tauri::command]
@@ -191,15 +272,18 @@ pub async fn web_place(app: AppHandle, key: String, url: Option<String>, at: Pla
             let v = v.borrow();
             let view = v.get(&key).ok_or("웹 화면이 없어요")?;
             // only one shows at a time: the others step aside
-            if visible {
-                for (k, other) in v.iter() {
-                    if *k != key {
-                        let _ = other.set_visible(false);
-                    }
-                }
-                view.set_bounds(rect(at)).map_err(|e| e.to_string())?;
+            if !visible {
+                conceal(&key, view);
+                return Ok(());
             }
-            view.set_visible(visible).map_err(|e| e.to_string())
+            for (k, other) in v.iter() {
+                if *k != key {
+                    conceal(k, other);
+                }
+            }
+            *LAST_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
+            view.set_bounds(rect(at)).map_err(|e| e.to_string())?;
+            view.set_visible(true).map_err(|e| e.to_string())
         })
     })
 }
@@ -369,8 +453,8 @@ pub fn no_browser_keys(w: &tauri::WebviewWindow) {
 pub async fn web_hide_all(app: AppHandle) -> Result<(), String> {
     on_main(&app, |_| {
         VIEWS.with(|v| {
-            for view in v.borrow().values() {
-                let _ = view.set_visible(false);
+            for (k, view) in v.borrow().iter() {
+                conceal(k, view);
             }
         });
         Ok(())

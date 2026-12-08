@@ -2,7 +2,7 @@
 title: 웹 (유틸 패널의 브라우저)
 area: ui
 status: in-progress
-files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/src/workspace.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx, src/termAddr.ts, src/nodes/XTerm.tsx, src/TermDash.tsx, src/TermRows.tsx]
+files: [src-tauri/src/webview.rs, src-tauri/src/webagent.rs, src-tauri/src/control.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/workspace.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx, src/termAddr.ts, src/nodes/XTerm.tsx, src/TermDash.tsx, src/TermRows.tsx]
 related: [features/ui/util-panel.md, features/ui/browser-tab.md, features/agents/chat-view.md]
 updated: 2026-12-08
 ---
@@ -39,6 +39,11 @@ updated: 2026-12-08
   - **실행 중:** 이 워크트리 터미널이 지금 띄우고 있는 로컬 주소예요(지구본, 터미널 이름, 주소). 누르면 이 탭에서 열려요. 없으면 이 묶음은 안 나와요.
   - **예약 실행:** 이 프로젝트의 예약 실행(▷, 이름, 명령)이에요. 누르면 그 예약 실행을 켜고(터미널이 새로 생기거나 다시 돌아요) 줄 끝이 "켜는 중"이 돼요. 그 터미널이 주소를 찍으면 이 탭에서 그 주소가 열려요. 이미 돌고 있는데 주소가 아직 없으면 줄 끝이 "실행 중"이고, 누르면 다음 주소를 기다려요. 이미 주소가 있는 예약 실행은 "실행 중" 묶음에만 나와요.
   - 예약 실행을 여기서 만들지는 않아요(터미널 탭에서 만들어요). 예약 실행이 없거나 프로젝트 밖 폴더면 이 묶음은 없어요.
+- **에이전트가 쓰기:** 에이전트가 `maestro web …`으로 이 워크트리 웹의 **에이전트** 탭(로봇 아이콘, 이름은 페이지 제목, 없으면 "에이전트")을 열고 읽고 눌러요. → [maestro CLI](../orchestration/maestro-cli.md)
+  - 처음 열 때 탭 목록 끝에 생겨요. 유틸 패널이 이 워크트리의 웹을 보고 있으면 그 탭으로 바뀌어요. 아니면 목록·모두 보기에서 골라 봐요.
+  - 사용자가 보고 있으면 에이전트가 하는 일(주소, 스크롤, 클릭, 입력)이 그대로 보여요. 사용자도 언제든 클릭·입력할 수 있어요(같은 페이지예요).
+  - 보고 있지 않아도 페이지는 계속 그려져서 에이전트가 화면을 찍을 수 있어요. 모두 보기 카드 그림도 최근 것이에요.
+  - 탭을 닫으면 그 페이지는 사라지고, 에이전트가 다시 열면 새로 생겨요. 로그인은 다른 탭과 같은 웹 데이터(`~/.maestro/web`)를 써요.
 - **열 수 없는 페이지:** 브라우저의 오류 페이지 대신 앱 모양의 화면이 그 자리에 떠요. 가운데에 구름 아이콘, 이유 한 줄, 주소(작은 고정폭 글자), [다시 시도] 버튼이에요.
   - 이유: 서버에 연결할 수 없어요(서버가 꺼져 있음), 주소를 찾을 수 없어요, 응답이 없어요, 연결이 끊겼어요, 인증서가 올바르지 않아요, 그 밖에는 페이지를 열 수 없어요.
   - [다시 시도], 새로고침 버튼, F5는 그 주소를 다시 열어요. 다시 여는 동안 버튼은 꺼져 있고, 또 실패하면 화면이 그대로 남아요.
@@ -62,6 +67,14 @@ updated: 2026-12-08
   - 알림: `web://pick {key, on}`(켜짐·꺼짐), `web://picked {key, url, title, selector, tag, text, html, rect}`. 페이지 불러오기가 시작되면 고르기를 끄고 `web://pick`을 보내요.
   - 선택자: 위로 올라가며 `id`가 있으면 `#id`에서 멈추고, 아니면 태그에 같은 태그 형제가 있을 때 `:nth-of-type(n)`을 붙여 ` > `로 이어요.
 - **빈 탭(`WebView.tsx` `WebStart`):** 빈 탭의 칸에 그려요(빈 탭은 브라우저 화면이 아직 없어서 겹칠 일이 없어요). 실행 중은 그 폴더 터미널 중 `foundFor`(termAddr.ts)가 주소를 주는 것, 예약 실행은 `useRuns(프로젝트)`와 `runTermsOf`로 이은 터미널이에요. 줄을 누르면 `useRunControl`(TermDash.tsx)의 `start`로 켜고, 그 터미널 id와 누른 때를 `wait`에 둬요. `useFound`에 그 터미널의 그보다 늦은 주소가 생기면 `go(folder, 주소)`로 이 탭에서 열어요(이미 도는 것은 때를 0으로 둬요). 유틸 터미널은 웹 탭에 있어도 모두 떠 있어서 셸이 그대로 돌아요.
+- **에이전트가 쓰기(`webagent.rs`):** control.rs가 `web/…` 경로를 `webagent::handle(앱, 에이전트 폴더, …)`에 넘겨요. 페이지 키는 `<폴더>#agent`(web.ts `vk(folder, AGENT_TAB)`).
+  - 없으면 메인 스레드에서 `park_new`로 만들고 `web://agent {key}`를 보내요. `web.ts`는 그 폴더 탭 목록 끝에 `agent` 탭을 더하고, 패널이 그 폴더의 웹이면 그 탭을 보여줘요.
+  - **주차:** `#agent` 화면은 숨기지 않고 창 밖(`x = -30000`, 크기는 마지막으로 보인 화면의 것, 없으면 1280×800)에 보이는 채로 둬요(`conceal`: `web_place`의 숨기기, 다른 탭이 보일 때, `web_hide_all`). 숨긴 WebView2는 그림을 그리지 않아서 스크린샷이 오지 않기 때문이에요.
+  - 페이지 조작은 WebView2의 `CallDevToolsProtocolMethod`(`devtools`, 디버깅 포트를 열지 않아요)로 해요. 서버 스레드에서 `on_main`으로 부르고 답을 채널로 20초까지 기다려요.
+  - `open`: `load_url` 후 `NavigationCompleted` 횟수(`nav_count`)가 바뀔 때까지(30초) 기다리고, `document.readyState`가 complete가 될 때까지(10초) 기다려요. 실패면 `nav_fail`의 이유를 `failed`로 돌려줘요.
+  - `read`: `Runtime.evaluate`로 `READ` 스크립트를 돌려요. 숨긴 요소(display none, visibility hidden, aria-hidden)는 빼고, 누르거나 채울 것(링크, 버튼, 입력, select, textarea, summary, role, contenteditable, onclick)에 `e번호`를 매겨 `window.__maestroRefs`(Map)에 둬요. 블록 요소마다 줄을 나누고 shadow DOM 안까지 읽어요. iframe 안은 못 읽어요. 비밀번호 값은 "(가림)"이에요.
+  - `click`: 요소를 `scrollIntoView(center)` 한 뒤 가운데 좌표로 `Input.dispatchMouseEvent`(moved, pressed, released). `type`: 같은 클릭 후 `--clear`면 `select()`(또는 selectAll), `Input.insertText`, `--enter`면 Enter 키. `key`: `Input.dispatchKeyEvent`(keyDown/rawKeyDown, keyUp). 누른 뒤 0.3초 쉬고 readyState를 기다려요.
+  - `shot`: `Page.captureScreenshot`(png)을 파일로. `eval`: `Runtime.evaluate`(returnByValue, awaitPromise), 예외는 오류로.
 - **열 수 없는 페이지(`webview.rs` `watch`, `WebView.tsx` `WebFail`):** 화면을 만들 때 WebView2의 기본 오류 페이지를 끄고(`SetIsBuiltInErrorPageEnabled(false)`) `NavigationCompleted`를 들어요. 끝날 때마다 `web://done {key, ok, why}`를 보내요(`why`: refused·dns·timeout·lost·cert·other, 다른 불러오기에 밀려 그만둔 `OPERATION_CANCELED`는 안 보내요). `web.ts`는 `pages[key].fail`에 담고, 실패면 그 화면의 그림을 지워요. 실패한 동안 화면(자식 웹뷰)은 숨기고 그 칸에 `WebFail`을 그려요. 실패한 페이지의 새로고침(`step` reload)은 `location.reload()`가 아니라 그 주소로 `web_go`예요(문서가 브라우저의 오류 문서라서요). `chrome-error:` 주소는 탭 주소로 받지 않아요. 로컬 주소면 `useFound`(termAddr.ts)를 구독해서 실패 뒤 같은 origin이 찍히면 다시 열어요. Windows 밖에서는 아직 브라우저 자체 오류 페이지예요.
 - **새로고침 키(`WebView.tsx`):** `WebPage`가 window의 keydown을 듣고, 대상이 그 웹 보기(`.web-view`) 안일 때만 F5·Ctrl/⌘+R을 막고 `step(folder, "reload")`를 불러요. 페이지에 포커스가 있으면 키가 브라우저 화면으로 가서 WebView2가 직접 새로고침해요(자식 웹뷰는 브라우저 단축키가 켜져 있어요).
 - **자리 맞추기(`WebView.tsx`):** 주소 줄 아래 빈 칸(`.web-screen`)의 위치·크기를 매 프레임 읽어, 바뀌었을 때만 `web_place`로 보내요(CSS 픽셀 = 창의 논리 픽셀). 패널을 끌어 크기를 바꾸거나 사이드바 폭이 바뀌어도 따라가요.
@@ -76,6 +89,9 @@ updated: 2026-12-08
 
 ## 제약과 알려진 문제
 
+- 에이전트 조작은 Windows에서만 돼요(WebView2의 DevTools 통로). 앱에서 아직 확인하지 않았어요(`cargo check`와 타입 검사만).
+- 에이전트는 워크트리마다 탭 하나를 같이 써요(같은 폴더의 에이전트 여럿이 동시에 쓰면 서로 겹쳐요). iframe 안은 읽지도 누르지도 못해요.
+- 창이 최소화되면 에이전트 탭도 그림을 멈출 수 있어요(스크린샷이 늦거나 오지 않아요).
 - 앞으로·뒤로 버튼은 갈 곳이 없어도 켜져 있어요(브라우저가 갈 수 있는지 알려주지 않아요).
 - 앱의 메뉴가 겹치면 브라우저 화면이 통째로 잠깐 사라져요(그 자리에 그림을 남기는 건 아직 없어요).
 - 앱이 단축키로 쓰는 키는 브라우저에 포커스가 있는 동안 앱으로 가지 않아요(브라우저가 받아요).
@@ -86,6 +102,7 @@ updated: 2026-12-08
 
 ## 결정 기록
 
+- 2026-12-08 (사용자: "좋아 이제 에이전트가 웹 페이지 조작하게 해보자", #54): 에이전트가 사용자가 보는 그 웹을 쓰게 했어요(따로 숨은 브라우저가 아니라서 보고 넘겨받을 수 있어요). 조작은 Playwright 같은 외부 도구 대신 WebView2 안의 DevTools 통로로 해서 포트를 열거나 브라우저를 더 깔 일이 없어요. 페이지는 줄글과 `[e번호]`로 읽게 해서 스크린샷 없이도 누를 곳을 고르게 했어요.
 - 2026-12-08 (사용자: "라운드좀 줄이고 좀 상자내부를 어둡게 해줘"): 빈 탭 상자의 모서리를 16에서 10으로, 안을 패널색에서 가장 깊은 바탕색(`--mae-bg`)으로 바꿨어요.
 - 2026-12-08 (사용자: "아니 예약실행, 실행중은 박스안에 넣지 말고..."): 묶음 이름을 상자 밖 위로 뺐어요. 상자에는 줄만 들어가요.
 - 2026-12-08 (사용자: "새 예약 실행을 만드는 ux는 별로인거 같고... 지금 박스라도 하나 씌워서 덜 밑밑하게 해줬으면 좋겠는데?"): 빈 탭의 [+ 새 예약 실행]을 뺐어요. 목록마다 터미널 카드와 같은 상자를 씌우고 묶음 이름을 상자 머리로 넣었어요(바로 아래 기록에서 상자 밖으로 뺐어요).
