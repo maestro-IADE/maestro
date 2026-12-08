@@ -17,6 +17,9 @@ import "./styles.css";
 
 // only the app's own right-click menus, in every window (ui/nativeMenu.ts)
 blockPageMenu();
+// macOS draws its own three window buttons over the top bar's left end; the bar leaves room and draws no buttons of
+// its own (docs/features/ui/window-frame.md)
+if (/Mac/i.test(navigator.platform)) document.documentElement.dataset.os = "mac";
 // every `title` shows in the app's own tooltip box (ui/tooltip.ts)
 installTooltips();
 // none of the WebView's browser keys that leave or bend the page (ui/browserKeys.ts)
