@@ -33,6 +33,7 @@ mod newproject;
 mod openin;
 mod opencode;
 mod pi;
+mod pi_runtime;
 mod pr;
 mod project_icon;
 mod prep;

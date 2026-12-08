@@ -908,12 +908,15 @@ enum Target {
     Acp(AcpPlan),
     /// Codex's chat runtime (`codex app-server`, codex_runtime.rs)
     Codex,
+    /// pi's chat runtime (`pi --mode rpc`, pi_runtime.rs)
+    Pi,
 }
 
 /// A chat runtime started by `start`, to `begin` once it is registered.
 enum Boot {
     Acp(Arc<AcpRuntime>),
     Codex(Arc<crate::codex_runtime::CodexRuntime>),
+    Pi(Arc<crate::pi_runtime::PiRuntime>),
 }
 
 impl Boot {
@@ -921,15 +924,25 @@ impl Boot {
         match self {
             Boot::Acp(a) => a.begin(),
             Boot::Codex(c) => c.begin(),
+            Boot::Pi(p) => p.begin(),
         }
     }
 }
 
-/// The chat runtime for `def` in `folder`: Codex's own, else ACP when it can (`acp_setup::plan_for`), else the
-/// terminal with why.
+/// An agent whose chat runs on its own protocol, not ACP: Codex (app-server), pi (rpc).
+fn own_chat(def: &catalog::AgentDef) -> Option<Target> {
+    match def.id {
+        crate::codex::ID => Some(Target::Codex),
+        crate::pi::ID => Some(Target::Pi),
+        _ => None,
+    }
+}
+
+/// The chat runtime for `def` in `folder`: its own (`own_chat`), else ACP when it can (`acp_setup::plan_for`), else
+/// the terminal with why.
 fn chat_target(def: &'static catalog::AgentDef, home: &Path, folder: &str) -> (Target, catalog::Runtime, Option<FallbackReason>) {
-    if def.id == crate::codex::ID {
-        return (Target::Codex, catalog::Runtime::Acp, None);
+    if let Some(t) = own_chat(def) {
+        return (t, catalog::Runtime::Acp, None);
     }
     match acp_setup::plan_for(def, home, folder, Want::Auto) {
         Ok(plan) => (Target::Acp(plan), catalog::Runtime::Acp, None),
@@ -1097,11 +1110,11 @@ impl Agent {
         if !def.launchable() {
             return Err(format!("{}은(는) 아직 워크트리 에이전트로 실행할 수 없어요", def.name));
         }
-        let (target, kind, note) = if def.id == crate::codex::ID {
-            // Codex: its own chat runtime, or the terminal (its TUI) when the CLI view asks
+        let (target, kind, note) = if let Some(own) = own_chat(def) {
+            // Codex, pi: their own chat runtime, or the terminal (their TUI) when the CLI view asks
             match want {
                 Want::Cli => (Target::Pty, catalog::Runtime::Pty, None),
-                Want::Auto => (Target::Codex, catalog::Runtime::Acp, None),
+                Want::Auto => (own, catalog::Runtime::Acp, None),
             }
         } else {
             match acp_setup::plan_for(def, home, crate::util::folder_of(worktree_path), want) {
@@ -1341,6 +1354,20 @@ impl Agent {
                     Box::new(on_exit),
                 );
                 Ok((rt.clone(), Some(Boot::Codex(rt))))
+            }
+            Target::Pi => {
+                let exe = crate::cli::command(def)?;
+                let emitter = Emitter::with_record(path, self.sink(), self.observer());
+                let (app, key) = (self.app.clone(), path.to_string());
+                let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
+                    let _ = app.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
+                });
+                let rt = crate::pi_runtime::PiRuntime::new(
+                    crate::pi_runtime::PiCtx { home: ctx.home.clone(), worktree: path.into(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), exe, reason, env: maestro_env(&ctx.home, path, &approvals), on_queue },
+                    emitter,
+                    Box::new(on_exit),
+                );
+                Ok((rt.clone(), Some(Boot::Pi(rt))))
             }
         }
     }
@@ -2008,8 +2035,8 @@ impl Agent {
         let ctx = self.ctx.as_ref().ok_or("설정 터미널은 전환할 수 없어요")?;
         let meta = ctx.files.read_meta().ok_or("이 워크트리에는 에이전트 설정이 없습니다")?;
         let def = catalog::require(&meta.adapter_id)?;
-        if def.id == crate::codex::ID {
-            return Err("Codex는 아직 갈래를 만들 수 없어요".into());
+        if own_chat(def).is_some() {
+            return Err(format!("{}은(는) 아직 갈래를 만들 수 없어요", def.name));
         }
         let plan = acp_setup::plan_for(def, &ctx.home, crate::util::folder_of(&self.worktree_path), Want::Auto).map_err(|_| "갈래를 만들 수 없어요 (채팅 런타임을 쓸 수 없어요)".to_string())?;
         let id = meta.cli_session_id.clone().ok_or("갈래를 만들 대화가 없어요")?;
