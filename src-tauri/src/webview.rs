@@ -448,22 +448,101 @@ pub async fn web_pick(app: AppHandle, key: String, on: bool) -> Result<(), Strin
     })
 }
 
-/// The app's own windows don't take the browser's keys (F5 / Ctrl+R reload, Ctrl+P print, Ctrl+F find, …): a reload
-/// would start the app's page over while the 웹 views stay as they were. The keys still reach the page (the app's own
-/// shortcuts, the terminal's Ctrl+R). 웹's views keep theirs (F5 there reloads that page).
-pub fn no_browser_keys(w: &tauri::WebviewWindow) {
+/// The app's own page in one of its windows, set up once the window is made:
+/// - it doesn't take the browser's keys (F5 / Ctrl+R reload, Ctrl+P print, Ctrl+F find, …): a reload would start the
+///   app's page over while the 웹 views stay as they were. The keys still reach the page (the app's own shortcuts, the
+///   terminal's Ctrl+R). 웹's views keep theirs (F5 there reloads that page).
+/// - it keeps the window's size: wry follows the window with a subclass of it, and a 웹 view dropped (its tab closed)
+///   takes that subclass away too (wry 0.57 `Drop for InnerWebView` detaches the parent's subclass for child views as
+///   well), after which the page stayed at its old size while the window was resized. `keep_size` is ours, under our
+///   own id, so it stays.
+pub fn own_page(w: &tauri::WebviewWindow) {
     #[cfg(windows)]
     let _ = w.with_webview(|pv| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
         use windows::core::Interface;
-        if let Ok(settings) = pv.controller().CoreWebView2().and_then(|c| c.Settings()) {
+        let controller = pv.controller();
+        if let Ok(settings) = controller.CoreWebView2().and_then(|c| c.Settings()) {
             if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
                 let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
             }
         }
+        keep_size::attach(&controller);
     });
     #[cfg(not(windows))]
     let _ = w;
+}
+
+/// the app's page follows its window (what wry's parent subclass does, see `own_page`)
+#[cfg(windows)]
+mod keep_size {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Controller, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetParent, SetWindowPos, SIZE_MINIMIZED, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
+        WM_ENTERSIZEMOVE, WM_MOVE, WM_MOVING, WM_NCDESTROY, WM_SETFOCUS, WM_SIZE,
+    };
+
+    /// not wry's (WM_USER + 0x64)
+    const ID: usize = 0x4d61_6573;
+
+    /// on the window holding the page's container (the controller's parent window)
+    pub unsafe fn attach(controller: &ICoreWebView2Controller) {
+        unsafe {
+            let mut container = windows::Win32::Foundation::HWND::default();
+            if controller.ParentWindow(&mut container).is_err() {
+                return;
+            }
+            let window = GetParent(container.0 as HWND);
+            if window.is_null() {
+                return;
+            }
+            let data = Box::into_raw(Box::new(controller.clone())) as usize;
+            if SetWindowSubclass(window, Some(follow), ID, data) == 0 {
+                drop(Box::from_raw(data as *mut ICoreWebView2Controller));
+            }
+        }
+    }
+
+    unsafe extern "system" fn follow(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, data: usize) -> LRESULT {
+        unsafe {
+            let c = &*(data as *const ICoreWebView2Controller);
+            match msg {
+                WM_SIZE if wp != SIZE_MINIMIZED as usize => {
+                    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    if GetClientRect(hwnd, &mut r) != 0 {
+                        let (w, h) = (r.right - r.left, r.bottom - r.top);
+                        let _ = c.SetBounds(windows::Win32::Foundation::RECT { left: 0, top: 0, right: w, bottom: h });
+                        let mut container = windows::Win32::Foundation::HWND::default();
+                        if c.ParentWindow(&mut container).is_ok() {
+                            SetWindowPos(
+                                container.0 as HWND,
+                                std::ptr::null_mut(),
+                                0,
+                                0,
+                                w,
+                                h,
+                                SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER,
+                            );
+                        }
+                    }
+                }
+                WM_SETFOCUS | WM_ENTERSIZEMOVE => {
+                    let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                }
+                WM_MOVE | WM_MOVING => {
+                    let _ = c.NotifyParentWindowPositionChanged();
+                }
+                WM_NCDESTROY => {
+                    RemoveWindowSubclass(hwnd, Some(follow), ID);
+                    drop(Box::from_raw(data as *mut ICoreWebView2Controller));
+                }
+                _ => {}
+            }
+            DefSubclassProc(hwnd, msg, wp, lp)
+        }
+    }
 }
 
 /// every view hidden: the app's page loaded again (a reload) knows of none of them being shown, and they would stay

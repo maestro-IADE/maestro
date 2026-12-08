@@ -3408,9 +3408,9 @@ fn main() {
         .manage(AppState::default())
         .manage(workspace::Workspace::default())
         .setup(|app| {
-            // no reload (F5, Ctrl+R) of the app's page: webview.rs `no_browser_keys`
+            // the app's page: no reload (F5, Ctrl+R), keeps the window's size (webview.rs `own_page`)
             if let Some(w) = app.get_webview_window("main") {
-                webview::no_browser_keys(&w);
+                webview::own_page(&w);
             }
             // state files that can't be used (durable.rs) are told in a warning dialog, from the loads below on
             let h = app.handle().clone();
