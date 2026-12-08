@@ -9,7 +9,8 @@ import { create } from "zustand";
  * `snaps`: each view's last picture (`web_snap`), drawn in its place while something of the app covers it, and on the
  * cards.
  */
-export type WebPage = { url: string; title: string; loading: boolean };
+/** `fail`: how its last load failed (webview.rs `watch`: refused, dns, timeout, lost, cert, other), drawn by the app */
+export type WebPage = { url: string; title: string; loading: boolean; fail?: string | null };
 export type WebTab = { id: string; url: string; title: string };
 export type WebTabs = { list: WebTab[]; on: string | null };
 export type Snap = { src: string; w: number };
@@ -77,12 +78,27 @@ const patch = (key: string, p: Partial<WebPage>) =>
 export const tabName = (t: WebTab) => t.title || (t.url !== "about:blank" ? t.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : "") || "새 탭";
 
 void listen<{ key: string; url: string; loading: boolean }>("web://page", (e) => {
-  patch(e.payload.key, { url: e.payload.url, loading: e.payload.loading });
+  // the browser's error document stands in for the address that failed: the address stays
+  if (/^chrome-error:/i.test(e.payload.url)) return patch(e.payload.key, { loading: e.payload.loading });
+  const was = useWeb.getState().pages[e.payload.key];
+  // somewhere else now: the failure was the other address's (the same one again keeps it until it ends)
+  const fail = was?.fail && e.payload.url !== was.url ? null : was?.fail;
+  patch(e.payload.key, { url: e.payload.url, loading: e.payload.loading, fail });
   if (e.payload.url && e.payload.url !== "about:blank") patchTab(e.payload.key, { url: e.payload.url });
 });
 void listen<{ key: string; title: string }>("web://title", (e) => {
   patch(e.payload.key, { title: e.payload.title });
   patchTab(e.payload.key, { title: e.payload.title });
+});
+void listen<{ key: string; ok: boolean; why: string }>("web://done", (e) => {
+  const { key, ok, why } = e.payload;
+  patch(key, { fail: ok ? null : why, loading: false });
+  // a failed page has no picture worth keeping
+  if (!ok)
+    useWeb.setState((s) => {
+      const { [key]: _s, ...snaps } = s.snaps;
+      return { snaps };
+    });
 });
 // a new window the page asked for (a target=_blank link, window.open): a new tab beside it
 void listen<{ key: string; url: string }>("web://open", (e) => {
@@ -176,5 +192,9 @@ export function openUrl(folder: string, url: string) {
 
 export const step = (folder: string, what: "back" | "forward" | "reload" | "stop") => {
   const on = tabsOf(useWeb.getState(), folder).on;
-  if (on) void invoke("web_step", { key: vk(folder, on), what }).catch(fail);
+  if (!on) return;
+  // a failed page isn't the address any more (the browser's error document): that address again
+  const p = useWeb.getState().pages[vk(folder, on)];
+  if (what === "reload" && p?.fail) return void invoke("web_go", { key: vk(folder, on), url: p.url }).catch(fail);
+  void invoke("web_step", { key: vk(folder, on), what }).catch(fail);
 };

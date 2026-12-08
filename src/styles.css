@@ -1017,6 +1017,10 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .web-addr { flex: 1; min-width: 0; height: 26px; margin: 0 4px; padding: 0 8px; font-size: var(--fs-body); }
 .web-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--mae-panel); }
 .web-snap { position: absolute; left: 0; top: 0; height: auto; max-width: none; pointer-events: none; user-select: none; }
+.web-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: var(--mae-muted); }
+.web-fail-text { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
+.web-fail-text > strong { font-size: var(--fs-body); font-weight: 500; color: var(--mae-text); }
+.web-fail-text > .mono { max-width: 100%; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-text-2); }
 .web-error { position: absolute; left: 12px; right: 12px; top: 12px; margin: 0; }
 .rp-head > .rp-act.icon { align-self: center; }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Globe, LayoutGrid, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
+import { ArrowLeft, ArrowRight, CloudOff, Globe, LayoutGrid, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
+import { useFound } from "./termAddr";
 import { closeTab, go, newTab, place, showTab, snap, step, tabName, tabsOf, useWeb, vk, type Place } from "./web";
 import { pick } from "./webPicks";
 
@@ -128,14 +129,15 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
       // a tab that never opened an address has no view yet (the panel's own blank instead of a white page)
       const s = useWeb.getState();
       const opened = (s.pages[key]?.url ?? tabsOf(s, folder).list.find((t) => t.id === id)?.url ?? "about:blank") !== "about:blank";
-      const visible = opened && at.w > 0 && at.h > 0 && !covered && document.visibilityState === "visible";
+      const failed = !!s.pages[key]?.fail;
+      const visible = opened && !failed && at.w > 0 && at.h > 0 && !covered && document.visibilityState === "visible";
       const now = JSON.stringify([at, visible]);
       if (now === last) return;
       last = now;
       const t = ++token;
       const was = shown.current;
       shown.current = visible ? at : null;
-      if (!visible && was) void snap(folder, id, was.w).finally(() => t === token && void place(folder, id, at, false));
+      if (!visible && was && !failed) void snap(folder, id, was.w).finally(() => t === token && void place(folder, id, at, false));
       else void place(folder, id, at, visible);
     };
     raf = requestAnimationFrame(tick);
@@ -145,7 +147,7 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
       const was = shown.current;
       shown.current = null;
       const hide = () => void place(folder, id, { x: 0, y: 0, w: 1, h: 1 }, false);
-      if (was) void snap(folder, id, was.w).finally(hide);
+      if (was && !useWeb.getState().pages[key]?.fail) void snap(folder, id, was.w).finally(hide);
       else hide();
       if (useWeb.getState().picking[key]) pick(folder, false);
     };
@@ -153,10 +155,21 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
 
   // a page done loading: its picture for 모두 보기
   useEffect(() => {
-    if (page?.loading !== false) return;
-    const t = window.setTimeout(() => shown.current && void snap(folder, id, shown.current.w), 600);
+    if (page?.loading !== false || page.fail) return;
+    const t = window.setTimeout(() => shown.current && !useWeb.getState().pages[key]?.fail && void snap(folder, id, shown.current.w), 600);
     return () => window.clearTimeout(t);
   }, [page?.loading, page?.url]);
+
+  // a local server that wasn't up: tried again when a terminal prints its address (termAddr.ts)
+  useEffect(() => {
+    if (!page?.fail) return;
+    const o = originOf(url);
+    if (!o || !LOCAL.test(new URL(url).hostname)) return;
+    const since = Date.now();
+    return useFound.subscribe((s) => {
+      if (Object.values(s.by).some((f) => f.at > since && originOf(f.url) === o)) step(folder, "reload");
+    });
+  }, [page?.fail, url]);
 
   // nothing opened yet: the address row is where to start
   useEffect(() => {
@@ -225,9 +238,44 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
         </div>
       )}
       <div ref={slot} className="web-screen" data-blank={blank || undefined}>
-        {shot && !blank && <img className="web-snap" src={shot.src} style={{ width: shot.w }} alt="" />}
+        {shot && !blank && !page?.fail && <img className="web-snap" src={shot.src} style={{ width: shot.w }} alt="" />}
+        {page?.fail && !blank && <WebFail why={page.fail} url={url} busy={page.loading} again={() => step(folder, "reload")} />}
         {error && <p className="web-error err">{error}</p>}
       </div>
+    </div>
+  );
+}
+
+const originOf = (u: string) => {
+  try {
+    return new URL(u).origin;
+  } catch {
+    return null;
+  }
+};
+const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
+
+const WHY: Record<string, string> = {
+  refused: "서버에 연결할 수 없어요",
+  dns: "주소를 찾을 수 없어요",
+  timeout: "응답이 없어요",
+  lost: "연결이 끊겼어요",
+  cert: "인증서가 올바르지 않아요",
+};
+
+/** a page that couldn't be opened, in the app's own look (the browser's error page is off: webview.rs `watch`) */
+function WebFail({ why, url, busy, again }: { why: string; url: string; busy: boolean; again: () => void }) {
+  return (
+    <div className="web-fail">
+      <CloudOff size={32} strokeWidth={1.25} />
+      <div className="web-fail-text">
+        <strong>{WHY[why] ?? "페이지를 열 수 없어요"}</strong>
+        <span className="mono ellipsis">{url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
+      </div>
+      <button onClick={again} disabled={busy}>
+        <RotateCcw size={14} />
+        다시 시도
+      </button>
     </div>
   );
 }

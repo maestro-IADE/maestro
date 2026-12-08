@@ -119,8 +119,61 @@ fn make(app: &AppHandle, key: &str, url: &str, at: Place) -> Result<WebView, Str
             .with_ipc_handler(move |req| heard(&a4, &k4, req.body()))
             .build_as_child(&window)
             .map_err(|e| format!("웹 화면을 만들지 못했어요: {e}"))
+            .inspect(|view| watch(app, key, view))
     })
 }
+
+/// A page that couldn't be opened (no server, unknown host, bad certificate, …): the browser's own error page is off,
+/// and `web://done {key, ok, why}` says how each load ended so the app draws its own (WebView.tsx `WebFail`). A load
+/// that gave way to another (`OPERATION_CANCELED`) says nothing.
+#[cfg(windows)]
+fn watch(app: &AppHandle, key: &str, view: &WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::NavigationCompletedEventHandler;
+    use wry::WebViewExtWindows;
+
+    let Ok(core) = (unsafe { view.controller().CoreWebView2() }) else { return };
+    if let Ok(s) = unsafe { core.Settings() } {
+        let _ = unsafe { s.SetIsBuiltInErrorPageEnabled(false) };
+    }
+    let (a, k) = (app.clone(), key.to_string());
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut ok = windows::core::BOOL::default();
+        let mut st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+        unsafe {
+            args.IsSuccess(&mut ok)?;
+            args.WebErrorStatus(&mut st)?;
+        }
+        let ok = ok.as_bool();
+        if !ok && st == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+            return Ok(());
+        }
+        let why = match st {
+            _ if ok => "",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "refused",
+            COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "dns",
+            COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "timeout",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+            | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET
+            | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED
+            | COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE => "lost",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
+            | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
+            | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
+            | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+            | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "cert",
+            _ => "other",
+        };
+        let _ = a.emit("web://done", json!({ "key": k, "ok": ok, "why": why }));
+        Ok(())
+    }));
+    let mut token = 0i64;
+    let _ = unsafe { core.add_NavigationCompleted(&handler, &mut token) };
+}
+
+#[cfg(not(windows))]
+fn watch(_app: &AppHandle, _key: &str, _view: &WebView) {}
 
 /// The worktree's view (`key`) at `at`, shown or hidden; made (at `url`) the first time it is shown.
 #[tauri::command]

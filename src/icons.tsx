@@ -19,6 +19,7 @@ import {
   ChevronsDownUp as LChevronsDownUp,
   ChevronsUpDown as LChevronsUpDown,
   CircleAlert as LCircleAlert,
+  CloudOff as LCloudOff,
   MemoryStick as LMemoryStick,
   Moon as LMoon,
   CircleHelp as LCircleHelp,
@@ -257,3 +258,5 @@ export const Play = icon(LPlay);
 export const Pause = icon(LPause);
 export const StepForward = icon(LStepForward);
 export const RotateCcw = icon(LRotateCcw);
+// 웹's page that couldn't be opened (WebView.tsx WebFail)
+export const CloudOff = icon(LCloudOff);
