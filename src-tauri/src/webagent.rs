@@ -42,7 +42,7 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
             here(app, &key, "페이지를 열었어요. `maestro web read`로 읽고 [e번호]로 누르거나 써요")
         }
         "read" => {
-            need(&key)?;
+            need(app, &key)?;
             let got = js(app, &key, READ)?;
             let mut out = here(app, &key, "")?;
             out["page"] = got["text"].clone();
@@ -53,14 +53,14 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
             Ok(out)
         }
         "click" => {
-            need(&key)?;
+            need(app, &key)?;
             let at = point(app, &key, &arg("ref"))?;
             mouse(app, &key, at)?;
             after(app, &key);
             here(app, &key, "눌렀어요. 화면이 바뀌었을 수 있으니 `maestro web read`로 다시 읽어요")
         }
         "type" => {
-            need(&key)?;
+            need(app, &key)?;
             let text = arg("text");
             let r = arg("ref");
             if !r.is_empty() {
@@ -81,7 +81,7 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
             here(app, &key, "썼어요")
         }
         "key" => {
-            need(&key)?;
+            need(app, &key)?;
             let k = arg("key");
             if k.is_empty() {
                 return Err("--key 로 누를 키를 주세요 (Enter, Tab, Escape, Backspace, ArrowDown, PageDown, …)".into());
@@ -91,7 +91,7 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
             here(app, &key, "눌렀어요")
         }
         "shot" => {
-            need(&key)?;
+            need(app, &key)?;
             let got = cdp(app, &key, "Page.captureScreenshot", json!({ "format": "png" }))?;
             use base64::Engine;
             let png = base64::engine::general_purpose::STANDARD.decode(got["data"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
@@ -111,7 +111,7 @@ pub fn handle(app: &AppHandle, folder: &str, what: &str, input: &Value) -> Resul
             Ok(out)
         }
         "eval" => {
-            need(&key)?;
+            need(app, &key)?;
             let code = arg("js");
             if code.trim().is_empty() {
                 return Err("--js 로 페이지에서 돌릴 JavaScript 식을 주세요".into());
@@ -158,8 +158,10 @@ fn ensure(app: &AppHandle, key: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn need(key: &str) -> Result<(), String> {
-    if webview::has(key) {
+fn need(app: &AppHandle, key: &str) -> Result<(), String> {
+    // the views live on the main thread
+    let k = key.to_string();
+    if on_main(app, move |_| Ok(webview::has(&k)))? {
         Ok(())
     } else {
         Err("에이전트 웹 페이지가 아직 없어요. 먼저 `maestro web open --url 주소`로 여세요".into())
