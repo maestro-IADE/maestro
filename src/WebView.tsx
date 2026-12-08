@@ -42,7 +42,8 @@ export function WebView({ folder }: { folder: string }) {
       if (w === size.w && h === size.h) return;
       size = { w, h };
       await send(folder, "Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr(), mobile: false });
-      await send(folder, "Page.startScreencast", { format: "jpeg", quality: 80, maxWidth: Math.round(w * dpr()), maxHeight: Math.round(h * dpr()), everyNthFrame: 1 });
+      // PNG: text as sharp as the page draws it (JPEG smeared it); the browser draws at this density (browser.rs)
+      await send(folder, "Page.startScreencast", { format: "png", maxWidth: Math.round(w * dpr()), maxHeight: Math.round(h * dpr()), everyNthFrame: 1 });
     };
     void (async () => {
       try {
@@ -50,7 +51,7 @@ export function WebView({ folder }: { folder: string }) {
         if (!live) return;
         stopFrames = await listen(folder, (method, params) => {
           if (method !== "Page.screencastFrame") return;
-          if (img.current) img.current.src = `data:image/jpeg;base64,${params.data}`;
+          if (img.current) img.current.src = `data:image/png;base64,${params.data}`;
           void send(folder, "Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
         });
         if (!live) return stopFrames();

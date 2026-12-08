@@ -58,16 +58,30 @@ export class Cdp {
 
 let conn: Promise<Cdp> | null = null;
 
-/** The browser's socket, the browser started first when it isn't running (one per window; again after a drop). */
+type Endpoint = { port: number; path: string; scale: number | null };
+
+/** The browser's socket, the browser started first when it isn't running (one per window; again after a drop). It
+    draws at this screen's density: one running at another (or an unknown) one is closed and started again. */
 export function browser(): Promise<Cdp> {
   if (!conn) {
     const p = (async () => {
-      const e = await invoke<{ port: number; path: string }>("browser_start");
-      const c = await Cdp.open(`ws://127.0.0.1:${e.port}${e.path}`);
-      c.onClose = () => {
-        if (conn === p) conn = null;
-      };
-      return c;
+      const scale = window.devicePixelRatio || 1;
+      for (let tries = 0; ; tries++) {
+        const e = await invoke<Endpoint>("browser_start", { scale });
+        const c = await Cdp.open(`ws://127.0.0.1:${e.port}${e.path}`);
+        if (tries < 2 && (e.scale === null || Math.abs(e.scale - scale) > 0.01)) {
+          const gone = new Promise<void>((ok) => (c.onClose = ok));
+          void c.send("Browser.close").catch(() => {});
+          await Promise.race([gone, new Promise((ok) => setTimeout(ok, 3000))]);
+          // its port let go before a new one starts on the same profile
+          await new Promise((ok) => setTimeout(ok, 500));
+          continue;
+        }
+        c.onClose = () => {
+          if (conn === p) conn = null;
+        };
+        return c;
+      }
     })();
     conn = p;
     p.catch(() => {

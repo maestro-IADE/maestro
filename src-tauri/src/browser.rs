@@ -21,11 +21,13 @@ pub struct Browser {
     child: Mutex<Option<Child>>,
 }
 
-/// where its DevTools socket is: `ws://127.0.0.1:{port}{path}`
+/// where its DevTools socket is: `ws://127.0.0.1:{port}{path}`; `scale`: the pixel density it was started at (None:
+/// unknown, one from before that wrote none)
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Endpoint {
     pub port: u16,
     pub path: String,
+    pub scale: Option<f64>,
 }
 
 /// the app's own origins: the dev server, and the built app's on Windows and macOS / Linux
@@ -68,17 +70,26 @@ fn parse_port(s: &str) -> Option<Endpoint> {
     let mut lines = s.lines();
     let port = lines.next()?.trim().parse().ok()?;
     let path = lines.next()?.trim().to_string();
-    path.starts_with("/devtools/browser/").then_some(Endpoint { port, path })
+    path.starts_with("/devtools/browser/").then_some(Endpoint { port, path, scale: None })
 }
 
 fn alive(e: &Endpoint) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], e.port)), Duration::from_millis(300)).is_ok()
 }
 
+/// the density a browser of this profile was started at (`SCALE_FILE`, written when it starts)
+const SCALE_FILE: &str = "maestro-scale";
+fn read_scale(dir: &Path) -> Option<f64> {
+    std::fs::read_to_string(dir.join(SCALE_FILE)).ok()?.trim().parse().ok()
+}
+
 /// The browser's socket, started first if it isn't running: one left from before this app restarted (a dev reload,
-/// a crash) is used again rather than a second one on the same profile.
+/// a crash) is used again rather than a second one on the same profile. `scale`: the screen's pixel density, which
+/// a new one draws at (`--force-device-scale-factor`: a page's picture in device pixels, not stretched and blurred);
+/// one running at another density says so (`Endpoint.scale`) and the window closes it and asks again (cdp.ts).
 #[tauri::command]
-pub async fn browser_start(app: AppHandle, state: State<'_, Browser>) -> Result<Endpoint, String> {
+pub async fn browser_start(app: AppHandle, state: State<'_, Browser>, scale: f64) -> Result<Endpoint, String> {
+    let scale = if scale.is_finite() && (0.5..=4.0).contains(&scale) { scale } else { 1.0 };
     let dir = crate::home(&app)?.join(".maestro").join("browser");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut child = state.child.lock().unwrap();
@@ -88,7 +99,7 @@ pub async fn browser_start(app: AppHandle, state: State<'_, Browser>) -> Result<
         }
     }
     if let Some(e) = read_port(&dir).filter(alive) {
-        return Ok(e);
+        return Ok(Endpoint { scale: read_scale(&dir), ..e });
     }
     let _ = std::fs::remove_file(dir.join("DevToolsActivePort"));
     let exe = find().ok_or("Edge나 Chrome이 없어요. 웹을 쓰려면 둘 중 하나를 설치하세요")?;
@@ -103,6 +114,7 @@ pub async fn browser_start(app: AppHandle, state: State<'_, Browser>) -> Result<
         "--no-default-browser-check",
         "--disable-features=Translate,MediaRouter",
         "--window-size=1280,800",
+        &format!("--force-device-scale-factor={scale}"),
         "about:blank",
     ])
     .stdin(Stdio::null())
@@ -114,11 +126,12 @@ pub async fn browser_start(app: AppHandle, state: State<'_, Browser>) -> Result<
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut c = cmd.spawn().map_err(|e| format!("{}을(를) 시작하지 못했어요: {e}", exe.display()))?;
+    let _ = std::fs::write(dir.join(SCALE_FILE), scale.to_string());
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(15) {
         if let Some(e) = read_port(&dir).filter(alive) {
             *child = Some(c);
-            return Ok(e);
+            return Ok(Endpoint { scale: Some(scale), ..e });
         }
         if let Ok(Some(st)) = c.try_wait() {
             return Err(format!("브라우저가 바로 끝났어요 ({st})"));
@@ -143,7 +156,7 @@ mod tests {
 
     #[test]
     fn port_file() {
-        assert_eq!(parse_port("51960\n/devtools/browser/abc-1\n"), Some(Endpoint { port: 51960, path: "/devtools/browser/abc-1".into() }));
+        assert_eq!(parse_port("51960\n/devtools/browser/abc-1\n"), Some(Endpoint { port: 51960, path: "/devtools/browser/abc-1".into(), scale: None }));
         assert_eq!(parse_port("51960\n"), None);
         assert_eq!(parse_port("x\n/devtools/browser/a"), None);
         assert_eq!(parse_port("1\n/elsewhere"), None);
