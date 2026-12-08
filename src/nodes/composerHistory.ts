@@ -17,7 +17,9 @@ export function rememberSent(path: string, text: string) {
  * what was sent here and isn't in the chat yet. Shell lines and repeats in a row are left out.
  */
 export function promptHistory(items: readonly ChatItem[], sent: readonly string[] = []): string[] {
-  const said = items.flatMap((it) => (it.kind === "user" && it.via !== "shell" && it.text.trim() ? [it.text] : []));
+  // what went ahead in envelopes (refEnvelope.ts: a runbook, a terminal's output, a web element) isn't what was typed
+  const typed = (t: string) => t.replace(/<maestro-ref kind="[\w-]+" title="[^"]*">\n[\s\S]*?\n<\/maestro-ref>\s*/g, "").trim();
+  const said = items.flatMap((it) => (it.kind === "user" && it.via !== "shell" && typed(it.text) ? [typed(it.text)] : []));
   const out: string[] = [];
   for (const t of [...said, ...sent.filter((s) => !said.includes(s))]) if (out[out.length - 1] !== t) out.push(t);
   return out;

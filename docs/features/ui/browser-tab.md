@@ -3,7 +3,7 @@ title: 브라우저 탭 (시도했다가 뺀 기능)
 area: ui
 status: dropped
 files: []
-related: [features/ui/stage-tabs.md, features/ui/split-and-windows.md]
+related: [features/ui/stage-tabs.md, features/ui/split-and-windows.md, features/ui/web-panel.md]
 updated: 2026-11-02
 ---
 
@@ -11,7 +11,7 @@ updated: 2026-11-02
 
 ## 요약
 
-Orca나 Claude 데스크톱처럼 가운데 화면 탭에 진짜 브라우저를 띄우고, 페이지 요소를 골라 에이전트 채팅에 붙이는 기능을 만들었다가 문제가 많아 모두 뺐어요. 다시 만들 때 같은 실수를 피하려고 기록만 남겨요. 지금 코드에는 없어요.
+Orca나 Claude 데스크톱처럼 가운데 화면 탭에 진짜 브라우저를 띄우고, 페이지 요소를 골라 에이전트 채팅에 붙이는 기능을 만들었다가 문제가 많아 모두 뺐어요. 다시 만들 때 같은 실수를 피하려고 기록만 남겨요. 지금 코드에는 없어요. 2026-12-08에 `unstable` 없이 브라우저만 창의 자식 웹뷰로 붙이는 방식으로 유틸 패널의 웹 탭을 만들었어요 → [웹](web-panel.md).
 
 ## 동작
 

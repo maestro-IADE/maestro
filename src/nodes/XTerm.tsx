@@ -11,7 +11,13 @@ import { useStore, useWorktree } from "../store";
 import { FULL_MIME } from "../RightPanel";
 import { ChevronDown, ChevronUp, X } from "../icons";
 import { dropPath, fileB64, IMAGE_EXT, keyAction, typedPath } from "./termKeys";
+import { openInWeb, opensInWeb } from "../termAddr";
 import type { AgentRuntimePayload, PtyDataPayload, PtySnapshot } from "../types";
+
+// what each terminal on screen shows, by its key (termRefs.ts reads a terminal's last lines as text)
+const readers = new Map<string, (lines: number) => string>();
+/** the last `lines` lines of the terminal under `key`, as shown (null: not mounted) */
+export const termText = (key: string, lines: number) => readers.get(key.toLowerCase())?.(lines) ?? null;
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isMac = /Mac/i.test(navigator.platform);
@@ -52,12 +58,33 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
     term.loadAddon(search);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
-    // Ctrl+click (Cmd on macOS) opens a link in the browser, as Windows Terminal and VS Code do
-    term.loadAddon(new WebLinksAddon((e, uri) => void ((isMac ? e.metaKey : e.ctrlKey) && ipc.openLink(uri).catch(setError))));
+    // Ctrl+click (Cmd on macOS) opens a link, as Windows Terminal and VS Code do: in the worktree's 웹 page
+    // (termAddr.ts); with Shift too, in the system's browser
+    term.loadAddon(
+      new WebLinksAddon((e, uri) => {
+        if (!(isMac ? e.metaKey : e.ctrlKey)) return;
+        if (opensInWeb(uri, e.shiftKey, cwd)) void openInWeb(cwd, uri).catch(setError);
+        else ipc.openLink(uri).catch(setError);
+      }),
+    );
     term.open(host.current!);
     fit.fit();
     termRef.current = term;
     searchRef.current = search;
+    const reader = (n: number) => {
+      const b = term.buffer.active;
+      const out: string[] = [];
+      for (let i = Math.max(0, b.length - n * 2); i < b.length; i++) {
+        const line = b.getLine(i);
+        if (!line) continue;
+        // a wrapped line goes on the one before it
+        if (line.isWrapped && out.length) out[out.length - 1] += line.translateToString(true);
+        else out.push(line.translateToString(true));
+      }
+      while (out.length && !out[out.length - 1].trim()) out.pop();
+      return out.slice(-n).join("\n");
+    };
+    readers.set(path.toLowerCase(), reader);
 
     // Snapshot first, then live batches; seq drops batches the snapshot already holds. A newer epoch is a new
     // process under this key (a restart): the terminal starts over from its snapshot.
@@ -192,6 +219,7 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
 
     return () => {
       disposed = true;
+      if (readers.get(path.toLowerCase()) === reader) readers.delete(path.toLowerCase());
       clearTimeout(timer);
       ro.disconnect();
       el.removeEventListener("paste", onPaste, true);

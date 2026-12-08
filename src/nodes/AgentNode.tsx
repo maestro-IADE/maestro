@@ -1,12 +1,15 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareTerminal, X } from "../icons";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, GitBranch, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { copyText } from "../agentActions";
 import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
+import { clearPicks, dropPick, pickLine, picksOf, usePicks } from "../webPicks";
+import { clearTermRefs, dropTermRef, termRefLine, termRefsOf, useTermRefs } from "../termRefs";
+import { splitRefs, wrapRef } from "../refEnvelope";
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
@@ -1116,16 +1119,70 @@ function MsgMeta({ at, text, shown }: { at?: number; text: string; shown: boolea
   );
 }
 
+const REF_ICON: Record<string, React.ReactNode> = {
+  runbook: <BookOpen size={12} />,
+  terminal: <SquareTerminal size={12} />,
+  web: <SquareDashedMousePointer size={12} />,
+  canvas: <LayoutGrid size={12} />,
+};
+
+/** What was sent: what went ahead of it (refEnvelope.ts) as chips, a click shows one's text; then the words typed, a
+    long message (over 6 lines or 400 characters) cut there, `… 펼치기` on the next line in the bubble; opened, 접기 under its end. */
+function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
+  const { refs, rest } = useMemo(() => splitRefs(it.text), [it.text]);
+  const [open, setOpen] = useState<number | null>(null);
+  const [full, setFull] = useState(false);
+  const cut = useMemo(() => {
+    const head = rest.split("\n").slice(0, 6).join("\n");
+    const short = (head.length > 400 ? head.slice(0, 400) : head).trimEnd();
+    return short.length < rest.trimEnd().length ? short : null;
+  }, [rest]);
+  const shownRef = open !== null ? refs[open] : null;
+  return (
+    <div className="msg-user">
+      {!!refs.length && (
+        <div className="msg-refs">
+          {refs.map((r, i) => (
+            <button key={i} className="msg-ref" aria-expanded={open === i} title={r.title} onClick={() => setOpen(open === i ? null : i)}>
+              {REF_ICON[r.kind] ?? <Paperclip size={12} />}
+              <span className="ellipsis">{r.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {shownRef && <pre className="msg-ref-body">{shownRef.body}</pre>}
+      {rest && (
+        <div className="bubble">
+          {cut && !full ? (
+            <>
+              {cut}
+              <div className="msg-fold-row">
+                …{" "}
+                <button className="msg-fold" onClick={() => setFull(true)}>
+                  펼치기
+                </button>
+              </div>
+            </>
+          ) : (
+            rest
+          )}
+          {cut && full && (
+            <button className="msg-fold" data-open onClick={() => setFull(false)}>
+              접기
+            </button>
+          )}
+        </div>
+      )}
+      {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
+      <MsgMeta at={it.at} text={it.text} shown={last} />
+    </div>
+  );
+}
+
 const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
   switch (it.kind) {
     case "user":
-      return (
-        <div className="msg-user">
-          <div className="bubble">{it.text}</div>
-          {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
-          <MsgMeta at={it.at} text={it.text} shown={last} />
-        </div>
-      );
+      return <UserMsg it={it} last={last} />;
     case "text":
       return (
         <div className="msg-agent">
@@ -1421,6 +1478,10 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
     }
   }, [running]);
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
+  // elements picked in the worktree's 웹 page (webPicks.ts): chips here, their text ahead of the next message
+  const picks = usePicks((s) => picksOf(s, path));
+  // a terminal's output (termRefs.ts, a card's 에이전트에게): the same, as chips
+  const termRefs = useTermRefs((s) => termRefsOf(s, path));
   const queued = useQueued(path, acp);
   const send = async (t = text, steer = false) => {
     // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
@@ -1449,7 +1510,17 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
     try {
       // what's selected on the canvas goes in front of a message (not of a slash command or a shell line)
       const plain = !/^[/!]/.test(t);
-      const ahead = plain ? [book && bookLine(book), prefix].filter(Boolean).join("\n\n") : "";
+      // each in its envelope (refEnvelope.ts): the agent reads it, the chat shows it as a chip, not as typed text
+      const ahead = plain
+        ? [
+            book && wrapRef("runbook", book.title, bookLine(book)),
+            ...termRefs.map((r) => wrapRef("terminal", r.code !== null ? `${r.name} · 코드 ${r.code}` : r.name, termRefLine(r))),
+            ...picks.map((p) => wrapRef("web", p.tag, pickLine(p))),
+            prefix && wrapRef("canvas", "캔버스 선택", prefix),
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+        : "";
       if (plain && book) gate.loosen(path, true);
       await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files, steer);
       useStore.getState().pinTab({ kind: "wt", path }); // worked in, so its tab stays (no longer a preview)
@@ -1457,6 +1528,10 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
       setText("");
       setAt(null);
       setFiles([]);
+      if (plain) {
+        clearPicks(path);
+        clearTermRefs(path);
+      }
     } catch (e) {
       setError(e);
     }
@@ -1521,7 +1596,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           … the model with its reasoning level · the permission mode (each opens its popup) · stop while it works · send.
           A click on the box's empty parts puts the caret in the message */}
       <div className="composer-box" onMouseDown={(e) => !(e.target as HTMLElement).closest("button, textarea") && (e.preventDefault(), box.current?.focus())}>
-      {(book || !!files.length) && (
+      {(book || !!files.length || !!picks.length || !!termRefs.length) && (
         <div className="chips">
           {book && (
             <span className="chip" title={`런북 · ${book.title}`}>
@@ -1530,6 +1605,21 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
               <button title="빼기" aria-label="런북 빼기" onClick={() => pickBook(path, null)}><X size={12} /></button>
             </span>
           )}
+          {termRefs.map((r) => (
+            <span key={`term${r.id}`} className="chip" title={r.command ?? r.name}>
+              <SquareTerminal size={12} />
+              {r.name}
+              {r.code !== null && <span className="err">&nbsp;{r.code}</span>}
+              <button title="빼기" aria-label={`${r.name} 빼기`} onClick={() => dropTermRef(path, r.id)}><X size={12} /></button>
+            </span>
+          ))}
+          {picks.map((p) => (
+            <span key={`pick${p.id}`} className="chip" title={`${p.selector}\n${p.url}`}>
+              <SquareDashedMousePointer size={12} />
+              {p.tag}
+              <button title="빼기" aria-label={`${p.tag} 빼기`} onClick={() => dropPick(path, p.id)}><X size={12} /></button>
+            </span>
+          ))}
           {files.map((p) => (
             <span key={p} className="chip" title={p}>
               {p.split("/").pop()}

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Ellipsis, ExternalLink, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { AppWindow, Ellipsis, ExternalLink, Globe, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { WebRows, WebView } from "./WebView";
+import { newTab } from "./web";
 import { useStore } from "./store";
 import { useCardLayout } from "./cardLayout";
 import { useSettings } from "./settings";
 import { sameFolder, showUtil, termsIn, useTermList } from "./termList";
-import { newItems, newMenu, TermCards } from "./TermDash";
+import { newItems, TermCards, TermEmpty } from "./TermDash";
 import { openMenu } from "./ui/Menu";
 import { listen } from "@tauri-apps/api/event";
 import { TermFormHost } from "./TermForm";
@@ -47,7 +49,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const wt = worktrees.find((w) => w.path === selectedPath && w.root === activeRoot);
   const repo = repos.find((r) => r.root === activeRoot);
   const base = wt?.folder ?? repo?.root ?? null;
-  const { terms, folder, on, show } = useTermList();
+  const { terms, folder, on, show, tool } = useTermList();
   // the panel follows the worktree on screen (a sidebar button may point it elsewhere until the next change)
   useEffect(() => {
     const now = useTermList.getState().folder;
@@ -75,10 +77,12 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   }, []);
   const opensTab = useSettings((s) => s.termOpen === "tab");
   const endsOnClose = useSettings((s) => s.termClose === "end");
-  // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same)
+  // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same); the 웹 tab: its tabs
   const tab = useRef<HTMLButtonElement>(null);
+  const webTab = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
-  const [peek, setPeek] = useState<DOMRect | null>(null);
+  const [peek, setPeek] = useState<{ at: DOMRect; kind: "term" | "web" } | null>(null);
+  const peekAt = (el: HTMLElement | null, kind: "term" | "web") => here && later(() => el && setPeek({ at: el.getBoundingClientRect(), kind }), 250);
   const later = (f: () => void, ms: number) => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(f, ms);
@@ -87,6 +91,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
   const pick = (id: string | null) => {
     window.clearTimeout(timer.current);
     setPeek(null);
+    useTermList.getState().setTool("term");
     if (here) show(here, id);
   };
   // ⋯: where the panel docks (위치, first), make one, pop the shown terminal out, where a card opens its terminal (its icons kept,
@@ -113,7 +118,9 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
       { owner },
     );
   };
-  const rows = here && <TermRows folder={here} terms={mine} on={shown?.id ?? null} pick={(t) => pick(t.id)} all={() => pick(null)} />;
+  // 새 터미널 in the list: one more in this worktree, shown at once (the ⋯ menu's asks for its name and shell)
+  const add = () => here && pick(useStore.getState().addTerminal(here).id);
+  const rows = here && <TermRows folder={here} terms={mine} on={shown?.id ?? null} pick={(t) => pick(t.id)} all={() => pick(null)} add={add} />;
   // the list beside the panel docked at the bottom: its width dragged at its left edge (double-click: back to 220)
   const [listW, setListW] = useListWidth();
 
@@ -125,26 +132,45 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             ref={tab}
             className="rp-tab"
             role="tab"
-            aria-selected
+            aria-selected={tool === "term"}
             aria-haspopup="listbox"
-            title="터미널"
             aria-label={`터미널, ${mine.length}개`}
-            onMouseEnter={() => here && later(() => tab.current && setPeek(tab.current.getBoundingClientRect()), 250)}
+            onMouseEnter={() => peekAt(tab.current, "term")}
             onMouseLeave={() => later(() => setPeek(null), 200)}
             onClick={() => pick(null)}
           >
             <SquareTerminal size={16} />
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
+          <button
+            ref={webTab}
+            className="rp-tab"
+            role="tab"
+            aria-selected={tool === "web"}
+            aria-haspopup="listbox"
+            aria-label="웹"
+            onMouseEnter={() => peekAt(webTab.current, "web")}
+            onMouseLeave={() => later(() => setPeek(null), 200)}
+            onClick={() => useTermList.getState().setTool("web")}
+          >
+            <Globe size={16} />
+          </button>
           {/* just the tabs and ⋯: what a tab shows (a terminal, its name, back to the cards) its hover list tells */}
           <span className="spacer" />
+          {/* + : one more of what the panel shows — a terminal (made at once, as the hover list's 새 터미널) or a web tab */}
+          {here && (
+            <button className="icon rp-act" title={tool === "web" ? "새 탭" : "새 터미널"} aria-label={tool === "web" ? "새 탭" : "새 터미널"} onClick={() => (tool === "web" ? newTab(here) : add())}>
+              <Plus size={14} />
+            </button>
+          )}
           <button className="icon rp-act" title="더 보기" aria-label="더 보기" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}>
             <Ellipsis size={14} />
           </button>
         </div>
         <div className="util-body">
           <div className="util-main">
-            {!shown && (
+            {tool === "web" && (here ? <WebView key={here} folder={here} /> : <p className="term-dash-empty muted">프로젝트를 고르세요</p>)}
+            {tool === "term" && !shown && (
               <div className="util-cards nokey">
                 {!here ? (
                   <p className="term-dash-empty muted">프로젝트를 고르세요</p>
@@ -153,23 +179,17 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
                     folder={here}
                     tabs={mine}
                     open={(t) => (opensTab ? useStore.getState().popOutSideTerm(t.id) : show(here, t.id))}
-                    empty={
-                      <div className="term-dash-empty">
-                        <button className="ghost" onClick={(e) => newMenu(e.currentTarget, here)}>
-                          <Plus size={14} />새로 만들기
-                        </button>
-                      </div>
-                    }
+                    empty={<TermEmpty folder={here} add={add} />}
                   />
                 )}
               </div>
             )}
             {terms.map((t) => (
-              <TermView key={t.id} tab={t} active={shown?.id === t.id} />
+              <TermView key={t.id} tab={t} active={tool === "term" && shown?.id === t.id} />
             ))}
           </div>
           {/* docked at the bottom it is wide: the list beside it, as an IDE's terminal panel has it */}
-          {dock === "bottom" && here && (
+          {dock === "bottom" && here && tool === "term" && (
             <>
               <div
                 className="util-list-resizer"
@@ -205,12 +225,23 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
           <div
             className="terms-list"
             role="listbox"
-            aria-label="터미널"
-            style={{ left: peek.left, top: peek.bottom + 4, maxHeight: window.innerHeight - peek.bottom - 16, overflowY: "auto" }}
+            aria-label={peek.kind === "web" ? "웹" : "터미널"}
+            style={{ left: peek.at.left, top: peek.at.bottom + 4, maxHeight: window.innerHeight - peek.at.bottom - 16, overflowY: "auto" }}
             onMouseEnter={() => window.clearTimeout(timer.current)}
             onMouseLeave={() => later(() => setPeek(null), 200)}
           >
-            {rows}
+            {peek.kind === "web" && here ? (
+              <WebRows
+                folder={here}
+                done={() => {
+                  window.clearTimeout(timer.current);
+                  setPeek(null);
+                  useTermList.getState().setTool("web");
+                }}
+              />
+            ) : (
+              rows
+            )}
           </div>,
           document.body,
         )}

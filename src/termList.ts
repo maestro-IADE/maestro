@@ -18,6 +18,9 @@ type TermList = {
   folder: string | null;
   /** the terminal the panel shows; null: the folder's cards */
   on: string | null;
+  /** the panel's tab: 터미널 (the cards, a terminal), or 웹 (the worktree's page, WebView.tsx) */
+  tool: "term" | "web";
+  setTool: (tool: "term" | "web") => void;
   add: (t: TermTab) => void;
   remove: (id: string) => void;
   rename: (id: string, name: string) => void;
@@ -49,6 +52,8 @@ export const useTermList = create<TermList>((set, get) => ({
   terms: read(),
   folder: null,
   on: null,
+  tool: "term",
+  setTool: (tool) => set({ tool }),
   add: (t) => {
     if (get().terms.some((x) => x.id === t.id)) return;
     const terms = [...get().terms, { kind: "term" as const, id: t.id, cwd: t.cwd, name: t.name, ...(t.setup ? { setup: true } : {}), ...(t.command ? { command: t.command } : {}), ...(t.run ? { run: t.run } : {}), ...(t.shell ? { shell: t.shell } : {}), ...(t.dir ? { dir: t.dir } : {}) }];
@@ -85,7 +90,8 @@ export const useTermList = create<TermList>((set, get) => ({
     save(terms);
     set({ terms });
   },
-  show: (folder, on = null) => set({ folder, on }),
+  // a terminal shown: on the 터미널 tab (following the worktree on screen leaves the tab as it is)
+  show: (folder, on = null) => set(on ? { folder, on, tool: "term" } : { folder, on }),
 }));
 
 // another window changed the list: read it again

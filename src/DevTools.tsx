@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { Canvas } from "./Canvas";
 import { NotifyTest } from "./DevNotifyTest";
+import { WebAgentTest } from "./DevWebTest";
 import { CHAT_STEPS, DEEP_STEPS, STEPS as ALL_STEPS, typed } from "./devSteps";
 import { ApprovalCards } from "./nodes/ApprovalCards";
 import { useSettings } from "./settings";
@@ -11,14 +12,14 @@ import { ipc } from "./ipc";
 import { Spinner } from "./LogoMotion";
 import { SYSTEM_ROOT, useStore } from "./store";
 import { openMenu } from "./ui/Menu";
-import { Bell, Check, CircleAlert, MessageSquare, Pause, PencilRuler, Play, RotateCcw, StepForward, X, Frame } from "./icons";
+import { Bell, Bot, Check, CircleAlert, MessageSquare, Pause, PencilRuler, Play, RotateCcw, StepForward, X, Frame } from "./icons";
 
 // Developer tools (docs/features/ui/dev-tools.md): the top bar's "dev 모드" badge (a build from `npm run tauri dev`)
 // opens a menu of tests that run parts of the app with no agent and no model. A test takes the window over until it
 // is ended.
 
 /** The developer test on screen in this window, if any. `root`: the project it runs on ("" for OS 알림 시험, which needs none). */
-type DevTest = { id: "canvas-cli" | "chat-visuals" | "deep-areas" | "os-notify"; root: string };
+type DevTest = { id: "canvas-cli" | "chat-visuals" | "deep-areas" | "os-notify" | "web-agent"; root: string };
 const useDev = create<{ test: DevTest | null; open: (t: DevTest) => void; close: () => void }>((set) => ({
   test: null,
   open: (test) => set({ test }),
@@ -39,6 +40,8 @@ export function DevBadge() {
   };
   // OS 알림 시험 needs no project: its stand-in team is in one of its own
   const startNotify = () => useDev.getState().open({ id: "os-notify", root: "" });
+  // 웹 에이전트 시험 neither: it works on a stand-in folder of its own
+  const startWeb = () => useDev.getState().open({ id: "web-agent", root: "" });
   return (
     <button
       className="dev-badge"
@@ -49,6 +52,7 @@ export function DevBadge() {
           { label: "채팅 창구 시험", icon: <MessageSquare size={14} />, onSelect: () => start("chat-visuals") },
           { label: "깊은 영역 시험", icon: <Frame size={14} />, onSelect: () => start("deep-areas") },
           { label: "OS 알림 시험", icon: <Bell size={14} />, onSelect: startNotify },
+          { label: "웹 에이전트 시험", icon: <Bot size={14} />, onSelect: startWeb },
         ])
       }
     >
@@ -62,6 +66,7 @@ export function DevScreen() {
   const test = useDev((s) => s.test);
   if (!test) return null;
   if (test.id === "os-notify") return <NotifyTest onExit={() => useDev.getState().close()} />;
+  if (test.id === "web-agent") return <WebAgentTest onExit={() => useDev.getState().close()} />;
   return <CanvasCliTest key={`${test.id}|${test.root}`} root={test.root} chat={test.id === "chat-visuals"} deep={test.id === "deep-areas"} onExit={() => useDev.getState().close()} />;
 }
 

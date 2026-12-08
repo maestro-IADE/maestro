@@ -8,6 +8,8 @@ mod acp_setup;
 mod agent;
 mod antigravity;
 mod approval;
+mod webview;
+mod webagent;
 mod canvas;
 mod catalog;
 mod claude;
@@ -3406,6 +3408,10 @@ fn main() {
         .manage(AppState::default())
         .manage(workspace::Workspace::default())
         .setup(|app| {
+            // the app's page: no reload (F5, Ctrl+R), keeps the window's size (webview.rs `own_page`)
+            if let Some(w) = app.get_webview_window("main") {
+                webview::own_page(&w);
+            }
             // state files that can't be used (durable.rs) are told in a warning dialog, from the loads below on
             let h = app.handle().clone();
             durable::set_notice_sink(move |msg| {
@@ -3623,6 +3629,15 @@ fn main() {
             file_at_head,
             load_canvas_state,
             save_canvas_state,
+            webview::web_place,
+            webview::web_go,
+            webview::web_step,
+            webview::web_blur,
+            webview::web_pick,
+            webview::web_close,
+            webview::web_hide_all,
+            webview::web_snap,
+            webagent::dev_web,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maestro")

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
-import { AppWindow, Bot, ChevronRight, FolderPlus, Pencil, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
+import { AppWindow, Bot, ChevronRight, FolderPlus, Globe, Pencil, Share, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
+import { openInWeb, useFoundOf } from "./termAddr";
+import { attachTerm } from "./termRefs";
 import { isDefaultGroup, layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
 import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
@@ -24,6 +26,26 @@ export function newItems(folder: string): MenuItem[] {
     ...(root ? [{ label: "새 예약 실행", icon: <Play size={14} />, onSelect: () => form({ kind: "run", folder, root }) }] : []),
     { label: "새 그룹", icon: <FolderPlus size={14} />, onSelect: () => useCardLayout.getState().addFolder(folder) },
   ];
+}
+
+/** no terminal and no 예약 실행 here: its icon, and the two ways to start one, in the middle of the panel */
+export function TermEmpty({ folder, add }: { folder: string; add: () => void }) {
+  const root = rootOf(folder);
+  return (
+    <div className="util-empty">
+      <SquareTerminal size={32} strokeWidth={1.25} />
+      <div className="util-empty-acts">
+        <button onClick={add}>
+          <Plus size={14} />새 터미널
+        </button>
+        {root && (
+          <button className="ghost" onClick={() => useTermForm.getState().open({ kind: "run", folder, root })}>
+            <Play size={14} />새 예약 실행
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function newMenu(owner: Element, folder: string) {
@@ -523,7 +545,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         openMenu(
           pointOf(e),
           [
-            ...(term ? [openItem(term)] : []),
+            ...(term ? [openItem(term), { label: "에이전트에게", icon: <Bot size={14} />, onSelect: () => attachTerm(term, run.command, failed) }] : []),
             busy ? { label: "중지", icon: <Square size={14} />, onSelect: stop } : { label: "실행", icon: <Play size={14} />, onSelect: start },
             { label: "편집", icon: <Pencil size={14} />, onSelect: edit },
             "sep" as const,
@@ -539,7 +561,9 @@ function RunCard({ root, folder, run, term, end, open, close }: {
           {run.name}
         </span>
         <span className="spacer" />
+        {term && st?.running && <FoundLink tab={term} />}
         {st && !st.running ? <span className={st.bad ? "err" : "muted"}>{st.text}</span> : failed !== null ? <span className="err">코드 {failed}</span> : <span className="muted ellipsis">{where || "예약 실행"}</span>}
+        {term && failed !== null && <RefButton onClick={() => attachTerm(term, run.command, failed)} />}
         {dot && <span className="term-dot" data-state={dot} aria-hidden />}
       </header>
       {/* ▶ (■ while it runs) outside the command's box, at its left; 편집 is in the right-click menu */}
@@ -552,6 +576,42 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         </div>
       </div>
     </section>
+  );
+}
+
+/** a command failed: its output to the agent (termRefs.ts) */
+function RefButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      className="term-ref icon"
+      title="에이전트에게"
+      aria-label="에이전트에게"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <Share size={13} />
+    </button>
+  );
+}
+
+/** the address the terminal's program serves (termAddr.ts): opens it in the worktree's 웹 page */
+function FoundLink({ tab }: { tab: TermTab }) {
+  const url = useFoundOf(tab.id);
+  if (!url) return null;
+  return (
+    <button
+      className="term-found icon"
+      title={`웹에서 열기 · ${url}`}
+      aria-label="웹에서 열기"
+      onClick={(e) => {
+        e.stopPropagation();
+        void openInWeb(tab.cwd, url).catch(useStore.getState().setError);
+      }}
+    >
+      <Globe size={14} />
+    </button>
   );
 }
 
@@ -583,6 +643,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
           pointOf(e),
           [
             openItem(tab),
+            { label: "에이전트에게", icon: <Bot size={14} />, onSelect: () => attachTerm(tab, command, failed) },
             { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(tab.id) },
             ...(!st.running && !tab.setup ? [{ label: "다시 시작", icon: <RotateCcw size={14} />, onSelect: again }] : []),
             "sep" as const,
@@ -601,8 +662,10 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
           </span>
         )}
         <span className="spacer" />
+        {st.running && <FoundLink tab={tab} />}
         {(!st.running || tab.setup) && <span className={st.bad ? "err" : "muted"}>{st.text}</span>}
         {failed !== null && <span className="err">코드 {failed}</span>}
+        {failed !== null && <RefButton onClick={() => attachTerm(tab, last?.command ?? null, failed)} />}
         <span className="term-dot" data-state={dot} aria-hidden />
       </header>
       {st.running && !tab.setup ? (

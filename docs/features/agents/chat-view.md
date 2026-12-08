@@ -2,9 +2,9 @@
 title: 채팅 뷰
 area: agents
 status: done
-files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs]
+files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts, src/refEnvelope.ts]
 related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md, features/agents/chat-pr-card.md]
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # 채팅 뷰
@@ -64,6 +64,10 @@ updated: 2026-12-05
   - 끼워 넣은 글은 대화에 내 말풍선으로 남고, 에이전트는 하던 일을 끊거나 도구 호출 사이에서 그 글을 읽어요(어댑터의 `_session/steering`). 그사이 턴이 끝났으면 카드로 돌아가 다음 턴으로 가요.
   - 터미널 방식(PTY)은 카드가 없어요. Claude Code가 일하는 중 입력을 자기 방식으로 받아요.
 - **`@이름`:** 맨 앞의 `@`로 에이전트나 같은 워크트리의 다른 에이전트를 골라 `@이름 내용`을 그 에이전트에게 보내요. 이름이 같으면 에이전트에게 가요. 빈칸 안내는 같은 워크트리에 다른 에이전트가 있으면 "메시지 입력 · /로 명령어 · @로 에이전트", 에이전트만 있으면 "메시지 입력 · /로 명령어 · @로 에이전트"예요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md) "에이전트 목록과 @멘션"
+- **터미널 칩:** 유틸 패널 터미널 카드의 "에이전트에게"로 붙은 터미널 출력이에요(터미널 아이콘, 이름, 실패면 빨간 코드). 보내면 명령·종료 코드·출력이 메시지 앞에 들어가요. → [유틸 패널](../ui/util-panel.md)
+- **보낸 메시지의 참조:** 입력창 칩(런북, 터미널 출력, 웹 요소)과 캔버스 선택은 메시지 앞에 봉투(`<maestro-ref kind="…" title="…">` … `</maestro-ref>`)로 싸여 들어가요. 에이전트는 그 글을 그대로 읽고, 대화의 내 말풍선에는 글 대신 말풍선 위에 작은 칩(종류 아이콘과 이름: 런북 제목, `dev · 코드 1`, `button.primary`, 캔버스 선택)으로만 보여요. 칩을 누르면 그 아래에 들어간 글이 고정폭 상자(높이 240까지, 스크롤)로 펼쳐지고, 다시 누르면 접혀요. ↑ 이전 메시지 불러오기에도 내가 친 글만 나와요.
+- **긴 메시지 접기:** 내 말풍선이 6줄이나 400자를 넘으면 거기까지만 글로 잘라 보이고, 말풍선 안 다음 줄에 `… 펼치기`가 붙어요(글 사이에 이어지는 밑줄 글자, 말풍선 글과 같은 크기). 누르면 다 보이고, 글 끝 다음 줄에 "접기"가 붙어요. 화면에서 글을 가리거나 흐리게 하지 않아요.
+- **웹 요소 칩:** 유틸 패널 웹에서 고른 요소가 칩(점선 네모·화살표 아이콘과 요소 이름)으로 붙어요. 보내면 주소·선택자·글자·HTML 조각이 메시지 앞에 글로 들어가요. → [웹](../ui/web-panel.md)
 - **이미지 붙여넣기:** 글 없이 이미지만 있는 클립보드(스크린샷)를 붙여 넣으면 임시 폴더에 저장하고 첨부 칩으로 붙여요(`save_paste_image`). 보낼 때 다른 첨부처럼 `@경로`로 가요.
 - **생각:** 에이전트의 생각(thinking)이 흐린 한 줄 "생각"(도는 중이면 "생각 중")과 첫 줄로 보여요. 누르면 펼쳐서 전체를 봐요. 빈 생각은 그리지 않아요.
 - **터미널이 답을 기다릴 때:** 에이전트의 터미널이 자기 선택지(권한 질문 등)를 띄우고 있으면 입력창 위에 "…이(가) 터미널에서 답을 기다려요" 띠와 "터미널에서 답하기" 버튼이 떠요(누르면 터미널 보기로 바뀌어요). 입력창은 잠겨요: Enter와 보내기가 안 되고 안내가 "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요"로 바뀌어요. 쓰던 글은 남아요. 중단 버튼은 그대로예요(Esc가 "아니요"로 답해요). → [승인](approvals.md)
@@ -152,6 +156,11 @@ updated: 2026-12-05
 
 ## 결정 기록
 
+- 2026-12-08 (사용자: "줄 바꿔서 ... 펼치기가 좋겠다"): `… 펼치기`를 잘린 글 끝에 잇지 않고 다음 줄로 내렸어요.
+- 2026-12-08 (사용자: "아 알았다. 지금 글자를 잘라ㅓ려서 개 구려 보이는 거야. … 긴글 ... 펼치기 / 긴글끝. 접기 이런식으로 가야 할 거 같은데"): 말풍선 높이를 CSS로 잘라 글이 줄 중간에서 끊겨 보이던 것을, 글을 6줄·400자에서 잘라 그 뒤에 `… 펼치기`를 말풍선 안에 잇고, 펼치면 끝에 "접기"를 두는 방식으로 바꿨어요. 말풍선 아래의 "펼치기" 글자는 없앴어요.
+- 2026-12-08 (사용자: "아니 지금 도 별로야" → 고른 것: "말풍선 아래 작은 글자"): 흐림 띠와 ⌄를 없애고, 6줄에서 …로 자른 뒤 말풍선 아래 시간·복사 줄 앞에 흐린 "펼치기"/"접기"를 두었어요.
+- 2026-12-08 (사용자: "너보기 접기 ui 가 너무 구리잖아."): 말풍선 밖 오른쪽 아래의 "더 보기"/"접기" 글자 링크를 없애고, 접힌 말풍선은 아래쪽이 말풍선 색으로 스며드는 띠와 그 가운데 ⌄, 펼친 말풍선은 글 아래 ⌃로 바꿨어요(말풍선 안에서 끝나요).
+- 2026-12-08 (사용자: "에이전트에게 보낼때 내부적으로 참조하거나 하는 프롬프트 들이 다 인풋으로 들어가는 문제와... 내 인풋이 너무 길어져도 채팅기록이 초과치를 숨기거나 하는 기능이 없어."): 칩으로 붙인 것(런북, 터미널 출력, 웹 요소, 캔버스 선택)이 보낸 뒤 내 말풍선에 글로 다 펼쳐지던 것을, 봉투로 싸서 보내고 말풍선에서는 칩으로 접어 보이게 했어요(누르면 펼쳐요). 에이전트가 받는 글은 같아요. 긴 내 메시지는 12줄에서 접고 "더 보기"를 뒀어요. 예전에 보낸 메시지(봉투 없이 간 것)는 그대로 보여요.
 - 2026-12-04 (사용자: "정지 버튼이 전송 버튼 옆에 생기더라??"): 중단을 보내기 옆에 따로 두지 않고 보내기 자리에서 바꿔 보여요. 일하는 중에 글을 쓰면 보내기가 다시 나와서 이어 보낼 수 있어요.
 
 - 2026-12-04 (사용자: "마크 밑에 텍스트도 넣자. '에이전트 종류'와 무슨 작업을 해볼까요?"): 빈 대화의 로고 아래에 한 줄을 넣었어요. 종류 이름(Claude Code, Codex, Antigravity)이 모두 받침 없이 끝나서 조사는 "와"로 고정했어요. 같은 날 (사용자: "'어떤' 이 좋겠다. 그리고 글자 좀 굵었으면 좋겠네?") "무슨"을 "어떤"으로, 글자를 흐린 보통 글자에서 굵게 바꿨어요. 이어서 (사용자: "살짝 더 폰트를 크게... 그리고 할 수 있는 작업을 좀아래에서 작은텍스트로 설명하면 좋겠는데") 18px로 키우고 할 수 있는 일을 작게 더했어요. 이어서 (사용자: "너무 길어... 그리고 '그림'이라는 단어는 지양하자 '시각'이란 더 좋은 말이 있잖아. 한 줄 처리 할 수 있는라이팅으로 바꿔") 한 줄로 줄였어요. 화면 문구에 "그림" 대신 "시각"을 써요.

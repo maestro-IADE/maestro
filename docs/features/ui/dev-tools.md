@@ -1,21 +1,21 @@
 ---
-title: 개발용 시험 (위 막대의 dev 모드, 캔버스 CLI 시험, 채팅 창구 시험, 깊은 영역 시험, OS 알림 시험)
+title: 개발용 시험 (위 막대의 dev 모드, 캔버스 CLI 시험, 채팅 창구 시험, 깊은 영역 시험, OS 알림 시험, 웹 에이전트 시험)
 area: ui
 status: in-progress
-files: [src/DevTools.tsx, src/devSteps.ts, scripts/dev-steps-check.ts, src/DevNotifyTest.tsx, src/devNotify.ts, scripts/dev-notify-check.ts, src/ui/useOsNotify.ts, src/osNotify.ts, src-tauri/src/dev.rs, src-tauri/src/control.rs, src-tauri/src/main.rs, src/Canvas.tsx, src/nodes/ApprovalCards.tsx, src/nodes/VisualCard.tsx, src/canvasGate.ts, src/App.tsx, src/Workspace.tsx, src/ipc.ts, src/icons.tsx, src/styles.css, package.json]
-related: [features/ui/window-frame.md, features/ui/os-notifications.md, features/orchestration/maestro-cli.md, features/canvas/structure-drawing.md, features/canvas/question-block.md, features/canvas/canvas-reading.md, features/canvas/relations.md, features/agents/chat-visuals.md, features/agents/chat-choices.md]
-updated: 2026-12-01
+files: [src/DevTools.tsx, src/devSteps.ts, scripts/dev-steps-check.ts, src/DevNotifyTest.tsx, src/devNotify.ts, src/DevWebTest.tsx, src-tauri/src/webagent.rs, scripts/dev-notify-check.ts, src/ui/useOsNotify.ts, src/osNotify.ts, src-tauri/src/dev.rs, src-tauri/src/control.rs, src-tauri/src/main.rs, src/Canvas.tsx, src/nodes/ApprovalCards.tsx, src/nodes/VisualCard.tsx, src/canvasGate.ts, src/App.tsx, src/Workspace.tsx, src/ipc.ts, src/icons.tsx, src/styles.css, package.json]
+related: [features/ui/window-frame.md, features/ui/web-panel.md, features/ui/os-notifications.md, features/orchestration/maestro-cli.md, features/canvas/structure-drawing.md, features/canvas/question-block.md, features/canvas/canvas-reading.md, features/canvas/relations.md, features/agents/chat-visuals.md, features/agents/chat-choices.md]
+updated: 2026-12-08
 ---
 
 # 개발용 시험
 
 ## 요약
 
-개발 빌드(`npm run tauri dev`)의 위 막대에 있는 "dev 모드" 표시를 누르면 개발용 시험 목록이 나와요. 시험은 에이전트도 AI도 쓰지 않고 앱의 한 부분을 직접 돌려 봐요. 지금은 넷이에요. **캔버스 CLI 시험**, **채팅 창구 시험**(에이전트가 그린 것이 채팅에 먼저 보이고, 올리거나 버리는 것. 아래 "채팅 창구 시험"), **깊은 영역 시험**(여러 겹으로 겹친 영역에 들어가고 나오기), **OS 알림 시험**(가짜 에이전트들의 일을 앱의 알림 규칙에 넣어 진짜 OS 알림으로 보내는 것. 아래 "OS 알림 시험"). 먼저 캔버스 CLI 시험이에요. 빈 시험 캔버스를 띄우고, 캔버스에 그리는 `maestro` 명령(관계 선언, 그리기, 질문, 읽기, 지우기)을 진짜 CLI 실행 파일로 차례대로 실행해요. 명령마다 답과 통과 여부가 보이고, 캔버스에 그려지는 것을 눈으로 확인해요. "종료"를 누르면 시험 화면이 닫히고 시험이 남긴 것은 지워져요.
+개발 빌드(`npm run tauri dev`)의 위 막대에 있는 "dev 모드" 표시를 누르면 개발용 시험 목록이 나와요. 시험은 에이전트도 AI도 쓰지 않고 앱의 한 부분을 직접 돌려 봐요. 지금은 다섯이에요. **캔버스 CLI 시험**, **채팅 창구 시험**(에이전트가 그린 것이 채팅에 먼저 보이고, 올리거나 버리는 것. 아래 "채팅 창구 시험"), **깊은 영역 시험**(여러 겹으로 겹친 영역에 들어가고 나오기), **OS 알림 시험**(가짜 에이전트들의 일을 앱의 알림 규칙에 넣어 진짜 OS 알림으로 보내는 것. 아래 "OS 알림 시험"), **웹 에이전트 시험**(에이전트가 `maestro web …`으로 웹 페이지를 다루는 길을 시험 폼에 돌려 보는 것. 아래 "웹 에이전트 시험"). 먼저 캔버스 CLI 시험이에요. 빈 시험 캔버스를 띄우고, 캔버스에 그리는 `maestro` 명령(관계 선언, 그리기, 질문, 읽기, 지우기)을 진짜 CLI 실행 파일로 차례대로 실행해요. 명령마다 답과 통과 여부가 보이고, 캔버스에 그려지는 것을 눈으로 확인해요. "종료"를 누르면 시험 화면이 닫히고 시험이 남긴 것은 지워져요.
 
 ## 동작
 
-**들어가기**: 위 막대의 "dev 모드"(경고색 글자, 개발 빌드에만 있어요) → 메뉴의 "캔버스 CLI 시험", "채팅 창구 시험", "깊은 영역 시험", "OS 알림 시험"(`Bell`). 앞의 셋은 지금 보고 있는 프로젝트에서 실행돼요. 프로젝트가 열려 있지 않으면 "시험할 프로젝트를 먼저 열어 주세요" 알림이 떠요. OS 알림 시험은 프로젝트가 없어도 열려요(아래). 메인 창과 떼어 낸 창 모두 같아요.
+**들어가기**: 위 막대의 "dev 모드"(경고색 글자, 개발 빌드에만 있어요) → 메뉴의 "캔버스 CLI 시험", "채팅 창구 시험", "깊은 영역 시험", "OS 알림 시험"(`Bell`), "웹 에이전트 시험"(`Bot`). 앞의 셋은 지금 보고 있는 프로젝트에서 실행돼요. 프로젝트가 열려 있지 않으면 "시험할 프로젝트를 먼저 열어 주세요" 알림이 떠요. OS 알림 시험은 프로젝트가 없어도 열려요(아래). 메인 창과 떼어 낸 창 모두 같아요.
 
 **시험 화면**: 위 막대 아래를 다 덮어요. 왼쪽(420px)이 단계 목록, 오른쪽이 시험 캔버스예요.
 
@@ -106,6 +106,31 @@ updated: 2026-12-01
 
 - "기다릴 때만"이면 작업 끝은 없고, 여럿이 한꺼번에는 "Maestro / 에이전트 2개가 기다려요"예요. 프로젝트 신뢰 기다림은 그대로 가요(에이전트의 기다림이라도 알려요). "끔"이면 모두 없어요.
 
+**웹 에이전트 시험** (→ [웹 패널](web-panel.md) "에이전트가 쓰기")
+
+- "dev 모드" → "웹 에이전트 시험"(`Bot`). 열린 프로젝트를 쓰지 않아요. 시험 폴더는 `~/.maestro/dev/web`이고, 에이전트의 웹 탭(키 `<폴더>#agent`)도 이 폴더의 것이라 진짜 프로젝트의 웹 탭과 겹치지 않아요.
+- 화면: 왼쪽이 단계 목록(다른 시험과 같은 꼴), 오른쪽이 그 폴더의 에이전트 탭을 그대로 보여 주는 웹 화면이에요(`WebPage`). 에이전트가 화면 밖에서 다루는 페이지를 여기서 눈으로 봐요.
+- 버튼: "끝까지 실행", "한 단계", "처음부터"(결과만 비워요. 첫 단계가 폼을 다시 열어요), 실행 중에는 "멈춤". 오른쪽에 "N개 중 M개 통과". 단계 사이에는 0.6초 기다려요(오른쪽에서 바뀌는 것을 보게).
+- 단계마다 에이전트가 치는 것과 같은 `maestro web …` 명령 한 줄, 볼 것 한 줄, 실행 뒤에는 답(JSON)과 걸린 시간이 보여요. 통과는 답이나 페이지 안의 값(`eval`로 읽어요)이 맞는지로 봐요. 캔버스 CLI 시험처럼 종료 코드만 보지 않아요.
+- 시험 페이지는 `data:` 주소의 로그인 폼이에요(제목 "웹 시험 폼": 이메일, 비밀번호, 요금제 고르기, '기억하기' 체크박스, "들어가기" 버튼, "다음 페이지" 링크, 숨은 버튼, 검색 칸). 인터넷 없이 돌아요(마지막 단계만 빼고).
+
+| 단계 | 하는 일 | 통과 |
+|---|---|---|
+| 페이지 열기 | `web open` 시험 폼 | 제목이 "웹 시험 폼". 처음이면 목록에 에이전트 탭(로봇)이 생겨요 |
+| 읽기 | `web read` | 칸마다 번호와 이름(이메일, 비밀번호, 요금제, 기억하기, 들어가기, 다음 페이지, 검색). 숨은 버튼은 없어요 |
+| 이메일 쓰기 / 지우고 다시 쓰기 | `web type`, `--clear` | 칸의 값이 a@b.com, 그다음 c@d.com |
+| 체크박스 / 버튼 / 링크 누르기 | `web click` | 체크됨, 버튼 아래 '눌림:a@b.com:true', 링크 아래 '다음' |
+| 보기 고르기 | `web type`을 select에 | 요금제가 '팀' |
+| 검색하고 Enter | `web type --enter` | 맨 아래 '제출:고양이' |
+| 키 누르기 | `web key Tab` | 받아들여짐 |
+| 화면 찍기 | `web shot` | 답에 PNG 경로(`~/.maestro/dev/web/web-shot.png`) |
+| JS 돌리기 | `web eval` | 입력 칸 수 4 |
+| 거절돼야 통과 | 없는 번호 누르기, 모르는 키, 페이지 오류(`nope.x`) | 오류로 끝나요 |
+| 꺼진 로컬 서버 | `web open localhost:1` | 답의 `failed`가 `refused`. 오른쪽은 "서버에 연결할 수 없어요" 화면 |
+| 인터넷 사이트 | `web open https://example.com` | 제목 "Example Domain"(인터넷이 있어야 해요) |
+
+- **끝내기**: "종료"를 누르면 시험 폴더의 에이전트 탭(과 그 페이지)이 닫혀요. 찍은 화면 파일은 `~/.maestro/dev/` 아래라 캔버스 시험이 끝날 때 함께 지워져요.
+
 ## 구현
 
 - 채팅 창구 시험: `DevTest.id`가 `"chat-visuals"`면 `CanvasCliTest`가 `chat`으로 그려져요. 단계는 `CHAT_STEPS`, 캔버스는 `canvasOpen`일 때만 띄우고(내리면 `gate.mount(scope, false)`가 대기열을 다시 읽어요), 오른쪽 `.dev-chat`에 `<ApprovalCards path={대역 호출자} root onCanvas />`를 그려요. `root`는 대역 호출자가 앱의 에이전트 목록에 없어서 주는 것이고(가리키는 것의 그림을 저장된 캔버스에서 읽을 때 써요), `onCanvas`는 "캔버스에서 보기"가 탭 대신 시험의 캔버스를 열게 해요. 시작할 때 `guideMode`를 기억하고 `"manual"`로 바꿨다가 끝날 때 되돌려요. 버리기의 메모는 `control::discarded`가 대역 호출자면 `maestro://dev-note`로 내보내요. `scripts/dev-steps-check.ts`가 `CHAT_STEPS`도 봐요(모두 받아들여지는 명령인지, 가리키는 이름이 첫 단계가 그린 영역인지).
@@ -126,8 +151,15 @@ updated: 2026-12-01
   - 실행기 `go(all)`은 캔버스 CLI 시험과 같은 꼴(`gen`, `halt`)이에요. 5초 뒤면 보낼 것이 있는 경우만 1초씩 세고(`LATER_S`), 끝까지 실행은 넘긴 경우 뒤에만 쉬어요(`GAP_MS`, 2.5초). 넘긴 알림은 화면의 `log`에 시각(`ko-KR`, 24시간)과 함께 쌓여요.
   - CSS: `.dev-log`(오른쪽 "OS에 넘긴 알림" 목록, `.dev-canvas` 자리), `.dev-side .dev-controls button[data-on]`(고른 버튼, 채팅 대역의 것과 같은 모양). 아이콘은 `Bell`.
   - 시험: `scripts/dev-notify-check.ts`(`npm test`)가 경우가 9개이고 이름이 겹치지 않는지, 보낼 알림이 위 표와 같은지 봐요(프로젝트 이름은 `maestro`로 넣어서. 모두에서는 아홉 경우, 기다릴 때만에서는 승인 기다림·프로젝트 신뢰 기다림·작업 끝·여럿이 한꺼번에, 끔에서는 아홉 경우 모두 없음). 스크립트는 useOsNotify.ts를 불러올 수 없어서 `reason`을 같은 식(`reasonText(rowMeta(…))`)으로 다시 써요.
+- 웹 에이전트 시험: `DevTest.id`가 `"web-agent"`면 `DevScreen`이 `WebAgentTest`(src/DevWebTest.tsx)를 그려요. 메뉴의 `startWeb`은 `root: ""`로 열어요.
+  - 실행: 단계마다 `dev_web(folder, what, input)`(webagent.rs, 디버그 빌드에만 있는 Tauri 명령)을 불러요. 이 명령은 CLI의 `web/<what>` 경로가 부르는 `webagent::handle`을 그대로 `spawn_blocking`으로 돌려요. 그래서 CLI 실행 파일과 로컬 서버만 건너뛰고, 페이지를 만들고 다루는 길(WebView2의 DevTools 프로토콜, 화면 밖에 둔 에이전트 탭)은 에이전트가 쓸 때와 같아요.
+  - 단계: `STEPS`(`title`, `what`, `input(ctx)`, `check(out, ask, ctx)`, `fails`, `see`). `read`의 답에서 이름으로 번호를 찾아 두고(`refsOf`) 뒤 단계가 그 번호를 써요. `ask`는 `eval`로 페이지 안의 값을 읽어요. 실행기 `go(all)`은 다른 시험과 같은 꼴(`gen`, `halt`)이에요.
+  - 오른쪽: `<WebPage folder id={AGENT_TAB} />`. 시험 화면(`.dev-screen`)이 웹 화면을 덮는 것으로 보지 않게, 웹 화면의 덮개 검사(`OVER`)는 웹 화면을 안에 품은 것을 건너뛰어요. 화면이 닫힐 때 `closeTab(folder, AGENT_TAB)`.
+  - CSS: `.dev-web`(오른쪽 자리).
 
 ## 제약과 알려진 문제
+
+- 웹 에이전트 시험은 `maestro` CLI 실행 파일과 로컬 서버를 거치지 않아요(`dev_web`이 그 뒤를 바로 불러요). 그 앞쪽은 캔버스 CLI 시험과 같은 길이라 따로 보지 않아요. 실행 확인(2026-12-08): 개발 빌드를 WebView2 원격 디버깅으로 띄워 "끝까지 실행"으로 17개 중 17개 통과, "종료" 뒤 시험 폴더의 에이전트 탭이 사라진 것까지 봤어요. 화면을 눈으로 보지는 않았어요. 시험 폴더의 빈 탭 목록 하나는 저장소(localStorage)에 남아요.
 
 - 채팅 창구 시험은 화면에서 확인하지 않았어요(2026-11-18, 타입 검사와 명령 목록 검사만).
 - 채팅 창구 시험의 오른쪽은 카드 자리만이에요. 대화 내용과 입력창은 없어요.
@@ -146,6 +178,8 @@ updated: 2026-12-01
 - 대역 호출자로는 캔버스 명령만 시험해요. `send`, `worktree create` 같은 에이전트 명령은 대상이 없어요.
 
 ## 결정 기록
+
+- 2026-12-08 (사용자: 에이전트가 웹 페이지를 다루게 한 뒤 "dev 모드로 테스트 하는 곳에 한번 추가해봐."): 웹 에이전트 시험을 더했어요. CLI 실행 파일을 거치지 않고 `dev_web`으로 `webagent::handle`을 바로 부른 것은, 웹 명령에 대역 호출자 같은 워크트리가 필요 없고(페이지는 폴더에만 묶여요) CLI 앞쪽은 이미 다른 시험이 보는 길이라서예요. 시험 페이지를 `data:` 주소로 둔 것은 서버 없이 늘 같은 폼을 열려고요. 종료 코드가 아니라 페이지 안의 값으로 통과를 보는 것은 "눌렸다"는 답만으로는 실제로 눌렸는지 모르기 때문이에요. 처음 돌릴 때 라벨 안에 select가 든 칸의 이름이 "요금제 무료 팀"으로 나오는 것을 찾아 고쳤어요(라벨의 이름은 안의 입력 칸을 뺀 글자로). → [웹 패널](web-panel.md)
 
 - 2026-11-24 (사용자: 새 프로젝트의 에이전트가 모두 신뢰 확인에서 멈춘 실행 뒤 "방법 찾아봐", 제안 뒤 "응, 고쳐줘"): OS 알림 시험에 "프로젝트 신뢰 기다림"을 더했어요(경우 9개). 신뢰 확인이 새 기다림이 되어 OS 알림으로 가서, 그 알림도 진짜 OS 알림으로 띄워 볼 수 있게 했어요. 에이전트의 기다림으로 둔 것은 실제로 멈추는 쪽이 화면 없이 만든 에이전트이고, 에이전트의 끝남과 달리 알림이 가야 하는 경우라서예요. 이 경우를 돌려 본 기록은 아직 없어요. → [OS 알림](os-notifications.md)
 - 2026-11-24 (실행): 깊은 영역 시험의 첫 단계(여섯 겹 그리기) 뒤 기다림을 0.8초에서 3초로 늘렸어요. "끝까지 실행"에서 다음 단계 `step --area "로그인 흐름"`이 매번(세 번 모두) "'로그인 흐름' 영역이 내 캔버스에 없어요"로 실패했어요. 단계마다 5초씩 기다리면 넷 다 통과해서, 기능이 아니라 기다림 문제예요(캔버스가 여섯 겹을 놓고 0.5초 뒤 저장하는데, 다음 단계는 저장된 파일을 읽어요. 창이 뒤에 있는 개발 빌드에서는 더 걸려요).

@@ -40,6 +40,13 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("run list", "이 프로젝트의 예약 실행(저장해 둔 명령: name, command). 사용자가 유틸 패널의 카드에서 눌러 돌려요"),
     ("run add", "--name 이름 --command 명령 [--shell pwsh|powershell|cmd|gitbash|wsl|zsh|bash|fish] [--dir 워크트리 안 하위 폴더] [--group 그룹]  (예약 실행을 저장해요: 사용자가 유틸 패널 카드에서 한 번에 돌릴 명령. 같은 이름이면 명령을 고쳐요. 명령은 한 줄. 런북에서 프로젝트의 자주 쓰는 명령을 등록할 때 써요. --group: 그 카드를 내 워크트리 유틸 패널의 그 이름 그룹에 넣어요(없으면 만들어요. 다른 워크트리에서는 기본 그룹))"),
     ("run remove", "--name 이름  (예약 실행을 지워요. 돌고 있는 터미널은 그대로예요)"),
+    ("web open", "--url 주소  (내 워크트리의 웹(유틸 패널의 브라우저)에 에이전트 탭을 열고 그 주소로 가요. 사용자가 같은 화면을 보고 언제든 넘겨받을 수 있어요. 불러오기가 끝날 때까지 기다려요. 답: url, title, 못 열면 failed(refused|dns|timeout|lost|cert|other). dev 서버를 확인할 때는 `maestro run start`로 켠 뒤 그 주소를 열어요)"),
+    ("web read", "(에이전트 탭의 페이지를 줄글로 읽어요: 글, # 제목, 누르거나 채울 것은 [e번호] 종류 \"이름\" (값, 상태, 링크 주소). 번호는 다음 read 전까지 click·type에 써요. 답: url, title, page, elements)"),
+    ("web click", "--ref e번호  (그 요소를 눌러요: 화면에 보이게 스크롤한 뒤 그 자리를 마우스로 클릭해요. 화면이 바뀌면 다시 read 해요)"),
+    ("web type", "[--ref e번호] --text 글 [--clear true] [--enter true]  (그 요소를 눌러 커서를 두고 글을 써요. --clear true: 있던 글을 지우고, --enter true: 다 쓰고 Enter. --ref 없으면 지금 커서가 있는 곳에 써요. select면 --text 의 보기를 골라요)"),
+    ("web key", "--key 키  (키 하나를 눌러요: Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, 또는 글자 하나)"),
+    ("web shot", "[--file 경로.png]  (에이전트 탭의 화면을 PNG로 저장해요. 경로가 없으면 ~/.maestro/shots/ 아래. 답의 file을 읽어서 화면을 봐요)"),
+    ("web eval", "--js 식  (에이전트 탭의 페이지에서 JavaScript 식을 돌려 값을 받아요(Promise면 기다려요). read로 안 보이는 것을 찾거나 스크롤할 때 써요)"),
     ("relation list", "이 프로젝트의 관계(선의 종류): 내장(지휘·지시·참조·기본 관계)과 선언된 것, 각자의 뜻과 모양. 새로 선언하기 전에 먼저 보고 다시 써요"),
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
@@ -539,6 +546,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             }
             Ok(out)
         }
+        // 웹: the worktree's agent page (webagent.rs), the one the user sees in the 유틸 panel
+        r if r.starts_with("web/") => crate::webagent::handle(app, &me.folder, &r[4..], input),
         _ => Err(format!("모르는 명령: {}. `maestro --help`를 보세요.", route.replace('/', " "))),
     }
 }
