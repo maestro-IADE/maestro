@@ -3,7 +3,6 @@
 //! commands and the CLI view's XTerm work on it unchanged. No agent environment (`MAESTRO_*`) is given to it.
 
 use std::collections::HashMap;
-#[cfg(windows)]
 use std::path::PathBuf;
 
 /// What an agent's process is given to reach Maestro (agent.rs `maestro_env`): never a terminal's.
