@@ -602,15 +602,15 @@ function FoundLink({ tab }: { tab: TermTab }) {
   if (!url) return null;
   return (
     <button
-      className="term-found ghost"
+      className="term-found icon"
       title={`웹에서 열기 · ${url}`}
+      aria-label="웹에서 열기"
       onClick={(e) => {
         e.stopPropagation();
         void openInWeb(tab.cwd, url).catch(useStore.getState().setError);
       }}
     >
-      <Globe size={12} />
-      {url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+      <Globe size={14} />
     </button>
   );
 }

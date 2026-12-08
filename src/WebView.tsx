@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Globe, LayoutGrid, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
-import { useFoundIn } from "./termAddr";
-import { closeTab, go, newTab, openUrl, place, showTab, snap, step, tabName, tabsOf, useWeb, vk, type Place } from "./web";
+import { closeTab, go, newTab, place, showTab, snap, step, tabName, tabsOf, useWeb, vk, type Place } from "./web";
 import { pick } from "./webPicks";
 
 /** what the app draws on top of everything (menus, dialogs, popups, hover lists): the native view, always above the
@@ -9,13 +8,6 @@ import { pick } from "./webPicks";
 const OVER = ".menu, .modal-backdrop, .terms-list, .tb-popover, [role='dialog'], [role='menu']";
 
 /** the page is already at that server (its scheme, host and port) */
-const sameAddr = (a: string, b: string | undefined) => {
-  try {
-    return !!b && new URL(a).origin === new URL(b).origin;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * 웹 in the 유틸 panel (docs/features/ui/web-panel.md): the worktree's tab shown (its address row and page), or 모두
@@ -75,8 +67,6 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
   const shot = useWeb((s) => s.snaps[key] ?? null);
   const error = useWeb((s) => s.error);
   const picking = useWeb((s) => !!s.picking[key]);
-  // what a terminal here serves (termAddr.ts), offered while the page is elsewhere
-  const found = useFoundIn(folder);
   const url = page?.url ?? tabUrl;
   const [addr, setAddr] = useState("");
   const [editing, setEditing] = useState(false);
@@ -99,6 +89,21 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
   });
   useEffect(() => () => window.clearTimeout(tipWait.current), []);
   const addrBox = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  // F5 / Ctrl+R on the bar reload the page (the app's own window doesn't reload: webview.rs `no_browser_keys`;
+  // with the page focused, its own browser keys do it)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const r = e.key === "F5" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r");
+      if (!r || !(e.target instanceof Node) || !root.current?.contains(e.target)) return;
+      if (e.target === addrBox.current && e.key !== "F5") return;
+      e.preventDefault();
+      step(folder, "reload");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [folder]);
 
   useEffect(() => {
     if (!editing) setAddr(url !== "about:blank" ? url : "");
@@ -160,7 +165,7 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
 
   const blank = url === "about:blank";
   return (
-    <div className="web-view">
+    <div className="web-view" ref={root}>
       <form
         className="web-bar"
         onSubmit={(e) => {
@@ -199,20 +204,6 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
             }
           }}
         />
-        {found && !sameAddr(found.url, url) && (
-          <button
-            type="button"
-            className="web-found ghost"
-            {...tipOf(`${found.name} · ${found.url}`)}
-            onClick={() => {
-              setTip(null);
-              openUrl(folder, found.url);
-            }}
-          >
-            <Globe size={12} />
-            {found.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-          </button>
-        )}
         <button
           type="button"
           className="icon"

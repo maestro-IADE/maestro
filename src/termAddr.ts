@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { b64ToBytes } from "./ipc";
 import { IS_WINDOW } from "./store";
-import { sameFolder, showUtil, useTermList } from "./termList";
+import { showUtil, useTermList } from "./termList";
 import { useTermState } from "./termState";
 import { openUrl } from "./web";
 import type { PtyDataPayload, PtyExitPayload } from "./types";
@@ -78,18 +78,6 @@ export const webButton = (folder: string, url: string) => ({
     void openInWeb(folder, url);
   },
 });
-
-/** the newest address a terminal of `folder` printed */
-export function useFoundIn(folder: string): { url: string; name: string } | null {
-  const by = useFound((s) => s.by);
-  const terms = useTermList((s) => s.terms);
-  let best: { url: string; name: string; at: number } | null = null;
-  for (const t of terms) {
-    const f = by[t.id.toLowerCase()];
-    if (f && sameFolder(t.cwd, folder) && (!best || f.at > best.at)) best = { url: f.url, name: t.name, at: f.at };
-  }
-  return best && { url: best.url, name: best.name };
-}
 
 /** `url` in `folder`'s 웹 page: the 유틸 panel shown, on 웹, at that worktree */
 export function openInWeb(folder: string, url: string) {

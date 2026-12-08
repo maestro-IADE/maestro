@@ -994,9 +994,8 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .web-bar > .icon { flex: none; width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--mae-r-input); }
 .web-bar > .icon[aria-pressed="true"] { background: var(--mae-selected); color: var(--mae-accent); }
 .term-ref { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border-radius: var(--mae-r-input); }
-.web-found, .term-found { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-text-2); border-radius: var(--mae-r-input); }
-.web-found { margin-right: 2px; }
-.web-found > svg, .term-found > svg { flex: none; }
+.term-found { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; color: var(--mae-text-2); border-radius: var(--mae-r-item); }
+.term-found:hover { color: var(--mae-accent); background: var(--mae-hover); }
 .web-cards { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-content: start; }
 .web-card { display: flex; flex-direction: column; overflow: hidden; padding: 0; text-align: left; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 16px; cursor: pointer; }
 .web-card:hover { border-color: var(--mae-line-strong); }
