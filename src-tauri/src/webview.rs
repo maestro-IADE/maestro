@@ -292,6 +292,20 @@ pub async fn web_pick(app: AppHandle, key: String, on: bool) -> Result<(), Strin
     })
 }
 
+/// every view hidden: the app's page loaded again (a reload) knows of none of them being shown, and they would stay
+/// over whatever it shows now; each shows again when its tab's place is set
+#[tauri::command]
+pub async fn web_hide_all(app: AppHandle) -> Result<(), String> {
+    on_main(&app, |_| {
+        VIEWS.with(|v| {
+            for view in v.borrow().values() {
+                let _ = view.set_visible(false);
+            }
+        });
+        Ok(())
+    })
+}
+
 /// a page (탭) closed: its view goes (and its browser process with the last one)
 #[tauri::command]
 pub async fn web_close(app: AppHandle, key: String) -> Result<(), String> {

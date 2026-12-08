@@ -3630,6 +3630,7 @@ fn main() {
             webview::web_blur,
             webview::web_pick,
             webview::web_close,
+            webview::web_hide_all,
             webview::web_snap,
         ])
         .build(tauri::generate_context!())

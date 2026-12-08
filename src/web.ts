@@ -47,6 +47,13 @@ export const useWeb = create<{
   snaps: Record<string, Snap>;
 }>(() => ({ pages: {}, error: null, picking: {}, tabs: read(), snaps: {} }));
 
+// the main window's page loaded (again, after a reload): views left from before are hidden until their tab places
+// them; and hidden as it goes (a pop-out window, `?ws=1`, has no 웹 and leaves them be)
+if (!new URLSearchParams(location.search).has("ws")) {
+  void invoke("web_hide_all").catch(() => {});
+  window.addEventListener("beforeunload", () => void invoke("web_hide_all").catch(() => {}));
+}
+
 useWeb.subscribe((s, prev) => {
   if (s.tabs === prev.tabs) return;
   try {
