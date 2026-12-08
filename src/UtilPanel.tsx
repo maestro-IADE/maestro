@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Ellipsis, ExternalLink, Globe, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
 import { WebRows, WebView } from "./WebView";
+import { newTab } from "./web";
 import { useStore } from "./store";
 import { useCardLayout } from "./cardLayout";
 import { useSettings } from "./settings";
@@ -156,6 +157,12 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
           </button>
           {/* just the tabs and ⋯: what a tab shows (a terminal, its name, back to the cards) its hover list tells */}
           <span className="spacer" />
+          {/* + : one more of what the panel shows — a terminal (made at once, as the hover list's 새 터미널) or a web tab */}
+          {here && (
+            <button className="icon rp-act" title={tool === "web" ? "새 탭" : "새 터미널"} aria-label={tool === "web" ? "새 탭" : "새 터미널"} onClick={() => (tool === "web" ? newTab(here) : add())}>
+              <Plus size={14} />
+            </button>
+          )}
           <button className="icon rp-act" title="더 보기" aria-label="더 보기" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}>
             <Ellipsis size={14} />
           </button>
