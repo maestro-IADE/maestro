@@ -1153,14 +1153,15 @@ function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
       )}
       {shownRef && <pre className="msg-ref-body">{shownRef.body}</pre>}
       {rest && (
-        <div ref={bubble} className="bubble" data-clamp={!full || undefined} data-fade={(long && !full) || undefined}>
+        <div ref={bubble} className="bubble" data-clamp={!full || undefined}>
           {rest}
+          {/* folded: the bubble's bottom fades into a ⌄ over it; open: a ⌃ under the text */}
+          {(long || full) && (
+            <button className="msg-fold" data-open={full || undefined} title={full ? "접기" : "더 보기"} aria-label={full ? "접기" : "더 보기"} onClick={() => setFull(!full)}>
+              {full ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          )}
         </div>
-      )}
-      {rest && (long || full) && (
-        <button className="link small msg-more" onClick={() => setFull(!full)}>
-          {full ? "접기" : "더 보기"}
-        </button>
       )}
       {!!it.files.length && <div className="muted small">첨부: {it.files.join(", ")}</div>}
       <MsgMeta at={it.at} text={it.text} shown={last} />
