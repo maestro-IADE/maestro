@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CloudOff, Globe, LayoutGrid, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
-import { useFound } from "./termAddr";
+import { ArrowLeft, ArrowRight, CloudOff, Globe, LayoutGrid, Play, Plus, RotateCcw, SquareDashedMousePointer, X } from "./icons";
+import { foundFor, useFound } from "./termAddr";
+import { sameFolder, useTermList } from "./termList";
+import { useTermState } from "./termState";
+import { useRuns, useTermForm } from "./runs";
+import { runTermsOf, useRunControl } from "./TermDash";
+import { useStore, type TermTab } from "./store";
+import type { ProjectRun } from "./ipc";
 import { closeTab, go, newTab, place, showTab, snap, step, tabName, tabsOf, useWeb, vk, type Place } from "./web";
 import { pick } from "./webPicks";
 
@@ -240,9 +246,90 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
       <div ref={slot} className="web-screen" data-blank={blank || undefined}>
         {shot && !blank && !page?.fail && <img className="web-snap" src={shot.src} style={{ width: shot.w }} alt="" />}
         {page?.fail && !blank && <WebFail why={page.fail} url={url} busy={page.loading} again={() => step(folder, "reload")} />}
+        {blank && <WebStart folder={folder} />}
         {error && <p className="web-error err">{error}</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * A blank tab's start: what the worktree's terminals serve now (실행 중: a click opens it here), and its project's
+ * 예약 실행 (a click starts it, or waits on it when it already runs, and opens here the address it prints).
+ */
+function WebStart({ folder }: { folder: string }) {
+  const terms = useTermList((s) => s.terms);
+  const by = useFound((s) => s.by);
+  const running = useTermState((s) => s.running);
+  const ended = useTermState((s) => s.ended);
+  const root = useStore((s) => s.worktrees.find((w) => sameFolder(w.folder, folder))?.root ?? s.repos.find((r) => sameFolder(r.root, folder))?.root ?? null);
+  const runs = useRuns(root);
+  // the terminal started (or waited on) for this tab, and since when its address counts
+  const [wait, setWait] = useState<{ id: string; since: number } | null>(null);
+  useEffect(() => {
+    const f = wait && by[wait.id.toLowerCase()];
+    if (!f || f.at <= wait.since) return;
+    setWait(null);
+    go(folder, f.url);
+  }, [by, wait]);
+
+  const here = terms.filter((t) => sameFolder(t.cwd, folder));
+  const live = here.flatMap((t) => {
+    const url = ended[t.id] ? null : foundFor(by, running, t.id);
+    return url ? [{ t, url }] : [];
+  });
+  const ofRun = runTermsOf(runs, here);
+  const idle = runs.filter((r) => !live.some((l) => l.t.id === ofRun.get(r.name)?.id));
+  if (!live.length && !root) return null;
+  return (
+    <div className="web-start">
+      {live.length > 0 && (
+        <div className="web-start-list">
+          <div className="web-start-label">실행 중</div>
+          {live.map(({ t, url }) => (
+            <button key={t.id} className="web-start-row" onClick={() => go(folder, url)}>
+              <Globe size={14} />
+              <span className="ellipsis">{t.name}</span>
+              <span className="web-start-meta mono ellipsis">{url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {root && (
+        <div className="web-start-list">
+          <div className="web-start-label">예약 실행</div>
+          {idle.map((r) => (
+            <StartRow key={r.name} folder={folder} run={r} term={ofRun.get(r.name)} waiting={!!wait && wait.id === ofRun.get(r.name)?.id} onWait={setWait} />
+          ))}
+          <button className="web-start-row" onClick={() => useTermForm.getState().open({ kind: "run", folder, root })}>
+            <Plus size={14} />
+            <span className="ellipsis">새 예약 실행</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StartRow({ folder, run, term, waiting, onWait }: { folder: string; run: ProjectRun; term?: TermTab; waiting: boolean; onWait: (w: { id: string; since: number }) => void }) {
+  const ended = useTermState((s) => (term ? s.ended[term.id] : undefined));
+  const { busy, start } = useRunControl(folder, run, term, ended);
+  return (
+    <button
+      className="web-start-row"
+      disabled={waiting}
+      onClick={() => {
+        // already running (no address yet): its next one; else started now, its first
+        if (busy && term) return onWait({ id: term.id, since: 0 });
+        const got = start() as unknown;
+        const id = term?.id ?? (got as TermTab | undefined)?.id;
+        if (id) onWait({ id, since: Date.now() });
+      }}
+    >
+      <Play size={14} />
+      <span className="ellipsis">{run.name}</span>
+      <span className="web-start-meta mono ellipsis">{waiting ? "켜는 중" : busy ? "실행 중" : run.command}</span>
+    </button>
   );
 }
 

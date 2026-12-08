@@ -1017,6 +1017,15 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .web-addr { flex: 1; min-width: 0; height: 26px; margin: 0 4px; padding: 0 8px; font-size: var(--fs-body); }
 .web-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--mae-panel); }
 .web-snap { position: absolute; left: 0; top: 0; height: auto; max-width: none; pointer-events: none; user-select: none; }
+.web-start { position: absolute; inset: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; }
+.web-start-list { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 360px; }
+.web-start-label { padding: 0 8px 8px; font-size: var(--fs-meta); color: var(--mae-muted); }
+.web-start-row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; text-align: left; color: var(--mae-text); background: none; border: 0; border-radius: var(--mae-r-item); cursor: pointer; }
+.web-start-row:hover:not(:disabled) { background: var(--mae-hover); }
+.web-start-row:disabled { cursor: default; }
+.web-start-row > svg { flex: none; color: var(--mae-text-2); }
+.web-start-row > .ellipsis:first-of-type { flex: none; max-width: 50%; }
+.web-start-meta { flex: 1; min-width: 0; text-align: right; font-family: var(--mae-mono); font-size: var(--fs-meta); color: var(--mae-muted); }
 .web-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: var(--mae-muted); }
 .web-fail-text { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
 .web-fail-text > strong { font-size: var(--fs-body); font-weight: 500; color: var(--mae-text); }
