@@ -7,7 +7,7 @@ import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
 import { ipc } from "./ipc";
-import { UpdateNotice } from "./UpdateNotice";
+import { UpdateNotice, useUpdateCheck } from "./UpdateNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
 import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, Puzzle, PuzzleFilled } from "./icons";
@@ -137,6 +137,8 @@ export default function App() {
   // closing while agents work asks first (the backend holds the close)
   useQuitAsk();
   useSetupTabs();
+  // new versions; the button sits at the sidebar's or the rail's foot, here in the top bar only while both are hidden
+  useUpdateCheck();
   // until the repo list is read, "add a repo" would be wrong
   const ready = useStore((s) => s.ready);
   // the backend starts agents no view asked for (delegations, resumes, quick prompts) on the app's 에이전트 보기:
@@ -180,7 +182,7 @@ export default function App() {
         <TabSlot />
         {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
         <div className="tb-trail">
-        <UpdateNotice />
+        {!showLeft && !showRail && <UpdateNotice />}
         <button className="icon tb-icon" title="유틸" aria-label="유틸" aria-pressed={showUtil} onClick={() => setShowUtil(!showUtil)}>
           {showUtil ? <PuzzleFilled /> : <Puzzle />}
         </button>

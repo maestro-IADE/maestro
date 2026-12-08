@@ -4,14 +4,14 @@ area: ui
 status: done
 files: [src/UpdateNotice.tsx, src/settings/AboutSection.tsx, src/App.tsx, src/styles.css, src-tauri/src/main.rs, src-tauri/Cargo.toml, src-tauri/tauri.conf.json, src-tauri/capabilities/default.json, scripts/updater-manifest.mjs, .github/workflows/release.yml]
 related: [reference/release.md, features/ui/single-instance.md, features/ui/window-frame.md, reference/settings-keys.md]
-updated: 2026-11-13
+updated: 2026-12-07
 ---
 
 # 자동 업데이트
 
 ## 요약
 
-설치된 Maestro는 켜진 지 10초 뒤와 그 뒤 6시간마다 GitHub 최신 릴리스의 `latest.json`을 읽어요. 더 새 버전이 있으면 메인 창 위쪽 막대에 "업데이트" 버튼이 생기고, 그 버전을 처음 찾았을 때 한 번 버튼 아래 팝오버가 저절로 열려요. 사용자가 "지금 업데이트"를 눌러야 내려받고, 서명을 확인한 뒤 설치하고 앱을 다시 시작해요. 서명은 릴리스 워크플로가 업데이트 전용 키로 만들어요.
+설치된 Maestro는 켜진 지 10초 뒤와 그 뒤 6시간마다 GitHub 최신 릴리스의 `latest.json`을 읽어요. 더 새 버전이 있으면 메인 창 사이드바 아래(사이드바를 숨기면 레일 아래, 레일도 숨기면 위쪽 막대)에 업데이트 버튼이 생기고, 그 버전을 처음 찾았을 때 한 번 버튼 아래 팝오버가 저절로 열려요. 사용자가 "지금 업데이트"를 눌러야 내려받고, 서명을 확인한 뒤 설치하고 앱을 다시 시작해요. 서명은 릴리스 워크플로가 업데이트 전용 키로 만들어요.
 
 ## 동작
 
@@ -20,11 +20,12 @@ updated: 2026-11-13
 - 처음 확인은 켜진 지 10초 뒤, 그 뒤 6시간마다. 메인 창에서만 확인해요(팝아웃 창 `ws-*`에서는 안 해요).
 - 오프라인이거나 릴리스에 `latest.json`이 없으면 조용히 넘어가고 다음 차례에 다시 해요.
 - 개발 빌드(`npm run tauri dev`)에서는 저절로 확인하지 않아요.
-- 손으로 확인: 설정 → 정보 → `업데이트 확인`. 새 버전이 있으면 팝오버를 바로 열어요(이미 본 버전이어도). 분리 창의 설정에서 확인하면 메인 창에 알려 메인 창이 다시 확인하고 위쪽 막대의 버튼과 팝오버를 띄워요. 분리 창에는 "메인 창 위쪽 막대의 업데이트 버튼에서 설치해요"가 나와요(메인 창의 시간 확인이 실패했어도 버튼이 생겨요). → [설정 창](settings-dialog.md)
+- 손으로 확인: 설정 → 정보 → `업데이트 확인`. 새 버전이 있으면 팝오버를 바로 열어요(이미 본 버전이어도). 분리 창의 설정에서 확인하면 메인 창에 알려 메인 창이 다시 확인하고 버튼과 팝오버를 띄워요. 분리 창에는 "새 버전 vX.Y.Z이 있어요"만 나오고 설치는 메인 창의 버튼에서 해요(메인 창의 시간 확인이 실패했어도 버튼이 생겨요). → [설정 창](settings-dialog.md)
 
-**버튼과 팝오버** (`UpdateNotice.tsx`, 위쪽 막대의 설정 버튼 왼쪽)
-- 버튼: 높이 28, `ArrowDownToLine` 14 + "업데이트" 12px. 내려받는 동안 "업데이트 42%". 툴팁 "새 버전 vX.Y.Z". 새 버전이 없으면 버튼도 없어요.
-- 팝오버: 버튼 아래 오른쪽 정렬, 폭 288. 제목 "새 버전 vX.Y.Z이 나왔어요", 릴리스 노트(글일 때만, 최대 3줄), "업데이트하면 앱이 다시 시작되고 실행 중인 에이전트는 멈춰요" + `나중에` / `지금 업데이트`.
+**버튼과 팝오버** (`UpdateNotice.tsx`)
+- 자리: 사이드바 아래 왼쪽 묶음(사용량, 확인할 일, 메모리 경고 다음). 사이드바를 숨기면 레일 아래 맨 위, 레일까지 숨기면 위쪽 막대 오른쪽 끝("오른쪽 패널" 버튼 왼쪽). 자리를 옮겨도 찾은 버전, 내려받는 중인 상태, 팝오버가 열린 채인지는 그대로예요.
+- 버튼: `ArrowDownToLine` 14 아이콘 하나와 오른쪽 위 강조색 점(메모리 경고 버튼과 같은 모양, 레일에서는 32px 칸). 툴팁 "새 버전 vX.Y.Z", 내려받는 동안 "업데이트 내려받는 중 42%". 새 버전이 없으면 버튼도 없어요.
+- 팝오버: 폭 288. 사이드바·레일에서는 그 아래쪽 옆에(메모리 경고와 같은 자리), 위쪽 막대에서는 버튼 아래 오른쪽 정렬. 제목 "새 버전 vX.Y.Z이 나왔어요", 릴리스 노트(글일 때만, 최대 3줄), "업데이트하면 앱이 다시 시작되고 실행 중인 에이전트는 멈춰요" + `나중에` / `지금 업데이트`.
 - 저절로 열림: 버전마다 처음 한 번만(localStorage `maestro.updateSeen`에 그 버전을 적어요). 그 뒤로는 버튼만 보이고, 누르면 열려요.
 - `나중에`: 팝오버만 닫아요. 버튼은 남아요.
 - 팝오버 밖을 누르거나 Esc를 누르면 닫혀요.
@@ -58,7 +59,7 @@ updated: 2026-11-13
 - `main.rs`: `tauri_plugin_updater::Builder::new().build()`, `tauri_plugin_process::init()` 등록(single-instance 다음).
 - `capabilities/default.json`: `updater:default`, `process:allow-restart`.
 - `tauri.conf.json` `plugins.updater`: `pubkey`(공개 키), `endpoints`(위 주소), `windows.installMode: "passive"`.
-- `UpdateNotice.tsx`: `check()` → `Update`; `downloadAndInstall(진행 콜백)` → `relaunch()`. `offerUpdate(u, popOut)`는 메인 창이면 창 이벤트 `maestro:update-offer`로 버튼에 `Update`를 넘기고 팝오버를 열어요(설정의 `AboutSection`이 써요). 분리 창이면 `emitTo("main", "maestro://update-offer", 버전)`을 보내고, 메인 창의 `UpdateNotice`가 그 이벤트를 듣고 `check()`를 다시 불러 찾은 것을 팝오버로 열어요. `Update`는 찾은 창의 핸들이라 다른 창에 넘기지 못해서예요. `App.tsx`가 메인 창 위쪽 막대에 한 번 그려요(분리 창에는 없어요). 스타일은 `styles.css`의 `.tb-update`, `.tb-popover`, `.update-pop`.
+- `UpdateNotice.tsx`: `check()` → `Update`; `downloadAndInstall(진행 콜백)` → `relaunch()`. `offerUpdate(u, popOut)`는 메인 창이면 창 이벤트 `maestro:update-offer`로 버튼에 `Update`를 넘기고 팝오버를 열어요(설정의 `AboutSection`이 써요). 분리 창이면 `emitTo("main", "maestro://update-offer", 버전)`을 보내고, 메인 창의 `UpdateNotice`가 그 이벤트를 듣고 `check()`를 다시 불러 찾은 것을 팝오버로 열어요. `Update`는 찾은 창의 핸들이라 다른 창에 넘기지 못해서예요. 확인은 `useUpdateCheck()`로 `App.tsx`에서 한 번만 해요(분리 창에는 없어요). 찾은 것과 팝오버 열림은 작은 zustand 저장소(`useUpdate`)에 있어서, 버튼(`UpdateNotice`)은 `Sidebar.tsx`의 `sb-foot`·`rail-foot`이나 `App.tsx` 위쪽 막대 중 보이는 곳에 그려져도 같은 상태를 보여요. 스타일은 `styles.css`의 `.tb-update`, `.tb-popover`, `.update-pop`.
 - 릴리스 노트는 `Update.body`예요. 릴리스 워크플로는 여기에 릴리스 페이지 주소만 적고 앱에는 주소를 여는 플러그인이 없어서, 주소 하나뿐이면 보이지 않아요.
 
 **서명 키**
@@ -85,4 +86,5 @@ updated: 2026-11-13
 - **자동 설치 대신 묻기**: 에이전트가 돌고 있을 때 앱이 저절로 꺼지면 작업이 끊겨요.
 - **`latest/download/latest.json`**: 설치 파일 다운로드와 같은 방식이라 사이트나 별도 서버가 필요 없어요.
 - **확인 주기 6시간**: 앱을 며칠씩 켜 두는 사용 방식이라 켤 때 한 번으로는 부족하고, GitHub 요청 제한에 걸릴 만큼 잦지도 않아요.
+- 2026-12-07 (사용자: "버튼들 좌측 사이드로 다 이사했었잖아. 그떄 업데이트 알림은 넘어오지 못한 거 아니야?"): 업데이트 버튼을 위쪽 막대에서 사이드바 아래로 옮겼어요. 설정, 확인할 일, 메모리 경고, 사용량이 사이드바 아래로 옮겨 갈 때 이 버튼만 위쪽 막대에 혼자 남아 있었어요. 메모리 경고처럼 아이콘과 점 하나로 줄였고(사이드바 아래와 레일은 좁아요), 사이드바와 레일을 둘 다 숨기면 버튼이 사라지지 않게 위쪽 막대에 둬요. 자리를 옮기며 버튼이 다시 그려져도 내려받던 것이 끊기지 않게 확인과 상태를 버튼에서 떼어 냈어요.
 - 2026-11-13 (UI 구조 재구성 단계 2): 오른쪽 아래 카드를 위쪽 막대 버튼 + 팝오버로 바꿨어요. 카드가 캔버스 미니맵을 가렸어요. 버튼은 계속 남아 있어도 자리를 거의 차지하지 않으니 `나중에`는 팝오버만 닫고, 저절로 열리는 것은 버전마다 한 번으로 줄였어요.

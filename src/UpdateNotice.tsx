@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { create } from "zustand";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { ArrowDownToLine } from "./icons";
 
 // Auto update (docs/features/ui/auto-update.md): a while after start and then every few hours, ask
-// releases/latest/download/latest.json whether a newer signed build exists; if so, a button appears in the top bar
-// with a small popover under it. Nothing downloads until the user presses "지금 업데이트". Release builds only: dev
+// releases/latest/download/latest.json whether a newer signed build exists; if so, a button appears at the sidebar's
+// foot (the rail's foot while the sidebar is hidden, the top bar while the rail is hidden too) with a small popover. Nothing downloads until the user presses "지금 업데이트". Release builds only: dev
 // builds have no installer to replace. Main window only: the other windows are the same app.
 const FIRST_CHECK_MS = 10_000;
 const EVERY_MS = 6 * 60 * 60 * 1000;
@@ -54,12 +55,15 @@ const notesOf = (u: Update) => {
   return body && !/^https?:\/\/\S+$/.test(body) ? body : null;
 };
 
-/** The top bar's update button (only while a newer version exists) and its 288px popover. */
-export function UpdateNotice() {
-  const [state, setState] = useState<State>({ kind: "idle" });
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+// what was found and whether its popover is open, kept apart from the button: the button moves between the sidebar,
+// the rail and the top bar as they hide, and a download must not be lost when it does
+const useUpdate = create<{ state: State; open: boolean }>(() => ({ state: { kind: "idle" }, open: false }));
+const setState = (f: State | ((s: State) => State)) =>
+  useUpdate.setState((u) => ({ state: typeof f === "function" ? f(u.state) : f }));
+const setOpen = (open: boolean) => useUpdate.setState({ open });
 
+/** The checks: once, in the main window (App.tsx), whichever place shows the button. */
+export function useUpdateCheck() {
   useEffect(() => {
     if (import.meta.env.DEV) return;
     let stop = false;
@@ -94,6 +98,12 @@ export function UpdateNotice() {
       clearInterval(every);
     };
   }, []);
+}
+
+/** The update button (only while a newer version exists, an icon with a dot) and its 288px popover. */
+export function UpdateNotice() {
+  const { state, open } = useUpdate();
+  const box = useRef<HTMLDivElement>(null);
 
   // a press outside the button and its popover, or Esc, closes the popover
   useEffect(() => {
@@ -133,13 +143,13 @@ export function UpdateNotice() {
   };
 
   const pct = state.kind === "downloading" && state.total ? Math.min(100, Math.round((state.got / state.total) * 100)) : null;
-  const label = state.kind === "downloading" ? `업데이트${pct === null ? "" : ` ${pct}%`}` : "업데이트";
+  const tip = state.kind === "downloading" ? `업데이트 내려받는 중${pct === null ? "" : ` ${pct}%`}` : `새 버전 v${update.version}`;
 
   return (
     <div className="tb-update" ref={box}>
-      <button className="tb-text" title={`새 버전 v${update.version}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="tb-text upd-btn" title={tip} aria-label="업데이트" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ArrowDownToLine size={14} />
-        {label}
+        <span className="upd-dot" aria-hidden />
       </button>
       {open && (
         <div className="tb-popover update-pop" role="dialog" aria-label="업데이트">
