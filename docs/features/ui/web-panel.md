@@ -2,7 +2,7 @@
 title: 웹 (유틸 패널의 브라우저)
 area: ui
 status: in-progress
-files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx, src/termAddr.ts, src/nodes/XTerm.tsx, src/TermDash.tsx, src/TermRows.tsx]
+files: [src-tauri/src/webview.rs, src-tauri/src/main.rs, src-tauri/src/workspace.rs, src-tauri/Cargo.toml, src/web.ts, src/WebView.tsx, src/UtilPanel.tsx, src/termList.ts, src/icons.tsx, src/styles.css, src/webPicks.ts, src/nodes/AgentNode.tsx, src/termAddr.ts, src/nodes/XTerm.tsx, src/TermDash.tsx, src/TermRows.tsx]
 related: [features/ui/util-panel.md, features/ui/browser-tab.md, features/agents/chat-view.md]
 updated: 2026-12-08
 ---
@@ -45,6 +45,7 @@ updated: 2026-12-08
   - 데이터 폴더 `~/.maestro/web`(`WebContext`): Windows에서는 앱과 다른 WebView2 환경이라 브라우저 프로세스도 따로예요.
   - 웹뷰는 `Send`가 아니라서 메인 스레드의 `thread_local`(`VIEWS`)에 두고, 명령(async)은 `run_on_main_thread`로 넘겨서 답을 기다려요.
   - `web_hide_all`: 모든 화면을 숨겨요. `web.ts`가 앱 화면이 뜰 때와 `beforeunload`에 불러요(다시 불러온 앱 화면은 어느 화면이 보이는지 모르니까요).
+  - `no_browser_keys(창)`: 앱 자신의 창(메인 창은 `main.rs` setup, 뗀 창은 `workspace.rs` `build`)에서 WebView2의 브라우저 단축키(`ICoreWebView2Settings3::SetAreBrowserAcceleratorKeysEnabled(false)`)를 꺼요. F5·Ctrl+R(새로고침), Ctrl+P(인쇄), Ctrl+F(찾기) 같은 키가 앱 화면을 다시 불러오지 않아요. 키 자체는 페이지로 그대로 가서 앱 단축키와 터미널의 Ctrl+R(셸 기록 찾기)은 그대로 돼요. tauri.conf에는 이 설정이 없어서 `with_webview`로 컨트롤러에서 직접 꺼요. 브라우저 화면(자식 웹뷰)은 그대로라 그 안의 F5는 그 페이지만 새로고침해요.
   - 명령: `web_place(key, url, at, visible)`(자리·보이기, 처음 보일 때 `url`로 만들기, 보이는 건 하나만), `web_go`(주소 열기, 아직 없으면 아무것도 안 하고 다음 `web_place`가 그 주소로 만들어요), `web_step`(back·forward·reload·stop을 페이지 JS로), `web_blur`.
   - 알림: `web://page {key, url, loading}`(불러오기 시작·끝), `web://title {key, title}`, `web://open {key, url}`(새 창 요청, 막고 같은 화면에서 열어요).
   - 요소 고르기 `web_pick(key, on)`: 켜면 고르기 스크립트(`PICKER`)를 `evaluate_script`로 페이지에 넣고 브라우저 화면에 키보드를 줘요(Esc 때문에). 스크립트는 window 캡처 단계에서 mouseover·click·mousedown·keydown 등을 가로채고, 고르면 `window.ipc.postMessage`(wry의 메시지 통로, `with_ipc_handler`)로 보내요. 끄면 `window.__maestroPickStop()`.
@@ -67,11 +68,13 @@ updated: 2026-12-08
 - 앱의 메뉴가 겹치면 브라우저 화면이 통째로 잠깐 사라져요(그 자리에 그림을 남기는 건 아직 없어요).
 - 앱이 단축키로 쓰는 키는 브라우저에 포커스가 있는 동안 앱으로 가지 않아요(브라우저가 받아요).
 - macOS·Linux에서는 아직 확인하지 않았어요.
+- 개발 중 Vite가 앱 화면을 통째로 다시 불러오는 건 막지 못해요(키가 아니라서요). 그때는 `web_hide_all`이 브라우저 화면을 숨겨요. 새로고침 키 막기는 Windows에서만 해요.
 - 요소 고르기는 iframe 안이나 shadow DOM 안의 요소를 고르지 못해요(바깥 틀이 골라져요).
 - 요소 고르기는 앱 안에서 아직 확인하지 않았어요(타입 검사와 `cargo check`만).
 
 ## 결정 기록
 
+- 2026-12-08 (사용자: "새로고침 자체를 막는 쪽이 좋겠다..."): 앱 창에서 WebView2의 브라우저 단축키를 껐어요(`no_browser_keys`). 페이지의 keydown을 막는 방법은 터미널이 Ctrl+R(셸 기록 찾기)을 받아야 해서 쓰지 않았어요. 개발 중 전체 다시 불러오기는 여전히 `web_hide_all`이 맡아요.
 - 2026-12-08 (사용자: "가끔 이런 오류가 있네??? 터미널 탭인데 웹이 보이고 토글도 가려지고.. 이게 앱자체가 새로고침 될때 웹은 그대로있어서 새로고침 안되는 경우 발생하는 문제야"): 앱 화면만 다시 불러와지면(새로고침, 개발 중 전체 다시 불러오기) 브라우저 화면은 Rust 쪽에 남아 보이는 채로 있었어요. 앱 화면이 뜰 때와 떠날 때 `web_hide_all`로 모두 숨기고, 탭이 자리를 다시 잡을 때 그 탭만 보이게 했어요.
 - 2026-12-08 (사용자: "여기에 저 글자대신 웹 버튼이 좋겠어"): 주소를 띄운 터미널의 목록 줄에서 명령 글자를 지구본 버튼으로 바꿨어요(그 주소를 웹에서 열어요). 주소를 모르면 명령 글자 그대로예요.
 - 2026-12-08 (사용자: "웹 상태에서 터미널 호버할 때 흰색으로 바뀌는 오류도 고쳐야 할 거 같고. 웹 탭을 호버 했을 떄도. 목록이랑모두보기그리고새탭까지있었으면좋겠네? 터미널도 호버에서 새터미널 있으면 좋겠다."): 가려질 때 숨은 자리에 흰 배경이 보이던 것을, 숨기 직전 페이지 그림을 두는 것으로 바꿨어요(그림을 못 받으면 패널 색). 웹을 워크트리마다 여러 탭으로 바꾸고, 웹 탭 호버 목록(탭들·모두 보기·새 탭)과 모두 보기 카드를 넣었어요. 터미널 호버 목록에는 모두 보기 아래에 "새 터미널"을 넣었어요(이름·셸을 묻지 않고 바로 만들어 보여줘요).

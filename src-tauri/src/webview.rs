@@ -292,6 +292,24 @@ pub async fn web_pick(app: AppHandle, key: String, on: bool) -> Result<(), Strin
     })
 }
 
+/// The app's own windows don't take the browser's keys (F5 / Ctrl+R reload, Ctrl+P print, Ctrl+F find, …): a reload
+/// would start the app's page over while the 웹 views stay as they were. The keys still reach the page (the app's own
+/// shortcuts, the terminal's Ctrl+R). 웹's views keep theirs (F5 there reloads that page).
+pub fn no_browser_keys(w: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    let _ = w.with_webview(|pv| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+        use windows::core::Interface;
+        if let Ok(settings) = pv.controller().CoreWebView2().and_then(|c| c.Settings()) {
+            if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
+                let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+            }
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = w;
+}
+
 /// every view hidden: the app's page loaded again (a reload) knows of none of them being shown, and they would stay
 /// over whatever it shows now; each shows again when its tab's place is set
 #[tauri::command]

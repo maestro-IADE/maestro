@@ -225,7 +225,8 @@ impl Workspace {
             .visible(false)
             .disable_drag_drop_handler() // HTML5 drag and drop (tabs, file attachments), as in the main window
             .build()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())
+            .map(|w| crate::webview::no_browser_keys(&w))?;
         Ok(())
     }
 }
