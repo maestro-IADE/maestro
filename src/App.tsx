@@ -11,7 +11,7 @@ import { UpdateNotice, useUpdateCheck } from "./UpdateNotice";
 import { DevBadge } from "./DevTools";
 import { useShortcuts } from "./ui/useShortcuts";
 import { ChevronLeft, ChevronRight, FolderPlus, PanelLeft, PanelLeftFilled, PanelRight, PanelRightFilled, Puzzle, PuzzleFilled } from "./icons";
-import { dragWindow, NavButtons, TabSlot, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
+import { dragWindow, NavButtons, BarSpace, useAgentEvents, useAwayReport, useWindowAttention, WindowControls, WindowLayers, Workspace } from "./Workspace";
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
 import { FIND_IN_FILES } from "./fileFindModel";
@@ -178,8 +178,8 @@ export default function App() {
               it lists the developer tests (DevTools.tsx) */}
           <DevBadge />
         </div>
-        {/* the tabs, in 와이드 with one group (Workspace.tsx `TabSlot`); else an empty stretch that drags the window */}
-        <TabSlot />
+        {/* an empty stretch that drags the window */}
+        <BarSpace />
         {/* as wide as the right panel in 와이드, so the tabs end over the stage */}
         <div className="tb-trail">
         {!showLeft && !showRail && <UpdateNotice />}

@@ -18,7 +18,7 @@ Maestro는 운영체제의 기본 제목 표시줄을 끄고(`decorations: false
 메인 창 막대(왼쪽부터):
 
 ```
-[←] [→] [왼쪽 패널] ······ 탭(와이드) 또는 빈 곳(끌기) ······ [확인할 일*] [메모리*] [업데이트] [설정*] [오른쪽 패널] [_ □ ×]
+[←] [→] [왼쪽 패널] ······ 빈 곳(끌기) ······ [확인할 일*] [메모리*] [업데이트] [설정*] [오른쪽 패널] [_ □ ×]
 * 사이드바를 숨겼을 때만(평소에는 사이드바 바닥)
 ```
 
@@ -26,7 +26,6 @@ Maestro는 운영체제의 기본 제목 표시줄을 끄고(`decorations: false
 | --- | --- | --- |
 | 왼쪽 패널 | 28×28 `PanelLeft` | 사이드바 숨기기/보이기. 켜져 있으면 아이콘의 왼쪽 칸이 채워져요(`PanelLeftFilled`) |
 | 뒤로 / 앞으로 | 28×28 `ArrowLeft` / `ArrowRight` | 이 창에서 다녀온 곳을 오가요. 갈 곳이 없으면 흐려요(투명도 .4). 툴팁 "뒤로 (Alt+←)", "앞으로 (Alt+→)" → [가운데 화면 탭](stage-tabs.md) |
-| 탭 | 와이드(설정 → 모양 "패널")에서 창에 묶음이 하나(분할 없음)일 때만. 왼쪽 버튼 묶음(`.tb-lead`)은 사이드바 폭, 오른쪽 버튼 묶음(`.tb-trail`)은 오른쪽 패널 폭이라 탭이 가운데 화면 바로 위에만 놓여요. 탭 자리의 좌우에 1px 선이 있어서 아래 패널 경계와 한 줄로 이어져요 | 가운데 화면 탭 그대로예요. 탭 사이·뒤의 빈 곳은 막대의 빈 곳처럼 창을 끌어요 → [가운데 화면 탭](stage-tabs.md) "창 위쪽 막대의 탭" |
 | 빈 곳 | 남은 폭 전부 | 끌면 창이 움직이고, 더블클릭하면 최대화/복원. 빈 곳뿐 아니라 막대에서 버튼·입력칸·링크가 아닌 곳은 모두 같아요(여백, 버튼 사이 틈, 분리 창의 프로젝트 이름). 개발 빌드의 `dev 모드` 표시는 버튼이라 끌리지 않아요 |
 | 확인할 일 | 사이드바를 숨겼을 때만(평소에는 사이드바 바닥의 사용량 옆). 높이 28, `Bell` 16 + 개수 알약(높이 16, 11px/600, 경고색 글자 + 같은 색 16% 면). 0이면 종만 흐리게 | 누르면 400px 팝오버. 툴팁 "확인할 일 (Ctrl+J 다음)" → [확인할 일](attention.md) |
 | 업데이트 | 새 버전이 있을 때만. `ArrowDownToLine` + "업데이트"(받는 중이면 "업데이트 42%") | 누르면 288px 팝오버 → [자동 업데이트](auto-update.md) |
@@ -56,7 +55,7 @@ Maestro는 운영체제의 기본 제목 표시줄을 끄고(`decorations: false
 - 확인할 일은 `AttentionButton`(nodes/Attention.tsx)이에요. 메인 창과 분리 창 막대 모두 설정 앞에 있어요.
 - 창 제목과 작업 표시줄: `useWindowAttention(main)`(Workspace.tsx)을 `App`(main = true)과 `WorkspaceWindow`(false)가 불러요. 개수가 바뀔 때만 `getCurrentWindow().setTitle()`, 메인 창만 `requestUserAttention(UserAttentionType.Informational)`과 OS 알림(`useOsNotify(main)`, ui/useOsNotify.ts).
 - 창 버튼: `getCurrentWindow().minimize()` / `toggleMaximize()` / `close()`
-- macOS: `src-tauri/tauri.macos.conf.json`이 메인 창 설정을 바꿔요(`decorations: true`, `titleBarStyle: "Overlay"`, `hiddenTitle: true`, `trafficLightPosition: {x: 14, y: 20}`). 분리 창은 workspace.rs `build`가 `#[cfg(target_os = "macos")]`로 같은 값을 줘요(두 곳의 값을 같이 고쳐요). 화면은 main.tsx가 `navigator.platform`으로 macOS면 `<html data-os="mac">`을 붙이고, `WindowControls`는 그때 아무것도 그리지 않아요. CSS `:root[data-os="mac"]:not([data-fullscreen]) .topbar`가 왼쪽 안쪽을 84px로, 와이드의 왼쪽 묶음(`.tb-lead`)은 그만큼(72px) 좁혀서 탭이 그대로 가운데 화면 위에서 시작해요. 전체 화면은 main.tsx가 창 크기가 바뀔 때마다 `isFullscreen()`으로 보고 `<html data-fullscreen>`을 붙였다 떼요. 오른쪽 8px은 메인 창의 `.tb-trail`(border-box라 와이드의 폭은 그대로)과 분리 창의 막대에 안쪽 여백으로 줘요. 둥근 모서리: macOS는 창을 둥글게 그리지만 페이지 화면은 그 위에 네모로 남아서(tauri#14165) 모서리마다 네모 바탕이 보였어요. webview.rs `own_page`가 macOS에서 `round_corners(ns_window)`로 창의 content view 레이어에 `cornerRadius` 16과 `masksToBounds`를 줘요(objc2 `msg_send!`).
+- macOS: `src-tauri/tauri.macos.conf.json`이 메인 창 설정을 바꿔요(`decorations: true`, `titleBarStyle: "Overlay"`, `hiddenTitle: true`, `trafficLightPosition: {x: 14, y: 20}`). 분리 창은 workspace.rs `build`가 `#[cfg(target_os = "macos")]`로 같은 값을 줘요(두 곳의 값을 같이 고쳐요). 화면은 main.tsx가 `navigator.platform`으로 macOS면 `<html data-os="mac">`을 붙이고, `WindowControls`는 그때 아무것도 그리지 않아요. CSS `:root[data-os="mac"]:not([data-fullscreen]) .topbar`가 왼쪽 안쪽을 84px로 해요. 전체 화면은 main.tsx가 창 크기가 바뀔 때마다 `isFullscreen()`으로 보고 `<html data-fullscreen>`을 붙였다 떼요. 오른쪽 8px은 메인 창의 `.tb-trail`과 분리 창의 막대에 안쪽 여백으로 줘요. 둥근 모서리: macOS는 창을 둥글게 그리지만 페이지 화면은 그 위에 네모로 남아서(tauri#14165) 모서리마다 네모 바탕이 보였어요. webview.rs `own_page`가 macOS에서 `round_corners(ns_window)`로 창의 content view 레이어에 `cornerRadius` 16과 `masksToBounds`를 줘요(objc2 `msg_send!`).
 - 끄기 전 확인: main.rs의 `RunEvent::WindowEvent { label: "main", CloseRequested }`에서 `working_agents`(에이전트이고 살아 있고 상태가 `Running`)를 보고, `may_close(quit_ok, working, quit_asked)`가 거짓이면 `api.prevent_close()` 하고 메인 창에 `app://quit-ask`(그 워크트리 경로 목록)을 보내요. `useQuitAsk`(src/quitAsk.ts, `App`에서만)가 `ask()`로 묻고 `quit_app(quit)`로 답해요. `quit: true`면 `quit_ok`를 세우고 메인 창을 다시 닫아서, 평소 닫기와 같은 길(`Destroyed` → `app.exit(0)` → `RunEvent::Exit`에서 모든 에이전트 끝내기)로 가요. `quit_asked`는 물은 시각이고 답이 오면 지워요. 시험: main.rs `closing_asks_only_while_agents_work_and_a_stuck_ask_lets_it_go`.
 - 권한(capabilities/default.json): start-dragging, minimize, toggle-maximize, close, set-title, request-user-attention, 알림 셋(`notification:allow-is-permission-granted`, `allow-request-permission`, `allow-notify`). 권한 없이 부르면 실행 중에 거부돼요
 - 로고(`LogoMotion`, LogoMotion.tsx): 검은 공으로 만든 메타볼 M이에요. 양쪽 두 덩어리(오케스트라)는 위·아래 공이 목으로 이어져 있고, 가운데 아래 작은 공이 지휘자예요. 공들을 흐린 뒤 알파 경계로 다시 자르는 SVG 필터로 이음새를 매끄럽게 해요. 색은 테마의 글자색(`--mae-text`, 글자 옆에서는 그 글자색)을 따라서 타일 없이 그려요. 정사각형이에요(viewBox `-4 -6.5 56 56`). 위쪽 막대에서는 정지 상태예요. 움직이는 로딩 로고는 멈춰 있을 땐 정지 로고와 똑같고, 돌기 시작하면 색이 있는 빛 버전으로 서서히 바뀌었다가(`lit`) 제자리에 돌아오기 직전 다시 원래 색으로 돌아와요. 각 덩어리는 한 바퀴를 다 돌아 자기 자리로 돌아와요. 빛 버전은 공 다섯 개에 색(`BALL_COLORS`)을 주고 공마다 중심이 흰색이에요. 덩어리끼리 겹치는 곳은 `mix-blend-mode: plus-lighter`(가산 혼합)로 더해지고, 은은한 빛 번짐과 로고 중심의 흰빛이 있어요(시험 중).
@@ -78,6 +77,7 @@ Maestro는 운영체제의 기본 제목 표시줄을 끄고(`decorations: false
 
 ## 결정 기록
 
+- 2026-12-08 (사용자: "우리 특정상황에서 탭을 창 탭까지 올려버리게 했는데 이러면 창잡고 드래그 등등 유용한 이펙트가 안되고 넘 특정상황에서만 위로 올라오니까 그냥 한 칸 밑에 있는 걸 유지해보리자"): 위쪽 막대에 탭이 올라오지 않아요. 막대의 가운데는 늘 창을 끄는 빈 곳(`BarSpace`, `.tb-space`)이고, 왼쪽·오른쪽 버튼 묶음은 와이드에서도 내용만큼의 폭이에요. → [가운데 화면 탭](stage-tabs.md)
 - 2026-12-08 (사용자가 Mac에서 보고: 버튼 위쪽 여유가 부족함, 창의 둥근 모서리 뒤로 각진 배경이 보임, 오른쪽 패널 버튼이 창 끝에 붙어 잘림, 그리고 "전체 화면일 때는 그 여백을 없애서"): 버튼을 2pt 내리고(y 18 → 20), 페이지를 창 모서리에 맞춰 자르고, 막대 오른쪽에 8px을 두고, 전체 화면에서는 왼쪽 자리를 비우지 않게 했어요.
 - 2026-12-08 (사용자: Mac에서 개발 빌드를 띄워 보고 "흠 보니까 알겠네 가장 중요한 문제가 있어. mac의 창버튼이 아니네"): macOS에서는 Windows 모양의 창 버튼을 그리지 않고 macOS의 창 버튼을 써요. 제목 표시줄을 다시 켜지 않고 Overlay로 깐 것은 막대(탭, 패널 토글, 끌기)를 그대로 두려는 것이에요. 버튼은 macOS 앱들처럼 막대 왼쪽 끝이에요. → 이슈 #68
 - 2026-12-05 (사용자: "그리고 메모리와 알림은 왼쪽사이트 의 사용량 오른 쪽으로 붙이자. 메모리라는 글자도 없애버리고. 그리고 탭을 창 부분에 올려 버려", 이어서 "와이드인 경우에서만.."): 와이드에서 탭 줄을 창 막대로 올렸어요. 와이드는 패널이 창 끝까지 붙어서 막대 아래 탭 줄이 한 줄 더 쌓여 보였어요. 분할 화면은 묶음마다 탭 줄이 있어야 해서 그대로 두고, 분리·통합은 패널이 떠 있는 모양이라 탭이 패널 위에 붙어 있는 편이 맞아서 바꾸지 않았어요. 확인할 일과 메모리 경고는 사이드바 바닥의 사용량 옆으로 옮겼어요(사이드바를 숨기면 막대로 돌아와요). 메모리 경고는 글자 없이 아이콘만 남겼어요.

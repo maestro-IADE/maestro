@@ -354,18 +354,9 @@ input:is([type="checkbox"], [type="radio"]) { width: 14px; height: 14px; margin:
    settings, right panel, window buttons. Only the brand and the spacer drag the window. */
 .topbar { flex: none; height: var(--h-chrome); display: flex; align-items: center; gap: 4px; padding-left: 12px; user-select: none; }
 .tb-lead { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
-/* 와이드: the left controls as wide as the sidebar, so the tabs in the bar start over the stage */
-:root[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 17px); }
 .tb-trail { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-/* 와이드: the right controls as wide as the right panel, so the tabs end over the stage */
-:root[data-panels="full"] .app:not([data-hide-right]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) - 5px); }
-:root[data-panels="full"] .app[data-util-dock="right"]:not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-util-w) - 5px); }
-:root[data-panels="full"] .app[data-util-dock="right"]:not([data-hide-right]):not([data-hide-util]) > .topbar > .tb-trail { width: calc(var(--mae-right-w) + var(--mae-util-w) - 5px); }
-/* the tab row's place in the bar (Workspace.tsx TabSlot): fills the middle, the tabs along its bottom */
-.tb-tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
-.tb-tabs > .stage-tabs { flex: 1; min-width: 0; background: none; border-bottom: 0; }
-/* the tabs up in the bar: a line on each side, over the panels' own edges below */
-.tb-tabs:has(> .stage-tabs) { border-left: 1px solid var(--mae-border); border-right: 1px solid var(--mae-border); }
+/* the bar's empty middle (Workspace.tsx BarSpace): drags the window */
+.tb-space { flex: 1; min-width: 0; align-self: stretch; }
 /* dev builds only (App.tsx, Workspace.tsx): a small amber tag next to the left controls */
 .dev-badge { flex: none; margin-left: 8px; padding: 0 8px; height: 20px; display: inline-flex; align-items: center; border-radius: var(--mae-r-badge); border: 1px solid color-mix(in srgb, var(--mae-warn) 45%, var(--mae-frame-bg, var(--mae-bg))); color: var(--mae-warn); font: 500 11px/1 var(--mae-mono); }
 /* it is a button: pressed, it lists the developer tests (DevTools.tsx) */
@@ -413,10 +404,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .dev-log li > .muted { grid-row: span 2; font-family: var(--mae-mono); }
 .dev-log li > span:last-child { color: var(--mae-text-2); }
 /* macOS: its own three buttons (tauri.macos.conf.json, at 14, 20) sit over the bar's left end, so the bar starts after
-   them (not in full screen, where they're gone); 와이드's left group is shorter by as much, so the tabs still start
-   over the stage. The bar's right end keeps 8px from the window's round corner. */
+   them (not in full screen, where they're gone). The bar's right end keeps 8px from the window's round corner. */
 :root[data-os="mac"]:not([data-fullscreen]) .topbar { padding-left: 84px; }
-:root[data-os="mac"]:not([data-fullscreen])[data-panels="full"] .app:not([data-hide-left]) > .topbar > .tb-lead { width: calc(var(--mae-sidebar-w) - 89px); }
 :root[data-os="mac"] .topbar > .tb-trail, :root[data-os="mac"] .ws-window > .topbar { padding-right: 8px; }
 .win-controls { display: flex; align-self: stretch; margin-left: 4px; }
 .win-controls button { width: 46px; height: var(--h-chrome); border: 0; border-radius: 0; background: none; color: var(--mae-muted); display: grid; place-items: center; }
