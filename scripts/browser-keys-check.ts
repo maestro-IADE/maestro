@@ -12,7 +12,7 @@ const k = (key: string, code: string, m: { ctrl?: boolean; shift?: boolean; alt?
 });
 const off = (e: ReturnType<typeof k>, inTerminal = false, dev = false) => blocksBrowserKey(e, inTerminal, dev);
 
-// reload stays, but Ctrl+R in a terminal is the shell's
+// reload isn't marked here (the backend's `own_page` turns it off for the window), but Ctrl+R in a terminal is the shell's
 equal(off(k("F5", "F5")), false);
 equal(off(k("r", "KeyR", { ctrl: true })), false);
 equal(off(k("R", "KeyR", { ctrl: true, shift: true })), false);

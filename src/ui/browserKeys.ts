@@ -1,6 +1,8 @@
 // WebView keys (docs/features/ui/menus-and-dialogs.md "웹뷰 키"): the WebView's own browser keys that would take
-// you out of the app or bend the page are switched off; the ones the app survives stay. Kept: reload (F5, and Ctrl+R
-// outside a terminal, where it is the shell's history search), and every editing key. Off: back and forward (Alt+←/→,
+// you out of the app or bend the page are switched off; the ones the app survives stay. Reload is left to the window:
+// the backend switches the WebView's browser keys off in every app window (webview.rs `own_page`), so F5 / Ctrl+R
+// don't reload the app; here only Ctrl+R in a terminal is marked (the shell's history search). Kept: every editing
+// key. Off: back and forward (Alt+←/→,
 // the mouse's side buttons), page zoom (Ctrl+= / - / 0, Ctrl+wheel), saving or printing the page, its find bar,
 // caret browsing, view source, opening a file, a new window; in builds that aren't dev, the developer tools too.
 //
@@ -21,7 +23,7 @@ export type KeyLike = {
 /** Whether the WebView's own action for this key is switched off. `inTerminal`: the key goes to a terminal. */
 export function blocksBrowserKey(e: KeyLike, inTerminal: boolean, dev: boolean): boolean {
   const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
-  // reload: kept, except Ctrl+R in a terminal (the shell's history search)
+  // reload: off in the window itself (webview.rs `own_page`); Ctrl+R in a terminal is the shell's history search
   if (ctrl && e.code === "KeyR") return inTerminal;
   // back and forward
   if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return true;
