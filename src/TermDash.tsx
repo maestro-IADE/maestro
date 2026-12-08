@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { ipc, type AgentCommand, type ProjectRun } from "./ipc";
 import { AppWindow, Bot, ChevronRight, FolderPlus, Globe, Pencil, Play, Plus, Power, Puzzle, RotateCcw, Square, SquareTerminal, Trash2, X } from "./icons";
 import { openInWeb, useFoundOf } from "./termAddr";
+import { attachTerm } from "./termRefs";
 import { isDefaultGroup, layout, moved, useCardLayout, type CardFolder, type CardItem } from "./cardLayout";
 import { useAgentCommands, useRuns, useShells, useTermForm } from "./runs";
 import { sameFolder, useTermList } from "./termList";
@@ -544,7 +545,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         openMenu(
           pointOf(e),
           [
-            ...(term ? [openItem(term)] : []),
+            ...(term ? [openItem(term), { label: "에이전트에게", icon: <Bot size={14} />, onSelect: () => attachTerm(term, run.command, failed) }] : []),
             busy ? { label: "중지", icon: <Square size={14} />, onSelect: stop } : { label: "실행", icon: <Play size={14} />, onSelect: start },
             { label: "편집", icon: <Pencil size={14} />, onSelect: edit },
             "sep" as const,
@@ -562,6 +563,7 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         <span className="spacer" />
         {term && st?.running && <FoundLink tab={term} />}
         {st && !st.running ? <span className={st.bad ? "err" : "muted"}>{st.text}</span> : failed !== null ? <span className="err">코드 {failed}</span> : <span className="muted ellipsis">{where || "예약 실행"}</span>}
+        {term && failed !== null && <RefButton onClick={() => attachTerm(term, run.command, failed)} />}
         {dot && <span className="term-dot" data-state={dot} aria-hidden />}
       </header>
       {/* ▶ (■ while it runs) outside the command's box, at its left; 편집 is in the right-click menu */}
@@ -574,6 +576,23 @@ function RunCard({ root, folder, run, term, end, open, close }: {
         </div>
       </div>
     </section>
+  );
+}
+
+/** a command failed: its output to the agent (termRefs.ts) */
+function RefButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      className="term-ref ghost"
+      title="에이전트에게 출력 붙이기"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <Bot size={12} />
+      에이전트에게
+    </button>
   );
 }
 
@@ -624,6 +643,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
           pointOf(e),
           [
             openItem(tab),
+            { label: "에이전트에게", icon: <Bot size={14} />, onSelect: () => attachTerm(tab, command, failed) },
             { label: "이름 바꾸기", icon: <Pencil size={14} />, onSelect: () => useTermState.getState().setRenaming(tab.id) },
             ...(!st.running && !tab.setup ? [{ label: "다시 시작", icon: <RotateCcw size={14} />, onSelect: again }] : []),
             "sep" as const,
@@ -645,6 +665,7 @@ function TermCard({ tab, end, open, close }: { tab: TermTab; end: { code: number
         {st.running && <FoundLink tab={tab} />}
         {(!st.running || tab.setup) && <span className={st.bad ? "err" : "muted"}>{st.text}</span>}
         {failed !== null && <span className="err">코드 {failed}</span>}
+        {failed !== null && <RefButton onClick={() => attachTerm(tab, last?.command ?? null, failed)} />}
         <span className="term-dot" data-state={dot} aria-hidden />
       </header>
       {st.running && !tab.setup ? (

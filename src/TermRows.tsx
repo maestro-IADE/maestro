@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ChevronRight, LayoutGrid, Pencil, Play, Plus, Power, Square, Trash2, X } from "./icons";
+import { Bot, ChevronRight, LayoutGrid, Pencil, Play, Plus, Power, Square, Trash2, X } from "./icons";
+import { attachTerm } from "./termRefs";
 import { openMenu, pointOf } from "./ui/Menu";
 import { useTermForm } from "./runs";
 import { ipc } from "./ipc";
@@ -55,6 +56,7 @@ export function TermRows({ folder, terms, on, pick, all, add }: { folder: string
             pointOf(e),
             [
               openItem(t),
+              { label: "에이전트에게", icon: <Bot size={14} />, onSelect: () => attachTerm(t, running[t.id]?.command ?? running[t.id]?.last?.command ?? null, running[t.id]?.last?.code ?? null) },
               "sep",
               st.running ? { label: "터미널 종료", icon: <Power size={14} />, danger: true, onSelect: () => endTerm(t.id) } : { label: "닫기", icon: <X size={14} />, onSelect: () => endTerm(t.id) },
             ],

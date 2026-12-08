@@ -49,14 +49,19 @@ void listen<{ key: string; on: boolean }>("web://pick", (e) =>
   useWeb.setState((s) => ({ picking: { ...s.picking, [e.payload.key]: e.payload.on } })),
 );
 
+/** the agent something from `folder` goes to: the worktree's agent on screen; else its own (the one whose folder it
+    is); else any agent working there */
+export function agentIn(folder: string): string | null {
+  const s = useStore.getState();
+  const f = fk(folder);
+  const mine = s.worktrees.filter((w) => fk(w.folder) === f);
+  return (mine.find((w) => w.path === s.selectedPath) ?? mine.find((w) => fk(w.path) === f) ?? mine[0])?.path ?? null;
+}
+
 let seq = 0;
 void listen<Omit<Picked, "id"> & { key: string }>("web://picked", (e) => {
   const { key, ...p } = e.payload;
-  // the worktree's agent on screen; else its own (the one whose folder it is); else any agent working there
-  const s = useStore.getState();
-  const folder = folderOfKey(key);
-  const mine = s.worktrees.filter((w) => fk(w.folder) === folder);
-  const to = mine.find((w) => w.path === s.selectedPath) ?? mine.find((w) => fk(w.path) === folder) ?? mine[0];
+  const to = agentIn(folderOfKey(key));
   if (!to) return useWeb.setState({ error: "보낼 에이전트가 없어요" });
-  usePicks.setState((st) => ({ by: { ...st.by, [to.path]: [...(st.by[to.path] ?? []), { id: ++seq, ...p }] } }));
+  usePicks.setState((st) => ({ by: { ...st.by, [to]: [...(st.by[to] ?? []), { id: ++seq, ...p }] } }));
 });

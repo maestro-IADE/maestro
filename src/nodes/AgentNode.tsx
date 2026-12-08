@@ -8,6 +8,7 @@ import { copyText } from "../agentActions";
 import { useRunMenus } from "./RunPicker";
 import { bookLine, pickBook, pickedBook, playbooks, usePicked } from "../playbookPick";
 import { clearPicks, dropPick, pickLine, picksOf, usePicks } from "../webPicks";
+import { clearTermRefs, dropTermRef, termRefLine, termRefsOf, useTermRefs } from "../termRefs";
 import { gate } from "../canvasGate";
 import { AgentUsage } from "../UsageButton";
 import { Background, BackgroundVariant, Handle, NodeResizeControl, Position, useReactFlow, useStore as useFlowStore, type NodeProps } from "@xyflow/react";
@@ -1424,6 +1425,8 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const [sending, setSending] = useState(false); // a send in flight: Enter and 보내기 wait for it
   // elements picked in the worktree's 웹 page (webPicks.ts): chips here, their text ahead of the next message
   const picks = usePicks((s) => picksOf(s, path));
+  // a terminal's output (termRefs.ts, a card's 에이전트에게): the same, as chips
+  const termRefs = useTermRefs((s) => termRefsOf(s, path));
   const queued = useQueued(path, acp);
   const send = async (t = text, steer = false) => {
     // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
@@ -1452,7 +1455,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
     try {
       // what's selected on the canvas goes in front of a message (not of a slash command or a shell line)
       const plain = !/^[/!]/.test(t);
-      const ahead = plain ? [book && bookLine(book), ...picks.map(pickLine), prefix].filter(Boolean).join("\n\n") : "";
+      const ahead = plain ? [book && bookLine(book), ...termRefs.map(termRefLine), ...picks.map(pickLine), prefix].filter(Boolean).join("\n\n") : "";
       if (plain && book) gate.loosen(path, true);
       await ipc.send(root, path, ahead ? `${ahead}\n\n${t}` : t, files, steer);
       useStore.getState().pinTab({ kind: "wt", path }); // worked in, so its tab stays (no longer a preview)
@@ -1460,7 +1463,10 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
       setText("");
       setAt(null);
       setFiles([]);
-      if (plain) clearPicks(path);
+      if (plain) {
+        clearPicks(path);
+        clearTermRefs(path);
+      }
     } catch (e) {
       setError(e);
     }
@@ -1525,7 +1531,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           … the model with its reasoning level · the permission mode (each opens its popup) · stop while it works · send.
           A click on the box's empty parts puts the caret in the message */}
       <div className="composer-box" onMouseDown={(e) => !(e.target as HTMLElement).closest("button, textarea") && (e.preventDefault(), box.current?.focus())}>
-      {(book || !!files.length || !!picks.length) && (
+      {(book || !!files.length || !!picks.length || !!termRefs.length) && (
         <div className="chips">
           {book && (
             <span className="chip" title={`런북 · ${book.title}`}>
@@ -1534,6 +1540,14 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
               <button title="빼기" aria-label="런북 빼기" onClick={() => pickBook(path, null)}><X size={12} /></button>
             </span>
           )}
+          {termRefs.map((r) => (
+            <span key={`term${r.id}`} className="chip" title={r.command ?? r.name}>
+              <SquareTerminal size={12} />
+              {r.name}
+              {r.code !== null && <span className="err">&nbsp;{r.code}</span>}
+              <button title="빼기" aria-label={`${r.name} 빼기`} onClick={() => dropTermRef(path, r.id)}><X size={12} /></button>
+            </span>
+          ))}
           {picks.map((p) => (
             <span key={`pick${p.id}`} className="chip" title={`${p.selector}\n${p.url}`}>
               <SquareDashedMousePointer size={12} />

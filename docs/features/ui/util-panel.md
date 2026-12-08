@@ -2,7 +2,7 @@
 title: 유틸 패널 (오른쪽이나 아래에 붙는 도구 패널, 첫 도구는 터미널)
 area: ui
 status: in-progress
-files: [src/UtilPanel.tsx, src/termList.ts, src/runs.ts, src/cardLayout.ts, src/TermForm.tsx, src/TermRows.tsx, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
+files: [src/termRefs.ts, src/UtilPanel.tsx, src/termList.ts, src/runs.ts, src/cardLayout.ts, src/TermForm.tsx, src/TermRows.tsx, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
 related: [features/ui/web-panel.md, features/orchestration/maestro-cli.md, features/ui/terminal-tab.md, features/ui/side-panels.md, features/ui/stage-tabs.md, features/ui/window-frame.md]
 updated: 2026-12-08
 ---
@@ -41,6 +41,7 @@ updated: 2026-12-08
 - **카드:** 터미널 카드예요(→ [터미널 탭](terminal-tab.md) "터미널 카드"). 오른쪽에 붙으면 한 줄에 하나, 아래에 붙으면 셋까지예요.
 - **순서와 그룹:** 카드는 끌어서 순서를 바꿔요. 예약 실행·터미널·에이전트 명령이 섞여도 돼요. 끄는 동안 끌린 카드가 가려는 자리로 먼저 가 있고(흐리게), 다른 카드는 비켜서 밀리거나 당겨져요(180ms로 미끄러져요). 놓으면 그 순서로 남고, Esc나 다른 곳에 놓으면 처음으로 돌아가요. 카드 안의 입력 칸에서는 끌리지 않아요.
   - 그룹: 모든 카드는 한 그룹에 들어 있어요. "기본" 그룹이 늘 있고, 다른 데 넣지 않은 카드(새 카드 포함)는 그 끝에 붙어요. ⋯ → "새 그룹"으로 더 만들어요(이름이 바로 쓰는 칸이 돼요). 한 단계만이에요. 그룹 머리는 한 줄을 다 쓰고, 누르면 접고 펴요(▸, 이름, 든 카드 수. 폴더 아이콘은 없어요). 그룹 안 카드는 들여쓰지 않아요. 카드를 머리나 펼친 그룹의 빈 곳으로 끌면 그 그룹 끝으로 들어가고(머리가 칠해져요), 다른 그룹의 카드 위로 끌면 그 자리예요. 그룹 머리를 다른 그룹 머리 위로 끌면 그룹째 순서가 바뀌어요.
+  - **에이전트에게:** 명령이 실패하면(카드에 빨간 "코드 N") 그 옆에 [🤖 에이전트에게] 버튼이 붙어요. 누르면 그 터미널의 마지막 출력(화면에 보이는 그대로, 120줄·8000자까지)이 그 워크트리의 화면에 있는 에이전트 입력창에 칩(터미널 아이콘, 이름, 빨간 코드)으로 붙어요. 실패하지 않아도 카드·목록 줄 우클릭 "에이전트에게"로 붙일 수 있어요. 보내면 칩이 메시지 앞에 `[터미널: 이름] 명령: … · 종료 코드 N`과 출력(코드 블록)으로 풀려요. 칩의 X로 빼요. 받을 에이전트는 웹 요소 칩과 같아요(→ [웹](web-panel.md)). 구현: `termRefs.ts`(`attachTerm`, `useTermRefs`, `termRefLine`), 출력은 `XTerm.tsx` `termText(key, lines)`(xterm 버퍼에서 줄바꿈된 줄을 이어 읽어요), 받을 에이전트는 `webPicks.ts` `agentIn(folder)`.
   - 목록(호버 목록, 아래 목록)에는 터미널과 예약 실행이 줄로 나와요. 줄마다 카드와 같은 상태 점이 있어요(도는 중 파랑, 성공 초록, 실패 빨강, 첫 명령 전 빈 동그라미). 시작하지 않은 예약 실행은 점 자리만 비워 둬서 점들이 한 줄로 서요. 예약 실행 줄은 시작 전이면 이름과 명령, 시작했으면 그 터미널처럼(누르면 그 터미널) 보이고, 오른쪽 끝에 ▶(돌고 있으면 ■)가 있어 카드와 똑같이 실행하고 멈춰요.
   - 목록(호버 목록, 아래 목록)에도 같은 그룹이 머리(▸ 이름 개수)로 나와요. 누르면 접고 펴요. 카드와 같은 그룹이라 한쪽에서 접으면 다른 쪽도 접혀요. 터미널이 없는 그룹은 목록에 나오지 않아요.
   - 목록(호버 목록, 아래 목록)의 줄 우클릭: 카드와 같은 메뉴예요. 터미널 줄은 열기 · ─ · 터미널 종료(셸이 돌 때, 빨강)나 닫기, 예약 실행 줄은 열기(터미널이 있을 때) · 실행/중지 · 편집 · ─ · 터미널 종료나 닫기(터미널이 있을 때) · 지우기예요.
@@ -141,3 +142,4 @@ updated: 2026-12-08
 - 2026-12-08 (사용자: "이거 갭이 없네.. 호버로 하면 아얘 붙어 버리네"): 호버 목록 줄 사이에 간격이 없어서, 고른 줄과 마우스가 올라간 줄의 배경이 한 덩어리로 붙었어요. 호버 목록(`.terms-list`)과 그 안의 그룹 줄 사이에 2px 간격을 뒀어요(아래에 붙였을 때 옆 목록은 네모 줄이라 그대로).
 - 2026-12-08 (사용자: "이 화면에서 새 터미널을 만드는게 없네.. 물론 ... 에 있겠지만 새 터미널 + 하나 정도는 두자"): 유틸 패널 머리 ⋯ 왼쪽에 + 하나를 뒀어요. 터미널에서는 새 터미널, 웹에서는 새 탭이에요. 카드 사이에 "새로 만들기" 카드를 끼우는 것보다 그룹과 상관없이 늘 같은 자리에 있게 했어요.
 - 2026-12-08 (사용자: "그리고 빈화면일때 너무 이거 덩그러니 있지 않나?"): 터미널이 없을 때 위쪽에 [+ 새로 만들기] 버튼 하나(누르면 메뉴)만 있던 것을, 패널 한가운데에 흐린 터미널 아이콘과 바로 쓰는 버튼 둘(새 터미널, 새 예약 실행)로 바꿨어요. 새 그룹은 빈 화면에서 쓸 일이 없어 뺐어요(⋯에 있어요).
+- 2026-12-08 (사용자: "이렇게 문제가 생기면 에이전트에 참조시킬수 있도록 해줘"): 실패한 터미널·예약 실행 카드에 [에이전트에게] 버튼을 두고, 그 터미널의 마지막 출력을 에이전트 입력창 칩으로 붙이게 했어요(웹 요소 칩과 같은 방식: 바로 보내지 않고 사용자가 말을 덧붙여 보내요). 원본 PTY 기록이 아니라 xterm 화면 버퍼를 읽어서 PowerShell처럼 다시 그리는 셸도 보이는 그대로 들어가요.
