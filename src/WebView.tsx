@@ -12,7 +12,8 @@ import { pick } from "./webPicks";
 
 /** what the app draws on top of everything (menus, dialogs, popups, hover lists): the native view, always above the
     app's own, would cover them, so it steps aside while one overlaps it (its last picture left in its place) */
-const OVER = ".menu, .modal-backdrop, .terms-list, .tb-popover, [role='dialog'], [role='menu']";
+// (and a developer test over the window, `.dev-screen`: unless the page is in it, as the 웹 에이전트 시험's is)
+const OVER = ".menu, .modal-backdrop, .terms-list, .tb-popover, [role='dialog'], [role='menu'], .dev-screen";
 
 /** the page is already at that server (its scheme, host and port) */
 
@@ -67,7 +68,7 @@ function WebCards({ folder }: { folder: string }) {
 
 /** a tab: the address row, and under it a slot its real browser view (webview.rs, a native child of the window) is
     kept over — its place followed every frame, hidden while this isn't shown or something of the app's overlaps it */
-function WebPage({ folder, id }: { folder: string; id: string }) {
+export function WebPage({ folder, id }: { folder: string; id: string }) {
   const key = vk(folder, id);
   const page = useWeb((s) => s.pages[key] ?? null);
   const tabUrl = useWeb((s) => tabsOf(s, folder).list.find((t) => t.id === id)?.url ?? "about:blank");
@@ -128,7 +129,7 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
       const r = el.getBoundingClientRect();
       const at: Place = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
       const covered = [...document.querySelectorAll<HTMLElement>(OVER)].some((o) => {
-        if (el.contains(o)) return false;
+        if (el.contains(o) || o.contains(el)) return false;
         const b = o.getBoundingClientRect();
         return b.width > 0 && b.height > 0 && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
       });

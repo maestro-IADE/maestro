@@ -376,6 +376,8 @@ button.dev-badge:hover, button.dev-badge[data-menu-open] { background: color-mix
 .dev-screen { position: fixed; inset: var(--h-chrome) 0 0 0; z-index: 48; display: flex; background: var(--mae-bg); border-top: 1px solid var(--mae-border); }
 .dev-side { flex: none; width: 420px; max-width: 50vw; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; border-right: 1px solid var(--mae-border); background: var(--mae-panel); font-size: 12px; }
 .dev-canvas { flex: 1; min-width: 0; position: relative; }
+/* 웹 에이전트 시험: the agent's page, as in the 유틸 panel */
+.dev-web { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--mae-panel); }
 /* 채팅 창구 시험: the canvas closed, and a stand-in for the agent's chat (its cards) on the right */
 .dev-closed { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font-size: 13px; }
 .dev-chat { flex: none; width: 400px; max-width: 34vw; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; border-left: 1px solid var(--mae-border); background: var(--mae-panel); font-size: 12px; }
