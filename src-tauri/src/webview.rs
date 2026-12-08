@@ -181,8 +181,8 @@ const PICKER: &str = r##"(() => {
   const box = document.createElement("div");
   const label = document.createElement("div");
   const look = document.createElement("style");
-  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #2f6feb;background:rgba(47,111,235,.12);display:none";
-  label.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;font:12px/18px ui-monospace,Consolas,monospace;color:#fff;background:#2f6feb;padding:0 6px;white-space:nowrap;display:none";
+  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:1px solid rgba(47,111,235,.85);background:rgba(47,111,235,.05);border-radius:2px;display:none";
+  label.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;font:11px/16px ui-monospace,Consolas,monospace;color:#fff;background:rgba(47,111,235,.85);padding:0 5px;border-radius:3px;white-space:nowrap;display:none";
   look.textContent = "*{cursor:crosshair!important}";
   document.documentElement.append(box, label, look);
   let cur = null;
@@ -214,7 +214,7 @@ const PICKER: &str = r##"(() => {
     const r = cur.getBoundingClientRect();
     Object.assign(box.style, { display: "block", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
     label.textContent = name(cur) + " " + Math.round(r.width) + "×" + Math.round(r.height);
-    const top = r.top >= 20 ? r.top - 20 : Math.min(r.bottom, innerHeight - 18);
+    const top = r.top >= 19 ? r.top - 19 : Math.min(r.bottom + 3, innerHeight - 16);
     Object.assign(label.style, { display: "block", left: Math.max(0, Math.min(r.left, innerWidth - label.offsetWidth)) + "px", top: top + "px" });
   };
   const over = (e) => {
