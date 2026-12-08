@@ -1127,7 +1127,7 @@ const REF_ICON: Record<string, React.ReactNode> = {
 };
 
 /** What was sent: what went ahead of it (refEnvelope.ts) as chips, a click shows one's text; then the words typed, a
-    long message (over 6 lines or 400 characters) cut there, `… 펼치기` going on in the bubble; opened, 접기 under its end. */
+    long message (over 6 lines or 400 characters) cut there, `… 펼치기` on the next line in the bubble; opened, 접기 under its end. */
 function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
   const { refs, rest } = useMemo(() => splitRefs(it.text), [it.text]);
   const [open, setOpen] = useState<number | null>(null);
@@ -1155,10 +1155,13 @@ function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
         <div className="bubble">
           {cut && !full ? (
             <>
-              {cut}…{" "}
-              <button className="msg-fold" onClick={() => setFull(true)}>
-                펼치기
-              </button>
+              {cut}
+              <div className="msg-fold-row">
+                …{" "}
+                <button className="msg-fold" onClick={() => setFull(true)}>
+                  펼치기
+                </button>
+              </div>
             </>
           ) : (
             rest
