@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, CloudOff, Globe, LayoutGrid, Play, Plus, RotateC
 import { foundFor, useFound } from "./termAddr";
 import { sameFolder, useTermList } from "./termList";
 import { useTermState } from "./termState";
-import { useRuns, useTermForm } from "./runs";
+import { useRuns } from "./runs";
 import { runTermsOf, useRunControl } from "./TermDash";
 import { useStore, type TermTab } from "./store";
 import type { ProjectRun } from "./ipc";
@@ -255,7 +255,8 @@ function WebPage({ folder, id }: { folder: string; id: string }) {
 
 /**
  * A blank tab's start: what the worktree's terminals serve now (실행 중: a click opens it here), and its project's
- * 예약 실행 (a click starts it, or waits on it when it already runs, and opens here the address it prints).
+ * 예약 실행 (a click starts it, or waits on it when it already runs, and opens here the address it prints). Each a
+ * box; nothing to list, nothing drawn.
  */
 function WebStart({ folder }: { folder: string }) {
   const terms = useTermList((s) => s.terms);
@@ -280,7 +281,7 @@ function WebStart({ folder }: { folder: string }) {
   });
   const ofRun = runTermsOf(runs, here);
   const idle = runs.filter((r) => !live.some((l) => l.t.id === ofRun.get(r.name)?.id));
-  if (!live.length && !root) return null;
+  if (!live.length && !idle.length) return null;
   return (
     <div className="web-start">
       {live.length > 0 && (
@@ -295,16 +296,12 @@ function WebStart({ folder }: { folder: string }) {
           ))}
         </div>
       )}
-      {root && (
+      {idle.length > 0 && (
         <div className="web-start-list">
           <div className="web-start-label">예약 실행</div>
           {idle.map((r) => (
             <StartRow key={r.name} folder={folder} run={r} term={ofRun.get(r.name)} waiting={!!wait && wait.id === ofRun.get(r.name)?.id} onWait={setWait} />
           ))}
-          <button className="web-start-row" onClick={() => useTermForm.getState().open({ kind: "run", folder, root })}>
-            <Plus size={14} />
-            <span className="ellipsis">새 예약 실행</span>
-          </button>
         </div>
       )}
     </div>
