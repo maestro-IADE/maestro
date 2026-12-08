@@ -1020,7 +1020,7 @@ button.glyph:hover:not(:disabled) { background: var(--mae-hover); }
 .web-start { position: absolute; inset: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
 /* a box per list; its rows' hover a square band edge to edge (the box clips it) */
 .web-start-group { flex: none; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 400px; }
-.web-start-list { display: flex; flex-direction: column; overflow: hidden; background: var(--mae-panel); border: 1px solid var(--mae-border); border-radius: 16px; }
+.web-start-list { display: flex; flex-direction: column; overflow: hidden; background: var(--mae-bg); border: 1px solid var(--mae-border); border-radius: 10px; }
 .web-start-label { padding: 0 12px; font-size: var(--fs-meta); color: var(--mae-muted); }
 .web-start-row { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; text-align: left; color: var(--mae-text); background: none; border: 0; border-radius: 0; cursor: pointer; }
 .web-start-row:hover:not(:disabled) { background: var(--mae-hover); }
