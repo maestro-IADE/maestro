@@ -2228,7 +2228,8 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .stage-home-star[data-on] { color: var(--mae-warn); }
 .stage-home-acts { display: flex; gap: 8px; margin-top: 20px; }
 .stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; font-size: 14px; font-weight: 500; color: var(--mae-text); }
-.stage-home-keys { width: 100%; margin: 20px 0 0; display: grid; gap: 2px; }
+/* narrower than the page, so a name and its keys read as one line */
+.stage-home-keys { width: 300px; margin: 20px 0 0; display: grid; gap: 2px; }
 .stage-home-keys > div { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px; }
 .stage-home-keys dt { color: var(--mae-text-2); font-weight: 500; }
 .stage-home-keys dd { margin: 0; display: inline-flex; gap: 4px; }
