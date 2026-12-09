@@ -82,6 +82,13 @@ export function TasksBoard() {
       } catch {}
       return next;
     });
+  // a chat's task block asked for its project: the 작업 tab on that project (once)
+  const show = useAgentTaskFiles((s) => s.show);
+  useEffect(() => {
+    if (show === null) return;
+    setPrefs({ project: show, tab: "task" });
+    useAgentTaskFiles.setState({ show: null });
+  }, [show]);
   // the search box's text, the filters spelled out GitHub style (is:open label:bug …); it applies on Enter
   const [typed, setTyped] = useState(() => queryText(prefs));
   /** the filters changed (from the 필터 menu): the search box says them at once */

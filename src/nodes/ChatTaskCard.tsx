@@ -80,7 +80,14 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
   const more = (at: HTMLElement) => {
     const items: MenuItem[] = [];
     if (!finished) items.push({ label: "취소", onSelect: () => act("cancel") });
-    items.push({ label: "작업 보드에서 보기", onSelect: () => useStore.getState().openSystem("tasks") });
+    // the board opens on this chat's project, in its 작업 tab
+    items.push({
+      label: "작업 보드에서 보기",
+      onSelect: () => {
+        useAgentTaskFiles.setState({ show: who.root });
+        useStore.getState().openSystem("tasks");
+      },
+    });
     openMenu(at, items, { minWidth: 180 });
   };
   const done = m.subs.filter((s) => s.done).length;

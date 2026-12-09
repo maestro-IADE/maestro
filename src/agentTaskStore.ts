@@ -11,7 +11,8 @@ export const ChatAgent = createContext<{ root: string; path: string } | null>(nu
 
 const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
-export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]> }>(() => ({ byRoot: {} }));
+/** `show`: a project the board should open on, in its 작업 tab (a chat's task block asked); the board takes it once */
+export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]>; show: string | null }>(() => ({ byRoot: {}, show: null }));
 
 const asked = new Set<string>();
 const read = (root: string) =>
