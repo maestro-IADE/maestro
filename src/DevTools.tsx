@@ -26,6 +26,30 @@ const useDev = create<{ test: DevTest | null; open: (t: DevTest) => void; close:
   close: () => set({ test: null }),
 }));
 
+// 확인할 일 예시: stand-in items so the 확인할 일 list (popover, empty stage) can be looked at with nothing waiting.
+// Two tool approvals and a terminal question on the first agents there are (or a made-up folder). The approvals' ids
+// are ones the backend never gave out, so 허용/거부 only take them off the list (`Approvals::answer` ignores them);
+// 터미널에서 답하기 opens that agent's terminal. No trust question or merge request: those would act for real.
+const FAKE_IDS = [9_000_000_001, 9_000_000_002];
+const fakeOn = () => useStore.getState().approvals.some((a) => FAKE_IDS.includes(a.id));
+function toggleFakeAttention() {
+  const s = useStore.getState();
+  const paths = s.worktrees.filter((w) => !w.closed).map((w) => w.path);
+  const [p1, p2] = [paths[0] ?? "C:/example/agent-1", paths[1] ?? paths[0] ?? "C:/example/agent-2"];
+  if (fakeOn()) {
+    useStore.setState((x) => ({ approvals: x.approvals.filter((a) => !FAKE_IDS.includes(a.id)), tuiWaits: x.tuiWaits.filter((w) => w.turnId !== "dev-fake") }));
+    return;
+  }
+  useStore.setState((x) => ({
+    approvals: [
+      ...x.approvals,
+      { id: FAKE_IDS[0], worktreePath: p1, toolName: "Bash", toolInput: { command: "npm install --save-dev vitest", description: "테스트 도구 설치" }, canAlways: true },
+      { id: FAKE_IDS[1], worktreePath: p2, toolName: "Edit", toolInput: { file_path: "src/App.tsx", old_string: "const a = 1;", new_string: "const a = 2;" }, canAlways: true },
+    ],
+    tuiWaits: x.tuiWaits.some((w) => w.worktreePath === p2) ? x.tuiWaits : [...x.tuiWaits, { worktreePath: p2, source: "screen", toolName: "AskUserQuestion", turnId: "dev-fake" }],
+  }));
+}
+
 /**
  * The top bar's "dev 모드": says this is a development build (so it isn't mistaken for the installed app beside it),
  * and pressed, lists 새로고침 (the window's page loaded again: the app blocks Ctrl+R, and a dev server's hot update
@@ -50,6 +74,7 @@ export function DevBadge() {
       onClick={(e) =>
         openMenu(e.currentTarget, [
           { label: "새로고침", icon: <RefreshIcon />, onSelect: () => window.location.reload() },
+          { label: fakeOn() ? "확인할 일 예시 빼기" : "확인할 일 예시 넣기", icon: <CircleAlert size={14} />, onSelect: toggleFakeAttention },
           "sep",
           { label: "캔버스 CLI 시험", icon: <PencilRuler size={14} />, onSelect: () => start("canvas-cli") },
           { label: "채팅 창구 시험", icon: <MessageSquare size={14} />, onSelect: () => start("chat-visuals") },

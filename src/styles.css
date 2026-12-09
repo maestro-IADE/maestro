@@ -2224,8 +2224,8 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .stage-home-title { margin: 12px 0 0; font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; color: var(--mae-text); }
 .stage-home-sub { margin: 12px 0 0; font-size: 17px; color: var(--mae-text-2); }
 /* above the tile: a pill like a link, the star filled in once given */
-.stage-home-star { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: 24px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--mae-text-2); }
-.stage-home-star[data-on] { color: var(--mae-warn); }
+.stage-home-star { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: 24px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--mae-warn); border-color: color-mix(in srgb, var(--mae-warn) 45%, transparent); background: color-mix(in srgb, var(--mae-warn) 8%, transparent); }
+.stage-home-star:hover:not(:disabled) { background: color-mix(in srgb, var(--mae-warn) 16%, transparent); border-color: color-mix(in srgb, var(--mae-warn) 65%, transparent); }
 .stage-home-acts { display: flex; gap: 8px; margin-top: 20px; }
 .stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; font-size: 14px; font-weight: 500; color: var(--mae-text); }
 /* narrower than the page, so a name and its keys read as one line */
