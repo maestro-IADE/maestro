@@ -26,7 +26,8 @@ import { AgentFull } from "./AgentFull";
 import { StageTabs } from "./StageTabs";
 import { SystemDashboard } from "./LibraryPanel";
 import { TasksBoard } from "./TasksBoard";
-import { LogoLoading, LogoMotion, Spinner } from "./LogoMotion";
+import { LogoLoading, Spinner } from "./LogoMotion";
+import { StageHome } from "./StageHome";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
 import { dashFolder, knownFolders, termsOf, WHOLE } from "./tabModel";
@@ -410,12 +411,9 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
             systemView === "tasks" ? <TasksBoard /> : <SystemDashboard view={systemView} />
           ) : loading || !root ? (
             <div className="empty">
-              {/* no tab: the Maestro logo with a line under it */}
+              {/* nothing chosen: the logo, adding a project, the keys (StageHome.tsx) */}
               {!root && !loading ? (
-                <div className="logo-hello">
-                  <LogoMotion height={88} className="logo" />
-                  <p className="muted">왼쪽에서 프로젝트를 고르세요</p>
-                </div>
+                <StageHome />
               ) : (
                 <LogoLoading text="프로젝트와 에이전트를 읽는 중…" />
               )}
