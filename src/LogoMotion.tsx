@@ -231,11 +231,15 @@ export function Spinner() {
   return <span className="spinner" role="status" aria-label="불러오는 중" />;
 }
 
-/** A big loading screen (the whole stage, like a canvas opening): the moving logo, large, above a line of text. */
+/**
+ * A big loading screen (the whole stage, like the projects being read): a plain ring, larger than the everyday one.
+ * It was the moving logo until 2026-12-09 ("조금 부담스러운거 같아"); the moving logo now lives on the empty stage
+ * (StageHome.tsx) only.
+ */
 export function LogoLoading({ text }: { text: string }) {
   return (
     <div className="empty logo-loading" role="status" aria-label={text}>
-      <LogoMotion height={112} moving className="logo logo-big" />
+      <span className="spinner spinner-big" />
     </div>
   );
 }

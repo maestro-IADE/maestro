@@ -2209,6 +2209,8 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .logo { flex: none; color: var(--mae-text); }
 /* a whole stage loading (a canvas, the project list): the moving logo, large, above the text */
 .logo-loading { gap: 16px; justify-items: center; }
+/* the big loading screen's ring (LogoLoading): the everyday ring, larger and quieter */
+.spinner.spinner-big { width: 28px; height: 28px; margin: 0; border-width: 2px; color: var(--mae-muted); }
 /* nothing open (no tab, no project): the still logo above a line */
 .logo-hello { display: grid; gap: 16px; justify-items: center; }
 .logo-hello > p { margin: 0; }

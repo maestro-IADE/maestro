@@ -121,7 +121,7 @@ updated: 2026-11-25
 
 **로딩**
 - 보통 기다림(버튼 안, "확인 중…" 옆, 에이전트 준비 중 등): 글자 크기의 원형 로딩(`Spinner`, `.spinner`).
-- 화면 전체를 불러올 때(프로젝트 목록, 캔버스·스테이지를 여는 중): 큰 로고 로딩(`LogoLoading`, 112px). 기본 테마에서는 로고가 색으로 빛나요.
+- 화면 전체를 불러올 때(프로젝트 목록, 캔버스·스테이지를 여는 중): 큰 회전 원(`LogoLoading`, 28px, 흐린 색). 2026-12-09까지는 움직이는 로고였는데 부담스럽다고 해서 원으로 바꿨어요. 움직이는 로고는 이제 빈 가운데 화면([stage-home.md](stage-home.md))에만 있어요.
 
 **캔버스 배경**(설정 → 캔버스 → 바탕)
 - 점 / 격자(기본) / 십자 / 없음 중에서 골라요. 이미 고른 값이 있으면 그대로예요. 프로젝트 캔버스와 에이전트 캔버스 모두에 적용되고, 무늬 간격은 블록이 붙는 격자(24px)와 같아요.
@@ -160,7 +160,7 @@ updated: 2026-11-25
 - 내 팔레트(palette.ts, 순수 모듈, `scripts/palette-check.ts`로 검사): `derivePalette({ base, accent, contrast })`가 OKLCH에서 바탕의 밝기 `L0`부터 `k = 0.006 + 대비/100 × 0.03`씩 층을 올리거나(다크) 내려요(라이트). 면의 채도는 바탕의 것을 0.03까지만 남겨 거의 무채색이에요. 흐린 글자는 입력 면(`--mae-panel-2`)과 4.6:1이 될 때까지 밝기를 옮겨 정하고, 두 번째 글자는 글자와 흐린 글자의 가운데예요. `PALETTE_KEYS` 15개를 내놓아요. `encodePalette`/`decodePalette`는 `maestro-palette:` + JSON의 base64(한글 이름도 그대로)이고, 색이 틀리면 null이에요. `BUILTIN_SEEDS`는 기본 테마들의 시작점이에요.
 - 적용(settings.ts): `applyTheme`이 내 팔레트면 `data-theme`을 `custom`/`custom-light`로 두고 `PALETTE_KEYS`를 `<html>` 인라인 스타일로 넣어요. 다른 테마로 바꾸면 그 인라인 값을 지워요. `previewTheme(theme | null)`은 저장하지 않고 잠깐 보여 줘요(카드 위 마우스, 편집 중). `isLightTheme`은 팔레트의 밝기를 보고, 캔버스(React Flow)는 `useSettings((s) => isLightTheme(s.theme))`로 다크/라이트를 따라가요.
 - 로고 색(LogoMotion.tsx): 공용 애니메이션 루프의 `frame()`이 `logoLit()`가 거짓이면 색 사본의 투명도(`mix`)를 0으로 둬요.
-- 로딩: `Spinner`는 `<span class="spinner">`(테두리 원, `spin` 0.8초), `LogoLoading`은 112px 로고. 에이전트 준비 화면(`.boot`)의 원은 20px.
+- 로딩: `Spinner`는 `<span class="spinner">`(테두리 원, `spin` 0.8초), `LogoLoading`은 같은 원을 28px로(`.spinner.spinner-big`). 에이전트 준비 화면(`.boot`)의 원은 20px.
 - `applySettings`가 `data-theme`, `data-panels`, `--mae-ease`, `--mae-dur`를 `<html>`에 넣어요. 첫 화면을 그리기 전에 한 번 불러서 기본 테마가 깜빡이지 않게 해요.
 - 아이콘(icons.tsx): `icon(C, size)`가 Lucide 아이콘을 선 1.5, 기본 크기로 감싸요. 옛 이름(`PersonaIcon`, `DocIcon`, `DefaultIcon`, `CaretIcon`, `RefreshIcon`, `CloseIcon`)과 함께, 화면 설계에 나오는 아이콘을 Lucide 이름 그대로 내보내요(`Plus`, `X`, `FolderPlus`, `Ellipsis`, `Settings`, `PanelLeft`, `ArrowLeft`, `Bell`, `MessageCircleQuestion`, `SquareTerminal`, `GitBranch`, `GitCompare`, `BookOpen`, `CircleAlert` 등). 기본 16px이고 `size`로 바꿔요. 설정 톱니는 옛 `GearIcon` 대신 `Settings`예요. 설정 탐색 아이콘은 `Settings2`, `Bot`, `FolderGit2`, `Palette`, `Info`예요.
 - 상태 글리프(status.tsx): `glyphState({ status, waiting, unread, noAgent })`가 우선순위대로 상태 하나를 고르고, `statusText(state)`가 이름을 줘요. `StatusGlyph`는 `<span class="glyph" data-s="…">`(안에 `<i>` 점·고리, 승인 대기면 Lucide 아이콘)이고 `size`로 칸 크기(기본 16)를 바꿔요. `onToggleRead`를 주면 칸이 버튼이 돼요(행 클릭·더블클릭으로 번지지 않음). 사이드바 세션 행의 상태 레인이 이것을 써요: 읽음/안 읽음을 바꾸고, 승인 대기·작업 중이면 그 에이전트를 열어요. 이때 툴팁 끝에 "· 누르면 읽음"(새 응답) 또는 "· 누르면 안 읽음"(쉬는 중·꺼짐)이 붙어요. → [사이드바](side-panels.md) `AgentGlyph({ w })`는 승인 대기를 `useWaiting(path)`(store.ts)으로 읽어 `StatusGlyph`를 그려요. 고리는 기존 `@keyframes spin`을 0.9초로 써요.
