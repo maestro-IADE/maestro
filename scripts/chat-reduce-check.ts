@@ -241,6 +241,10 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   const write = run("x", "ok", false, "Edit");
   const plan = taskPlan([open, mixed, write, done, failed, again, run("ls", "a")]);
   deepStrictEqual([...plan.at.entries()], [[open.key, [3]], [mixed.key, [1]]]);
+  // two tasks opened by one line both go there; a list's ids aren't opened ones
+  const two = run("maestro task open --title a; maestro task open --later true --title b", '{\n  "id": 4,\n  "note": "n"\n}\n{\n  "id": 5,\n  "note": "n"\n}');
+  deepStrictEqual([...taskPlan([two]).at.values()], [[4, 5]]);
+  deepStrictEqual([...taskPlan([run("maestro task open --title c; maestro task list", '{"id": 6, "note": "n"} {"mains": [{"id": 1, "title": "x"}]}')]).at.values()], [[6]]);
   deepStrictEqual([...plan.hide], [open.key, done.key, again.key]);
   equal(plan.edit, write);
   // a still-running open hides its row but has no block yet

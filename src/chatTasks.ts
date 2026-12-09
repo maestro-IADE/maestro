@@ -9,8 +9,8 @@ import type { ChatItem } from "./chatFold";
 const TASK = /(?:^|[;&|({`\n]|\b(?:do|then|else)\s)\s*(?:(?:\w+=\S*|env)\s+)*maestro(?:\.exe)?\s+task\s+(open|start|reopen)(?=$|[\s;&|)])/u;
 const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1[^\n]*\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/gu;
 const CARRIED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*|\\[\s\S]/gmu;
-// `maestro task open` answers {"id": N, …}; start and reopen {"current": N}
-const ID = /"(?:id|current)"\s*:\s*(\d+)/u;
+// `maestro task open` answers {"id": N, "note": …}; start and reopen {"current": N} (not a list's ids, nor a sub's "N.M")
+const ID = /"id"\s*:\s*(\d+)\s*,\s*"note"|"current"\s*:\s*(\d+)/gu;
 
 /** Which `maestro task` verb a shell command runs that names a task as the agent's answer, if any. */
 export function taskVerb(command: string): "open" | "start" | "reopen" | null {
@@ -59,12 +59,10 @@ export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]
     if (!command) continue;
     if (!it.isError && taskOnly(command)) hide.add(it.key);
     if (it.result === undefined || it.isError || !taskVerb(command)) continue;
-    const m = ID.exec(it.result);
-    const id = m ? Number(m[1]) : NaN;
-    if (Number.isFinite(id) && !seen.has(id)) {
-      seen.add(id);
-      at.set(it.key, [id]);
-    }
+    // one line may open several (a message's second task, opened for later)
+    const ids = [...it.result.matchAll(ID)].map((m) => Number(m[1] ?? m[2])).filter((id) => !seen.has(id));
+    for (const id of ids) seen.add(id);
+    if (ids.length) at.set(it.key, [...new Set(ids)]);
   }
   return { at, hide, edit };
 }
