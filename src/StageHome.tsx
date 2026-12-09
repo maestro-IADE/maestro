@@ -27,7 +27,7 @@ export function StageHome() {
     <div className="stage-home">
       {/* the mark in a rounded tile like the app icon, moving as on the website (LogoLive.tsx) */}
       <div className="stage-home-icon">
-        <LogoLive size={112} className="stage-home-logo" />
+        <LogoLive size={136} className="stage-home-logo" />
       </div>
       {hasProjects && <p className="muted">왼쪽에서 프로젝트를 고르세요</p>}
       {/* a head line like the keys' (name left, how many right), then the list under a hairline: no box */}
