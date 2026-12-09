@@ -199,11 +199,9 @@ type Store = {
   agentSettings: AgentSettingsTarget | null;
   openAgentSettings: (target: AgentSettingsTarget) => void;
   closeAgentSettings: () => void;
-  /** 빠른 이동 (Ctrl+K, QuickSwitch.tsx) of this window: open or not */
-  quickOpen: boolean;
+  /** 빠른 이동 of this window (QuickSwitch.tsx): closed, at its root tabs (Ctrl+K) or on its 파일 list (Ctrl+P) */
+  palette: null | "root" | "files";
   setQuickOpen: (open: boolean) => void;
-  /** 파일 찾기 (Ctrl+P, FileFinder.tsx) of this window: open or not */
-  findOpen: boolean;
   setFindOpen: (open: boolean) => void;
   /** a place in a file to show once its editor is up (검색's hits, fileKey + line and UTF-16 columns from 1); `n` tells
    * two asks for the same place apart */
@@ -838,10 +836,9 @@ export const useStore = create<Store>((set, get) => ({
   agentSettings: null,
   openAgentSettings: (target) => set({ agentSettings: target }),
   closeAgentSettings: () => set({ agentSettings: null }),
-  quickOpen: false,
-  setQuickOpen: (open) => set({ quickOpen: open }),
-  findOpen: false,
-  setFindOpen: (open) => set({ findOpen: open }),
+  palette: null,
+  setQuickOpen: (open) => set({ palette: open ? "root" : null }),
+  setFindOpen: (open) => set({ palette: open ? "files" : null }),
   reveal: null,
   openAt: (base, rel, line, col, end, pin = false) => {
     get().openEditor({ base, rel, diff: false }, pin);

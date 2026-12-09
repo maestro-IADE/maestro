@@ -1,6 +1,6 @@
 // 빠른 이동's pure parts (src/quickModel.ts): match tiers, scores, ranking, the highlighted row. Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { matchTier, moveHot, normQuery, quickScore, rankQuick, type QuickItem } from "../src/quickModel.ts";
+import { matchTier, moveHot, normQuery, pushRecent, quickScore, quickSections, rankQuick, rotateTab, type QuickItem } from "../src/quickModel.ts";
 
 const item = (id: string, label: string, keywords: string[] = [], kind: QuickItem["kind"] = "agent"): QuickItem => ({ id, kind, label, keywords });
 const ids = (list: QuickItem[]) => list.map((x) => x.id);
@@ -67,5 +67,26 @@ equal(moveHot(-1, 3, 1), 0, "none yet, down: the first");
 equal(moveHot(-1, 3, -1), 2, "none yet, up: the last");
 equal(moveHot(5, 3, 1), 0, "out of range after the list shrank");
 equal(moveHot(0, 0, 1), -1, "nothing to highlight");
+
+// h: tabs and sections (Ctrl+K's 전체 / 에이전트 / 동작)
+equal(rotateTab("all", 1), "agents");
+equal(rotateTab("actions", 1), "all", "past the last tab: the first");
+equal(rotateTab("all", -1), "actions", "before the first: the last");
+const pool: QuickItem[] = [
+  item("agent:a", "api"), item("agent:b", "billing"), item("agent:c", "chat"), item("agent:d", "docs"),
+  item("project:m", "maestro", [], "project"),
+  item("settings", "설정", ["settings"], "action"), item("files", "파일 찾기", [], "action"),
+];
+const secs = (q: string, tab: Parameters<typeof quickSections>[2], recent: string[] = []) => quickSections(pool, q, tab, recent).map((s) => [s.id, ids(s.rows)]);
+deepStrictEqual(secs("", "all", ["agent:d", "agent:a", "agent:b", "agent:c"]), [["recent", ["agent:d", "agent:a", "agent:b"]], ["action", ["settings", "files"]]], "전체, nothing typed: three recent agents, then the actions");
+deepStrictEqual(secs("", "all", ["agent:gone", "project:m"]), [["action", ["settings", "files"]]], "gone or non-agent recents drop; an empty section is left out");
+deepStrictEqual(secs("", "agents"), [["agent", ["agent:a", "agent:b", "agent:c", "agent:d"]], ["project", ["project:m"]]], "에이전트: every agent, then every project");
+deepStrictEqual(secs("", "actions"), [["action", ["settings", "files"]]]);
+deepStrictEqual(secs("설정", "all"), [["action", ["settings"]]], "typed: only kinds with a match");
+deepStrictEqual(secs("ma", "all").map((s) => s[0]), ["project"], "maestro matches; nothing else holds ma");
+deepStrictEqual(secs("a", "all").map((s) => s[0]), ["agent", "project"], "the kind with the best match first (api starts with a; maestro has it inside)");
+deepStrictEqual(secs("설정", "agents"), [], "a tab searches only its own kinds");
+deepStrictEqual(pushRecent(["a", "b", "c"], "b"), ["b", "a", "c"], "a revisit moves to the front");
+deepStrictEqual(pushRecent(["a", "b"], "c", 2), ["c", "a"], "kept short");
 
 console.log("ok quick");

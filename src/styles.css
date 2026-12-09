@@ -603,6 +603,17 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .quick { width: 600px; max-width: 100%; max-height: calc(80vh - 16px); display: flex; flex-direction: column; overflow: hidden; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .quick-input { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--mae-line); color: var(--mae-muted); cursor: text; }
 .quick-input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; font-size: 14px; color: var(--mae-text); }
+/* the root's tabs (전체 / 에이전트 / 동작): text under the input, the one on shown by colour and a bar at its foot */
+.quick-tabs { flex: none; display: flex; gap: 4px; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--mae-line); }
+.quick-tabs > button { height: 100%; padding: 0 8px; border: 0; border-radius: 0; background: none; font-size: var(--fs-body); color: var(--mae-muted); }
+.quick-tabs > button:hover { background: none; color: var(--mae-text-2); }
+.quick-tabs > button[data-on] { color: var(--mae-text); box-shadow: inset 0 -2px 0 var(--mae-text); }
+/* a section's name over its rows (최근, 에이전트, 프로젝트, 동작) */
+.quick-section { padding: 8px 12px 4px; font-size: var(--fs-meta); color: var(--mae-muted); }
+/* the 파일 list: what it searches, before the input; back to the root when it was reached from there */
+.quick-scope { flex: none; padding: 2px 6px; border-radius: 4px; background: var(--mae-hover); font-size: var(--fs-meta); color: var(--mae-text-2); }
+.quick-back { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--mae-muted); }
+.quick-back:hover { background: var(--mae-hover); color: var(--mae-text); }
 .quick-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }
 .quick-row { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--mae-r-item); font-size: var(--fs-title); color: var(--mae-text); cursor: pointer; }
 .quick-row[data-hot] { background: var(--mae-hover); }

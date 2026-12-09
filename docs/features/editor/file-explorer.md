@@ -74,7 +74,7 @@ updated: 2026-12-04
   - 맞추기는 늘 `regex` 크레이트예요: 정규식이 아니면 `regex::escape`, 단어 단위면 `\b(?:…)\b`, 대소문자 무시는 `case_insensitive`. 바이트 위치를 글자 수로 바꿔서 위 열을 내요. 포함·제외는 `globset`으로 파일의 상대 경로에 맞춰요(`/` 없으면 `**/` 붙이고, 패턴마다 `…/**`도 더해요, `literal_separator`라 `*`는 `/`를 넘지 않아요). 제외된 폴더도 걷기는 하고 파일만 안 읽어요. `regex`, `globset`은 `ignore`가 이미 쓰는 것이라 새로 받는 크레이트는 없어요.
   - 셋 다 `spawn_blocking`이에요.
 - `src/fileFindModel.ts`(순수, `scripts/file-find-check.ts`): `arrange(items, sort, hidden, ignored)`, `extOf`, `matchPath(query, path)`/`rankPaths(paths, query, limit)`(점수: 이름 안에 붙어서 3000+, 경로 안 2000+, 흩어져서 1000+ 이어진 글자·단어 시작·이름 안 가산, 짧은 경로 조금 먼저. 빈칸으로 나눈 낱말은 하나씩 맞추고 점수는 평균, 맞은 글자는 합쳐요), `hitPreview(text, from, to)`(찾은 줄 미리보기), `FIND_IN_FILES` 창 이벤트와 `findInFiles(query?, under?)`.
-- `src/FileFinder.tsx`: 창마다 하나(Workspace의 레이어, 빠른 이동 옆). 스토어 `findOpen`/`setFindOpen`. 폴더는 스토어의 `panelBase(state)`(오른쪽 패널과 같은 규칙).
+- `src/FileFinder.tsx`: 파일 목록 조각만 있어요. `filesOf`(1분 기억), `useFileList(base)`(열 때 기억한 목록을 먼저, 새로 읽은 목록으로 바꿈), `Marked`(맞은 글자 굵게). 창은 빠른 이동(`QuickSwitch.tsx`)이 그리고, 스토어 `palette`가 `"files"`일 때예요(`setFindOpen(true)`). 폴더는 스토어의 `panelBase(state)`(오른쪽 패널과 같은 규칙).
 - `src/SearchPanel.tsx`: `SearchBox`(검색창, `forwardRef`로 `focus(query?)`)와 `SearchResults`(트리 자리의 결과, 늘 그려 두고 숨겨요, `forwardRef`로 `move(±1)`/`open(pin)`). 입력과 `SearchOpts`는 `RightPanel`이 들고 있어요. 검색창의 ↑↓/Enter는 `SearchResults`의 핸들을 불러요. ↑↓가 오가는 줄은 그리는 순서대로 만든 목록(`n:`/`f:`/`h:` 키)이고, 고른 줄은 그 키로 기억해요. 이름이 맞는 파일은 `FileFinder.tsx`의 `filesOf`(1분 기억)와 `rankPaths`로, 내용은 `search_text`로. 늦게 온 결과는 번호(`seq`)로 버려요.
 - 줄로 가기: 스토어 `openAt(base, rel, line, col, end, pin)`이 편집기를 열고 `reveal = { key, line, col, end, n }`을 둬요. `CodeView`가 자기 `fileKey`의 것이면 편집기가 뜬 뒤 선택하고 가운데로 스크롤하고 `reveal`을 비워요.
 - 단축키: `shortcuts.ts`의 `findFile`(Ctrl+P), `findInFiles`(Ctrl+Shift+F), 범위 `outside-code`. 편집기 안은 `CodeView`가 Monaco `addCommand`로 같은 일을 해요. `findInFiles`는 창 이벤트라 `App`이 오른쪽 패널을 보이고 `RightPanel`이 파일 탭으로 가서 검색창에 포커스해요.
@@ -121,9 +121,9 @@ updated: 2026-12-04
 - 변경 탭에 갔다 와도 입력, 토글, 포함·제외와 결과가 남아요(창을 닫으면 잊어요).
 
 **파일 찾기**(Ctrl+P)
-- 빠른 이동(Ctrl+K)과 같은 모양의 창이 떠요. 입력칸 안내 "파일 이름". 오른쪽 패널의 폴더(에이전트의 워크트리, 아니면 프로젝트 폴더)의 파일을 VS Code처럼 맞춰요: 친 글자가 파일 이름 안에 붙어 있으면 먼저(이름이 그 글자로 시작하면 더 먼저), 경로 안에 붙어 있으면 그다음, 글자가 순서대로 흩어져 있으면 그다음이에요. 대소문자는 무시해요. 빈칸으로 나누면 낱말마다 따로, 순서 없이 모두 맞아야 해요(`ts store` → `src/store.ts`). 맞은 글자는 굵게 보여요. 검색의 이름 결과도 같아요.
+- 빠른 이동(Ctrl+K) 팔레트가 파일 목록으로 열려요(2026-12-09부터 따로 된 창이 아니에요 → [빠른 이동](../ui/quick-switch.md)). 입력칸 앞 "파일" 표시, 안내 "파일 찾기". 오른쪽 패널의 폴더(에이전트의 워크트리, 아니면 프로젝트 폴더)의 파일을 VS Code처럼 맞춰요: 친 글자가 파일 이름 안에 붙어 있으면 먼저(이름이 그 글자로 시작하면 더 먼저), 경로 안에 붙어 있으면 그다음, 글자가 순서대로 흩어져 있으면 그다음이에요. 대소문자는 무시해요. 빈칸으로 나누면 낱말마다 따로, 순서 없이 모두 맞아야 해요(`ts store` → `src/store.ts`). 맞은 글자는 굵게 보여요. 검색의 이름 결과도 같아요.
 - 줄: 파일 아이콘, 이름, 흐린 폴더. 위에서 100개까지. 아무것도 안 쳤으면 앞의 100개예요.
-- Enter·클릭은 미리보기 탭, Ctrl+Enter·Ctrl+클릭·더블클릭은 고정 탭이에요. ↑↓로 고르고 Esc나 Ctrl+P로 닫아요. Ctrl+K는 빠른 이동으로 바꿔요.
+- Enter·클릭은 미리보기 탭, Ctrl+Enter·Ctrl+클릭·더블클릭은 고정 탭이에요. ↑↓로 고르고 Esc나 Ctrl+P로 닫아요. Ctrl+K는 빠른 이동의 탭 화면으로 바꿔요. 빠른 이동의 "파일 찾기" 줄로 들어왔으면 Esc는 탭 화면으로 돌아가요.
 - 편집기 안에서도 Ctrl+P가 돼요. 파일 목록은 열 때마다 읽고 1분 동안 기억해요. 50,000개가 넘으면 앞의 것만 찾고 아래에 알려요.
 
 ## 제약과 알려진 문제

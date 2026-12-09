@@ -82,6 +82,7 @@ import {
   Scan as LScan,
   Focus as LFocus,
   Search as LSearch,
+  FileSearch as LFileSearch,
   CaseSensitive as LCaseSensitive,
   WholeWord as LWholeWord,
   Regex as LRegex,
@@ -262,6 +263,7 @@ export const Pencil = icon(LPencil);
 export const CornerDownRight = icon(LCornerDownRight);
 /** 빠른 이동's input (QuickSwitch.tsx) */
 export const Search = icon(LSearch);
+export const FileSearch = icon(LFileSearch);
 // the files tab's 검색 options (SearchPanel.tsx): 대소문자 구분, 단어 단위, 정규식, 포함·제외 파일
 export const CaseSensitive = icon(LCaseSensitive);
 export const WholeWord = icon(LWholeWord);
