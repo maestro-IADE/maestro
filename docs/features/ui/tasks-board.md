@@ -1,17 +1,17 @@
 ---
-title: 작업 (GitHub 이슈·PR 보드, 시작하면 에이전트)
+title: 작업 (GitHub 이슈·PR을 누구 차례인지로 묶은 보드, 시작하면 에이전트, Lead에게 맡기기)
 area: ui
 status: done
-files: [src/TasksBoard.tsx, src/tasksModel.ts, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
-related: [features/ui/system-tab.md, features/ui/side-panels.md, features/orchestration/pr-mode.md, features/worktrees/create-worktree.md, features/ui/quick-switch.md]
-updated: 2026-12-08
+files: [src/TasksBoard.tsx, src/tasksModel.ts, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
+related: [features/ui/attention.md, features/orchestration/maestro-agent.md, features/ui/system-tab.md, features/ui/side-panels.md, features/orchestration/pr-mode.md, features/worktrees/create-worktree.md, features/ui/quick-switch.md]
+updated: 2026-12-09
 ---
 
 # 작업
 
 ## 요약
 
-프로젝트들의 GitHub 이슈와 PR을 한 목록으로 보여 주는 보드예요. 줄의 `시작`을 누르면 워크트리와 에이전트가 하나 생기고, 그 이슈나 PR(제목, 주소, 본문)이 에이전트의 첫 메시지로 바로 가요. GitHub은 사용자의 `gh`로 읽기만 하고, 앱은 GitHub에 아무것도 쓰지 않아요(새 이슈는 브라우저에서 열려요).
+프로젝트들의 GitHub 이슈와 PR을 **누가 움직일 차례인지**로 묶어 보여 주는 보드예요: 내 차례, 에이전트가 하는 중, 아직 아무도 안 함, 끝남. 시작한 줄에는 그 일을 맡은 에이전트의 상태(질문 대기, 작업 중, CI 실패, 리뷰할 PR…)가 붙고, 버튼이 그 상태에 맞게 바뀌어요(답하기, 열기, PR 보기). 줄의 `시작`을 누르면 워크트리와 에이전트가 하나 생기고, 그 이슈나 PR(제목, 주소, 본문)이 에이전트의 첫 메시지로 바로 가요. GitHub은 사용자의 `gh`로 읽기만 하고, 앱은 GitHub에 아무것도 쓰지 않아요(새 이슈는 브라우저에서 열려요). 여러 이슈를 골라 한 번에 시작하거나, 프로젝트의 Lead에게 맡겨 Lead가 워커로 나눠 시작하게 할 수 있어요.
 
 ## 동작
 
@@ -25,11 +25,27 @@ updated: 2026-12-08
   - `+ 새 이슈`: 고른 프로젝트 저장소의 새 이슈 페이지를 브라우저로 열어요. `모든 프로젝트`일 때는 꺼져 있어요.
   - ↻ 다시 읽기
   - 고른 값들은 저장돼요(localStorage `maestro.tasks`).
-- **줄** (최근에 바뀐 것부터, 프로젝트마다 최대 100개)
+- **묶음** (위에서부터, 빈 묶음은 안 보여요. 묶음 안은 최근에 바뀐 것부터)
+  - **내 차례** (주황 점): 에이전트가 묻고 있음(승인 대기, 터미널 질문, 신뢰 확인, 병합 요청, 채팅·캔버스의 질문 대기), PR의 CI 실패, 보지 않은 새 응답, 리뷰할 PR(열린 PR, CI 통과 또는 없음).
+  - **에이전트가 하는 중** (파랑): 작업 중, CI 도는 중, 초안 PR, 쉬는 중, 꺼짐.
+  - **아직 아무도 안 함** (흐림): 맡은 워크트리도 PR도 없는 것.
+  - **끝남** (초록): 닫힘, 병합됨, 이슈는 열려 있지만 그 PR이 병합됨.
+  - 판정 순서: 닫힘·병합됨 → 묻고 있음 → CI 실패 → 작업 중 → 새 응답 → 초안 PR → CI 도는 중 → 리뷰할 PR → PR 병합됨 → 쉬는 중·꺼짐 → 아무도 안 함(`turnOf`).
+- **줄이 어느 에이전트·PR의 것인지**
+  - 에이전트: 설명이 그 줄의 주소인 워크트리(`시작`이 쓰고, Lead에게도 그렇게 하라고 해요), 아니면 같은 저장소 프로젝트의 브랜치가 이슈는 `issue-N`(`-2`… 포함), PR은 그 PR의 브랜치인 워크트리. Lead와 닫힌 같은 폴더 워커는 빼요. 에이전트가 있는 것이 먼저예요.
+  - PR: PR 줄은 그 PR 자신. 이슈 줄은 그 워크트리 브랜치의 PR, 워크트리가 없으면 `issue-N` 브랜치의 PR(열린 것 먼저). 목록을 읽을 때 프로젝트마다 최근 PR 100개를 CI와 함께 같이 읽어요.
+  - 목록은 2분마다(창이 보일 때) 다시 읽어요. 에이전트 상태는 앱의 것이라 바로 바뀌어요.
+- **줄** (프로젝트마다 최대 100개)
   - 줄마다 두 줄이에요. 위는 제목(14px, 가장 눈에 띄게)과 그 뒤의 라벨(테두리 없는 알약 모양 뱃지: 라벨 색을 옅게 섞은 바탕, 보통 글자, 앞에 라벨 색 점), 아래는 흐린 한 줄 `#78 · maestro · ann 작성 · 담당 bo · 41분 전 바뀜`(담당자가 없으면 빠지고, 열린 것이 아니면 끝에 초안·닫힘·병합됨). 각 부분이 무엇인지 글에 들어 있어서 열 머리가 없어요.
+  - 시작한 줄의 아랫줄은 상태 말이 먼저 와요(그 색으로): `질문 대기 · "모델 목록을 캐시할까요?" · Claude Code · #66 · …`, `CI 실패 · PR #83 · test (macos) · …`. 작성자는 빠져요.
+  - 오른쪽 버튼: 아무도 안 함 → `시작`, 묻고 있음 → `답하기`(강조색, 묻는 에이전트를 열어요. 병합 요청은 그 Lead), 에이전트가 있음 → `열기`, 에이전트 없이 PR만 → `PR 보기`(브라우저), 끝남 → 없음.
   - 왼쪽 아이콘: 열림 초록, 초안·닫힘 흐림, 병합됨 강조색.
   - 좁아지면 라벨이 먼저 잘리고, 그다음 제목이 …으로 줄어요. 겹치는 것은 없어요.
-  - 마우스를 올리면 `브라우저에서 열기`가 보여요. `시작`은 늘 보이고, 열린 것만 눌러져요.
+  - 마우스를 올리면 `브라우저에서 열기`가 보여요.
+- **고르기와 맡기기** (이슈만)
+  - "아직 아무도 안 함"의 열린 이슈 줄 앞에 고르기 칸이 있어요. 고르면 목록 아래에 막대가 떠요: `N개 고름 #54, #55 · 하나씩 시작 · Lead에게 맡기기 · ✕`.
+  - `하나씩 시작`: 고른 줄마다 `시작`을 차례로 해요. 실패한 것은 한 메시지로 모아 알리고 나머지는 계속해요.
+  - `Lead에게 맡기기`: 프로젝트마다 그 Lead에게 한 메시지로 보내요(Lead가 없으면 설정의 기본값으로 만들어요). 메시지는 이슈 목록(번호, 제목, 주소)과 "본문은 `gh issue view`로 읽고, 이슈마다 워커를 만들되 브랜치는 `issue-<번호>`, `--description`은 이슈 주소로, 같은 파일을 건드릴 이슈는 묶거나 순서를 정해 달라"예요. 그래서 Lead가 만든 워커도 그 줄에 붙어요. 마지막 Lead의 탭이 열려요.
   - 두 프로젝트가 같은 저장소를 가리키면 그 이슈는 한 번만 나와요.
 - **읽지 못한 프로젝트**: 하나를 골랐으면 이유를 빨간 글로 보여요(원격이 없음, gh 없음, 로그인 필요 등). `모든 프로젝트`이면 "읽지 못한 프로젝트 N개"만 흐리게 쓰고, 이름과 이유는 마우스를 올리면 보여요(GitHub에 없는 프로젝트가 흔해서예요).
 - **시작**
@@ -42,14 +58,16 @@ updated: 2026-12-08
 ## 구현
 
 - 백엔드 `tasks.rs`
-  - `task_list(root, query)`: `gh issue list` / `gh pr list -R <slug> --state … --limit 100 --json …`(`--assignee @me`, `--search`는 있을 때만). 답을 `TaskRow`로 읽어요(`parse_rows`).
+  - `task_list(root, query)`: `gh issue list` / `gh pr list -R <slug> --state … --limit 100 --json …`(`--assignee @me`, `--search`는 있을 때만). 답을 `TaskRow`로 읽어요(`parse_rows`). `prs`도 함께 줘요(`TaskPr`: 번호, 주소, 상태, 초안, 브랜치, CI `none|pending|success|failure`, 실패한 검사 이름). PR 목록이면 같은 답에서(`headRefOid,statusCheckRollup`을 더 물어요), 이슈 목록이면 `gh pr list --state all --limit 100`을 한 번 더 불러요(실패하면 빈 목록, 보드는 그대로). CI는 PR 카드와 같은 `github::live_from_view`로 읽어요.
   - `task_detail(root, kind, number)`: `gh issue view` / `gh pr view --json …`로 본문까지 읽어요. 포크가 아닌 PR이면 `git fetch --no-tags <remote> +refs/heads/B:refs/remotes/<remote>/B`로 브랜치를 받아 와요. 그래서 `git worktree add <path> B`가 원격 추적 브랜치에서 로컬 브랜치를 만들어요.
   - 저장소는 PR 모드의 확인(`github::check`)을 gh 로그인까지만 해서 찾아요(`full: false`). 읽기에는 푸시 권한도, 원격의 기준 브랜치도 필요 없어서예요. 찾은 저장소는 5분 동안 기억해요.
   - 모든 gh 호출은 `Tools::gh_read`(일시적 실패는 다시 시도)예요. 실패는 `github::classify`로 나눠 한국어로 알려요.
 - 프론트엔드
   - `TasksBoard.tsx`: 머리 막대와 줄. `모든 프로젝트`면 프로젝트마다 `task_list`를 동시에 부르고 `boardRows`로 합쳐요. 늦게 온 이전 요청의 답은 버려요(`run` 카운터).
   - `startTask`: `task_detail` → (PR이면 같은 브랜치의 에이전트 찾기) → `create_agent`(이슈는 새 브랜치, PR은 `existingBranch`) → `select` → `send_message`(기다리지 않아요).
-  - `tasksModel.ts`: `boardRows`(합치기·중복 빼기·정렬), `subParts`(둘째 줄), `issueBranch`, `taskName`, `taskPrompt`, `ago`, `stateWord`, `newIssueUrl`. 테스트는 `scripts/tasks-check.ts`.
+  - 줄의 에이전트 상태(`lookOf`): 확인할 일의 `cardItem`(승인, 터미널 질문, 신뢰, 그 워커의 병합 요청), 채팅 선택지(`chatAsksOf`), 질문(`useAsked`), 그리고 `glyphState`(사이드바와 같은 작업 중·새 응답·쉬는 중·꺼짐).
+  - `giveToLeads`: 고른 줄을 프로젝트별로 나눠, Lead(없으면 `create_maestro`)에게 `leadPrompt`를 `send_message`로 보내요. 보내지 못하면 입력창에 남겨요.
+  - `tasksModel.ts`: `boardRows`(합치기·중복 빼기·정렬), `subParts`(둘째 줄), `issueBranch`, `taskName`, `taskPrompt`, `ago`, `stateWord`, `newIssueUrl`, `prsBySlug`, `isIssueBranch`, `taskWorktree`, `taskPr`, `turnOf`(묶음·상태 말·버튼), `TURNS`, `leadPrompt`. 테스트는 `scripts/tasks-check.ts`.
   - `SystemView`에 `"tasks"`가 더해졌어요. `GroupView`는 `systemView === "tasks"`이면 `TasksBoard`를, 아니면 `SystemDashboard`를 그려요.
 
 ## 제약과 알려진 문제
@@ -58,10 +76,14 @@ updated: 2026-12-08
 - 포크에서 온 PR은 시작할 수 없어요(브랜치가 이 저장소 원격에 없어요).
 - 시작은 기본 에이전트로 바로 만들어요. 에이전트·브랜치를 고르는 창은 없어요.
 - 목록은 프로젝트마다 최근 100개까지예요. 더 오래된 것은 검색으로 찾아요.
-- 화면에서 직접 확인한 것은 아니에요(타입 검사와 테스트까지).
+- 화면에서 직접 확인한 것은 아니에요(타입 검사와 테스트까지). Lead에게 맡기기도 실제 Lead로 돌려 보지 않았어요.
+- 채팅 선택지는 그 에이전트의 채팅을 한 번 보였거나 새로 물었을 때 알아요. 앱을 켠 뒤 한 번도 열지 않은 에이전트의 오래된 질문은 "질문 대기"로 안 보일 수 있어요.
+- PR과 CI는 2분마다 다시 읽어서 그만큼 늦을 수 있어요. 최근 PR 100개 밖의 오래된 PR은 이슈에 붙지 않아요.
+- PR 목록에서는 에이전트 없는 열린 PR이 모두 "리뷰할 PR"로 내 차례에 와요.
 
 ## 결정 기록
 
+- 2026-12-09 (사용자: "너무 orca와 닮아 있어서 뭔가 우리가 구조를 바꾸거나 추가할 만한게 있을까?" → 제안 중 "1,2,3 좋다. 그리고 ui도 이게 최선일까??" → 묶음 목록과 칸반 시안 중 "묶음 목록"): GitHub 목록에 시작 버튼만 붙인 모양에서, 시작한 뒤까지 아는 Maestro의 보드로 바꿨어요. 줄을 누가 움직일 차례인지로 묶고(사람이 병목이라 "내 차례"를 맨 위에), 시작한 줄에는 그 에이전트의 상태와 그에 맞는 버튼을 붙이고, 여러 이슈를 Lead에게 맡기게 했어요. 칸반은 열린 이슈가 많을 때 한 열만 길어지고 좁은 탭에서 비좁아지며, 끌어 옮기기가 기대되지만 상태는 에이전트가 정해서 맞지 않았어요. 새 상태 원천은 만들지 않고 확인할 일·질문·사이드바의 상태를 그대로 써요. PR·CI만 보드가 gh로 더 읽어요.
 - 2026-12-09 (다시, 사용자: "조금 더 뱃지 느낌을 주고 싶은데? 지금은 조금 버튼 같달까?"): 테두리 있는 네모 칩이 버튼처럼 보였어요. 테두리를 없애고 알약 모양으로 낮게(18px, 11px 글자) 만들었어요. 바탕은 라벨 색을 중립 바탕에 옅게 섞어서 옅은 색 라벨도 바탕이 보이고, 글자는 그대로 읽히는 보통 색이에요.
 - 2026-12-09 (사용자, 작업 화면을 보고: "작업에서 테그의 가독성이 좀 많이 떨어진달까?"): 라벨을 라벨 색의 글자·테두리로 그렸더니 GitHub의 옅은 색(`enhancement`의 하늘색, 거의 흰 `agents`)은 밝은 테마에서 글자가 흐리거나 테두리가 사라졌어요. 이제 글자는 늘 읽히는 보통 색이고 옅은 칩 위에 있어요. 라벨 색은 앞의 작은 점으로만 보여요(옅은 색도 보이게 가는 테두리를 둘러요).
 - 2026-12-08 (사용자, 첫 화면을 보고: "가로 줄이면 먹는다.. 그리고 ux가 제목이 메인이어야 할 거 아니야.. 무슨 열인지 설명도 없고.."): 열 9개짜리 표를 두 줄 짜리 줄로 바꿨어요. 라벨이 줄어들지 않아 제목이 0 너비가 되고 라벨이 옆 열로 넘쳤어요. 이제 제목이 첫 줄의 주인공이고, 번호·저장소·작성자·담당·시간은 "ann 작성", "담당 bo", "41분 전 바뀜"처럼 무엇인지 말하는 글로 둘째 줄에 모았어요. 열 머리를 두는 대신 글이 스스로 설명해요.

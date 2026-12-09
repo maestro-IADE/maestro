@@ -2431,7 +2431,30 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .tasks-empty { padding: 24px 32px; margin: 0; }
 .tasks-list { display: flex; flex-direction: column; transition: opacity var(--mae-color) var(--mae-color-ease); }
 .tasks-list[data-loading] { opacity: 0.6; }
-.tasks-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 24px 10px 32px; border-bottom: 1px solid var(--mae-line); }
+.tasks-row { display: grid; grid-template-columns: 16px 16px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 24px 10px 16px; border-bottom: 1px solid var(--mae-line); }
+.tasks-row[data-picked] { background: color-mix(in srgb, var(--mae-accent) 8%, transparent); }
+/* a lane for the pick box (only rows nobody has taken have one), so every title starts at the same place */
+.tasks-pick { display: flex; align-self: start; padding-top: 2px; }
+.tasks-pick > input { margin: 0; accent-color: var(--mae-accent); }
+/* the groups by whose move it is: a quiet head with a dot in the group's colour and its count */
+.tasks-group { --turn: var(--mae-muted); }
+.tasks-group[data-turn="mine"] { --turn: var(--mae-warn); }
+.tasks-group[data-turn="doing"] { --turn: var(--mae-accent); }
+.tasks-group[data-turn="done"] { --turn: var(--mae-add); }
+.tasks-group-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 20px 24px 8px 42px; font-size: 12px; font-weight: 500; color: var(--mae-text); border-bottom: 1px solid var(--mae-line); }
+.tasks-group:first-child > .tasks-group-head { padding-top: 4px; }
+.tasks-group-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--turn); }
+.tasks-group-count { color: var(--mae-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* where a started task stands, first on its second line, in its colour */
+.tasks-sub > .tasks-turn { font-weight: 500; color: var(--mae-muted); }
+.tasks-turn[data-tone="warn"] { color: var(--mae-warn); }
+.tasks-turn[data-tone="err"] { color: var(--mae-err); }
+.tasks-turn[data-tone="accent"] { color: var(--mae-accent); }
+.tasks-turn[data-tone="ok"] { color: var(--mae-add); }
+/* the picked issues' bar, under the list */
+.tasks-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 24px 10px 16px; border-top: 1px solid var(--mae-border); background: var(--mae-raised, var(--mae-hover)); font-size: 12px; }
+.tasks-bar > b { font-weight: 500; }
+.tasks-bar-list { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-muted); font-family: var(--mae-mono); }
 .tasks-row:hover { background: var(--mae-hover); }
 .tasks-kind { display: flex; align-self: start; padding-top: 2px; color: var(--mae-add); }
 .tasks-row[data-draft] .tasks-kind, .tasks-row[data-state="closed"] .tasks-kind { color: var(--mae-muted); }
@@ -2449,7 +2472,7 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .tasks-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks-sub { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--mae-muted); }
 .tasks-sub > span { flex: none; }
-.tasks-sub > span:first-child { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
+.tasks-sub > .tasks-num { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
 .tasks-sub > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tasks-sub > span + span::before { content: "·"; padding: 0 6px; }
 .tasks-acts { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }

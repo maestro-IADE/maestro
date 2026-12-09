@@ -14,7 +14,9 @@ use std::sync::Mutex;
 /// How many rows one list asks for (GitHub's newest-updated first).
 const LIMIT: &str = "100";
 const ISSUE_FIELDS: &str = "number,title,url,state,author,labels,assignees,updatedAt";
-const PR_FIELDS: &str = "number,title,url,state,author,labels,assignees,updatedAt,isDraft,headRefName";
+const PR_FIELDS: &str = "number,title,url,state,author,labels,assignees,updatedAt,isDraft,headRefName,headRefOid,statusCheckRollup";
+/// The PRs an issue list also reads, to tell what came of a started issue (its `issue-N` branch's PR and CI).
+const LINK_FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,statusCheckRollup";
 
 /// One row of the board.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -43,12 +45,30 @@ pub struct Label {
     pub color: String,
 }
 
-/// A project's rows, with the repo they came from ("owner/repo").
+/// A PR as the board shows what came of a task: its state and its CI.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPr {
+    pub number: u64,
+    pub url: String,
+    /// "OPEN" | "CLOSED" | "MERGED"
+    pub state: String,
+    pub is_draft: bool,
+    pub head_ref_name: String,
+    /// "none" | "pending" | "success" | "failure"
+    pub ci: String,
+    /// the failed checks' names
+    pub failed: Vec<String>,
+}
+
+/// A project's rows, with the repo they came from ("owner/repo"), and its recent PRs (an issue list's: what its
+/// started issues came to; a PR list's: the rows themselves). The PRs are left empty when they couldn't be read.
 #[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskList {
     pub slug: String,
     pub rows: Vec<TaskRow>,
+    pub prs: Vec<TaskPr>,
 }
 
 /// What 시작 needs of one issue or PR.
@@ -129,6 +149,26 @@ pub fn parse_rows(stdout: &str) -> Result<Vec<TaskRow>, String> {
         .collect())
 }
 
+/// gh's PR list JSON (with `statusCheckRollup`) as TaskPrs.
+pub fn parse_prs(stdout: &str) -> Vec<TaskPr> {
+    let items: Vec<Value> = serde_json::from_str(stdout.trim()).unwrap_or_default();
+    items
+        .iter()
+        .map(|v| {
+            let live = github::live_from_view(v);
+            TaskPr {
+                number: live.number,
+                url: live.url,
+                state: live.state,
+                is_draft: live.is_draft,
+                head_ref_name: live.head_ref_name,
+                failed: live.checks.failed_jobs.iter().map(|j| j.name.clone()).collect(),
+                ci: live.checks.state,
+            }
+        })
+        .collect()
+}
+
 /// `gh … view --json` as a TaskDetail.
 pub fn parse_detail(stdout: &str) -> Result<TaskDetail, String> {
     let v: Value = serde_json::from_str(stdout.trim()).map_err(|_| "gh의 답을 읽지 못했어요".to_string())?;
@@ -185,7 +225,19 @@ pub fn list(tools: &Tools, root: &str, base: &str, q: &TaskQuery) -> Result<Task
     if !out.ok() {
         return Err(gh_message(github::classify(&out), &out.tail()));
     }
-    Ok(TaskList { slug: r.slug.clone(), rows: parse_rows(out.text())? })
+    let rows = parse_rows(out.text())?;
+    let prs = if is_pr(&q.kind) {
+        parse_prs(out.text())
+    } else {
+        // the newest PRs of any state: a started issue's PR is among them while it matters
+        let p = tools.gh_read(&["pr", "list", "-R", &r.slug, "--state", "all", "--limit", LIMIT, "--json", LINK_FIELDS], tools.t.gh_read);
+        if p.ok() {
+            parse_prs(p.text())
+        } else {
+            vec![]
+        }
+    };
+    Ok(TaskList { slug: r.slug.clone(), rows, prs })
 }
 
 /// One issue or PR with its body. A PR's branch (not a fork's) is fetched first, so the new worktree can check it out.
@@ -255,6 +307,24 @@ mod tests {
         assert_eq!(rows[1].head_ref_name, "feat/mac");
         assert!(parse_rows("[]").unwrap().is_empty());
         assert!(parse_rows("not json").is_err());
+    }
+
+    #[test]
+    fn prs_with_their_ci() {
+        let json = r#"[{"number":83,"url":"u83","state":"OPEN","isDraft":false,"headRefName":"issue-79","headRefOid":"abc",
+            "statusCheckRollup":[{"__typename":"CheckRun","name":"test (macos)","status":"COMPLETED","conclusion":"FAILURE"},
+            {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS"}]},
+            {"number":84,"url":"u84","state":"OPEN","isDraft":true,"headRefName":"issue-80","headRefOid":"def",
+            "statusCheckRollup":[{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":""}]},
+            {"number":85,"url":"u85","state":"MERGED","isDraft":false,"headRefName":"issue-81","headRefOid":"x","statusCheckRollup":[]}]"#;
+        let prs = parse_prs(json);
+        assert_eq!(prs.len(), 3);
+        assert_eq!((prs[0].head_ref_name.as_str(), prs[0].ci.as_str()), ("issue-79", "failure"));
+        assert_eq!(prs[0].failed, vec!["test (macos)".to_string()]);
+        assert_eq!(prs[1].ci, "pending");
+        assert!(prs[1].is_draft);
+        assert_eq!((prs[2].state.as_str(), prs[2].ci.as_str()), ("MERGED", "none"));
+        assert!(parse_prs("oops").is_empty());
     }
 
     #[test]

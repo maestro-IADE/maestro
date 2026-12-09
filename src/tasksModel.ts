@@ -112,3 +112,88 @@ export function subParts(r: Pick<BoardRow, "number" | "slug" | "author" | "assig
   if (state !== "열림") out.push({ text: state, hint: "상태" });
   return out;
 }
+
+/** tasks.rs `TaskPr`: what came of a task on GitHub. */
+export type TaskPr = { number: number; url: string; state: string; isDraft: boolean; headRefName: string; ci: "none" | "pending" | "success" | "failure"; failed: string[] };
+
+/** Each repo's PRs as the lists brought them (the same repo read through two projects once). */
+export function prsBySlug(lists: ReadonlyArray<{ slug: string; prs?: TaskPr[] }>): Record<string, TaskPr[]> {
+  const out: Record<string, TaskPr[]> = {};
+  for (const l of lists) if (l.slug && !out[l.slug]) out[l.slug] = l.prs ?? [];
+  return out;
+}
+
+/** A branch 시작 (or a Lead told by 맡기기) makes for issue `n`: `issue-N`, or `issue-N-2`… when that was taken. */
+export const isIssueBranch = (branch: string, n: number): boolean => new RegExp(`^issue-${n}(-[0-9]+)?$`).test(branch);
+
+/** What the board needs of a worktree to tell whether it works on a row. */
+export type TaskWt = { root: string; path: string; branch: string; description?: string; adapterId?: string; isMaestro: boolean; closed: boolean };
+
+/**
+ * The worktree working on row `r`: the one whose description is its URL (시작 writes it; a Lead told by 맡기기 too),
+ * else one on its branch (an issue's `issue-N`, a PR's own) in a project of the same repo. Never a Lead, never a
+ * closed same-folder worker; one with an agent first.
+ */
+export function taskWorktree<W extends TaskWt>(r: Pick<BoardRow, "url" | "number" | "headRefName" | "slug" | "root">, kind: TaskKind, wts: readonly W[], slugOf: (root: string) => string | undefined): W | undefined {
+  const sameRepo = (w: TaskWt) => w.root === r.root || slugOf(w.root) === r.slug;
+  const onIt = (w: TaskWt) =>
+    !w.isMaestro && !w.closed && ((!!r.url && w.description === r.url) || (sameRepo(w) && (kind === "issue" ? isIssueBranch(w.branch, r.number) : !!r.headRefName && w.branch === r.headRefName)));
+  const all = wts.filter(onIt);
+  return all.find((w) => w.adapterId) ?? all[0];
+}
+
+/** Row `r`'s PR: a PR row's own; an issue's, the newest on its worktree's branch, else on an `issue-N` branch (an open one first). */
+export function taskPr(r: Pick<TaskRow, "number">, kind: TaskKind, wt: Pick<TaskWt, "branch"> | undefined, prs: readonly TaskPr[]): TaskPr | undefined {
+  if (kind === "pr") return prs.find((p) => p.number === r.number);
+  const on = prs.filter((p) => (wt ? p.headRefName === wt.branch : isIssueBranch(p.headRefName, r.number)));
+  return on.find((p) => p.state === "OPEN") ?? on[0];
+}
+
+/** Whose move a row is: the user's, an agent's, nobody's yet, or done. The board's groups, in this order. */
+export type Turn = "mine" | "doing" | "todo" | "done";
+export const TURNS: ReadonlyArray<[Turn, string]> = [
+  ["mine", "내 차례"],
+  ["doing", "에이전트가 하는 중"],
+  ["todo", "아직 아무도 안 함"],
+  ["done", "끝남"],
+];
+/** The row's colour word: warn (waits on the user), err (CI failed), accent (moving), ok (ready or merged), muted. */
+export type Tone = "warn" | "err" | "accent" | "ok" | "muted";
+/** Its button: answer (opens the agent asking), open (the agent), pr (the PR on GitHub), start (시작), none. */
+export type Act = "answer" | "open" | "pr" | "start" | "none";
+export type TaskTurn = { turn: Turn; word: string; tone: Tone; detail?: string; act: Act };
+/** The linked agent as the sidebar sees it (status.tsx `glyphState`), and what keeps it waiting on the user. */
+export type AgentLook = { glyph: "waiting" | "running" | "unread" | "idle" | "off" | "none"; wait?: { word: string; text?: string } };
+
+/**
+ * Where row `r` stands. In order: closed or merged → done; the agent waits on the user (a question, an approval…) →
+ * theirs; its PR's CI failed → theirs; the agent works → its; it answered while unseen → theirs; its PR is a draft or
+ * its CI runs → its; its PR is ready → theirs to review; its PR merged → done; an agent resting or off → its; nothing
+ * started → nobody's.
+ */
+export function turnOf(r: Pick<TaskRow, "state">, wt: boolean, look: AgentLook | null, pr: TaskPr | undefined): TaskTurn {
+  if (r.state !== "OPEN") return { turn: "done", word: r.state === "MERGED" ? "병합됨" : "닫힘", tone: r.state === "MERGED" ? "ok" : "muted", act: "none" };
+  const open = pr?.state === "OPEN";
+  const ref = pr ? `PR #${pr.number}` : undefined;
+  if (look?.wait) return { turn: "mine", word: look.wait.word, tone: "warn", detail: look.wait.text, act: "answer" };
+  if (open && pr.ci === "failure") return { turn: "mine", word: "CI 실패", tone: "err", detail: [ref, pr.failed.join(", ")].filter(Boolean).join(" · "), act: wt ? "open" : "pr" };
+  if (look?.glyph === "running") return { turn: "doing", word: "작업 중", tone: "accent", detail: ref, act: "open" };
+  if (look?.glyph === "unread") return { turn: "mine", word: "새 응답", tone: "accent", detail: ref, act: "open" };
+  if (open && pr.isDraft) return { turn: "doing", word: "초안 PR", tone: "muted", detail: ref, act: wt ? "open" : "pr" };
+  if (open && pr.ci === "pending") return { turn: "doing", word: "CI 도는 중", tone: "accent", detail: ref, act: "pr" };
+  if (open) return { turn: "mine", word: "리뷰할 PR", tone: "ok", detail: ref, act: "pr" };
+  if (pr?.state === "MERGED") return { turn: "done", word: "PR 병합됨", tone: "ok", detail: ref, act: "none" };
+  if (wt) return { turn: "doing", word: look?.glyph === "idle" ? "쉬는 중" : "꺼짐", tone: "muted", detail: ref, act: "open" };
+  return { turn: "todo", word: "", tone: "muted", act: "start" };
+}
+
+/** 맡기기: what a project's Lead is told of the issues picked, so the board finds its workers (branch, description). */
+export function leadPrompt(slug: string, rows: ReadonlyArray<Pick<TaskRow, "number" | "title" | "url">>): string {
+  const list = rows.map((r) => `- #${r.number} ${r.title.trim()} (${r.url})`);
+  return [
+    `GitHub 이슈 ${rows.length}개를 맡아 주세요 (${slug}):`,
+    ...list,
+    "",
+    `본문은 \`gh issue view <번호> -R ${slug}\`로 읽어 주세요. 이슈마다 워커를 하나씩 만들되(maestro worktree create), 브랜치는 \`issue-<번호>\`, --description 은 그 이슈의 주소로 해 주세요. 같은 파일을 건드릴 이슈는 한 워커에 묶거나 순서를 정해 주세요.`,
+  ].join("\n");
+}
