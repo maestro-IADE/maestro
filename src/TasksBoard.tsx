@@ -179,8 +179,8 @@ export function TasksBoard() {
                     {r.labels.length > 0 && (
                       <span className="tasks-labels">
                         {r.labels.map((l) => (
-                          <span key={l.name} className="tasks-label" style={{ "--label": `#${l.color || "888888"}` } as React.CSSProperties}>
-                            {l.name}
+                          <span key={l.name} className="tasks-label" title={l.name} style={{ "--label": `#${l.color || "888888"}` } as React.CSSProperties}>
+                            <span>{l.name}</span>
                           </span>
                         ))}
                       </span>
