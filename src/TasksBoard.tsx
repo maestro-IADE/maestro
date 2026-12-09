@@ -204,7 +204,7 @@ export function TasksBoard() {
     return () => clearInterval(t);
   }, []);
 
-  // the issues picked (their URLs), for 하나씩 시작 or Lead에게 맡기기
+  // the issues picked (their URLs), started together
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const togglePick = (url: string) =>
     setPicked((was) => {
@@ -215,7 +215,7 @@ export function TasksBoard() {
   // a picked row that left the list (reloaded, filtered) isn't picked any more
   const pickedRows = (rows ?? []).filter((r) => picked.has(r.url));
 
-  // 맡기기: the window for one project's rows at a time (picked across projects: one after another)
+  // 시작: the window for one project's rows at a time (picked across projects: one after another)
   const [handing, setHanding] = useState<BoardRow[][]>([]);
   const handOff = (list: BoardRow[]) => {
     const byRoot = new Map<string, BoardRow[]>();
@@ -294,7 +294,7 @@ export function TasksBoard() {
       {turn.act === "start" && (
         <button className="sys-btn tasks-start" onClick={() => handOff([r])}>
           <Play size={12} />
-          맡기기
+          시작
         </button>
       )}
       {(turn.act === "answer" || turn.act === "open") && (at || wt) && (
@@ -517,7 +517,7 @@ export function TasksBoard() {
           )}
         </div>
       </div>
-      {/* the picked issues: handed off together, set in the 맡기기 window */}
+      {/* the picked issues: started together, set in the 시작 window */}
       {pickedRows.length > 0 && (
         <div className="tasks-bar" role="toolbar" aria-label="고른 이슈">
           <b>{pickedRows.length}개 고름</b>
@@ -527,7 +527,7 @@ export function TasksBoard() {
           <span className="spacer" />
           <button className="sys-btn primary" onClick={() => handOff(pickedRows)}>
             <Play size={12} />
-            맡기기
+            시작
           </button>
           <button className="icon" title="고르기 풀기" aria-label="고르기 풀기" onClick={() => setPicked(new Set())}>
             <X size={14} />

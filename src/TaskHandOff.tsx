@@ -15,10 +15,10 @@ import type { Branch, WorktreeInfo } from "./types";
 const ROOT_NEW = "__root";
 
 /**
- * 맡기기 (docs/features/ui/tasks-board.md): where picked issues or PRs of one project go, set before anything starts.
+ * 시작 (docs/features/ui/tasks-board.md): where picked issues or PRs of one project go, set before anything starts.
  * - 새 에이전트: which agent (kind, permission, model), one per issue or one for all, in a new worktree (branch,
  *   base, under which agent) or as one more agent in a worktree there is. Its first message is the task in full.
- * - 있는 에이전트: an agent of the project does them itself, or (issues) starts an agent per issue under itself
+ * - 기존 에이전트: an agent of the project does them itself, or (issues) starts an agent per issue under itself
  *   (`leadPrompt`). No project folder agent yet: one is made with the default agent.
  * Ctrl+Enter hands off, Esc closes.
  */
@@ -84,7 +84,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
     !busy &&
     (plan.to === "agent" ? !!plan.agent : !blocker && (place === "folder" ? !!folder : !oneBranch || (!!branch.trim() && !taken)));
 
-  /** No project folder agent yet: made with the default agent, as 나눠 맡기기 always did. */
+  /** No project folder agent yet: made with the default agent, as handing issues to it always did. */
   const makeRootAgent = async (): Promise<string> => {
     const s = useStore.getState();
     const a = defaultAgentOf(defaultAgent, s.cli, disabledAgents);
@@ -145,7 +145,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
     setErr("");
     try {
       const ds = await Promise.all(rows.map((r) => ipc.taskDetail(root, kind, r.number)));
-      if (kind === "pr" && ds.some((d) => d.cross)) throw new Error("포크에서 온 PR은 아직 맡길 수 없어요");
+      if (kind === "pr" && ds.some((d) => d.cross)) throw new Error("포크에서 온 PR은 아직 시작할 수 없어요");
       if (plan.to === "agent") {
         const path = plan.agent === ROOT_NEW ? await makeRootAgent() : plan.agent;
         const text = plan.how === "split" && kind === "issue" ? leadPrompt(slug, rows, labels) : bundlePrompt(kind, ds, slug);
@@ -180,7 +180,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
   useBodyKeys(onKey);
 
   const what = kind === "pr" ? "PR" : "이슈";
-  const title = rows.length === 1 ? `맡기기 · #${rows[0].number}` : `맡기기 · ${what} ${rows.length}개`;
+  const title = rows.length === 1 ? `시작 · #${rows[0].number}` : `시작 · ${what} ${rows.length}개`;
   const nameOf = (w: Worktree) => `${w.name ?? w.branch}${w.isMaestro ? " · 프로젝트 폴더" : w.peer || w.here ? "" : ` · ${w.branch}`}`;
   const shown = rows.slice(0, 4);
 
@@ -203,27 +203,27 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
           ))}
           {rows.length > shown.length && <li className="muted">외 {rows.length - shown.length}개</li>}
         </ul>
-        <Choice label="맡길 곳" value={plan.to} disabled={busy} onChange={(to) => set({ to })} options={[["new", "새 에이전트"], ["agent", "있는 에이전트"]]} />
+        <Choice label="에이전트" value={plan.to} disabled={busy} onChange={(to) => set({ to })} options={[["new", "새 에이전트"], ["agent", "기존 에이전트"]]} />
         {plan.to === "agent" ? (
           <div className="field-row">
             <label className="field">
-              <span className="field-label">에이전트</span>
+              <span className="field-label">고르기</span>
               <select value={plan.agent} disabled={busy} onChange={(e) => set({ agent: e.target.value })}>
-                {!rootAgent && <option value={ROOT_NEW}>프로젝트 폴더 에이전트 · 새로</option>}
+                {!rootAgent && <option value={ROOT_NEW}>프로젝트 폴더 에이전트 (새로 만듦)</option>}
                 {agents.map((w) => (
                   <option key={w.path} value={w.path}>{nameOf(w)}</option>
                 ))}
               </select>
             </label>
             {kind === "issue" && (
-              <Choice label="방식" value={plan.how} disabled={busy} onChange={(how) => set({ how })} options={[["self", "직접 하기"], ["split", "나눠 맡기기"]]} />
+              <Choice label="작업 방식" value={plan.how} disabled={busy} onChange={(how) => set({ how })} options={[["self", "직접"], ["split", "하위 에이전트에 분배"]]} />
             )}
           </div>
         ) : (
           <>
             <div className="field-row new-agent-row">
               <label className="field">
-                <span className="field-label">에이전트</span>
+                <span className="field-label">종류</span>
                 <span className="agent-select">
                   <AgentLogo id={adapter} size={18} />
                   <select value={adapter} disabled={busy} onChange={(e) => setAdapter(e.target.value)}>
@@ -252,14 +252,14 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
             </div>
             {permNow.warn && <p className="field-hint" data-warn>{permNow.hint}</p>}
             {rows.length > 1 && (
-              <Choice label="에이전트 수" value={each ? "each" : "one"} disabled={busy} onChange={(v) => setEach(v === "each")} options={[["each", `${what}마다 하나`], ["one", "하나에 모두"]]} />
+              <Choice label="에이전트 수" value={each ? "each" : "one"} disabled={busy} onChange={(v) => setEach(v === "each")} options={[["each", `${what}마다`], ["one", "하나로"]]} />
             )}
             <Choice
               label="워크트리"
               value={place}
               disabled={busy}
               onChange={setPlace}
-              options={[["new", "새 워크트리"], ["folder", "있는 워크트리"]]}
+              options={[["new", "새 워크트리"], ["folder", "기존 워크트리"]]}
               off={folders.length ? undefined : "folder"}
             />
             {place === "new" ? (
@@ -278,7 +278,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
                   </label>
                 )}
                 <label className="field">
-                  <span className="field-label">상위</span>
+                  <span className="field-label">상위 에이전트</span>
                   <select value={parent} disabled={busy} onChange={(e) => setParent(e.target.value)}>
                     <option value="">없음</option>
                     {agents.filter((w) => !w.here).map((w) => (
@@ -303,7 +303,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}
         <div className="dialog-foot">
           <button type="submit" className="primary" disabled={!can}>
-            {busy ? "맡기는 중…" : "맡기기"}
+            {busy ? "시작하는 중…" : "시작"}
             {!busy && <kbd className="keycap">Ctrl ↵</kbd>}
           </button>
         </div>
