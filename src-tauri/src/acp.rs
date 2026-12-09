@@ -7,6 +7,8 @@
 //! - the reader's EOF (or the child's exit) is the exit: every waiting request fails with `Exited` and the last
 //!   stderr line, the rest of the tree is killed (an orphaned claude would go on writing the conversation), then
 //!   `on_exit` runs once
+//! - `Wire::Pi` speaks pi's own line protocol (`pi --mode rpc`, pi_runtime.rs) over the same machinery: commands
+//!   `{"id", "type", ...}`, replies `{"type": "response", "id", "success", "data" | "error"}`, events `{"type", ...}`
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -57,6 +59,90 @@ pub struct ExitInfo {
     pub stderr: String,
 }
 
+/// How lines are framed on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Wire {
+    /// JSON-RPC 2.0 (ACP, Codex's app-server)
+    #[default]
+    JsonRpc,
+    /// pi's rpc mode: a command is `{"id": n, "type": <method>, ...params}`; its reply `{"type": "response", "id": n,
+    /// "success", "data" | "error"}`; an event `{"type": ...}` comes as a notification named by its type; an
+    /// extension's dialog (`extension_ui_request` with `select`/`confirm`/`input`/`editor`) as a request
+    /// `extension_ui/<method>`, the rest of `extension_ui_request` as notifications of the same name
+    Pi,
+}
+
+/// pi's dialogs, which wait for an `extension_ui_response`.
+const PI_DIALOGS: [&str; 4] = ["select", "confirm", "input", "editor"];
+
+/// One line of pi's rpc mode, classified (`Wire::Pi`).
+pub fn classify_pi(v: &Value) -> Msg {
+    let Some(kind) = v["type"].as_str() else { return Msg::Junk };
+    match kind {
+        "response" => {
+            let Some(id) = v.get("id").and_then(Value::as_u64) else { return Msg::Junk };
+            let result = if v["success"] == true { Ok(v.get("data").cloned().unwrap_or(Value::Null)) } else { Err((-1, v["error"].as_str().unwrap_or("").to_string(), None)) };
+            Msg::Response { id, result }
+        }
+        "extension_ui_request" => {
+            let method = format!("extension_ui/{}", v["method"].as_str().unwrap_or(""));
+            match v.get("id").filter(|_| PI_DIALOGS.contains(&v["method"].as_str().unwrap_or(""))) {
+                Some(id) => Msg::Request { id: id.clone(), method, params: v.clone() },
+                None => Msg::Notification { method, params: v.clone() },
+            }
+        }
+        other => Msg::Notification { method: other.to_string(), params: v.clone() },
+    }
+}
+
+impl Wire {
+    fn classify(self, v: &Value) -> Msg {
+        match self {
+            Wire::JsonRpc => classify(v),
+            Wire::Pi => classify_pi(v),
+        }
+    }
+
+    /// A request (`id`) or notification (no id) as written.
+    fn frame(self, id: Option<u64>, method: &str, params: Value) -> Value {
+        match self {
+            Wire::JsonRpc => match id {
+                Some(id) => json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+                None => json!({ "jsonrpc": "2.0", "method": method, "params": params }),
+            },
+            Wire::Pi => {
+                let mut o = match params {
+                    Value::Object(m) => m,
+                    _ => serde_json::Map::new(),
+                };
+                o.insert("type".into(), json!(method));
+                if let Some(id) = id {
+                    o.insert("id".into(), json!(id));
+                }
+                Value::Object(o)
+            }
+        }
+    }
+
+    /// The answer to one of the agent's requests: Ok = its result, Err = refused (pi: cancelled).
+    fn answer(self, id: &Value, result: Result<Value, (i64, &str)>) -> Value {
+        match (self, result) {
+            (Wire::JsonRpc, Ok(r)) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+            (Wire::JsonRpc, Err((code, message))) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+            (Wire::Pi, Ok(r)) => {
+                let mut o = match r {
+                    Value::Object(m) => m,
+                    _ => serde_json::Map::new(),
+                };
+                o.insert("type".into(), json!("extension_ui_response"));
+                o.insert("id".into(), id.clone());
+                Value::Object(o)
+            }
+            (Wire::Pi, Err(_)) => json!({ "type": "extension_ui_response", "id": id, "cancelled": true }),
+        }
+    }
+}
+
 /// One line, classified (`classify`).
 #[derive(Debug, PartialEq)]
 pub enum Msg {
@@ -100,6 +186,7 @@ struct Pending {
 }
 
 pub struct Client {
+    wire: Wire,
     stdin: Mutex<Option<Box<dyn Write + Send>>>,
     next_id: AtomicU64,
     pending: Mutex<Pending>,
@@ -129,14 +216,19 @@ fn push_tail(tail: &Mutex<String>, text: &str) {
 
 impl Client {
     /// Starts `cmd` with piped stdio (no console window) and reads it.
-    pub fn spawn(mut cmd: Command, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> std::io::Result<Arc<Client>> {
+    pub fn spawn(cmd: Command, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> std::io::Result<Arc<Client>> {
+        Client::spawn_wire(cmd, Wire::JsonRpc, on_incoming, on_exit)
+    }
+
+    /// `spawn` with lines framed as `wire` says.
+    pub fn spawn_wire(mut cmd: Command, wire: Wire, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> std::io::Result<Arc<Client>> {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let started = crate::agent::now_ms();
         let mut child = crate::cli::quiet(crate::proc::contain(&mut cmd)).spawn()?;
         // at once: node takes far longer to start claude than this
         let tree = crate::proc::Tree::adopt(&child);
         let (stdin, stdout, stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
-        let client = Client::start(BufReader::new(stdout), stdin, Some(child.id()), Box::new(on_incoming), Box::new(on_exit));
+        let client = Client::start(BufReader::new(stdout), stdin, wire, Some(child.id()), Box::new(on_incoming), Box::new(on_exit));
         *client.tree.lock().unwrap() = tree;
         client.started.store(started, Ordering::SeqCst);
         // stderr: kept as a tail for error messages
@@ -156,11 +248,18 @@ impl Client {
     /// Over any reader and writer (tests: a fake agent).
     #[cfg(test)]
     pub(crate) fn over(r: impl BufRead + Send + 'static, w: impl Write + Send + 'static, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> Arc<Client> {
-        Client::start(r, w, None, Box::new(on_incoming), Box::new(on_exit))
+        Client::start(r, w, Wire::JsonRpc, None, Box::new(on_incoming), Box::new(on_exit))
     }
 
-    fn start(r: impl BufRead + Send + 'static, w: impl Write + Send + 'static, pid: Option<u32>, on_incoming: OnIncoming, on_exit: OnExit) -> Arc<Client> {
+    /// `over` with lines framed as `wire` says.
+    #[cfg(test)]
+    pub(crate) fn over_wire(r: impl BufRead + Send + 'static, w: impl Write + Send + 'static, wire: Wire, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> Arc<Client> {
+        Client::start(r, w, wire, None, Box::new(on_incoming), Box::new(on_exit))
+    }
+
+    fn start(r: impl BufRead + Send + 'static, w: impl Write + Send + 'static, wire: Wire, pid: Option<u32>, on_incoming: OnIncoming, on_exit: OnExit) -> Arc<Client> {
         let client = Arc::new(Client {
+            wire,
             stdin: Mutex::new(Some(Box::new(w))),
             next_id: AtomicU64::new(1),
             pending: Mutex::new(Pending::default()),
@@ -192,7 +291,7 @@ impl Client {
                     push_tail(&c.stderr_tail, &format!("[acp] bad line: {}\n", head.trim_end()));
                     continue;
                 };
-                match classify(&v) {
+                match c.wire.classify(&v) {
                     Msg::Response { id, result } => {
                         let reply = c.pending.lock().unwrap().waiting.remove(&id);
                         if let Some(reply) = reply {
@@ -270,7 +369,7 @@ impl Client {
             }
             p.waiting.insert(id, tx);
         }
-        if let Err(e) = self.write(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })) {
+        if let Err(e) = self.write(&self.wire.frame(Some(id), method, params)) {
             self.pending.lock().unwrap().waiting.remove(&id);
             return Err(e);
         }
@@ -294,16 +393,16 @@ impl Client {
     }
 
     pub fn notify(&self, method: &str, params: Value) -> Result<(), RpcError> {
-        self.write(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
+        self.write(&self.wire.frame(None, method, params))
     }
 
     /// Answers one of the agent's requests.
     pub fn respond(&self, id: &Value, result: Value) {
-        let _ = self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+        let _ = self.write(&self.wire.answer(id, Ok(result)));
     }
 
     pub fn respond_error(&self, id: &Value, code: i64, message: &str) {
-        let _ = self.write(&json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }));
+        let _ = self.write(&self.wire.answer(id, Err((code, message))));
     }
 
     /// The tree is killed while its root is still there to find it by (node exiting by itself on stdin's EOF would
@@ -448,6 +547,53 @@ pub(crate) mod tests {
         let written = Arc::new(Mutex::new(vec![]));
         let c = Client::over(BufReader::new(ChanReader { rx, buf: Cursor::new(vec![]) }), SharedWriter(written.clone()), on_incoming, on_exit);
         (c, Fake { to_client: tx, written })
+    }
+
+    pub fn pair_wire(wire: Wire, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> (Arc<Client>, Fake) {
+        let (tx, rx) = mpsc::channel();
+        let written = Arc::new(Mutex::new(vec![]));
+        let c = Client::over_wire(BufReader::new(ChanReader { rx, buf: Cursor::new(vec![]) }), SharedWriter(written.clone()), wire, on_incoming, on_exit);
+        (c, Fake { to_client: tx, written })
+    }
+
+    #[test]
+    fn speaks_pis_line_protocol() {
+        assert_eq!(classify_pi(&json!({"type": "response", "id": 2, "command": "get_state", "success": true, "data": {"a": 1}})), Msg::Response { id: 2, result: Ok(json!({"a": 1})) });
+        assert_eq!(classify_pi(&json!({"type": "response", "id": 3, "command": "prompt", "success": true})), Msg::Response { id: 3, result: Ok(Value::Null) });
+        assert_eq!(classify_pi(&json!({"type": "response", "id": 4, "success": false, "error": "No API key"})), Msg::Response { id: 4, result: Err((-1, "No API key".into(), None)) });
+        // a response with no id of ours, or no type: nothing
+        assert_eq!(classify_pi(&json!({"type": "response", "success": true})), Msg::Junk);
+        assert_eq!(classify_pi(&json!({"id": 1})), Msg::Junk);
+        let ev = json!({"type": "agent_end", "messages": []});
+        assert_eq!(classify_pi(&ev), Msg::Notification { method: "agent_end".into(), params: ev.clone() });
+        let ask = json!({"type": "extension_ui_request", "id": "u1", "method": "confirm", "title": "?"});
+        assert_eq!(classify_pi(&ask), Msg::Request { id: json!("u1"), method: "extension_ui/confirm".into(), params: ask.clone() });
+        let note = json!({"type": "extension_ui_request", "id": "u2", "method": "notify", "message": "m"});
+        assert_eq!(classify_pi(&note), Msg::Notification { method: "extension_ui/notify".into(), params: note.clone() });
+
+        let (c, fake) = pair_wire(
+            Wire::Pi,
+            |c, inc| {
+                if let Incoming::Request { id, .. } = &inc {
+                    c.respond_error(id, 0, "no dialogs");
+                }
+            },
+            |_| {},
+        );
+        let cc = c.clone();
+        let t = thread::spawn(move || cc.request("set_model", json!({"provider": "p", "modelId": "m"}), Some(Duration::from_secs(5))));
+        let frames = fake.wait_frames(1);
+        assert_eq!(frames[0]["type"], "set_model");
+        assert_eq!(frames[0]["provider"], "p");
+        assert!(frames[0].get("jsonrpc").is_none() && frames[0].get("params").is_none());
+        fake.send(json!({"type": "response", "id": frames[0]["id"], "command": "set_model", "success": false, "error": "Model not found"}));
+        assert_eq!(t.join().unwrap().unwrap_err().message, "Model not found");
+        c.notify("abort", json!({})).unwrap();
+        assert_eq!(fake.wait_frames(2)[1], json!({"type": "abort"}));
+        fake.send(ask.clone());
+        assert_eq!(fake.wait_frames(3)[2], json!({"type": "extension_ui_response", "id": "u1", "cancelled": true}));
+        c.respond(&json!("u3"), json!({"value": "Allow"}));
+        assert_eq!(fake.wait_frames(4)[3], json!({"type": "extension_ui_response", "id": "u3", "value": "Allow"}));
     }
 
     #[test]

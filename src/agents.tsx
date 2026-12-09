@@ -30,7 +30,8 @@ export const chatOnly = (id?: string) => {
 };
 
 /** What runs an agent's chat, for tooltips ("채팅: …"). */
-export const chatEngine = (id?: string) => (id === "codex" ? "Codex app-server" : id === "claude-code" ? "Claude Agent(ACP)" : `${agentLabel(id)}(ACP)`);
+export const chatEngine = (id?: string) =>
+  id === "codex" ? "Codex app-server" : id === "pi" ? "pi rpc" : id === "claude-code" ? "Claude Agent(ACP)" : `${agentLabel(id)}(ACP)`;
 
 export const agentLabel = (id?: string) => agentDef(id)?.name ?? id ?? "";
 
@@ -83,7 +84,7 @@ export const PERMISSION_NAMES: Record<string, Omit<Permission, "id">> = {
 export const permissionOf = (id: string): Permission => ({ id, ...(PERMISSION_NAMES[id] ?? { label: id, short: id, hint: "" }) });
 
 /** A reasoning level as the UI names it (catalog.rs `efforts`; Claude Code's `--effort`). */
-export const EFFORT_NAMES: Record<string, string> = { low: "낮음", medium: "중간", high: "높음", xhigh: "매우 높음", max: "최대" };
+export const EFFORT_NAMES: Record<string, string> = { off: "끔", minimal: "최소", low: "낮음", medium: "중간", high: "높음", xhigh: "매우 높음", max: "최대" };
 export const effortLabel = (id: string) => EFFORT_NAMES[id] ?? id;
 
 /**

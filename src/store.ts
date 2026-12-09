@@ -64,7 +64,8 @@ export type Worktree = {
  * `preview` (VS Code's preview tab): opened by a single click, replaced by the next one; editing, sending,
  * double-clicking it or what it shows makes it stay.
  */
-export type SystemView = "docs" | "playbooks";
+/** the boards every project shares: 작업 (GitHub issues and PRs, TasksBoard.tsx), 문서, 런북 */
+export type SystemView = "tasks" | "docs" | "playbooks";
 /**
  * The "project" a group shows Maestro's own documents and playbooks under: it opens like any project (its own
  * project tab, the group's other tabs parked until you come back) and files opened from it become its tabs.

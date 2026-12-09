@@ -2,7 +2,7 @@
 title: 에이전트 종류와 카탈로그 (Claude Code, Antigravity, Codex, OpenCode, pi, 채팅 전용 ACP 에이전트 여섯)
 area: agents
 status: partial
-files: [src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/agent.rs, src-tauri/src/antigravity.rs, src-tauri/src/opencode.rs, src-tauri/src/pi.rs, src-tauri/src/acp_agent.rs, src-tauri/src/acp_log.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/acp_setup.rs, src/agents.tsx, src/main.tsx, src/assets/agents, src-tauri/src/runtime.rs, src-tauri/src/claude.rs, src/settings/agentState.ts, scripts/settings-check.ts]
+files: [src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/agent.rs, src-tauri/src/antigravity.rs, src-tauri/src/opencode.rs, src-tauri/src/pi.rs, src-tauri/src/pi_runtime.rs, src-tauri/src/acp_agent.rs, src-tauri/src/acp_log.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/acp_setup.rs, src/agents.tsx, src/main.tsx, src/assets/agents, src-tauri/src/runtime.rs, src-tauri/src/claude.rs, src/settings/agentState.ts, scripts/settings-check.ts]
 related: [features/agents/chat-runtime.md, architecture/agent-runtime.md, architecture/agent-adapter-spec.md, features/agents/cli-install.md, features/agents/slash-commands.md, features/agents/answer-summaries.md, architecture/runtime-events.md]
 updated: 2026-12-05
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-05
 
 ## 요약
 
-Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`), OpenCode(`opencode`), pi(`pi`), 그리고 채팅 보기로만 여는 GitHub Copilot(CLI), Grok Build, Kimi Code, Mistral Vibe, Factory Droid, Hermes Agent예요. 채팅 보기는 Claude Code·Antigravity·OpenCode가 ACP로(Claude는 어댑터, 나머지 둘은 CLI 자체), Codex가 자기 서버로 돌고, pi는 터미널에서 돌면서 채팅 보기가 세션 파일을 읽어요. → [Codex](codex.md)
+Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) 한 곳에 정의돼요. 이름, 로고, 실행 파일, 설치 방법, 지원 런타임, ACP 어댑터, 최소 버전, 로그인 확인, 슬래시 명령, 모델, 기능 플래그가 다 여기 있고, 프런트는 `agent_catalog` 명령으로 받아 써요. 워크트리 에이전트로 쓸 수 있는 건 Claude Code(`claude`), Antigravity CLI(`agy`), Codex(`codex`), OpenCode(`opencode`), pi(`pi`), 그리고 채팅 보기로만 여는 GitHub Copilot(CLI), Grok Build, Kimi Code, Mistral Vibe, Factory Droid, Hermes Agent예요. 채팅 보기는 Claude Code·Antigravity·OpenCode가 ACP로(Claude는 어댑터, 나머지 둘은 CLI 자체), Codex가 자기 서버로, pi가 자기 rpc(`pi --mode rpc`)로 돌아요. → [Codex](codex.md), [pi 채팅 보기](pi-chat.md)
 
 ## 동작
 
@@ -21,7 +21,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 | Antigravity | `antigravity` | `agy` | 채팅(`agy acp`, 1.5.4 이상), 터미널 | 1.4.4 | 채팅 보기에서 승인 카드와 슬래시 명령(세션이 주는 목록)이 돼요. 터미널 보기는 전처럼 승인 카드가 없어요 |
 | Codex | `codex` | `codex` | 채팅(`codex app-server`), 터미널(Codex TUI) | 없음 | 상태는 훅 없이 rollout과 화면으로 알아요 → [Codex](codex.md) |
 | OpenCode | `opencode` | `opencode` | 채팅(`opencode acp`), 터미널(TUI) | 1.0.0 | 로그인 없이 무료 모델로 돌아요. 채팅 기록은 Maestro가 직접 남겨요(아래 "자기 기록") |
-| pi | `pi` | `pi` | 터미널(TUI), 채팅 보기는 세션 파일을 읽어요 | 0.70.0 | 도구를 묻지 않고 실행해서 권한 모드는 "모두 허용" 하나예요. 로그인(`/login`이나 제공자 API 키)이 있어야 답해요 |
+| pi | `pi` | `pi` | 채팅(`pi --mode rpc`) + 터미널(TUI), 기록은 둘 다 세션 파일 | 0.70.0 | 도구를 묻지 않고 실행해서 권한 모드는 "모두 허용" 하나예요. 로그인(`/login`이나 제공자 API 키)이 있어야 답해요 |
 | GitHub Copilot | `copilot` | `copilot` | 채팅만(`copilot --acp --stdio`) | 1.0.60 | 매번 묻기·모두 허용·계획. 로그인 `copilot login` |
 | Grok Build | `grok` | `grok` | 채팅만(`grok agent stdio`) | 1.0.100 | 매번 묻기·모두 허용·계획. 로그인 `grok login` |
 | Kimi Code | `kimi` | `kimi` | 채팅만(`kimi acp`) | 0.29.0 | 매번 묻기·자동·모두 허용·계획. 로그인 `kimi login` |
@@ -33,7 +33,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - 설정에서 설치돼 있어도 끌 수 있어요(`disabledAgents`). 꺼진 에이전트는 새 워크트리에서 안 보여요.
 - 고를 수 있는 조건(`agentUsable`): 런타임이 있고, 상태가 "준비됨" 또는 "로그인 필요"이고, 설정에서 끄지 않은 것. "설치 필요"와 "버전 낮음"은 막아요. "로그인 필요"는 파일로 추정한 거라 막지 않고 안내만 해요.
 
-- **런타임:** Claude Code는 `runtimes: ["pty", "acp"]`예요. 채팅은 조건이 맞으면 ACP 어댑터(`claude-agent-acp@0.102.0`, `entry: dist/index.js`, `nodeMin: 22.0.0`, `devDirEnv: MAESTRO_ACP_CLAUDE_DIR`)로, 아니면 PTY로 돌아요. Antigravity와 OpenCode도 `runtimes: ["pty", "acp"]`인데 어댑터가 없어요(`package: None`): CLI가 스스로 ACP 서버라 `agy acp`, `opencode acp`를 바로 띄워요(아래 "CLI 자체 ACP"). pi는 `["pty"]`예요. Codex는 `runtimes: ["acp", "pty"]`이고 `acp`는 없어요. 채팅은 ACP 어댑터가 아니라 자기 채팅 런타임(`codex_runtime.rs`)으로, 터미널은 PTY 런타임으로 돌아요. `AgentDef::acp_adapter()`가 `runtimes`에 `acp`가 있을 때만 어댑터를 줘요. → [채팅 런타임](chat-runtime.md)
+- **런타임:** Claude Code는 `runtimes: ["pty", "acp"]`예요. 채팅은 조건이 맞으면 ACP 어댑터(`claude-agent-acp@0.102.0`, `entry: dist/index.js`, `nodeMin: 22.0.0`, `devDirEnv: MAESTRO_ACP_CLAUDE_DIR`)로, 아니면 PTY로 돌아요. Antigravity와 OpenCode도 `runtimes: ["pty", "acp"]`인데 어댑터가 없어요(`package: None`): CLI가 스스로 ACP 서버라 `agy acp`, `opencode acp`를 바로 띄워요(아래 "CLI 자체 ACP"). pi는 `["acp", "pty"]`이고 Codex처럼 채팅이 자기 런타임(`pi_runtime.rs`)이에요. Codex는 `runtimes: ["acp", "pty"]`이고 `acp`는 없어요. 채팅은 ACP 어댑터가 아니라 자기 채팅 런타임(`codex_runtime.rs`)으로, 터미널은 PTY 런타임으로 돌아요. `AgentDef::acp_adapter()`가 `runtimes`에 `acp`가 있을 때만 어댑터를 줘요. → [채팅 런타임](chat-runtime.md)
 
 **CLI 자체 ACP (Antigravity, OpenCode)**
 - 같은 ACP 런타임(`acp_runtime.rs`)이 돌리고, 에이전트마다 다른 점은 카탈로그의 `Acp::dialect`(`Claude` | `Antigravity` | `OpenCode`, Orca의 "ACP dialect"와 같은 나눔)에 따라요.
@@ -61,7 +61,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
   - 로그인 확인(`Login::Files`): 환경 변수나 홈 아래 파일·폴더가 있으면 로그인돼 있다고 보고, 없으면 "모름"이에요(로그아웃으로 막지 않아요). 키링이나 설정 파일 안의 키는 읽지 않아서, 막으면 로그인한 사람도 못 쓰게 돼요. 로그인이 없으면 시작할 때 에이전트가 `authRequired`로 알려요.
   - 설치: npm 패키지가 있으면 설정의 설치 터미널(Copilot `@github/copilot`, Kimi `@moonshot-ai/kimi-code`, Droid `droid`), 아니면 안내 문구(Grok·Hermes는 PowerShell 설치 스크립트, Vibe는 `uv tool install`).
   - 모델 목록 명령이 있는 것이 없어 모델 고르기는 비어 있어요(세션의 `model` 설정 옵션은 아직 읽지 않아요).
-- **pi:** 터미널 런타임만이에요(`pi.rs`). 새 에이전트는 Maestro가 정한 세션 파일(`<pi 폴더>/sessions/--<경로>--/maestro_<id>.jsonl`, `PI_CODING_AGENT_DIR` 아니면 `~/.pi/agent`)을 `--session`으로 주고, pi가 그 자리에 새 세션을 써요. 다시 시작하면 같은 파일을 줘요. 브리프는 `--append-system-prompt <파일>`이에요. 채팅 보기는 그 파일을 `PiNormalizer`로 읽어요(사용자 메시지, 생각, 답, 도구 호출과 결과, 끝난 까닭). pi의 자체 프로토콜(`--mode rpc`)로 하는 채팅 런타임은 아직 없어요.
+- **pi:** 터미널 런타임(`pi.rs`)과 채팅 런타임(`pi_runtime.rs`)이 같은 세션 파일을 써요. 새 에이전트는 Maestro가 정한 세션 파일(`<pi 폴더>/sessions/--<경로>--/maestro_<id>.jsonl`, `PI_CODING_AGENT_DIR` 아니면 `~/.pi/agent`)을 `--session`으로 주고, pi가 그 자리에 새 세션을 써요. 다시 시작하면 같은 파일을 줘요. 브리프는 `--append-system-prompt <파일>`이에요. 채팅 보기는 그 파일을 `PiNormalizer`로 읽어요(사용자 메시지, 생각, 답, 도구 호출과 결과, 끝난 까닭). 채팅 보기의 프로세스는 `pi --mode rpc`예요. 모델 목록은 `pi --list-models`(`Models::Pi`), 생각 단계는 `--thinking`이에요. → [pi 채팅 보기](pi-chat.md)
 - 로그인 확인: OpenCode는 확인할 것이 없어요(`Login::None`, 무료 모델). pi는 제공자 API 키 환경 변수나 `auth.json`에 제공자가 하나라도 있으면 로그인돼 있다고 봐요(값은 읽지 않아요).
 - 모델 목록: `opencode models`(한 줄에 `provider/model`)도 읽어요. 탭 없는 줄은 공백이 없을 때만 id로 봐요(agy의 "Fetching…" 줄은 빼요).
 
@@ -145,7 +145,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - pi는 "모두 허용" 하나뿐이라, 매번 묻기·수정 허용으로 도는 Lead는 `--agent pi` 워커를 만들 수 없어요(`not_looser`가 더 느슨한 모드를 주지 않아요).
 - OpenCode의 터미널 보기에서 새로 연 세션은 Maestro가 id를 모르고(파일이 없어요), 채팅 보기는 따로 새 세션을 열어요. 채팅 보기에서 연 세션을 터미널로 열면(`--session`) 같은 세션이에요.
 - pi는 `/tree`로 가지를 나누면 두 가지가 파일 순서대로 다 보여요. 지금 가지만 고르지 않아요.
-- pi는 로그인 없이 확인했어요: 실행 인자(`--append-system-prompt`, `--session`)를 받아 로그인 안내까지 가는 것과 세션 파일 읽기(단위)만 확인했고, 실제 답을 받는 것은 확인하지 못했어요.
+- pi는 로그인 없이 확인했어요: 실행 인자(`--append-system-prompt`, `--session`)를 받아 로그인 안내까지 가는 것, rpc가 뜨고 거절이 로그인 안내로 끝나는 것, 세션 파일 읽기(단위)와 가짜 pi로 한 실행(단위)만 확인했고, 실제 답을 받는 것은 확인하지 못했어요.
 - Antigravity·OpenCode의 ACP 실행은 실제 CLI로 확인했어요(`cargo test -- --ignored native_acp_live --test-threads=1`: 한 턴, 같은 세션 다시 열기, OpenCode 매번 묻기의 승인). 앱 화면에서는 확인하지 않았어요.
 
 ## 같은 폴더의 Antigravity
@@ -158,6 +158,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 
 ## 결정 기록
 
+- 2026-12-08 (#66, 사용자: "이제 오래 걸리는 이슈하나 골라서 해결해봐"): pi의 채팅 보기를 터미널 + 세션 파일 읽기에서 `pi --mode rpc` 런타임으로 바꿨어요. → [pi 채팅 보기](pi-chat.md)
 - 2026-12-05 (사용자: "로고가 제대로 매칭 안되어 있는 거 같은데? GitHub Copilot CLI 도 좀 생소한데"): 직접 그린 마크를 공개 아이콘 세트의 브랜드 마크로 바꾸고(simple-icons, LobeHub), 이름을 다른 앱들처럼 "GitHub Copilot"으로 줄였어요.
 - 2026-12-05 (사용자: "acp 를 사용하면서 파세오와 오르카, 파라데브 가 모두 지원하는 교집합" → Cursor 빼고 여섯 → "LEGGO"): 세 앱이 모두 지원하고 ACP 공식 목록에 있는 여섯을 채팅 보기 전용으로 넣었어요. 터미널 보기까지 넣으면 에이전트마다 TUI 인자·기록 파일 읽기를 따로 짜야 해서(하나에 반나절쯤), 공통 ACP 층 하나(`Dialect::Generic`)로 여섯을 한 번에 붙이는 쪽을 골랐어요. 브리프를 받는 길이 제각각이라 첫 프롬프트에 붙이는 한 가지로 통일했어요. Cursor CLI는 Grok Build로 합쳐지고 있어 뺐어요. Kimi는 보관된 Python kimi-cli가 아니라 그 뒤를 이은 Kimi Code CLI예요.
 - 2026-12-05 (#57, 사용자: "에이전트 지원을 좀더 늘리고 싶어. pi 랑 open code 등등" → 범위 "OpenCode, pi, 공통 ACP, Antigravity를 ACP로" → "다 알아서 해"): ACP 런타임을 Claude 전용에서 넓혔어요. Orca처럼 공통 ACP 층 하나에 에이전트별 차이(dialect)만 두었어요. OpenCode와 agy는 CLI가 스스로 ACP를 말해서 어댑터 설치가 없어요. OpenCode는 읽을 수 있는 대화 파일이 없어서 Maestro가 ACP 흐름을 직접 기록해요. 그 기록을 `session/load`의 재생으로 다시 쓰게 해서 터미널에서 한 턴도 놓치지 않아요. pi는 ACP가 아니라 자기 RPC를 쓰고 Orca도 RPC로 붙여요. 오늘은 터미널 + 세션 파일 읽기로 넣고, RPC 채팅 런타임은 남겼어요. Gemini CLI는 2026년 6월 서비스가 끝나 Antigravity로 넘어갔으므로 넣지 않았어요.
