@@ -270,6 +270,9 @@ export const ipc = {
   savePasteImage: (dataB64: string, ext: string) => invoke<string>("save_paste_image", { dataB64, ext }),
   /** an http(s) link opened in the default browser */
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** the empty stage's star button: signedIn false when gh has no github.com account */
+  starStatus: () => invoke<{ signedIn: boolean; starred: boolean }>("star_status"),
+  starRepo: () => invoke<void>("star_repo"),
   /** the chat's PR card: a PR an agent opened, read by its URL with the user's gh (rejects with gh's words) */
   prGlance: (url: string) => invoke<PrGlance>("pr_glance", { url }),
   /** the code editors whose launcher is on PATH (openin.rs) */

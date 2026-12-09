@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ipc } from "./ipc";
 import { LogoLive } from "./LogoLive";
 import { AttentionGroups, MergeDiff } from "./nodes/Attention";
 import { addProject, cloneProject, newProject } from "./Sidebar";
 import { keysOf, type ShortcutId } from "./shortcuts";
 import { useAttention, useStore } from "./store";
-import { FolderOpen, FolderPlus, Link } from "./icons";
+import { FolderOpen, FolderPlus, Link, StarIcon } from "./icons";
 
 // The stage with nothing chosen (docs/features/ui/stage-home.md): the logo, the 확인할 일 (always there: answered right
 // here as in the top bar's popover, or one quiet line when nothing waits), the three ways to add a project and the keys that get somewhere from here.
@@ -19,19 +20,58 @@ const KEYS: { id: ShortcutId; label: string }[] = [
 /** "Ctrl+Shift+↓" as keycaps: Ctrl, Shift, ↓ ("Ctrl+," keeps its comma) */
 const caps = (keys: string) => keys.split(/\+(?=.)/);
 
+const REPO_URL = "https://github.com/maestro-IADE/maestro";
+
+/**
+ * "GitHub에서 별표 주기": with a gh account (star.rs) a press stars the repository right here and the button turns to
+ * "별표 줬어요"; without one, or if starring fails, it opens the repository page. Never starred without the press.
+ */
+function StarButton() {
+  const [st, setSt] = useState<{ signedIn: boolean; starred: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    ipc.starStatus().then((s) => live && setSt(s)).catch(() => live && setSt({ signedIn: false, starred: false }));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const page = () => void ipc.openLink(REPO_URL).catch(useStore.getState().setError);
+  const press = async () => {
+    if (!st?.signedIn || st.starred) return page();
+    setBusy(true);
+    try {
+      await ipc.starRepo();
+      setSt({ signedIn: true, starred: true });
+    } catch {
+      page();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const on = !!st?.starred;
+  return (
+    <button className="stage-home-star" data-on={on || undefined} disabled={busy} title={REPO_URL} onClick={() => void press()}>
+      <StarIcon size={14} fill={on ? "currentColor" : "none"} />
+      {on ? "별표 줬어요" : "GitHub에서 별표 주기"}
+    </button>
+  );
+}
+
 export function StageHome() {
   const hasProjects = useStore((s) => s.repos.length > 0);
   const items = useAttention();
   const [diff, setDiff] = useState<number | null>(null);
   return (
     <div className="stage-home">
+      <StarButton />
       {/* the mark in a rounded tile like the app icon, moving as on the website (LogoLive.tsx) */}
       <div className="stage-home-icon">
-        <LogoLive size={150} className="stage-home-logo" />
+        <LogoLive size={138} className="stage-home-logo" />
       </div>
       <h1 className="stage-home-title">Maestro</h1>
       <p className="stage-home-sub">
-        {hasProjects ? <>사이드바에서 <b>프로젝트</b>를 고르거나 새로 시작하세요</> : <><b>프로젝트</b>를 추가해 시작하세요</>}
+        {hasProjects ? "사이드바에서 프로젝트를 고르거나 새로 시작하세요" : "프로젝트를 추가해 시작하세요"}
       </p>
       <div className="stage-home-acts">
         <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>

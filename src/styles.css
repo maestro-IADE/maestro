@@ -2218,11 +2218,14 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 /* the app-icon tile as the README's logo draws it: a near-black square lit a little from the top, a thin lighter rim,
    corners at 22% and the mark across 83% of it (in every theme); hovering the mark gathers it (as on the website).
    Flex, so the mark (its box wider than the tile) overflows evenly on both sides */
-.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 144px; height: 144px; box-sizing: border-box; border-radius: 32px; background: linear-gradient(#1f1f28, #121216); border: 2px solid #2c2c36; color: #f3f3f5; }
+.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 132px; height: 132px; box-sizing: border-box; border-radius: 29px; background: linear-gradient(#1f1f28, #121216); border: 2px solid #2c2c36; color: #f3f3f5; }
 .stage-home-logo { flex: none; cursor: pointer; }
-.stage-home-title { margin: 20px 0 0; font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; color: var(--mae-text); }
-.stage-home-sub { margin: 8px 0 0; font-size: 15px; color: var(--mae-text-2); }
-.stage-home-sub b { font-weight: 600; color: var(--mae-text); }
+/* the name sits close under the tile (one block with it), the line a little further under the name */
+.stage-home-title { margin: 12px 0 0; font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; color: var(--mae-text); }
+.stage-home-sub { margin: 12px 0 0; font-size: 17px; color: var(--mae-text-2); }
+/* above the tile: a pill like a link, the star filled in once given */
+.stage-home-star { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: 24px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--mae-text-2); }
+.stage-home-star[data-on] { color: var(--mae-warn); }
 .stage-home-acts { display: flex; gap: 8px; margin-top: 20px; }
 .stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; font-size: 14px; font-weight: 500; color: var(--mae-text); }
 .stage-home-keys { width: 100%; margin: 20px 0 0; display: grid; gap: 2px; }

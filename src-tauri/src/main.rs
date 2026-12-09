@@ -47,6 +47,7 @@ mod term;
 mod termio;
 mod transcript;
 mod tasks;
+mod star;
 mod tui_wait;
 mod usage;
 mod util;
@@ -2613,6 +2614,18 @@ fn save_paste_image(data_b64: String, ext: String) -> Result<String, String> {
 }
 
 /// A link clicked in a terminal, opened in the default browser (http/https only).
+/// The empty stage's star button: whether the user's gh account has starred Maestro (signedIn false: no gh account).
+#[tauri::command]
+async fn star_status() -> Result<star::Star, String> {
+    tauri::async_runtime::spawn_blocking(|| star::status(&github::Tools::system())).await.map_err(|e| e.to_string())
+}
+
+/// Stars Maestro's repository with the user's gh account (the button pressed); an Err lets the page open instead.
+#[tauri::command]
+async fn star_repo() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| star::star(&github::Tools::system())).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
     termio::open_link(&url)
@@ -3577,6 +3590,8 @@ fn main() {
             task_view,
             task_detail,
             task_create,
+            star_status,
+            star_repo,
             list_prs,
             refresh_prs,
             merge_pr,

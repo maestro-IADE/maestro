@@ -273,6 +273,7 @@ export const Play = icon(LPlay);
 export const ListTodo = icon(LListTodo);
 // the markdown editor's toolbar (MarkdownEditor.tsx), 16 like any bar
 export const Bold = icon(LBold);
+export const StarIcon = icon(Star);
 export const Italic = icon(LItalic);
 export const Strikethrough = icon(LStrikethrough);
 export const Heading1 = icon(LHeading1);
