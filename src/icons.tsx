@@ -61,6 +61,8 @@ import {
   PanelRight as LPanelRight,
   Pause as LPause,
   Play as LPlay,
+  ListTodo as LListTodo,
+  CircleDot as LCircleDot,
   Plus as LPlus,
   RotateCcw as LRotateCcw,
   StepForward as LStepForward,
@@ -255,6 +257,9 @@ export const Regex = icon(LRegex);
 export const ListFilter = icon(LListFilter);
 // the developer tests' controls (DevTools.tsx): run to the end, stop, one step, start over
 export const Play = icon(LPlay);
+// the 작업 board (TasksBoard.tsx): its sidebar row, and an issue
+export const ListTodo = icon(LListTodo);
+export const CircleDot = icon(LCircleDot);
 export const Pause = icon(LPause);
 export const StepForward = icon(LStepForward);
 export const RotateCcw = icon(LRotateCcw);

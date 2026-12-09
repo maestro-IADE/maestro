@@ -2415,6 +2415,40 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .sys-card:hover > .hover-only { visibility: visible; }
 .sys-empty { grid-column: 1 / -1; padding: 16px; text-align: center; border: 1px dashed var(--mae-border); border-radius: 10px; }
 
+/* 작업 (TasksBoard.tsx): GitHub issues or PRs as rows. The head wraps when narrow; each row is one edge-to-edge band */
+.tasks .system-head { flex-wrap: wrap; height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
+.tasks .seg button { line-height: 22px; font-size: 12px; }
+.tasks-search { width: 220px; }
+.tasks-project { height: 28px; max-width: 180px; font-size: 12px; }
+.tasks-body { padding-left: 0; padding-right: 0; }
+.tasks-body > * { max-width: none; }
+.tasks-failed { margin: 0 0 8px; padding: 0 32px; font-size: 12px; color: var(--mae-err); }
+.tasks-failed.muted { color: var(--mae-muted); cursor: default; }
+.tasks-empty { padding: 24px 32px; margin: 0; }
+.tasks-list { display: flex; flex-direction: column; transition: opacity var(--mae-color) var(--mae-color-ease); }
+.tasks-list[data-loading] { opacity: 0.6; }
+.tasks-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 24px 10px 32px; border-bottom: 1px solid var(--mae-line); }
+.tasks-row:hover { background: var(--mae-hover); }
+.tasks-kind { display: flex; align-self: start; padding-top: 2px; color: var(--mae-add); }
+.tasks-row[data-draft] .tasks-kind, .tasks-row[data-state="closed"] .tasks-kind { color: var(--mae-muted); }
+.tasks-row[data-state="merged"] .tasks-kind { color: var(--mae-accent); }
+.tasks-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* the title first: it keeps its width and the labels after it give way (clipped) when the row is narrow */
+.tasks-line { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+.tasks-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; color: var(--mae-text); }
+.tasks-labels { flex: 0 100 auto; display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+/* a label in its own colour, quietly: a hairline and text in the colour, no fill */
+.tasks-label { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; font-size: 11px; line-height: 18px; color: color-mix(in srgb, var(--label) 70%, var(--mae-text)); border: 1px solid color-mix(in srgb, var(--label) 50%, transparent); border-radius: var(--mae-r-badge); }
+.tasks-sub { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--mae-muted); }
+.tasks-sub > span { flex: none; }
+.tasks-sub > span:first-child { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
+.tasks-sub > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tasks-sub > span + span::before { content: "·"; padding: 0 6px; }
+.tasks-acts { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.tasks-acts > .icon { visibility: hidden; }
+.tasks-row:hover .tasks-acts > .icon { visibility: visible; }
+.tasks-start { height: 26px; padding: 0 10px 0 8px; }
+
 /* Maestro's documents (DocsList): in the canvas panel */
 .docs-list { display: flex; flex-direction: column; padding-bottom: 8px; user-select: none; }
 .docs-tools { display: flex; align-items: center; gap: 4px; padding: 2px 8px 6px 16px; min-width: 0; }

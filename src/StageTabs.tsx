@@ -7,7 +7,7 @@ import { FileIcon } from "./fileIcons";
 import { glyphState, StatusGlyph } from "./status";
 import { ask, askDiscardEdits, askOr } from "./ui/Confirm";
 import { openMenu, pointOf, type MenuAt, type MenuItem } from "./ui/Menu";
-import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, Pencil, Plus, Settings2, SquareTerminal, X, Power, Puzzle } from "./icons";
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Ellipsis, ExternalLink, FileText, Folder, Frame, GitBranch, GitCompare, ListTodo, Pencil, Plus, Settings2, SquareTerminal, X, Power, Puzzle } from "./icons";
 import { activeTab, fileKey, groupView, isActiveTab, openTab, samePath, sameTab, SYSTEM_ROOT, tabShows, useAttention, useStore, useWaiting, type Group, type StageTab, type Worktree } from "./store";
 import { folderOfTab, isCanvasTab, knownFolders, pickUrgent, spaceOf } from "./tabModel";
 import { TermName } from "./TermName";
@@ -109,7 +109,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
   const shownTab = activeTab(view);
   const onScreen = shownTab?.kind === "term" ? (group.tabs.find((t) => sameTab(t, shownTab)) ?? null) : shownTab;
   // the system project's tab is named after the board it shows (문서 / 런북)
-  const home = root === SYSTEM_ROOT ? { name: systemView === "playbooks" ? "런북" : "문서", root: "Maestro 문서와 런북 (~/.maestro)" } : repo;
+  const home = root === SYSTEM_ROOT ? (systemView === "tasks" ? { name: "작업", root: "모든 프로젝트의 GitHub 이슈와 PR" } : { name: systemView === "playbooks" ? "런북" : "문서", root: "Maestro 문서와 런북 (~/.maestro)" }) : repo;
   // the worktrees of this project (none for the system project)
   const known = knownFolders(worktrees, root);
   const mine = worktrees.filter((w) => w.root === root);
@@ -466,7 +466,7 @@ export function StageTabs({ group, focused, inWindow }: { group: Group; focused:
             {...dragProps({ group: group.id }, (at) => void popOutGroup(group.id, at))}
           >
             <span className="tab-icon" aria-hidden>
-              {root !== SYSTEM_ROOT ? <Folder size={14} /> : systemView === "playbooks" ? <BookOpen size={14} /> : <FileText size={14} />}
+              {root !== SYSTEM_ROOT ? <Folder size={14} /> : systemView === "tasks" ? <ListTodo size={14} /> : systemView === "playbooks" ? <BookOpen size={14} /> : <FileText size={14} />}
             </span>
             <span className="tab-label ellipsis">{home.name}</span>
             <button

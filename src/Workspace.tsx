@@ -25,6 +25,7 @@ import { tip } from "./shortcuts";
 import { AgentFull } from "./AgentFull";
 import { StageTabs } from "./StageTabs";
 import { SystemDashboard } from "./LibraryPanel";
+import { TasksBoard } from "./TasksBoard";
 import { LogoLoading, LogoMotion, Spinner } from "./LogoMotion";
 import { useSettings } from "./settings";
 import { leaves } from "./layout";
@@ -400,7 +401,7 @@ function GroupView({ group, focused, inWindow }: { group: Group; focused: boolea
           }}
         >
           {root === SYSTEM_ROOT ? (
-            <SystemDashboard view={systemView} />
+            systemView === "tasks" ? <TasksBoard /> : <SystemDashboard view={systemView} />
           ) : loading || !root ? (
             <div className="empty">
               {/* no tab: the Maestro logo with a line under it */}

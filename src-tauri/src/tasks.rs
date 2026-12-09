@@ -1,0 +1,267 @@
+//! 작업 (docs/features/ui/tasks-board.md): a project's GitHub issues and pull requests through the user's own `gh`,
+//! listed on the 작업 board and started as agents. Read only: the board never writes to GitHub (a new issue opens in
+//! the browser). The project's repo comes from PR mode's readiness check (github.rs), so the same remote, host and
+//! login rules hold.
+
+use crate::exec;
+use crate::github::{self, GhErr, PrReadiness, Tools};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Mutex;
+
+/// How many rows one list asks for (GitHub's newest-updated first).
+const LIMIT: &str = "100";
+const ISSUE_FIELDS: &str = "number,title,url,state,author,labels,assignees,updatedAt";
+const PR_FIELDS: &str = "number,title,url,state,author,labels,assignees,updatedAt,isDraft,headRefName";
+
+/// One row of the board.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRow {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// "OPEN" | "CLOSED" | "MERGED"
+    pub state: String,
+    pub author: String,
+    pub labels: Vec<Label>,
+    pub assignees: Vec<String>,
+    /// ISO 8601, as GitHub gives it
+    pub updated_at: String,
+    pub is_draft: bool,
+    /// a PR's branch ("" for an issue)
+    pub head_ref_name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Label {
+    pub name: String,
+    /// hex without '#'
+    pub color: String,
+}
+
+/// A project's rows, with the repo they came from ("owner/repo").
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskList {
+    pub slug: String,
+    pub rows: Vec<TaskRow>,
+}
+
+/// What 시작 needs of one issue or PR.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskDetail {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub url: String,
+    /// a PR's branch, fetched from the remote so a worktree can check it out ("" for an issue)
+    pub head_ref_name: String,
+    /// a PR from a fork: its branch isn't on this repo's remote
+    pub cross: bool,
+}
+
+/// What the board asks for.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TaskQuery {
+    /// "issue" | "pr"
+    pub kind: String,
+    /// "open" | "closed" | "all"
+    pub state: String,
+    /// only the ones assigned to the logged-in user
+    pub mine: bool,
+    /// GitHub's search syntax, passed as is
+    pub search: String,
+}
+
+fn is_pr(kind: &str) -> bool {
+    kind == "pr"
+}
+
+/// The argv of `gh issue list` / `gh pr list` for `q` on `slug`.
+pub fn list_args(slug: &str, q: &TaskQuery) -> Vec<String> {
+    let pr = is_pr(&q.kind);
+    let state = match q.state.as_str() {
+        "closed" | "all" => q.state.as_str(),
+        // "merged" is a PR's own; everything else is open
+        "merged" if pr => "merged",
+        _ => "open",
+    };
+    let mut a: Vec<String> = [if pr { "pr" } else { "issue" }, "list", "-R", slug, "--state", state, "--limit", LIMIT, "--json", if pr { PR_FIELDS } else { ISSUE_FIELDS }].iter().map(|s| s.to_string()).collect();
+    if q.mine {
+        a.extend(["--assignee".into(), "@me".into()]);
+    }
+    let search = q.search.trim();
+    if !search.is_empty() {
+        a.extend(["--search".into(), search.into()]);
+    }
+    a
+}
+
+/// `{login}` or `{name}` from gh's user objects.
+fn login(v: &Value) -> String {
+    v.get("login").or_else(|| v.get("name")).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// gh's list JSON as rows (missing fields left empty).
+pub fn parse_rows(stdout: &str) -> Result<Vec<TaskRow>, String> {
+    let items: Vec<Value> = serde_json::from_str(stdout.trim()).map_err(|_| "gh의 답을 읽지 못했어요".to_string())?;
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok(items
+        .iter()
+        .map(|v| TaskRow {
+            number: v.get("number").and_then(Value::as_u64).unwrap_or_default(),
+            title: s(v, "title"),
+            url: s(v, "url"),
+            state: s(v, "state"),
+            author: v.get("author").map(login).unwrap_or_default(),
+            labels: v.get("labels").and_then(|l| serde_json::from_value(l.clone()).ok()).unwrap_or_default(),
+            assignees: v.get("assignees").and_then(Value::as_array).map(|a| a.iter().map(login).filter(|l| !l.is_empty()).collect()).unwrap_or_default(),
+            updated_at: s(v, "updatedAt"),
+            is_draft: v.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
+            head_ref_name: s(v, "headRefName"),
+        })
+        .collect())
+}
+
+/// `gh … view --json` as a TaskDetail.
+pub fn parse_detail(stdout: &str) -> Result<TaskDetail, String> {
+    let v: Value = serde_json::from_str(stdout.trim()).map_err(|_| "gh의 답을 읽지 못했어요".to_string())?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok(TaskDetail {
+        number: v.get("number").and_then(Value::as_u64).unwrap_or_default(),
+        title: s("title"),
+        body: s("body"),
+        url: s("url"),
+        head_ref_name: s("headRefName"),
+        cross: v.get("isCrossRepository").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// A failed gh call in Korean.
+fn gh_message(kind: GhErr, tail: &str) -> String {
+    match kind {
+        GhErr::SpawnFailed => "gh(GitHub CLI)를 실행하지 못했어요".into(),
+        GhErr::Auth => "gh 로그인이 필요해요. 터미널에서 gh auth login 해 주세요".into(),
+        GhErr::RateLimited => "GitHub 요청 한도에 걸렸어요. 잠시 뒤 다시 읽어 주세요".into(),
+        GhErr::NotFound => "GitHub에서 찾지 못했어요".into(),
+        _ => format!("GitHub에서 읽지 못했어요\n{tail}"),
+    }
+}
+
+/// A project's repo, kept this long (ms) once found.
+const READY_TTL: u64 = 5 * 60 * 1000;
+static READY: Mutex<Option<HashMap<String, (u64, PrReadiness)>>> = Mutex::new(None);
+
+/// The project's repo for gh, or why there is none (no GitHub remote, gh missing, logged out). PR mode's check up to
+/// gh's login only: reading needs neither push rights nor the base branch on the remote. Kept 5 minutes once found.
+fn ready(tools: &Tools, root: &str, base: &str) -> Result<PrReadiness, String> {
+    let key = crate::util::path_key(root);
+    let now = crate::merge::now_ms();
+    if let Some((at, r)) = READY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&key) {
+        if now.saturating_sub(*at) < READY_TTL {
+            return Ok(r.clone());
+        }
+    }
+    let r = github::check(tools, root, base, false);
+    if !r.ok {
+        return Err(r.message);
+    }
+    READY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(key, (now, r.clone()));
+    Ok(r)
+}
+
+/// The board's rows for one project.
+pub fn list(tools: &Tools, root: &str, base: &str, q: &TaskQuery) -> Result<TaskList, String> {
+    let r = ready(tools, root, base)?;
+    let args = list_args(&r.slug, q);
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = tools.gh_read(&argv, tools.t.gh_read);
+    if !out.ok() {
+        return Err(gh_message(github::classify(&out), &out.tail()));
+    }
+    Ok(TaskList { slug: r.slug.clone(), rows: parse_rows(out.text())? })
+}
+
+/// One issue or PR with its body. A PR's branch (not a fork's) is fetched first, so the new worktree can check it out.
+pub fn detail(tools: &Tools, root: &str, base: &str, kind: &str, number: u64) -> Result<TaskDetail, String> {
+    let r = ready(tools, root, base)?;
+    let n = number.to_string();
+    let pr = is_pr(kind);
+    let fields = if pr { "number,title,body,url,headRefName,isCrossRepository" } else { "number,title,body,url" };
+    let out = tools.gh_read(&[if pr { "pr" } else { "issue" }, "view", &n, "-R", &r.slug, "--json", fields], tools.t.gh_read);
+    if !out.ok() {
+        return Err(gh_message(github::classify(&out), &out.tail()));
+    }
+    let d = parse_detail(out.text())?;
+    if pr && !d.cross && !d.head_ref_name.is_empty() {
+        let remote = r.remote.clone().unwrap_or_else(|| "origin".into());
+        let spec = format!("+refs/heads/{0}:refs/remotes/{remote}/{0}", d.head_ref_name);
+        let f = exec::run(tools.git(Path::new(root), &["fetch", "--no-tags", &remote, &spec], tools.t.fetch).network());
+        if !f.ok() {
+            return Err(format!("PR 브랜치를 받아 오지 못했어요\n{}", f.tail()));
+        }
+    }
+    Ok(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn q(kind: &str, state: &str, mine: bool, search: &str) -> TaskQuery {
+        TaskQuery { kind: kind.into(), state: state.into(), mine, search: search.into() }
+    }
+
+    #[test]
+    fn list_args_follow_the_query() {
+        let a = list_args("o/r", &q("issue", "", false, ""));
+        assert_eq!(a[..6], ["issue", "list", "-R", "o/r", "--state", "open"]);
+        assert!(a.contains(&ISSUE_FIELDS.to_string()));
+        assert!(!a.contains(&"--assignee".to_string()) && !a.contains(&"--search".to_string()));
+
+        let a = list_args("h/o/r", &q("pr", "all", true, "  label:bug  "));
+        assert_eq!(a[..6], ["pr", "list", "-R", "h/o/r", "--state", "all"]);
+        assert!(a.contains(&PR_FIELDS.to_string()));
+        assert!(a.windows(2).any(|w| w == ["--assignee", "@me"]));
+        assert!(a.windows(2).any(|w| w == ["--search", "label:bug"]));
+
+        // merged only for PRs; anything unknown is open
+        assert_eq!(list_args("o/r", &q("pr", "merged", false, ""))[5], "merged");
+        assert_eq!(list_args("o/r", &q("issue", "merged", false, ""))[5], "open");
+        assert_eq!(list_args("o/r", &q("issue", "x; rm", false, ""))[5], "open");
+    }
+
+    #[test]
+    fn rows_from_gh_json() {
+        let json = r#"[{"number":78,"title":"Tasks","url":"https://github.com/o/r/issues/78","state":"OPEN",
+            "author":{"login":"ann","name":"Ann"},"labels":[{"id":"x","name":"kind: feat","color":"a2eeef","description":""}],
+            "assignees":[{"login":"bo"},{"login":""}],"updatedAt":"2026-12-08T01:02:03Z"},
+            {"number":80,"title":"Mac","url":"u","state":"OPEN","author":{"login":"cy"},"labels":[],"assignees":[],
+            "updatedAt":"2026-12-07T00:00:00Z","isDraft":true,"headRefName":"feat/mac"}]"#;
+        let rows = parse_rows(json).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].number, 78);
+        assert_eq!(rows[0].author, "ann");
+        assert_eq!(rows[0].labels, vec![Label { name: "kind: feat".into(), color: "a2eeef".into() }]);
+        assert_eq!(rows[0].assignees, vec!["bo".to_string()]);
+        assert_eq!(rows[0].head_ref_name, "");
+        assert!(rows[1].is_draft);
+        assert_eq!(rows[1].head_ref_name, "feat/mac");
+        assert!(parse_rows("[]").unwrap().is_empty());
+        assert!(parse_rows("not json").is_err());
+    }
+
+    #[test]
+    fn detail_from_gh_json() {
+        let d = parse_detail(r#"{"number":80,"title":"t","body":"b\nc","url":"u","headRefName":"feat/x","isCrossRepository":true}"#).unwrap();
+        assert_eq!(d, TaskDetail { number: 80, title: "t".into(), body: "b\nc".into(), url: "u".into(), head_ref_name: "feat/x".into(), cross: true });
+        let i = parse_detail(r#"{"number":1,"title":"t","body":"","url":"u"}"#).unwrap();
+        assert!(!i.cross && i.head_ref_name.is_empty());
+    }
+}

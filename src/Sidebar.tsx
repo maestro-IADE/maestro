@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { ipc } from "./ipc";
-import { Bot, BookOpen, EyeOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
+import { Bot, BookOpen, EyeOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Ellipsis, ExternalLink, FileText, Folder, FolderOpen, FolderPlus, GitBranch, ListTodo, Home, Link, MessageSquare, Plus, RefreshIcon, Settings, Settings2, SquareTerminal, Trash2, X } from "./icons";
 import { AgentLogo, agentLabel } from "./agents";
 import { StatusGlyph } from "./status";
 import { ask } from "./ui/Confirm";
@@ -429,6 +429,7 @@ export function Sidebar() {
     <aside className="sidebar">
       {/* what every project shares, above the projects (as Linear keeps Inbox and My issues above its teams) */}
       <nav className="sb-top">
+        {navRow("tasks", "작업", <ListTodo />, "프로젝트들의 GitHub 이슈와 PR")}
         {navRow("docs", "문서", <FileText />, "모든 프로젝트가 같이 쓰는 문서 (페르소나, 지침, PRD, 디자인, RAG)")}
         {navRow("playbooks", "런북", <BookOpen />, "Lead가 에이전트들을 부리는 절차")}
       </nav>
@@ -868,6 +869,7 @@ export function SideRail() {
 
   return (
     <nav className="side-rail" aria-label="워크트리">
+      {navButton("tasks", "작업", <ListTodo />)}
       {navButton("docs", "문서", <FileText />)}
       {navButton("playbooks", "런북", <BookOpen />)}
       <span className="rail-sep" aria-hidden />

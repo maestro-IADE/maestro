@@ -9,6 +9,7 @@ import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { TermRunning } from "./termState";
 import type { RelFile, Relation } from "./relations";
+import type { TaskDetail, TaskKind, TaskQuery, TaskRow } from "./tasksModel";
 import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrChecks, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
@@ -199,6 +200,10 @@ export const ipc = {
     invoke<ProjectPrep>("set_project_prep", { root, copyFiles: change.copyFiles ?? null, setupCommand: change.setupCommand ?? null }),
   /** cached 5 minutes; recheck ("다시 확인") asks again */
   prReadiness: (root: string, recheck = false) => invoke<PrReadiness>("pr_readiness", { root, recheck }),
+  /** 작업 board (tasks.rs): one project's issues or PRs */
+  taskList: (root: string, query: TaskQuery) => invoke<{ slug: string; rows: TaskRow[] }>("task_list", { root, query }),
+  /** 작업's 시작: one issue or PR with its body (a PR's branch fetched) */
+  taskDetail: (root: string, kind: TaskKind, number: number) => invoke<TaskDetail>("task_detail", { root, kind, number }),
   listPrs: () => invoke<PullRequest[]>("list_prs"),
   /** poll the project's PRs (every project's without a root) now */
   refreshPrs: (root?: string) => invoke<void>("refresh_prs", { root: root ?? null }),
