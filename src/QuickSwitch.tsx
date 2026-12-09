@@ -15,7 +15,7 @@ import { FileIcon } from "./fileIcons";
 import { splitPath } from "./rightPanelModel";
 import { nextItem } from "./attention";
 import { useSettings } from "./settings";
-import { Bell, BookOpen, ChevronLeft, FileSearch, FileText, Folder, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
+import { Bell, BookOpen, FileText, Folder, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
 
 // 빠른 이동 (Ctrl+K, docs/features/ui/quick-switch.md): a palette over the agents, the projects and the app's actions,
 // built from the store, in three tabs (전체 / 에이전트 / 동작), with a 파일 list under it (Ctrl+P opens it there). Which
@@ -32,8 +32,6 @@ type Entry = QuickItem & {
   /** a keycap on the right (actions with a shortcut) */
   keys?: string;
   w?: Worktree;
-  /** a row that opens the palette's 파일 list instead of running something */
-  files?: true;
   run: () => void;
 };
 
@@ -55,10 +53,10 @@ function useRecentAgents() {
 /** The palette of this window, while the store says it's open (Ctrl+K, or Ctrl+P on its 파일 list). Mounted once per
  * window, in WindowLayers. */
 export function QuickSwitch({ panels }: { panels?: PanelToggles }) {
-  const mode = useStore((s) => s.palette);
+  const tab = useStore((s) => s.palette);
   useRecentAgents();
-  if (!mode) return null;
-  return createPortal(<QuickPanel panels={panels} mode={mode} onClose={() => useStore.getState().setQuickOpen(false)} />, document.body);
+  if (!tab) return null;
+  return createPortal(<QuickPanel panels={panels} tab={tab} onClose={() => useStore.getState().setQuickOpen(false)} />, document.body);
 }
 
 /** Every row the palette can show, before any query: agents in sidebar order, then projects, then actions. */
@@ -112,7 +110,6 @@ function useEntries(panels?: PanelToggles): Entry[] {
     };
     const other = agentView === "chat" ? "cli" : "chat";
     const actions: Entry[] = [
-      { id: "files", kind: "action", label: "파일 찾기", keywords: ["file", "open file", "파일 열기"], keys: keysOf("findFile"), icon: <FileSearch size={14} />, files: true, run: () => s().setFindOpen(true) },
       { id: "settings", kind: "action", label: "설정", keywords: ["settings"], keys: keysOf("settings"), icon: <Settings size={14} />, run: () => s().openSettings() },
       { id: "attention", kind: "action", label: "확인할 일", keywords: ["승인 대기", "병합 요청"], meta: waiting ? `${waiting}개` : undefined, icon: <Bell size={14} />, run: () => s().setAttentionOpen(true) },
       ...(waiting
@@ -161,18 +158,15 @@ function useEntries(panels?: PanelToggles): Entry[] {
   }, [repos, worktrees, activeRoot, waiting, agentView, !!panels, left, right]);
 }
 
-const TAB_LABEL: Record<QuickTab, string> = { all: "전체", agents: "에이전트", actions: "동작" };
-const PLACEHOLDER: Record<QuickTab, string> = { all: "에이전트, 프로젝트, 동작 찾기", agents: "에이전트, 프로젝트 찾기", actions: "동작 찾기" };
+const TAB_LABEL: Record<QuickTab, string> = { all: "전체", agents: "에이전트", actions: "동작", files: "파일" };
+const PLACEHOLDER: Record<QuickTab, string> = { all: "에이전트, 프로젝트, 동작 찾기", agents: "에이전트, 프로젝트 찾기", actions: "동작 찾기", files: "파일 찾기" };
 
 type Row = { key: string; entry?: Entry; file?: { path: string; hits: number[] } };
 
-function QuickPanel({ panels, mode, onClose }: { panels?: PanelToggles; mode: "root" | "files"; onClose: () => void }) {
+function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: QuickTab; onClose: () => void }) {
   const entries = useEntries(panels);
   const base = useStore(panelBase);
-  const [tab, setTab] = useState<QuickTab>("all");
-  // the 파일 list reached from the root (its row): Esc goes back there; opened by Ctrl+P, Esc closes
-  const [fromRoot, setFromRoot] = useState(false);
-  const files = mode === "files";
+  const files = tab === "files";
   const fileList = useFileList(files ? base : null);
   const [q, setQ] = useState("");
   const [hot, setHot] = useState(0);
@@ -215,24 +209,13 @@ function QuickPanel({ panels, mode, onClose }: { panels?: PanelToggles; mode: "r
     setHot(0);
     input.current?.focus();
   };
-  const toFiles = (viaRow: boolean) => {
-    setFromRoot(viaRow);
-    useStore.getState().setFindOpen(true);
-    fresh();
-  };
-  const toRoot = () => {
-    setFromRoot(false);
-    useStore.getState().setQuickOpen(true);
-    fresh();
-  };
   const pickTab = (t: QuickTab) => {
-    setTab(t);
+    useStore.getState().setPalette(t);
     fresh();
   };
 
   const run = (r: Row | undefined, pin = false) => {
     if (!r) return;
-    if (r.entry?.files) return toFiles(true);
     picked.current = true;
     onClose();
     if (r.entry) r.entry.run();
@@ -243,13 +226,12 @@ function QuickPanel({ panels, mode, onClose }: { panels?: PanelToggles; mode: "r
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
     const sc = matchShortcut(e.nativeEvent);
-    // Ctrl+K: the root (closes it there); Ctrl+P: the 파일 list (closes it there)
+    // Ctrl+P: the 파일 tab (closes it there); Ctrl+K: from 파일 back to 전체, else closes
     if (sc?.id === "quickSwitch" || sc?.id === "findFile") {
       e.preventDefault();
       e.stopPropagation();
-      if (files === (sc.id === "findFile")) onClose();
-      else if (sc.id === "findFile") toFiles(false);
-      else toRoot();
+      if (sc.id === "findFile" ? files : !files) onClose();
+      else pickTab(sc.id === "findFile" ? "files" : "all");
       return;
     }
     // Ctrl+, goes on to the window (settings): the palette makes way for it
@@ -264,31 +246,23 @@ function QuickPanel({ panels, mode, onClose }: { panels?: PanelToggles; mode: "r
     } else if (e.key === "Enter") {
       run(rows[cur], e.ctrlKey || e.metaKey);
     } else if (e.key === "Escape") {
-      if (files && fromRoot) toRoot();
-      else onClose();
-    } else if (e.key === "Backspace" && !q && files && fromRoot) {
-      toRoot();
+      onClose();
     } else if (e.key === "Tab") {
-      // the tabs at the root (Shift+Tab back); the focus stays in the input
-      if (!files) pickTab(rotateTab(tab, e.shiftKey ? -1 : 1));
+      // the next tab (Shift+Tab back); the focus stays in the input
+      pickTab(rotateTab(tab, e.shiftKey ? -1 : 1));
     } else return;
     e.preventDefault();
     e.stopPropagation();
   };
 
-  const placeholder = files ? (base ? "파일 찾기" : "프로젝트를 먼저 고르세요") : PLACEHOLDER[tab];
+  const placeholder = files && !base ? "프로젝트를 먼저 고르세요" : PLACEHOLDER[tab];
   const empty = files ? (base && fileList.list ? (q.trim() ? "맞는 파일이 없어요" : "파일이 없어요") : "") : "맞는 항목이 없어요";
   let n = -1;
   return (
     <div className="modal-backdrop quick-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} className="quick" role="dialog" aria-modal="true" aria-label={files ? "파일 찾기" : "빠른 이동"}>
         <label className="quick-input">
-          {files && fromRoot ? (
-            <button className="quick-back" aria-label="뒤로" onMouseDown={(e) => e.preventDefault()} onClick={toRoot}><ChevronLeft size={14} /></button>
-          ) : (
-            <Search />
-          )}
-          {files && <span className="quick-scope">파일</span>}
+          <Search />
           <input
             ref={input}
             value={q}
@@ -307,15 +281,13 @@ function QuickPanel({ panels, mode, onClose }: { panels?: PanelToggles; mode: "r
             onKeyDown={onKey}
           />
         </label>
-        {!files && (
-          <div className="quick-tabs" role="tablist">
-            {QUICK_TABS.map((t) => (
-              <button key={t} role="tab" aria-selected={t === tab} data-on={t === tab || undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => pickTab(t)}>
-                {TAB_LABEL[t]}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="quick-tabs" role="tablist">
+          {QUICK_TABS.map((t) => (
+            <button key={t} role="tab" aria-selected={t === tab} data-on={t === tab || undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => pickTab(t)}>
+              {TAB_LABEL[t]}
+            </button>
+          ))}
+        </div>
         <div ref={list} id="quick-list" className="quick-list" role="listbox" aria-label={files ? "파일 찾기 결과" : "빠른 이동 결과"}>
           {sections.map((sec, si) => (
             <div key={si} role="group" aria-label={sec.title || undefined}>
@@ -349,7 +321,7 @@ function QuickPanel({ panels, mode, onClose }: { panels?: PanelToggles; mode: "r
         </div>
         <div className="quick-foot">
           {files
-            ? `${fileList.list?.truncated ? "파일이 많아 앞의 50,000개만 찾아요 · " : ""}Enter 열기 · Ctrl+Enter 고정 탭 · Esc ${fromRoot ? "뒤로" : "닫기"}`
+            ? `${fileList.list?.truncated ? "파일이 많아 앞의 50,000개만 찾아요 · " : ""}Tab 탭 바꾸기 · Enter 열기 · Ctrl+Enter 고정 탭 · Esc 닫기`
             : "Tab 탭 바꾸기 · Enter 열기 · Esc 닫기"}
         </div>
       </div>

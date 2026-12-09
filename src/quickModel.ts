@@ -70,9 +70,10 @@ export function moveHot(i: number, n: number, dir: -1 | 1): number {
   return (i + dir + n) % n;
 }
 
-/** The palette's root tabs, in the order Tab walks them: 전체 mixes every kind, the others list one. */
-export type QuickTab = "all" | "agents" | "actions";
-export const QUICK_TABS: readonly QuickTab[] = ["all", "agents", "actions"];
+/** The palette's tabs, in the order Tab walks them: 전체 mixes agents, projects and actions, the others list one kind;
+ * 파일 is the files of the right panel's folder (Ctrl+P opens the palette on it), ranked by fileFindModel.ts. */
+export type QuickTab = "all" | "agents" | "actions" | "files";
+export const QUICK_TABS: readonly QuickTab[] = ["all", "agents", "actions", "files"];
 
 /** The tab after (1) or before (-1) `tab`, round from either end. */
 export const rotateTab = (tab: QuickTab, dir: -1 | 1): QuickTab => QUICK_TABS[(QUICK_TABS.indexOf(tab) + dir + QUICK_TABS.length) % QUICK_TABS.length];
@@ -87,7 +88,7 @@ export const RECENT_LIMIT = 3;
  * The sections a tab shows. Nothing typed: 전체 is the recent agents (`recent`, latest first, ids of agent items; the
  * one on screen left out by the caller) then the actions; 에이전트 every agent then every project; 동작 every action.
  * Typed: each kind ranked on its own, the kinds ordered by their best match (ties keep agents, projects, actions).
- * Empty sections are left out; each has at most `limit` rows.
+ * Empty sections are left out; each has at most `limit` rows. 파일 has none here (its rows are files, not items).
  */
 export function quickSections<T extends QuickItem>(items: readonly T[], q: string, tab: QuickTab, recent: readonly string[] = [], limit = Infinity): QuickSection<T>[] {
   const of = (kind: QuickKind) => items.filter((it) => it.kind === kind);
@@ -95,7 +96,7 @@ export function quickSections<T extends QuickItem>(items: readonly T[], q: strin
     { id: "agent", title: "에이전트" },
     { id: "project", title: "프로젝트" },
     { id: "action", title: "동작" },
-  ].filter((k) => tab === "all" || (tab === "agents" ? k.id !== "action" : k.id === "action")) as { id: QuickKind; title: string }[];
+  ].filter((k) => tab === "all" || (tab === "agents" ? k.id !== "action" : tab === "actions" && k.id === "action")) as { id: QuickKind; title: string }[];
   let out: QuickSection<T>[];
   if (!normQuery(q)) {
     if (tab === "all") {

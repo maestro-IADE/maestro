@@ -10,6 +10,7 @@ import { insertAt, leaves, withSizes, without, type Layout, type Side } from "./
 import { withToast, type Toast } from "./ui/toastList";
 import { attentionItems, blockingCount, samePath, waitsAt, type AttentionItem } from "./attention";
 import { effectiveView, withOverride } from "./settingsMigrate";
+import type { QuickTab } from "./quickModel";
 import { chatOnly } from "./agents";
 import { folderKey, isPrimaryKey, requestShowsOn } from "./worktreeModel";
 import { activeTab, folderEnd, folderOfTab, folderTabs, groupView, innerToShow, isActiveTab, keepFolder, knownFolders, placeBlockAt, placeInFolder, sameTab, showing, tabId, topEntries, withBlock, withoutFolder, withoutTab, withoutTabs, withTab, withUnder, WHOLE, type Folders, type Shows, type TopEntry } from "./tabModel";
@@ -199,8 +200,9 @@ type Store = {
   agentSettings: AgentSettingsTarget | null;
   openAgentSettings: (target: AgentSettingsTarget) => void;
   closeAgentSettings: () => void;
-  /** 빠른 이동 of this window (QuickSwitch.tsx): closed, at its root tabs (Ctrl+K) or on its 파일 list (Ctrl+P) */
-  palette: null | "root" | "files";
+  /** 빠른 이동 of this window (QuickSwitch.tsx): closed, or open on a tab (Ctrl+K: 전체, Ctrl+P: 파일) */
+  palette: null | QuickTab;
+  setPalette: (tab: QuickTab | null) => void;
   setQuickOpen: (open: boolean) => void;
   setFindOpen: (open: boolean) => void;
   /** a place in a file to show once its editor is up (검색's hits, fileKey + line and UTF-16 columns from 1); `n` tells
@@ -837,7 +839,8 @@ export const useStore = create<Store>((set, get) => ({
   openAgentSettings: (target) => set({ agentSettings: target }),
   closeAgentSettings: () => set({ agentSettings: null }),
   palette: null,
-  setQuickOpen: (open) => set({ palette: open ? "root" : null }),
+  setPalette: (tab) => set({ palette: tab }),
+  setQuickOpen: (open) => set({ palette: open ? "all" : null }),
   setFindOpen: (open) => set({ palette: open ? "files" : null }),
   reveal: null,
   openAt: (base, rel, line, col, end, pin = false) => {
