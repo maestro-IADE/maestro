@@ -27,7 +27,7 @@ Maestro는 Tauri v2 앱이에요. Rust 백엔드가 에이전트 CLI를 PTY(가�
 
 **기술 스택**
 - 백엔드: Tauri v2(Rust), `portable-pty` 0.9(Windows는 ConPTY), `base64`
-- 프런트엔드: React 19, TypeScript, Vite, `@xyflow/react` v12(캔버스), `zustand` v5(상태), `@xterm/xterm`(CLI 뷰), `react-markdown` + `remark-gfm`(채팅 마크다운), `monaco-editor`(편집기)
+- 프런트엔드: React 19, TypeScript, Vite, `@xyflow/react` v12(캔버스), `zustand` v5(상태), `@xterm/xterm`(CLI 뷰), `react-markdown` + `remark-gfm`(채팅 마크다운), `monaco-editor`(편집기), `@milkdown/kit` + `@milkdown/react`(서식이 보이는 마크다운 편집기: 새 이슈 본문)
 - 창: `decorations: false`로 기본 제목 표시줄을 없애고 직접 그려요. → [창 프레임](../features/ui/window-frame.md)
 
 **프로세스 구성**

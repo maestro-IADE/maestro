@@ -62,6 +62,18 @@ import {
   Pause as LPause,
   Play as LPlay,
   ListTodo as LListTodo,
+  Bold as LBold,
+  Italic as LItalic,
+  Strikethrough as LStrikethrough,
+  Heading1 as LHeading1,
+  Heading2 as LHeading2,
+  Heading3 as LHeading3,
+  List as LList,
+  ListOrdered as LListOrdered,
+  ListChecks as LListChecks,
+  TextQuote as LTextQuote,
+  Code as LCode,
+  SquareCode as LSquareCode,
   CircleDot as LCircleDot,
   Plus as LPlus,
   RotateCcw as LRotateCcw,
@@ -259,6 +271,19 @@ export const ListFilter = icon(LListFilter);
 export const Play = icon(LPlay);
 // the 작업 board (TasksBoard.tsx): its sidebar row, and an issue
 export const ListTodo = icon(LListTodo);
+// the markdown editor's toolbar (MarkdownEditor.tsx), 16 like any bar
+export const Bold = icon(LBold);
+export const Italic = icon(LItalic);
+export const Strikethrough = icon(LStrikethrough);
+export const Heading1 = icon(LHeading1);
+export const Heading2 = icon(LHeading2);
+export const Heading3 = icon(LHeading3);
+export const ListBullet = icon(LList);
+export const ListOrdered = icon(LListOrdered);
+export const ListChecks = icon(LListChecks);
+export const TextQuote = icon(LTextQuote);
+export const Code = icon(LCode);
+export const SquareCode = icon(LSquareCode);
 export const CircleDot = icon(LCircleDot);
 export const Pause = icon(LPause);
 export const StepForward = icon(LStepForward);

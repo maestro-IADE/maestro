@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useBodyKeys } from "./ui/useBodyKeys";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { ChevronDown, Plus, X } from "./icons";
-import { TASK_MD } from "./TaskSide";
+import { MarkdownEditor } from "./MarkdownEditor";
 import type { BoardRow, TaskLabel } from "./tasksModel";
 import type { Repo } from "./types";
 
@@ -25,7 +23,6 @@ export function NewIssue({ repos, root: first, slugs, onClose, onMade }: {
   const [root, setRoot] = useState(first);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [preview, setPreview] = useState(false);
   const [labels, setLabels] = useState<TaskLabel[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [assignee, setAssignee] = useState<"" | "@me">("");
@@ -124,17 +121,7 @@ export function NewIssue({ repos, root: first, slugs, onClose, onMade }: {
           </label>
         )}
         <input ref={titleRef} className="new-issue-title" value={title} disabled={busy} placeholder="제목" aria-label="제목" onChange={(e) => setTitle(e.target.value)} />
-        <div className="new-issue-body">
-          <span className="seg new-issue-tabs" role="tablist" aria-label="본문">
-            <button type="button" role="tab" aria-selected={!preview} data-on={!preview || undefined} onClick={() => setPreview(false)}>쓰기</button>
-            <button type="button" role="tab" aria-selected={preview} data-on={preview || undefined} onClick={() => setPreview(true)}>미리보기</button>
-          </span>
-          {preview ? (
-            <div className="md tasks-md new-issue-preview">{body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={TASK_MD}>{body}</Markdown> : <p className="muted">본문 없음</p>}</div>
-          ) : (
-            <textarea value={body} disabled={busy} placeholder="설명 (마크다운)" aria-label="본문" onChange={(e) => setBody(e.target.value)} />
-          )}
-        </div>
+        <MarkdownEditor value={body} onChange={setBody} placeholder="설명" label="본문" disabled={busy} />
         <div className="field-row">
           <div className="field">
             <span className="field-label">라벨</span>

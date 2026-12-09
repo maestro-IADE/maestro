@@ -2,7 +2,7 @@
 title: 작업 (GitHub 이슈·PR을 누구 차례인지로 묶은 보드, 시작 창에서 에이전트를 정해 시작)
 area: ui
 status: done
-files: [src/TasksBoard.tsx, src/TaskHandOff.tsx, src/NewIssue.tsx, src/TaskSide.tsx, src/UtilPanel.tsx, src/tasksModel.ts, src/ui/Menu.tsx, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
+files: [src/TasksBoard.tsx, src/TaskHandOff.tsx, src/NewIssue.tsx, src/MarkdownEditor.tsx, src/TaskSide.tsx, src/UtilPanel.tsx, src/tasksModel.ts, src/ui/Menu.tsx, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
 related: [features/ui/attention.md, features/orchestration/maestro-agent.md, features/ui/system-tab.md, features/ui/side-panels.md, features/orchestration/pr-mode.md, features/worktrees/create-worktree.md, features/ui/quick-switch.md]
 updated: 2026-12-09
 ---
@@ -29,7 +29,7 @@ updated: 2026-12-09
   - 프로젝트 고르기: `모든 프로젝트` 또는 하나
   - `+`(툴팁 "새 이슈", 아이콘만): 앱 안에서 새 이슈 창을 열어요(`NewIssue.tsx`, 너비 720, 본문 칸 240~480). 프로젝트가 하나도 없을 때만 꺼져 있어요.
     - 머리: `새 이슈`와 그 옆에 흐린 저장소 이름(`owner/repo`). 프로젝트가 둘 이상이면 `프로젝트` 고르기(처음은 보드에서 고른 프로젝트, `모든 프로젝트`면 첫 프로젝트).
-    - 큰 제목 칸(자리표시 "제목"), 본문(`쓰기 | 미리보기`. 쓰기는 내용만큼 커지는 마크다운 칸, 미리보기는 옆 보기와 같은 마크다운 그림(`TASK_MD`)).
+    - 큰 제목 칸(자리표시 "제목"), 본문(서식이 보이는 마크다운 편집기 `MarkdownEditor`. 위 도구 막대: 제목 1·2·3 | 굵게·기울임·취소선·코드 | 목록·번호 목록·체크리스트 | 인용·코드 블록·구분선. `**굵게**`, `- `, `# ` 같은 마크다운을 그대로 쳐도 바뀌어요. 비었을 때 "설명". 240~480px, 넘치면 스크롤).
     - `라벨`과 `담당자`가 한 줄에 나란히 있는 고르기 버튼이에요. 라벨은 그 저장소의 라벨 메뉴(색 점, 여러 개 고르기. 고를 때마다 메뉴가 다시 열려요)이고, 고른 라벨은 버튼 안에 칩으로 보여요. 담당자는 `없음 | 나`.
     - `만들기`(Ctrl+Enter): 이슈를 만들고 목록을 다시 읽어요(PR 보기였으면 이슈로 바꿔요). `만들고 시작`: 만든 다음 그 이슈로 시작 창을 열어요.
     - 제목이 비면 버튼이 꺼져요. 실패하면 창에 그 글이 남아요(로그인 필요, 권한 없는 라벨 등).
@@ -76,6 +76,7 @@ updated: 2026-12-09
 
 - 백엔드 `tasks.rs`
   - `task_list(root, query)`: `gh issue list` / `gh pr list -R <slug> --state … --limit 100 --json …`(`--assignee @me`, `--search`는 있을 때만). 답을 `TaskRow`로 읽어요(`parse_rows`). `prs`도 함께 줘요(`TaskPr`: 번호, 주소, 상태, 초안, 브랜치, CI `none|pending|success|failure`, 실패한 검사 이름). PR 목록이면 같은 답에서(`headRefOid,statusCheckRollup`을 더 물어요), 이슈 목록이면 `gh pr list --state all --limit 100`을 한 번 더 불러요(실패하면 빈 목록, 보드는 그대로). CI는 PR 카드와 같은 `github::live_from_view`로 읽어요.
+  - `MarkdownEditor.tsx`: Milkdown(`@milkdown/kit` 7.24 + `@milkdown/react`, MIT). ProseMirror 문서를 remark로 읽고 써서, 나오는 것은 GitHub 마크다운 그대로예요. 쓰는 플러그인은 `commonmark`, `gfm`(취소선·체크리스트·표), `history`, `listener`(`markdownUpdated`로 바뀔 때마다 `onChange`), `clipboard`. `value`는 열 때 한 번만 읽어요. 도구 막대는 `callCommand(…Command.key)`이고 `onMouseDown`에서 `preventDefault`라 글의 선택이 그대로예요. 모양은 `.md-editor`(칸 하나에 막대 32px + 글), 글은 읽기 마크다운과 같은 `.md` 스타일, 자리표시는 `--md-placeholder`(빈 문단의 `::before`), 체크리스트 칸은 `li[data-item-type="task"]::before`예요.
   - `task_create(root, issue)`: `NewIssue { title, body, labels, assignee }` → 본문을 임시 파일에 써서 `gh issue create -R <slug> --title … --body-file … [--label …] [--assignee …]`(`create_args`) → 끝 줄 주소에서 번호(`created_number`) → `gh issue view --json`으로 다시 읽어 줄 하나로 돌려줘요(`TaskList`. 다시 읽지 못하면 번호와 제목만). 시간 제한은 PR 만들기와 같은 `create`예요.
   - `task_view(root, kind, number)`: `gh … view --json number,body,createdAt,comments`(`TaskView`). `task_detail`과 달리 PR 브랜치를 받아 오지 않아요(읽기만).
   - `task_labels(root)`: `gh label list -R <slug> --limit 200 --json name,color`, 이름순.
@@ -105,7 +106,7 @@ updated: 2026-12-09
 
 ## 결정 기록
 
-- 2026-12-09 (사용자: 새 이슈 창 화면과 함께 "이거 orca는 새 이슈 누르면 이렇게 뜨는 우리는 그냥 깃허브 웹을 띄워버리더라.."): `+ 새 이슈`가 브라우저 대신 앱 안의 창을 열어요. 그래서 보드가 처음으로 GitHub에 써요(사용자가 `만들기`를 누를 때만). 본문은 서식 도구 막대 없이 마크다운 칸에 미리보기를 붙였어요(편집기 라이브러리를 더하지 않으려고요). 이어서 (사용자: "퀄이 살짝 떨어지는데??") 라벨 칩 벽과 담당자 버튼 묶음을 나란한 고르기 버튼 둘로, 제목을 큰 칸으로, 머리에 저장소 이름을 더했어요. 이어서 (사용자: "새 이슈라고 하기 보다 그냥 + 버튼만 남겨. 그리고 가로 크기를 좀 더 늘리고") 보드의 버튼은 `+` 아이콘만 남기고 창은 480에서 720으로 넓혔어요. 담당자는 `없음 | 나`만 둬요(다른 사람은 GitHub에서). `만들고 시작`을 더해서 쓰고 바로 에이전트에게 넘기는 흐름이 한 번에 돼요.
+- 2026-12-09 (사용자: 새 이슈 창 화면과 함께 "이거 orca는 새 이슈 누르면 이렇게 뜨는 우리는 그냥 깃허브 웹을 띄워버리더라.."): `+ 새 이슈`가 브라우저 대신 앱 안의 창을 열어요. 그래서 보드가 처음으로 GitHub에 써요(사용자가 `만들기`를 누를 때만). 본문은 처음에 서식 도구 막대 없이 마크다운 칸과 미리보기였어요. 이어서 (사용자: "퀄이 살짝 떨어지는데??") 라벨 칩 벽과 담당자 버튼 묶음을 나란한 고르기 버튼 둘로, 제목을 큰 칸으로, 머리에 저장소 이름을 더했어요. 이어서 (사용자: "새 이슈라고 하기 보다 그냥 + 버튼만 남겨. 그리고 가로 크기를 좀 더 늘리고") 보드의 버튼은 `+` 아이콘만 남기고 창은 480에서 720으로 넓혔어요. 본문 편집기는 후보(Tiptap, Milkdown, MDXEditor, Lexical, BlockNote, 이미 있는 Monaco) 가운데 (사용자: "milkdow이 맞겠네") Milkdown으로 정했어요. 이슈 본문은 마크다운이라 넣고 빼도 원문이 덜 바뀌는 쪽이 중요했고, 앱이 이미 쓰는 remark 위에 있어요. Monaco는 코드 편집기라 서식이 안 보이고 한글 조합 입력 문제가 알려져 있어 뺐어요. 미리보기 탭은 서식이 바로 보여서 없앴어요. 담당자는 `없음 | 나`만 둬요(다른 사람은 GitHub에서). `만들고 시작`을 더해서 쓰고 바로 에이전트에게 넘기는 흐름이 한 번에 돼요.
 - 2026-12-09 (사용자: "워딩이 좀 별론데?? 있는 에이전트?? 맡기기???"): 창의 말을 바꿨어요. 버튼과 창은 원래 쓰던 `시작`으로 되돌렸어요(바꾸고 싶었던 것은 누르자마자 넘어가는 동작이지 이름이 아니었어요). `있는 에이전트`·`있는 워크트리`는 새 에이전트 창의 `새 브랜치 | 기존 브랜치`처럼 `기존 에이전트`·`기존 워크트리`로, `맡길 곳`은 `에이전트`로, `직접 하기 | 나눠 맡기기`는 `작업 방식: 직접 | 하위 에이전트에 분배`로, `이슈마다 하나 | 하나에 모두`는 `이슈마다 | 하나로`로, `상위`는 `상위 에이전트`로 바꿨어요.
 - 2026-12-09 (사용자: "이슈를 맡길 때 조금 너무 한 번에 넘어간다. 맡길 에이전트를 정하거나. 새로만들 에이전트나 뭐 워크트리 등등을 설정할 수 있으면 좋겠는데 워크트리 만들기도 하고 어떤 하위로 들어갈 워크트리를 설정하기도 하고 말이야..."): `시작`·`하나씩 시작`·`나눠 맡기기`가 누르자마자 기본값으로 만들거나 보냈어요. 이제 줄과 막대 모두 `맡기기` 하나이고, 맡기기 창에서 새 에이전트(종류·권한·모델, 이슈마다/하나에 모두, 새 워크트리의 브랜치·기준·상위, 또는 있는 워크트리)나 있는 에이전트(직접/나눠서)를 정한 뒤 맡겨요. 새 에이전트 창(`NewAgentDialog`)을 다시 쓰지 않은 것은, 맡기기는 여러 줄을 한 번에 다루고 있는 에이전트에게 보내는 길도 있어서예요. 처음 값은 예전 동작에 맞춰서(하나 = 새 워크트리, 여럿 = 프로젝트 폴더 에이전트가 나눔) Ctrl+Enter 한 번이면 예전과 같아요.
 - 2026-12-09 (사용자: "워커라는 개념도 뺀 거 아니야??"): 앱 화면과 에이전트에게 가는 글에서 "워커"는 이미 "에이전트"로 바뀌었는데, 작업 보드가 그 말을 다시 썼어요. 버튼 설명, Lead에게 가는 메시지, 이 문서를 "에이전트"로 고쳤어요.

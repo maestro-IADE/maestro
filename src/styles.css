@@ -2474,18 +2474,31 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .handoff-tasks li { display: flex; gap: 8px; min-width: 0; }
 .handoff-tasks .tasks-num { flex: none; color: var(--mae-muted); font-family: var(--mae-mono); }
 .task-handoff .seg, .new-issue .seg { align-self: flex-start; }
-/* 새 이슈 (NewIssue.tsx): the repo beside the title, a big title box, the body with 쓰기 | 미리보기, 라벨 and 담당자 as
-   select-like buttons side by side (the labels picked show as their chips) */
+/* 새 이슈 (NewIssue.tsx): the repo beside the title, a big title box, the body in the markdown editor, 라벨 and 담당자
+   as select-like buttons side by side (the labels picked show as their chips) */
 .modal.form-dialog.new-issue { width: 720px; }
 .new-issue-slug { min-width: 0; font: 400 12px/1 var(--mae-mono); color: var(--mae-muted); }
 .form-dialog input.new-issue-title { height: 40px; font-size: 15px; font-weight: 500; color: var(--mae-text); }
-.new-issue-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.new-issue-body textarea, .new-issue-preview { box-sizing: border-box; width: 100%; min-height: 240px; max-height: 480px; font-size: var(--fs-body); line-height: 1.5; color: var(--mae-text); }
-.new-issue-body textarea { field-sizing: content; padding: 8px 10px; resize: vertical; }
-.new-issue-preview { overflow-y: auto; padding: 8px 10px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
 .new-issue-pick { display: flex; align-items: center; gap: 8px; height: var(--h-control-lg); box-sizing: border-box; padding: 0 8px 0 10px; min-width: 0; text-align: left; font-size: var(--fs-body); color: var(--mae-text); background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
 .new-issue-pick > :first-child { flex: 1; min-width: 0; }
 .new-issue-pick > svg { flex: none; color: var(--mae-muted); }
+/* the markdown editor (MarkdownEditor.tsx, Milkdown): one field box, the toolbar on top (32px, icons), the text
+   below it in the reading style (.md), growing with what is written up to a scroll */
+.md-editor { display: flex; flex-direction: column; min-width: 0; background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); transition: border-color var(--mae-color) var(--mae-color-ease); }
+.md-editor:focus-within { border-color: var(--mae-focus, var(--mae-line-strong)); }
+.md-editor[data-disabled] { opacity: .6; }
+.md-editor-bar { flex: none; display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px; border-bottom: 1px solid var(--mae-border); overflow-x: auto; }
+.md-editor-bar > .icon { flex: none; color: var(--mae-text-2); }
+.md-editor-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--mae-border); }
+.md-editor-text { min-height: 240px; max-height: 480px; overflow-y: auto; padding: 10px 12px; font-size: var(--fs-body); line-height: 1.55; color: var(--mae-text); cursor: text; }
+.md-editor-text .ProseMirror { min-height: 220px; outline: none; white-space: pre-wrap; word-wrap: break-word; }
+.md-editor-text .ProseMirror > :first-child { margin-top: 0; }
+.md-editor-text .ProseMirror pre { white-space: pre; }
+.md-editor-text .ProseMirror > p:only-child:has(> br:only-child)::before { content: var(--md-placeholder, ""); position: absolute; color: var(--mae-muted); pointer-events: none; }
+.md-editor-text li[data-item-type="task"] { list-style: none; position: relative; }
+.md-editor-text li[data-item-type="task"]::before { content: ""; position: absolute; left: -1.3em; top: .3em; width: .85em; height: .85em; box-sizing: border-box; border: 1.5px solid var(--mae-muted); border-radius: 3px; }
+.md-editor-text li[data-item-type="task"][data-checked="true"]::before { background: var(--mae-accent); border-color: var(--mae-accent); }
+.md-editor-text hr { border: 0; border-top: 1px solid var(--mae-border); margin: 12px 0; }
 .tasks-bar-list { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-muted); font-family: var(--mae-mono); }
 .tasks-row:hover { background: var(--mae-hover); }
 .tasks-kind { display: flex; align-self: start; padding-top: 2px; color: var(--mae-add); }
