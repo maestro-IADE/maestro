@@ -1,8 +1,13 @@
 // Every agent's tasks by project, read once and again on `maestro://tasks` (the chat's task cards share it).
+import { createContext } from "react";
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import type { AgentTaskFile } from "./tasksModel";
+
+/** whose chat this is, for its task cards (the task file is the agent's); here, not in the card's file, so the
+ * card keeps Fast Refresh */
+export const ChatAgent = createContext<{ root: string; path: string } | null>(null);
 
 const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 

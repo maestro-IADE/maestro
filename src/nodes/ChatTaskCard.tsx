@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import type { ChatItem } from "../chatFold";
 import { tasksAnswered } from "../chatTasks";
-import { taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
+import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
 import { issueRef, mainTurn, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
 import { useChatAsks } from "../chatAsks";
@@ -12,9 +12,6 @@ import { useAttention, useStore } from "../store";
 // The chat's task card (docs/features/agents/tasks.md): under a turn whose own `maestro task open` answered the
 // instruction, the task bundle it opened — the main, its subs ticked as they finish, where it stands — kept current.
 // A press opens the 작업 board.
-
-/** whose chat this is (the task file is the agent's) */
-export const ChatAgent = createContext<{ root: string; path: string } | null>(null);
 
 
 /** The tasks this turn answered with, one card each (nothing when it opened none). */
