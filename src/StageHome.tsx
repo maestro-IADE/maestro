@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { LogoMotion } from "./LogoMotion";
+import { AttentionGroups, MergeDiff } from "./nodes/Attention";
 import { addProject, cloneProject, newProject } from "./Sidebar";
 import { keysOf, type ShortcutId } from "./shortcuts";
-import { useAttentionCount, useStore } from "./store";
+import { useAttention, useStore } from "./store";
 import { FolderOpen, FolderPlus, Link } from "./icons";
 
-// The stage with nothing chosen (docs/features/ui/stage-home.md): the logo, the three ways to add a project and the
-// keys that get somewhere from here. Quiet on purpose; the one live thing is how many 확인할 일 wait.
+// The stage with nothing chosen (docs/features/ui/stage-home.md): the logo, the 확인할 일 (when there are any, answered
+// right here as in the top bar's popover), the three ways to add a project and the keys that get somewhere from here.
 
 const KEYS: { id: ShortcutId; label: string }[] = [
   { id: "quickSwitch", label: "빠른 이동" },
@@ -19,11 +21,17 @@ const caps = (keys: string) => keys.split(/\+(?=.)/);
 
 export function StageHome() {
   const hasProjects = useStore((s) => s.repos.length > 0);
-  const waiting = useAttentionCount().all;
+  const items = useAttention();
+  const [diff, setDiff] = useState<number | null>(null);
   return (
-    <div className="stage-home">
+    <div className="stage-home" data-attn={items.length > 0 || undefined}>
       <LogoMotion height={72} className="logo" />
       {hasProjects && <p className="muted">왼쪽에서 프로젝트를 고르세요</p>}
+      {items.length > 0 && (
+        <section className="stage-home-attn nowheel" aria-label="확인할 일">
+          <AttentionGroups items={items} onDiff={setDiff} />
+        </section>
+      )}
       <div className="stage-home-acts">
         <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>
         <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>
@@ -34,12 +42,12 @@ export function StageHome() {
           <div key={k.id}>
             <dt>
               {k.label}
-              {k.id === "nextAttention" && waiting > 0 && <span className="stage-home-count">{waiting}</span>}
             </dt>
             <dd>{caps(keysOf(k.id)).map((c, i) => <kbd key={i} className="keycap">{c}</kbd>)}</dd>
           </div>
         ))}
       </dl>
+      {diff != null && <MergeDiff id={diff} onClose={() => setDiff(null)} />}
     </div>
   );
 }

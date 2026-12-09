@@ -232,7 +232,6 @@ export function AttentionRow({
  */
 export function AttentionButton() {
   const items = useAttention();
-  const repos = useStore((s) => s.repos);
   // in the store, so 빠른 이동's "확인할 일" can open it too
   const open = useStore((s) => s.attentionOpen);
   const setOpen = useStore((s) => s.setAttentionOpen);
@@ -254,11 +253,6 @@ export function AttentionButton() {
 
   const n = items.length;
   const hint = `확인할 일 (${keysOf("nextAttention")} 다음)`;
-  const nameOf = (root: string) => repos.find((r) => r.root === root)?.name ?? (root || "프로젝트 밖");
-  const go = (it: AttentionItem) => {
-    setOpen(false);
-    openAgent(it.path);
-  };
 
   return (
     <div className="tb-attention" ref={box}>
@@ -277,29 +271,14 @@ export function AttentionButton() {
       {open && (
         <div className="tb-popover attn-pop nowheel" role="dialog" aria-label="확인할 일">
           {n ? (
-            groupByRoot(items).map((g) => (
-              <section key={g.root} className="attn-group">
-                <div className="attn-group-head">
-                  <span className="ellipsis">{nameOf(g.root)}</span>
-                  <span className="attn-group-n">{g.items.length}</span>
-                </div>
-                {g.items.map((it) => (
-                  <AttentionRow
-                    key={it.id}
-                    item={it}
-                    onOpen={() => go(it)}
-                    onDiff={(id) => {
-                      setOpen(false);
-                      setDiff(id);
-                    }}
-                    onTerminal={(path) => {
-                      setOpen(false);
-                      answerInTerminal(path);
-                    }}
-                  />
-                ))}
-              </section>
-            ))
+            <AttentionGroups
+              items={items}
+              onLeave={() => setOpen(false)}
+              onDiff={(id) => {
+                setOpen(false);
+                setDiff(id);
+              }}
+            />
           ) : (
             <div className="attn-empty">
               <b>확인할 일이 없어요</b>
@@ -310,6 +289,42 @@ export function AttentionButton() {
       )}
       {diff != null && <MergeDiff id={diff} onClose={() => setDiff(null)} />}
     </div>
+  );
+}
+
+/**
+ * 확인할 일 by project, each row with its buttons: the top bar's popover and the empty stage (StageHome.tsx).
+ * onLeave: before going elsewhere ([열기], a terminal question); onDiff: a merge request's [변경 보기].
+ */
+export function AttentionGroups({ items, onLeave, onDiff }: { items: AttentionItem[]; onLeave?: () => void; onDiff: (mergeId: number) => void }) {
+  const repos = useStore((s) => s.repos);
+  const nameOf = (root: string) => repos.find((r) => r.root === root)?.name ?? (root || "프로젝트 밖");
+  return (
+    <>
+      {groupByRoot(items).map((g) => (
+        <section key={g.root} className="attn-group">
+          <div className="attn-group-head">
+            <span className="ellipsis">{nameOf(g.root)}</span>
+            <span className="attn-group-n">{g.items.length}</span>
+          </div>
+          {g.items.map((it) => (
+            <AttentionRow
+              key={it.id}
+              item={it}
+              onOpen={() => {
+                onLeave?.();
+                openAgent(it.path);
+              }}
+              onDiff={onDiff}
+              onTerminal={(path) => {
+                onLeave?.();
+                answerInTerminal(path);
+              }}
+            />
+          ))}
+        </section>
+      ))}
+    </>
   );
 }
 
