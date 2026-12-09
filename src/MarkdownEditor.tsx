@@ -1,5 +1,5 @@
-import { useRef, type ReactNode } from "react";
-import { Editor, defaultValueCtx, editorViewOptionsCtx, rootCtx } from "@milkdown/kit/core";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, rootCtx } from "@milkdown/kit/core";
 import {
   commonmark,
   createCodeBlockCommand,
@@ -23,9 +23,12 @@ import { Bold, Code, Heading1, Heading2, Heading3, Italic, ListBullet, ListCheck
 /**
  * A markdown editor that shows the formatting as it is written (Milkdown: ProseMirror read and written through
  * remark, so what comes out is plain GitHub markdown), with a toolbar over it. `value` is read once, when it opens;
- * `onChange` gets the markdown after every change. 새 이슈's body (NewIssue.tsx); docs/features/ui/tasks-board.md.
+ * `onChange` gets the markdown after every change. `disabled`: dimmed and fixed; `readOnly`: readable and fixed (a
+ * shared file before the user said yes). 새 이슈's body (NewIssue.tsx), CodeView's 서식; docs/features/ui/tasks-board.md.
  */
-export function MarkdownEditor(props: { value: string; onChange: (md: string) => void; placeholder?: string; disabled?: boolean; label?: string }) {
+type Props = { value: string; onChange: (md: string) => void; placeholder?: string; disabled?: boolean; readOnly?: boolean; label?: string };
+
+export function MarkdownEditor(props: Props) {
   return (
     <MilkdownProvider>
       <Inner {...props} />
@@ -35,11 +38,11 @@ export function MarkdownEditor(props: { value: string; onChange: (md: string) =>
 
 type Cmd = ReturnType<typeof callCommand>;
 
-function Inner({ value, onChange, placeholder, disabled, label }: { value: string; onChange: (md: string) => void; placeholder?: string; disabled?: boolean; label?: string }) {
+function Inner({ value, onChange, placeholder, disabled, readOnly, label }: Props) {
   const changed = useRef(onChange);
   changed.current = onChange;
   const locked = useRef(!!disabled);
-  locked.current = !!disabled;
+  locked.current = !!disabled || !!readOnly;
   useEditor(
     (root) =>
       Editor.make()
@@ -57,6 +60,10 @@ function Inner({ value, onChange, placeholder, disabled, label }: { value: strin
     [],
   );
   const [loading, get] = useInstance();
+  // fixed or free again: the view asks `editable` only on an update, so it gets one
+  useEffect(() => {
+    if (!loading) get().action((ctx) => ctx.get(editorViewCtx).setProps({}));
+  }, [disabled, readOnly, loading]);
   // a command from the toolbar, then the writing goes on where it was
   const run = (cmd: Cmd) => {
     if (!loading && !locked.current) get().action(cmd);

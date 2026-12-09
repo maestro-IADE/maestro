@@ -1200,6 +1200,13 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .cv-body { flex: 1; min-height: 0; }
 /* Markdown preview: the chat's .md styles, laid out as a readable page */
 .cv-md { height: 100%; overflow: auto; box-sizing: border-box; padding: 20px 28px 40px; max-width: 860px; margin: 0 auto; font-size: 14px; line-height: 1.65; user-select: text; }
+/* 서식 (CodeView, a Markdown file): the rich editor over the whole body, no box of its own; the toolbar along the
+   top, the text in the reading column (like the agents' replies), scrolling under it */
+.cv-rich { height: 100%; outline: none; }
+.cv-rich .md-editor { height: 100%; background: none; border: 0; border-radius: 0; }
+.cv-rich .md-editor-bar { height: 36px; padding: 0 12px; }
+.cv-rich .md-editor-text { flex: 1; min-height: 0; max-height: none; padding: 20px 28px 40px; font-size: 14px; line-height: 1.65; user-select: text; }
+.cv-rich .md-editor-text .ProseMirror { max-width: 860px; min-height: 100%; margin: 0 auto; }
 
 /* ---------- canvas & nodes ---------- */
 /* the floating toolbars (the map's, every agent canvas's): 36 tall = 4 + a 28px button + 4 (the border inside),

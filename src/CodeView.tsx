@@ -6,17 +6,20 @@ import { isLightTheme, useSettings } from "./settings";
 import { fileKey, samePath, useStore } from "./store";
 import { SendComments, useDiffCommenting } from "./DiffCommenting";
 import { commentAgent } from "./worktreeModel";
-import { RichText } from "./nodes/AgentNode";
+import { MarkdownEditor } from "./MarkdownEditor";
+import { richBody, withBody } from "./mdDoc";
 import { X } from "./icons";
 import { ask, askDiscardEdits } from "./ui/Confirm";
-import { docsChanged, okToEdit, sharedKind } from "./sharedDocs";
+import { docsChanged, editAllowed, okToEdit, sharedKind } from "./sharedDocs";
 import { findInFiles } from "./fileFindModel";
 
 type Doc ={ text: string; mtime: number; head: string; missing: boolean };
 
 /**
  * A worktree file in Monaco over the stage: edit and save, or compare with HEAD. Follows the agent's edits on disk.
- * One per file tab; the ones not on screen stay mounted (hidden) so switching tabs keeps unsaved edits.
+ * A Markdown file opens in 서식, the rich editor (MarkdownEditor.tsx: its body only, the front matter kept as is), with
+ * 원문 (Monaco) beside it. One per file tab; the ones not on screen stay mounted (hidden) so switching tabs keeps
+ * unsaved edits.
  */
 export default function CodeView({ groupId, base, rel, diff, against, active }: { groupId: string; base: string; rel: string; diff: boolean; against?: string; active: boolean }) {
   const openEditor = useStore((s) => s.openEditor);
@@ -37,15 +40,15 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   const [dirty, setDirty] = useState(false);
   const [stale, setStale] = useState(false); // changed on disk while there are unsaved edits
   const isMd = /\.(md|markdown|mdx)$/i.test(rel);
-  const [preview, setPreview] = useState(isMd && !diff); // Markdown opens rendered; 편집 switches to the source
+  const [rich, setRich] = useState(isMd && !diff); // Markdown opens in 서식 (the rich editor); 원문 is the source
   const ed = useRef<monaco.editor.ICodeEditor | null>(null); // the editable one (the right side of a diff)
   const [edReady, setEdReady] = useState(0); // bumped when an editor mounts (a place to show may be waiting)
   // a place to show in this file (검색's hit): shown once the editor is up, then forgotten
   const reveal = useStore((s) => (s.reveal?.key === key ? s.reveal : null));
   useEffect(() => {
     if (!reveal) return;
-    // Markdown opens rendered: the source, to show the line
-    if (preview) return setPreview(false);
+    // Markdown opens in 서식: the source, to show the line
+    if (rich) return setRich(false);
     const e = ed.current;
     if (!e || !doc) return;
     const range = { startLineNumber: reveal.line, startColumn: reveal.col, endLineNumber: reveal.line, endColumn: reveal.end };
@@ -53,7 +56,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
     e.revealRangeInCenter(range);
     e.focus();
     useStore.setState((s) => (s.reveal?.n === reveal.n ? { reveal: null } : {}));
-  }, [reveal?.n, edReady, preview, !!doc]);
+  }, [reveal?.n, edReady, rich, !!doc]);
   // line comments on the diff's right side, when this is an agent's folder (DiffCommenting.tsx)
   const [diffEd, setDiffEd] = useState<monaco.editor.ICodeEditor | null>(null);
   const owner = useStore((s) => s.worktrees.find((w) => samePath(w.path, base))?.root ?? s.repos.find((r) => samePath(r.root, base))?.root ?? null);
@@ -73,6 +76,11 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   const full = `${base.replace(/\\/g, "/")}/${rel}`;
   const shared = sharedKind(full);
   const [builtin, setBuiltin] = useState<"none" | "same" | "edited">("none");
+  // 서식 types straight into the file: a shared file stays read-only there until the user says yes (okToEdit), asked on
+  // the first key that would change it or a toolbar press
+  const [mayEdit, setMayEdit] = useState(!shared || editAllowed(full));
+  // bumped on every read from disk: 서식 reads its text once, so it opens again on what was read
+  const [reads, setReads] = useState(0);
   const checkBuiltin = () => void (shared && ipc.docsDefaultState(full).then(setBuiltin, () => {}));
 
   const load = async () => {
@@ -99,6 +107,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
         setDirty(false);
       }
       setDoc({ text: f.text, mtime: f.mtime, head, missing: "missing" in f });
+      setReads((n) => n + 1);
       ed.current?.getModel()?.setValue(draft.current ?? f.text);
       setStale(false);
       setErr("");
@@ -109,7 +118,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   };
 
   const save = async (force = false) => {
-    // in the Markdown preview the editor is unmounted (its model disposed): the draft holds the text
+    // in 서식 Monaco is unmounted (its model disposed): the draft holds the text
     const text = ed.current?.getModel() ? ed.current.getValue() : draft.current;
     if (text == null || doc?.missing) return;
     try {
@@ -150,25 +159,48 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
     void (against ? ipc.fileAtRev(base, against, rel) : ipc.fileAtHead(base, rel)).then((head) => setDoc((d) => (d ? { ...d, head } : d)), (e) => setErr(String(e)));
   }, [against]);
 
+  /** The file's text after an edit, in Monaco or in 서식. */
+  const edited = (v: string) => {
+    draft.current = v;
+    // kept by the backend (debounced), so the tab keeps its edits in whatever window or group it moves to
+    clearTimeout(draftTimer.current);
+    pendingDraft.current = v !== saved.current ? v : null;
+    draftTimer.current = setTimeout(() => {
+      pendingDraft.current = undefined;
+      void ipc.wsDraftSet(key, v !== saved.current ? v : null);
+    }, 300);
+    setDirty(v !== saved.current);
+    // auto-save (settings → 파일): a second after typing stops
+    clearTimeout(autoTimer.current);
+    if (autoSaveRef.current && v !== saved.current) autoTimer.current = setTimeout(() => saveRef.current(), 1000);
+  };
+
+  // 서식's keys: Ctrl+S saves; in a shared file not yet allowed, a key that would change the text asks (moving,
+  // selecting and copying don't), and so does the toolbar. The read-only editor can't take the key itself: the box
+  // around it (tabIndex -1) gets the focus when the text is clicked
+  const richKey = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      e.stopPropagation();
+      return void saveRef.current();
+    }
+    if (mayEdit || !shared) return;
+    if (/^(Arrow|Home|End|Page|Escape|Shift|Control|Alt|Meta|Tab|F\d)/.test(e.key)) return;
+    if ((e.ctrlKey || e.metaKey) && /^[acf]$/i.test(e.key)) return;
+    askToEdit(e);
+  };
+  const askToEdit = (e: React.SyntheticEvent) => {
+    if (mayEdit || !shared) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void okToEdit(full, shared, builtin !== "none").then((ok) => ok && setMayEdit(true));
+  };
+
   const mount = (e: monaco.editor.IStandaloneCodeEditor) => {
     ed.current = e;
     setEdReady((n) => n + 1);
     if (draft.current != null) e.setValue(draft.current);
-    e.onDidChangeModelContent(() => {
-      const v = e.getValue();
-      draft.current = v;
-      // kept by the backend (debounced), so the tab keeps its edits in whatever window or group it moves to
-      clearTimeout(draftTimer.current);
-      pendingDraft.current = v !== saved.current ? v : null;
-      draftTimer.current = setTimeout(() => {
-        pendingDraft.current = undefined;
-        void ipc.wsDraftSet(key, v !== saved.current ? v : null);
-      }, 300);
-      setDirty(v !== saved.current);
-      // auto-save (settings → 파일): a second after typing stops
-      clearTimeout(autoTimer.current);
-      if (autoSaveRef.current && v !== saved.current) autoTimer.current = setTimeout(() => saveRef.current(), 1000);
-    });
+    e.onDidChangeModelContent(() => edited(e.getValue()));
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
     addWrapToggle(e);
     // the app's 파일 찾기 and 파일에서 검색, which the editor would otherwise keep (the window's shortcuts skip it);
@@ -207,10 +239,11 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   // per group: the same file open in two split groups gets two models (a shared one would be disposed by
   // whichever editor unmounts first)
   const uri = `file:///${groupId}/${base.replace(/\\/g, "/")}/${rel}`;
-  const mode = diff ? "diff" : preview ? "preview" : "edit";
+  const mode = diff ? "diff" : rich ? "rich" : "edit";
   const setMode = async (m: typeof mode) => {
-    if (m !== "preview" && shared && !(await okToEdit(full, shared, builtin !== "none"))) return;
-    setPreview(m === "preview");
+    if (m !== "rich" && shared && !(await okToEdit(full, shared, builtin !== "none"))) return;
+    if (m !== "rich" && shared) setMayEdit(true);
+    setRich(m === "rich");
     openEditor({ base, rel, diff: m === "diff", ...(against ? { against } : {}) });
   };
   // a built-in file back to what Maestro ships; unsaved edits go too
@@ -241,8 +274,8 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
         {builtin === "edited" && <button className="cv-reset" onClick={reset}>기본값으로</button>}
         {owner && agent && <SendComments agent={agent} root={owner} />}
         <span className="seg">
-          <button data-on={mode === "edit" || undefined} onClick={() => setMode("edit")}>편집</button>
-          {isMd && <button data-on={mode === "preview" || undefined} onClick={() => setMode("preview")}>미리보기</button>}
+          {isMd && <button data-on={mode === "rich" || undefined} onClick={() => setMode("rich")}>서식</button>}
+          <button data-on={mode === "edit" || undefined} onClick={() => setMode("edit")}>{isMd ? "원문" : "편집"}</button>
           <button data-on={mode === "diff" || undefined} onClick={() => setMode("diff")}>변경 비교</button>
         </span>
         <button className="icon" title="닫기" aria-label="닫기" onClick={close}><X size={14} /></button>
@@ -271,9 +304,19 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
               setDiffEd(d.getModifiedEditor());
             }}
           />
-        ) : preview ? (
-          // Monaco has no Markdown viewer: rendered like agent replies, from the unsaved text if there is one
-          <RichText className="cv-md" text={draft.current ?? doc.text} />
+        ) : rich ? (
+          // the body in the rich editor, from the unsaved text if there is one; what it writes goes back between the
+          // file's own front matter and line ends (mdDoc.ts). Opened again on each read from disk
+          <div className="cv-rich" tabIndex={-1} onKeyDownCapture={richKey} onClickCapture={(e) => (e.target as Element).closest(".md-editor-bar") && askToEdit(e)}>
+            <MarkdownEditor
+              key={reads}
+              value={richBody(draft.current ?? doc.text)}
+              onChange={(md) => edited(withBody(draft.current ?? saved.current, md))}
+              label={rel}
+              disabled={doc.missing}
+              readOnly={!mayEdit}
+            />
+          </div>
         ) : (
           <Editor path={uri} defaultValue={draft.current ?? doc.text} theme={theme} options={options} onMount={mount} />
         )}

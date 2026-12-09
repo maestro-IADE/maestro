@@ -25,6 +25,9 @@ const warned = new Set<string>();
  * Before editing a shared runbook, persona or document: who reads it, asked once per file while the app runs.
  * `builtin`: a file Maestro ships, which 기본값으로 can put back.
  */
+/** Whether the user already said yes to editing this file in this window (okToEdit won't ask again). */
+export const editAllowed = (path: string) => warned.has(path.replace(/\\/g, "/").toLowerCase());
+
 export async function okToEdit(path: string, kind: SharedKind, builtin: boolean): Promise<boolean> {
   const key = path.replace(/\\/g, "/").toLowerCase();
   if (warned.has(key)) return true;
