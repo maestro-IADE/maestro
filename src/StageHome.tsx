@@ -24,7 +24,7 @@ const REPO_URL = "https://github.com/maestro-IADE/maestro";
 
 /**
  * "GitHub에서 Star 주기": with a gh account (star.rs) a press stars the repository right here and the button turns to
- * "Star 줬어요"; without one, or if starring fails, it opens the repository page. Never starred without the press.
+ * "당신의 Star에 감사합니다"; without one, or if starring fails, it opens the repository page. Never starred without the press.
  */
 function StarButton() {
   const [st, setSt] = useState<{ signedIn: boolean; starred: boolean } | null>(null);
@@ -53,7 +53,7 @@ function StarButton() {
   return (
     <button className="stage-home-star" data-on={on || undefined} disabled={busy} title={REPO_URL} onClick={() => void press()}>
       <StarIcon size={14} fill={on ? "currentColor" : "none"} />
-      {on ? "Star 줬어요" : "GitHub에서 Star 주기"}
+      {on ? "당신의 Star에 감사합니다" : "GitHub에서 Star 주기"}
     </button>
   );
 }
