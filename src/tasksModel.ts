@@ -73,6 +73,29 @@ export function taskPrompt(kind: TaskKind, d: TaskDetail, slug: string): string 
   return [head, d.url, "", body || "(본문 없음)", "", ask].join("\n");
 }
 
+/** 맡기기 to one agent, several at once: every task's message under one line saying they go on one branch, in turn. */
+export function bundlePrompt(kind: TaskKind, ds: readonly TaskDetail[], slug: string): string {
+  if (ds.length === 1) return taskPrompt(kind, ds[0], slug);
+  const what = kind === "pr" ? "PR" : "이슈";
+  return [`GitHub ${what} ${ds.length}개를 맡아 주세요. 한 브랜치에서 차례로 해 주세요.`, ...ds.map((d) => taskPrompt(kind, d, slug))].join("\n\n---\n\n");
+}
+
+/**
+ * The 맡기기 window (TaskHandOff.tsx): to a new agent (`new`, its own worktree or one more agent in a worktree there
+ * is, under a parent or none) or to an agent there is (`agent`), which does them itself (`self`) or starts an agent
+ * per issue (`split`, issues only).
+ */
+export type HandOff = { to: "new" | "agent"; how: "self" | "split"; agent: string };
+/**
+ * What the window starts from: one task to a new agent of its own; a PR whose branch an agent has already, to that
+ * agent; several issues, split by the project folder's agent when there is one, else a new agent each.
+ */
+export function handOffStart(kind: TaskKind, n: number, rootAgent: string | undefined, prAgent?: string): HandOff {
+  if (prAgent) return { to: "agent", how: "self", agent: prAgent };
+  if (kind === "issue" && n > 1 && rootAgent) return { to: "agent", how: "split", agent: rootAgent };
+  return { to: "new", how: "self", agent: rootAgent ?? "" };
+}
+
 /** How long ago `iso` was, in short Korean ("방금", "5분 전", "3시간 전", "2일 전", "4달 전", "1년 전"). */
 export function ago(iso: string, now: number): string {
   const t = Date.parse(iso);

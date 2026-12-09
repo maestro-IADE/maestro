@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTaskOpen } from "./TaskSide";
+import { TaskHandOff } from "./TaskHandOff";
 import { showUtil } from "./termList";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
-import { useSettings } from "./settings";
 import { useAttention, useStore, type Worktree } from "./store";
 import { CircleDot, ExternalLink, GitPullRequest, ListFilter, Play, Plus, RefreshIcon, Search, X } from "./icons";
 import { openMenu, type MenuItem } from "./ui/Menu";
-import { agentBlocker, agentLabel, defaultAgentOf, infoOf, permissionFor } from "./agents";
-import { maestroBaseArg } from "./agentForm";
+import { agentLabel } from "./agents";
 import { cardItem, samePath, type AttentionItem } from "./attention";
 import { chatAsksOf, useChatAsks, type ChatAsk } from "./chatAsks";
 import { useAsked } from "./asked";
@@ -18,8 +17,6 @@ import {
   boardRows,
   filterChips,
   filterStates,
-  issueBranch,
-  leadPrompt,
   mergeLabels,
   migrateQuery,
   parseQuery,
@@ -31,9 +28,7 @@ import {
   prsBySlug,
   stateWord,
   subParts,
-  taskName,
   taskPr,
-  taskPrompt,
   taskWorktree,
   turnOf,
   TURNS,
@@ -220,35 +215,12 @@ export function TasksBoard() {
   // a picked row that left the list (reloaded, filtered) isn't picked any more
   const pickedRows = (rows ?? []).filter((r) => picked.has(r.url));
 
-  // what is being made: a row's url, or "lead"
-  const [starting, setStarting] = useState("");
-  /** 시작, one row after another; the ones that fail are named in one message and the rest go on. */
-  const start = async (list: BoardRow[]) => {
-    if (starting) return;
-    const failed: string[] = [];
-    for (const r of list) {
-      setStarting(r.url);
-      try {
-        await startTask(prefs.kind, r);
-        setPicked((was) => new Set([...was].filter((u) => u !== r.url)));
-      } catch (e) {
-        failed.push(list.length > 1 ? `#${r.number}: ${e}` : String(e));
-      }
-    }
-    setStarting("");
-    if (failed.length) setError(failed.join("\n"));
-  };
-  const handToLead = async (list: BoardRow[]) => {
-    if (starting) return;
-    setStarting("lead");
-    try {
-      await giveToLeads(list, prefs.labels);
-      setPicked(new Set());
-    } catch (e) {
-      setError(e);
-    } finally {
-      setStarting("");
-    }
+  // 맡기기: the window for one project's rows at a time (picked across projects: one after another)
+  const [handing, setHanding] = useState<BoardRow[][]>([]);
+  const handOff = (list: BoardRow[]) => {
+    const byRoot = new Map<string, BoardRow[]>();
+    for (const r of list) byRoot.set(r.root, [...(byRoot.get(r.root) ?? []), r]);
+    setHanding([...byRoot.values()]);
   };
 
   // where each row stands: the agent on it (the store's worktrees, its waits and questions) and its PR
@@ -320,9 +292,9 @@ export function TasksBoard() {
         <ExternalLink size={14} />
       </button>
       {turn.act === "start" && (
-        <button className="sys-btn tasks-start" disabled={!!starting} title="워크트리를 만들고 에이전트에게 맡겨요" onClick={() => void start([r])}>
+        <button className="sys-btn tasks-start" onClick={() => handOff([r])}>
           <Play size={12} />
-          {starting === r.url ? "만드는 중…" : "시작"}
+          맡기기
         </button>
       )}
       {(turn.act === "answer" || turn.act === "open") && (at || wt) && (
@@ -545,7 +517,7 @@ export function TasksBoard() {
           )}
         </div>
       </div>
-      {/* the picked issues: started one by one, or handed to their project's Lead, which splits them into workers */}
+      {/* the picked issues: handed off together, set in the 맡기기 window */}
       {pickedRows.length > 0 && (
         <div className="tasks-bar" role="toolbar" aria-label="고른 이슈">
           <b>{pickedRows.length}개 고름</b>
@@ -553,66 +525,30 @@ export function TasksBoard() {
             {pickedRows.map((r) => `#${r.number}`).join(", ")}
           </span>
           <span className="spacer" />
-          <button className="sys-btn" disabled={!!starting} onClick={() => void start(pickedRows)}>
-            하나씩 시작
-          </button>
-          <button className="sys-btn primary" disabled={!!starting} title="프로젝트 폴더의 에이전트가 이슈마다 에이전트를 만들어 시작해요" onClick={() => void handToLead(pickedRows)}>
-            {starting === "lead" ? "맡기는 중…" : "나눠 맡기기"}
+          <button className="sys-btn primary" onClick={() => handOff(pickedRows)}>
+            <Play size={12} />
+            맡기기
           </button>
           <button className="icon" title="고르기 풀기" aria-label="고르기 풀기" onClick={() => setPicked(new Set())}>
             <X size={14} />
           </button>
         </div>
       )}
+      {handing[0] && (
+        <TaskHandOff
+          key={handing[0][0].url}
+          kind={prefs.kind}
+          rows={handing[0]}
+          labels={prefs.labels}
+          onClose={() => setHanding((was) => was.slice(1))}
+          onDone={() => {
+            const gone = new Set(handing[0].map((r) => r.url));
+            setPicked((was) => new Set([...was].filter((u) => !gone.has(u))));
+          }}
+        />
+      )}
     </div>
   );
-}
-
-/**
- * 시작: the issue or PR read in full, a worktree with the default agent made for it, its tab opened and its first
- * message sent. A PR whose branch already has an agent here opens that agent with the message waiting in its composer.
- */
-async function startTask(kind: TaskKind, r: BoardRow) {
-  const s = useStore.getState();
-  const repo = s.repos.find((x) => x.root === r.root);
-  if (!repo) throw new Error("프로젝트가 목록에 없어요");
-  const d = await ipc.taskDetail(r.root, kind, r.number);
-  if (kind === "pr" && d.cross) throw new Error("포크에서 온 PR은 아직 시작할 수 없어요");
-  const prompt = taskPrompt(kind, d, r.slug);
-  if (kind === "pr") {
-    const had = useStore.getState().worktrees.find((w) => w.root === r.root && w.branch === d.headRefName);
-    if (had) {
-      s.seedComposer(had.path, prompt);
-      s.select(had.path, true);
-      return;
-    }
-  }
-  const { defaultAgent, defaultPermission, disabledAgents, agentModels } = useSettings.getState();
-  const agent = defaultAgentOf(defaultAgent, s.cli, disabledAgents);
-  const blocked = agentBlocker(agent, s.cli, disabledAgents);
-  if (blocked) throw new Error(`기본 에이전트를 쓸 수 없어요 (${blocked}). 설정 > 에이전트에서 골라 주세요`);
-  const branches = await ipc.listBranches(r.root).catch(() => null);
-  const info = await ipc.createAgent({
-    projectRoot: r.root,
-    adapterId: agent,
-    permissionMode: permissionFor(agent, defaultPermission),
-    branchName: kind === "pr" ? d.headRefName : issueBranch(branches, d.number),
-    baseBranch: repo.defaultBranch || "HEAD",
-    existingBranch: kind === "pr",
-    name: taskName(d),
-    description: d.url,
-    model: agentModels[agent] ?? "",
-    suggest: "",
-    infoLevel: infoOf(undefined),
-  });
-  s.upsert(r.root, info);
-  s.select(info.path, true);
-  // starts the agent and sends (not waited on: the row is free again once the worktree is made); a failure leaves the
-  // message in its composer
-  void ipc.send(r.root, info.path, prompt).catch((e) => {
-    useStore.getState().seedComposer(info.path, prompt);
-    useStore.getState().setError(e);
-  });
 }
 
 /** What keeps a row's agent waiting, in a word and the question or what it wants; where to answer it (a merge request: its Lead). */
@@ -631,11 +567,6 @@ function lookOf(wt: Worktree, items: AttentionItem[], asks: Record<string, ChatA
   return { glyph: glyphState({ status: wt.status, waiting: !!wait, unread: wt.unread, noAgent: !wt.adapterId }), wait, at: item?.path };
 }
 
-/**
- * 나눠 맡기기: the picked issues, by project, to its project folder's agent (one is made with the default agent where there is none),
- * which reads them and starts a worker for each (`leadPrompt` tells it the branch and description the board finds
- * them by). The last Lead told is opened.
- */
 /** The pick box of a group: on when all its rows are picked, half when some are; a click picks all or none. */
 function PickAll({ urls, picked, onChange }: { urls: string[]; picked: Set<string>; onChange: (s: Set<string>) => void }) {
   const n = urls.filter((u) => picked.has(u)).length;
@@ -654,37 +585,3 @@ function PickAll({ urls, picked, onChange }: { urls: string[]; picked: Set<strin
   );
 }
 
-async function giveToLeads(list: BoardRow[], labels: string[] = []) {
-  const byRoot = new Map<string, BoardRow[]>();
-  for (const r of list) byRoot.set(r.root, [...(byRoot.get(r.root) ?? []), r]);
-  for (const [root, rows] of byRoot) {
-    const s = useStore.getState();
-    const repo = s.repos.find((x) => x.root === root);
-    if (!repo) throw new Error("프로젝트가 목록에 없어요");
-    let lead = s.worktrees.find((w) => w.root === root && w.isMaestro);
-    if (!lead) {
-      const { defaultAgent, defaultPermission, disabledAgents, agentModels } = useSettings.getState();
-      const agent = defaultAgentOf(defaultAgent, s.cli, disabledAgents);
-      const blocked = agentBlocker(agent, s.cli, disabledAgents);
-      if (blocked) throw new Error(`기본 에이전트를 쓸 수 없어요 (${blocked}). 설정 > 에이전트에서 골라 주세요`);
-      const info = await ipc.createMaestro({
-        projectRoot: root,
-        adapterId: agent,
-        permissionMode: permissionFor(agent, defaultPermission),
-        model: agentModels[agent] ?? "",
-        baseBranch: maestroBaseArg(repo.defaultBranch, repo.defaultBranch),
-        infoLevel: infoOf(undefined),
-      });
-      s.upsert(root, info);
-      lead = useStore.getState().worktrees.find((w) => samePath(w.path, info.path));
-      if (!lead) throw new Error("프로젝트 폴더의 에이전트를 만들지 못했어요");
-    }
-    const prompt = leadPrompt(rows[0].slug, rows, labels);
-    const path = lead.path;
-    s.select(path, true);
-    await ipc.send(root, path, prompt).catch((e) => {
-      useStore.getState().seedComposer(path, prompt);
-      throw e;
-    });
-  }
-}

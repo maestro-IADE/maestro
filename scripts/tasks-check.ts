@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, boardRows, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -169,5 +169,20 @@ equal(queryText({ state: "open", author: "@me", assignee: "", labels: ["bug", "a
 equal(queryText({ state: "all", author: "", assignee: "", labels: [], search: "" }), "");
 const round = 'is:merged label:"good first issue" assignee:ann x';
 equal(queryText(parseQuery(round)), round);
+
+// 맡기기: one task to a new agent; several issues split by the project folder's agent, else a new agent each; a
+// PR its branch's agent has already goes back to that agent
+deepStrictEqual(handOffStart("issue", 1, "C:/p"), { to: "new", how: "self", agent: "C:/p" });
+deepStrictEqual(handOffStart("issue", 3, "C:/p"), { to: "agent", how: "split", agent: "C:/p" });
+deepStrictEqual(handOffStart("issue", 3, undefined), { to: "new", how: "self", agent: "" });
+deepStrictEqual(handOffStart("pr", 2, "C:/p"), { to: "new", how: "self", agent: "C:/p" });
+deepStrictEqual(handOffStart("pr", 1, "C:/p", "C:/p/.wt/x"), { to: "agent", how: "self", agent: "C:/p/.wt/x" });
+// one agent, several tasks: each message in full, one after another
+const dA = { number: 1, title: "A", body: "a", url: "u1", headRefName: "", cross: false };
+const dB = { number: 2, title: "B", body: "", url: "u2", headRefName: "", cross: false };
+equal(bundlePrompt("issue", [dA], "o/r"), taskPrompt("issue", dA, "o/r"));
+const both = bundlePrompt("issue", [dA, dB], "o/r");
+ok(both.startsWith("GitHub 이슈 2개를 맡아 주세요. 한 브랜치에서 차례로 해 주세요.\n\n---\n\n"));
+ok(both.includes(taskPrompt("issue", dA, "o/r")) && both.endsWith(taskPrompt("issue", dB, "o/r")));
 
 console.log("tasks-check: ok");
