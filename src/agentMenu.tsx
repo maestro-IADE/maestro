@@ -90,9 +90,9 @@ function itemsOf(ids: MenuId[], p: Worktree, w: Worktree, at: Point, show: () =>
     unread: () => [{ label: w.unread ? "읽음으로 표시" : "안 읽음으로 표시", onSelect: () => s.markUnread(w.path, !w.unread) }],
     copyBranch: () => [{ label: "브랜치 이름 복사", icon: <GitBranch size={14} />, onSelect: () => copyText(p.branch) }],
     copyFolder: () => [{ label: "폴더 경로 복사", icon: <Copy size={14} />, onSelect: () => copyText(folder) }],
-    // the worktree with every agent in it (the Lead's: the agents only, the project folder stays)
+    // the worktree with every agent in it (the project folder's: the agents only, the folder stays)
     discard: () => [
-      { label: samePath(folder, p.root) ? "Lead 없애기…" : "폐기…", icon: <Trash2 size={14} />, danger: true, disabled: !!busy[norm(p.path)], onSelect: () => void discardWorktree(p) },
+      { label: samePath(folder, p.root) ? "에이전트 없애기…" : "폐기…", icon: <Trash2 size={14} />, danger: true, disabled: !!busy[norm(p.path)], onSelect: () => void discardWorktree(p) },
     ],
     // this agent alone: its folder stays
     dropAgent: () => [

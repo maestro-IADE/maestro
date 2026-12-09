@@ -17,6 +17,8 @@ import { BAR_BLUR_MAX, BAR_LAYOUTS, BAR_PARTS, barEdge, motionMs, useSettings, t
 import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { DRAG_MIME } from "../RightPanel";
@@ -284,13 +286,13 @@ export function openBarMenu(e: React.MouseEvent, path?: string) {
 
 /**
  * The button under the canvas that opens / closes the chat box (AgentBar). Closed, a 32px pill that says to whom:
- * the agent's logo and "<이름>에게 지시" ("Lead에게 지시" on the Maestro's canvas). Open, a round button with that
+ * the agent's logo and "<이름>에게 지시" (its name on its own canvas too). Open, a round button with that
  * agent's mark alone (no tile) that closes it, with a faint chrome sheen on hover.
  */
 export function BarButton({ path, open, onClick }: { path: string; open: boolean; onClick: () => void }) {
   const wt = useWorktree(path);
   if (!open) {
-    const label = `${wt?.isMaestro ? "Lead" : (wt?.name ?? "에이전트")}에게 지시`;
+    const label = `${wt?.name ?? "에이전트"}에게 지시`;
     return (
       <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={(e) => openBarMenu(e, path)}>
         <AgentLogo id={wt?.adapterId} size={16} />
@@ -1276,11 +1278,18 @@ const MD_COMPONENTS: Components = {
   a: ({ href, children }) => <span className="md-link" title={href}>{children}</span>,
 };
 
-/** Agent replies are Markdown (GitHub flavor: tables, task lists, strikethrough). The editor's preview uses it too. */
-export function RichText({ text, className = "msg-text" }: { text: string; className?: string }) {
+// HTML inside a Markdown file (<details>, <kbd>, <img>, <br>…) read, then cut to what GitHub would show: no scripts,
+// no styles, no event handlers (rehype-sanitize's default schema is GitHub's)
+const HTML_PLUGINS = [rehypeRaw, rehypeSanitize];
+
+/**
+ * Agent replies are Markdown (GitHub flavor: tables, task lists, strikethrough). The editor's preview uses it too, with
+ * `html` on: the HTML in the file is drawn as well (replies leave it as text).
+ */
+export function RichText({ text, className = "msg-text", html = false }: { text: string; className?: string; html?: boolean }) {
   return (
     <div className={`${className} md`}>
-      <Markdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{text}</Markdown>
+      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={html ? HTML_PLUGINS : undefined} components={MD_COMPONENTS}>{text}</Markdown>
     </div>
   );
 }

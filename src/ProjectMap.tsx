@@ -65,7 +65,7 @@ function StructureCard({ data }: NodeProps<StructNode>) {
         <span title={agentLabel(wt.adapterId)}><AgentLogo id={wt.adapterId} size={14} /></span>
       </header>
       <div className="struct-desc small">
-        {wt.description || <span className="muted">{wt.isMaestro ? "에이전트에게 일을 나누는 Lead" : "설명 없음"}</span>}
+        {wt.description || <span className="muted">{wt.isMaestro ? "프로젝트 폴더에서 일해요" : "설명 없음"}</span>}
       </div>
       <div className="struct-refs">
         {chips.slice(0, SHOWN).map((c) => (
@@ -286,25 +286,25 @@ export function ProjectMap({ root, onNewAgent, onNewMaestro }: {
       <CanvasBackground />
       <CanvasControls />
       <Panel position="top-left" className="canvas-dock">
-        {/* the same vertical strip of icons as the canvases: 새 에이전트 · Lead 열기 (or 만들기) │ ? */}
+        {/* the same vertical strip of icons as the canvases: 새 에이전트 · the project folder's agent (open or make) │ ? */}
         <ToolStrip>
           <button className="ct-icon" title="새 에이전트 · 따로 된 작업 폴더와 브랜치에서 일해요" aria-label="새 에이전트" onClick={onNewAgent}>
             <Plus size={16} />
           </button>
           {maestro ? (
             // its own first view (the canvas by default: settings → 일반 → 열 때 화면)
-            <button className="ct-icon" title="Lead 열기 · 에이전트들이 보이는 캔버스" aria-label="Lead 열기" onClick={() => select(maestro.path, true)}>
+            <button className="ct-icon" title="프로젝트 폴더 에이전트 열기 · 에이전트들이 보이는 캔버스" aria-label="프로젝트 폴더 에이전트 열기" onClick={() => select(maestro.path, true)}>
               <Network size={16} />
             </button>
           ) : (
-            <button className="ct-icon" title="Lead 만들기 · 프로젝트 폴더에서 일하며 에이전트에게 일을 나눠요" aria-label="Lead 만들기" onClick={onNewMaestro}>
+            <button className="ct-icon" title="프로젝트 폴더 에이전트 만들기 · 프로젝트 폴더에서 일하며 다른 에이전트에게 일을 나눠요" aria-label="프로젝트 폴더 에이전트 만들기" onClick={onNewMaestro}>
               <Network size={16} />
             </button>
           )}
           <span className="canvas-tools-sep" />
           <Guide
             key={root}
-            lines={["프로젝트 구조만 보여 주는 지도예요", "카드를 더블클릭하면 그 에이전트로 들어가요", "카드 안의 에이전트 줄을 누르면 그 에이전트가 열려요", "누가 누구를 이끄는지는 Lead 캔버스에서, 참조는 카드의 +로 바꿔요", ...MENU_LINES]}
+            lines={["프로젝트 구조만 보여 주는 지도예요", "카드를 더블클릭하면 그 에이전트로 들어가요", "카드 안의 에이전트 줄을 누르면 그 에이전트가 열려요", "누가 누구를 이끄는지는 프로젝트 폴더 에이전트의 캔버스에서, 참조는 카드의 +로 바꿔요", ...MENU_LINES]}
           />
         </ToolStrip>
       </Panel>
@@ -315,7 +315,7 @@ export function ProjectMap({ root, onNewAgent, onNewMaestro }: {
             <p>에이전트마다 따로 된 작업 폴더(워크트리)와 브랜치에서 일해요</p>
             <div className="map-empty-actions">
               <button className="primary" onClick={onNewAgent}><Plus size={14} />새 에이전트</button>
-              <button onClick={onNewMaestro}>Lead 만들기</button>
+              <button onClick={onNewMaestro}>프로젝트 폴더 에이전트 만들기</button>
             </div>
           </div>
         </div>

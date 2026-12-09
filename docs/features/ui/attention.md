@@ -11,7 +11,7 @@ updated: 2026-11-24
 
 ## 요약
 
-사용자를 기다리는 것(도구 승인, 터미널 질문, 프로젝트 신뢰 확인, Lead의 병합 요청, 손이 필요한 PR)을 한 목록으로 모아요. 상단 막대의 종 버튼에 개수가 뜨고, 누르면 400px 팝오버에서 프로젝트별로 보고 그 자리에서 승인하거나 그 에이전트로 가요. 메인 창과 분리 창 모두에 있어서 프로젝트를 접거나 사이드바를 숨겨도 놓치지 않아요. 창 밖에서는 창 제목 앞 "(N) ", 작업 표시줄 깜박임, OS 알림으로 알아요. Ctrl+J는 다음 항목으로 가요.
+사용자를 기다리는 것(도구 승인, 터미널 질문, 프로젝트 신뢰 확인, 프로젝트 폴더 에이전트의 병합 요청, 손이 필요한 PR)을 한 목록으로 모아요. 상단 막대의 종 버튼에 개수가 뜨고, 누르면 400px 팝오버에서 프로젝트별로 보고 그 자리에서 승인하거나 그 에이전트로 가요. 메인 창과 분리 창 모두에 있어서 프로젝트를 접거나 사이드바를 숨겨도 놓치지 않아요. 창 밖에서는 창 제목 앞 "(N) ", 작업 표시줄 깜박임, OS 알림으로 알아요. Ctrl+J는 다음 항목으로 가요.
 
 ## 동작
 
@@ -22,8 +22,8 @@ updated: 2026-11-24
 | 도구 승인 | 에이전트가 도구 권한을 물을 때(채팅 카드와 같은 것) | 물은 에이전트 |
 | 터미널 질문 | 에이전트의 터미널이 답을 기다릴 때(카드를 터미널로 넘김, 시간 초과, 화면의 선택지) | 그 에이전트 |
 | 신뢰 확인 | 에이전트가 처음 여는 프로젝트의 신뢰를 기다릴 때(채팅 런타임은 Maestro의 질문, 터미널은 Claude의 신뢰 창). 화면 없이 만든 에이전트도 여기서 보여요 | 기다리는 에이전트 |
-| 병합 요청 | Lead가 `maestro merge-request`로 병합을 요청했을 때 | 요청한 Lead |
-| PR | PR 모드에서 에이전트의 열린 PR이 CI 실패했거나 지금 병합할 수 있을 때(초안·충돌·대기열·리뷰 필요·병합 진행 중·숨긴 PR은 빼요) | Lead(없어졌으면 그 에이전트) |
+| 병합 요청 | 프로젝트 폴더 에이전트가 `maestro merge-request`로 병합을 요청했을 때 | 요청한 프로젝트 폴더 에이전트 |
+| PR | PR 모드에서 에이전트의 열린 PR이 CI 실패했거나 지금 병합할 수 있을 때(초안·충돌·대기열·리뷰 필요·병합 진행 중·숨긴 PR은 빼요) | 프로젝트 폴더 에이전트(없어졌으면 그 에이전트) |
 
 - 새 응답(읽지 않음)은 넣지 않아요. 사이드바와 탭의 상태 글리프가 맡아요.
 - 순서: 프로젝트(사이드바 순서) → 종류(승인, 터미널 질문, 신뢰 확인, 병합 요청, PR) → 들어온 순서.
@@ -32,6 +32,7 @@ updated: 2026-11-24
 **상단 막대 버튼**
 - `Bell` 16 + 개수 알약(경고색 글자, 같은 색 16% 면). 0이면 종만 흐려요. 툴팁 "확인할 일 (Ctrl+J 다음)".
 - 개수는 팝오버에 있는 항목 수 전부예요(PR 포함).
+- 아무것도 고르지 않은 가운데 화면에도 같은 목록이 나와요(`AttentionGroups`, [stage-home.md](stage-home.md)).
 
 **팝오버**(버튼 아래 오른쪽 정렬, 폭 400, 최대 높이 `min(70vh, 640px)`)
 - 프로젝트마다 24px 머리(11px 흐린 글, 오른쪽 개수). 한 건은 세 줄이에요: 아이콘 + 이름(13/500), 내용(12px), 버튼(높이 24).
@@ -48,26 +49,26 @@ updated: 2026-11-24
 - 허용·거부를 누르면 그 줄이 바로 빠지고 팝오버는 열린 채로 남아요. 같은 승인은 채팅 카드에서도 사라져요.
 - [터미널에서 답하기]: 팝오버를 닫고 그 에이전트만 전체 화면 터미널 보기로 열어요(`showAgentAs(path, "cli")`: 그 에이전트의 보기 예외 `viewOverride`). 설정의 에이전트 보기는 그대로라, 다른 에이전트는 원래 보기로 열려요(캔버스 입력 바의 버튼과 같아요).
 - [신뢰]: 그 자리에서 "예"로 답해요(채팅의 "신뢰하고 시작"과 같아요). "예"는 프로젝트의 것이라, 같은 프로젝트에서 채팅 런타임으로 기다리던 다른 에이전트의 항목도 함께 빠져요. 터미널로 도는 에이전트는 Claude의 창에서 "Yes"를 골라 줘요. 다른 에이전트의 터미널 창은 그대로 남아요(각자 [신뢰]로 답해요). 답이 도는 동안 버튼이 잠기고, 항목은 백엔드가 기다림이 끝났다고 알릴 때 빠져요(먼저 지우지 않아요). 거절되면(Claude의 창을 읽지 못함, 에이전트가 꺼져 있음) 앱의 오류(`setError`)로 이유가 뜨고 항목은 그대로예요. 꺼진 에이전트의 항목은 꺼질 때 빠져요. → [채팅 런타임](../agents/chat-runtime.md)
-- [변경 보기]: 팝오버를 닫고 병합 요청의 비교 창(병합 요청 카드의 "변경 보기"와 같은 창)을 열어요. 툴팁은 "바뀐 파일과 변경 내용을 봐요 · 로컬 방식은 창 바닥에서 병합해요"예요. 병합과 거부는 팝오버에서 하지 않아요. 로컬 방식은 그 비교 창 바닥(48px)의 [거부…] [병합]이나 Lead의 병합 요청 카드에서 하고, PR 방식은 카드에서만 해요(PR 제목·본문이 카드에 있어서). → [병합 요청](../orchestration/merge-request.md)
-- 빈 상태: "확인할 일이 없어요" + "에이전트가 승인을 묻거나 Lead가 병합을 요청하면 여기에 모여요".
+- [변경 보기]: 팝오버를 닫고 병합 요청의 비교 창(병합 요청 카드의 "변경 보기"와 같은 창)을 열어요. 툴팁은 "바뀐 파일과 변경 내용을 봐요 · 로컬 방식은 창 바닥에서 병합해요"예요. 병합과 거부는 팝오버에서 하지 않아요. 로컬 방식은 그 비교 창 바닥(48px)의 [거부…] [병합]이나 프로젝트 폴더 에이전트의 병합 요청 카드에서 하고, PR 방식은 카드에서만 해요(PR 제목·본문이 카드에 있어서). → [병합 요청](../orchestration/merge-request.md)
+- 빈 상태: "확인할 일이 없어요" + "에이전트가 승인을 묻거나 병합을 요청하면 여기에 모여요".
 - 바깥을 누르거나 Esc로 닫혀요.
 
 **같은 목록을 쓰는 곳**
 - 상단 막대 개수, 창 제목 "(N) ".
 - 사이드바 접힌 프로젝트 머리 "승인 대기 N": 에이전트를 멈춰 세우는 것(승인·터미널 질문·신뢰 확인·병합 요청)만 세요. PR은 빼요. → [사이드바](side-panels.md)
 - 사이드바 세션 행 둘째 줄 "승인 대기 · Bash", "터미널 질문", "신뢰 대기", "병합 요청 N"(이 순서로 앞의 것이 이겨요). 신뢰 대기인 행도 기다리는 행의 모양이에요.
-- 상태 글리프의 "승인 대기"(물음표 말풍선): 그 에이전트(병합 요청은 Lead)에 멈춰 세우는 항목이 있을 때.
+- 상태 글리프의 "승인 대기"(물음표 말풍선): 그 에이전트(병합 요청은 프로젝트 폴더 에이전트)에 멈춰 세우는 항목이 있을 때.
 - Ctrl+J: 지금 보는 에이전트의 마지막 항목 다음 것을 고정 탭으로 열어요. 지금 에이전트에 항목이 없으면 처음 것, 끝이면 처음으로 돌아요. 입력칸·편집기·터미널 안이나 대화상자가 떠 있으면 동작하지 않아요. → [단축키](shortcuts.md)
 
 **창 밖**
 - 창 제목: 항목이 N개면 "(N) Maestro", 없으면 "Maestro". 개수가 바뀔 때만 바꿔요. 창마다 자기 제목을 바꿔요(분리 창도 같은 개수).
 - 작업 표시줄: 메인 창만, 에이전트를 멈춰 세우는 항목 수가 늘었고 창에 포커스가 없을 때 한 번 깜박여요(`Informational`: 포커스를 빼앗지 않아요). PR 상태가 바뀐 것만으로는 깜박이지 않아요.
-- OS 알림: Maestro 창에 포커스가 하나도 없을 때, 에이전트를 멈춰 세우는 새 항목이 생기면 그 에이전트 이름 · 프로젝트와, 새 항목만 사이드바 행의 말로 쓴 것("승인 대기 · Bash")으로 알림을 띄워요(설정이 모두면 정말 끝난 것도: 에이전트가 아니거나 그 Lead가 꺼져 있고, 그 에이전트가 하나도 돌지 않고, 자기나 에이전트가 이번 턴에 시작한 기다림이 남지 않았을 때). 에이전트가 사람에게 묻는 질문(채팅 선택지, 캔버스 질문)도 "질문 · …"으로 알려요. 이 목록에는 들어가지 않아요. 깜박임과 함께 떠요. 앱을 켜며 불러오는, 이미 기다리던 항목은 깜박임과 달리 알리지 않아요. → [OS 알림](os-notifications.md)
+- OS 알림: Maestro 창에 포커스가 하나도 없을 때, 에이전트를 멈춰 세우는 새 항목이 생기면 그 에이전트 이름 · 프로젝트와, 새 항목만 사이드바 행의 말로 쓴 것("승인 대기 · Bash")으로 알림을 띄워요(설정이 모두면 정말 끝난 것도: 에이전트가 아니거나 그 프로젝트 폴더 에이전트가 꺼져 있고, 그 에이전트가 하나도 돌지 않고, 자기나 에이전트가 이번 턴에 시작한 기다림이 남지 않았을 때). 에이전트가 사람에게 묻는 질문(채팅 선택지, 캔버스 질문)도 "질문 · …"으로 알려요. 이 목록에는 들어가지 않아요. 깜박임과 함께 떠요. 앱을 켜며 불러오는, 이미 기다리던 항목은 깜박임과 달리 알리지 않아요. → [OS 알림](os-notifications.md)
 
 ## 구현
 
 - **모델** `src/attention.ts`(순수, `import type`만):
-  - `attentionItems({ approvals, tuiWaits, trustWaits, merges, prs, worktrees, repos })` → `AttentionItem[]`. `trustWaits`는 신뢰를 기다리는 에이전트의 경로 목록이고, 경로마다 `{ id: "trust:<normPath>", kind: "trust", title: TRUST_TITLE("프로젝트 신뢰 확인") }` 한 건이에요. 항목은 `{ id, kind, root, path, name, title, detail?, tool?, approvalId?, mergeId?, worker?, files?, failed?, at? }`. `path`는 [열기]가 여는 에이전트(병합 요청·PR은 Lead)이고 사이드바 행도 이 경로로 항목을 찾아요. `root`는 워크트리 목록에서, 없으면 경로가 프로젝트 폴더인 프로젝트에서 찾아요(Lead). 못 찾으면 `""`이고 맨 뒤 "프로젝트 밖" 묶음이에요.
+  - `attentionItems({ approvals, tuiWaits, trustWaits, merges, prs, worktrees, repos })` → `AttentionItem[]`. `trustWaits`는 신뢰를 기다리는 에이전트의 경로 목록이고, 경로마다 `{ id: "trust:<normPath>", kind: "trust", title: TRUST_TITLE("프로젝트 신뢰 확인") }` 한 건이에요. 항목은 `{ id, kind, root, path, name, title, detail?, tool?, approvalId?, mergeId?, worker?, files?, failed?, at? }`. `path`는 [열기]가 여는 에이전트(병합 요청·PR은 프로젝트 폴더 에이전트)이고 사이드바 행도 이 경로로 항목을 찾아요. `root`는 워크트리 목록에서, 없으면 경로가 프로젝트 폴더인 프로젝트에서 찾아요(프로젝트 폴더 에이전트). 못 찾으면 `""`이고 맨 뒤 "프로젝트 밖" 묶음이에요.
   - 정렬은 `sort`(안정 정렬)로 프로젝트 순서 → `KIND_ORDER` 순. 같은 종류 안은 스토어 배열 순서(들어온 순서)예요.
   - `samePath`, `normPath`(대소문자·슬래시·끝 슬래시 무시). `store.ts`가 `samePath`를 다시 내보내요.
   - `approvalSummary(a)`: 한 줄 요약(`command` → `file_path` → `url` → `pattern` → `path` → JSON). 채팅 카드의 대체 글도 이걸 써요.
@@ -75,7 +76,7 @@ updated: 2026-11-24
   - `prMergeable(pr)`, `prNeedsHand(pr)`: 열려 있고 숨기지 않았고 (CI 실패 또는 병합할 수 있음). 병합할 수 있음 = 초안·대기열·병합 진행 중·충돌이 아니고 CI 통과, 변경 요청·리뷰 필요·`BLOCKED`가 아님.
   - `KIND_ORDER` = 승인, 터미널 질문, 신뢰 확인(`trust`), 병합 요청, PR.
   - `isBlocking`(PR이 아님: 신뢰 확인도 멈춰 세우는 것), `blockingCount`, `countByRoot`, `waitsAt(items, path)`, `nextItem(items, currentPath)`, `groupByRoot(items)`.
-  - `cardItem(items, path)`: 에이전트 카드 확인 줄에 보일 한 건. 목록 순서로 처음 만나는 것 중 그 에이전트의 도구 승인·터미널 질문·신뢰 확인(`path`가 그 에이전트), 또는 그 에이전트 브랜치의 병합 요청(`worker`가 그 에이전트, `path`는 Lead)이에요. PR은 넣지 않아요(카드의 PR 칩이 보여 줘요).
+  - `cardItem(items, path)`: 에이전트 카드 확인 줄에 보일 한 건. 목록 순서로 처음 만나는 것 중 그 에이전트의 도구 승인·터미널 질문·신뢰 확인(`path`가 그 에이전트), 또는 그 에이전트 브랜치의 병합 요청(`worker`가 그 에이전트, `path`는 프로젝트 폴더 에이전트)이에요. PR은 넣지 않아요(카드의 PR 칩이 보여 줘요).
 - **스토어**(`store.ts`): `trustWaits`(신뢰를 기다리는 에이전트 경로)와 `setTrustWait(path, wait)`(바뀐 게 없으면 같은 배열을 둬서 목록을 다시 만들지 않아요). `agent://trust-wait`가 채우고(`useAgentEvents`, Workspace.tsx: 리스너를 단 뒤 `ipc.listTrustWaits()`, 그 사이 이벤트를 받은 경로는 목록으로 덮지 않음. 터미널 질문과 같은 규칙), `onAgentState`가 `TERMINATED`면 그 경로를 빼요. 스토어 `listed`는 이 목록까지 받은 뒤 참이에요. `selectAttention(s)`가 목록을 만들어 두고, 읽는 것(`approvals`, `tuiWaits`, `trustWaits`, `merges`, `prs`, `repos`의 참조와 워크트리의 root·path·name)이 그대로면 같은 배열을 돌려줘요. 워크트리는 상태가 바뀔 때마다 새 배열이라 이름까지만 비교해요. 그 비교용 문자열(root·path·name)은 워크트리 배열 하나에 한 번만 만들어요(`worktreesKey`). 세션 행·상태 글리프·프로젝트 요약이 스토어가 바뀔 때마다 모두 부르므로, 같은 갱신 안의 두 번째 호출부터는 배열 참조만 보고 넘어가요. 승인·터미널 질문·신뢰 확인·병합 요청·PR이 하나도 없으면 워크트리를 보지 않고 늘 같은 빈 배열을 돌려줘요. `useAttention()`, `useAttentionCount()`(`{ all, blocking }`, `useShallow`), `useWaiting(path)`(= `waitsAt`).
 - **화면**(`src/nodes/Attention.tsx`):
   - `AttentionButton`: 버튼과 팝오버. 메인 창(`App.tsx`)과 분리 창(`Workspace.tsx` `WorkspaceWindow`) 막대에 있어요. 열림 상태는 창마다 스토어 `attentionOpen` / `setAttentionOpen`이라 빠른 이동(Ctrl+K)의 "확인할 일"도 같은 팝오버를 열어요(→ [빠른 이동](quick-switch.md)). 바깥 누름·Esc로 닫는 방식은 업데이트 팝오버와 같아요. 비교 창(`MergeDiffDialog`, 필요할 때 불러옴)은 팝오버 밖에서 `document.body` 포털로 그려서 팝오버가 닫혀도 남아요. 요청이 끝나면(`merges`에서 빠지면) 비교 창도 닫혀요.
@@ -85,10 +86,10 @@ updated: 2026-11-24
   - `openAgent(path)` = `select(path, true)`. `answerInTerminal(path)` = `showAgentAs(path, "cli")`(agentActions.ts): 그 에이전트만 터미널(`setViewOverride`) → `select(path, true)` → 그 묶음의 탭을 전체 화면으로(`setTabLayout`). 설정 `agentView`는 쓰지 않아요.
 - **창 밖**(`Workspace.tsx` `useWindowAttention(main)`): `App`은 `true`, `WorkspaceWindow`는 `false`로 불러요. 마지막으로 쓴 개수와 다를 때만 `getCurrentWindow().setTitle()`. 멈춰 세우는 개수가 이전보다 늘고 `document.hasFocus()`가 거짓이면 메인 창만 `requestUserAttention(UserAttentionType.Informational)`. 맨 앞에서 `useOsNotify(main)`(ui/useOsNotify.ts)을 불러 OS 알림도 보내요(메인 창만). → [OS 알림](os-notifications.md)
 - **권한**(`src-tauri/capabilities/default.json`): `core:window:allow-set-title`, `core:window:allow-request-user-attention`. 없으면 실행 중에 거부돼요(오류는 조용히 무시해요).
-- **에이전트 카드**(`WorktreeCard.tsx`): `cardItem(selectAttention(s), path)`가 있으면 아래 바로 지시 입력칸 자리(48px)에 `.wt-card-attn` 안 `AttentionRow size="compact"`를 그려요. 입력칸은 `hidden`으로 남겨 두어 쓰던 지시가 지워지지 않아요. 카드의 [열기]는 그 에이전트를 열어요(병합 요청이어도 Lead가 아니라 에이전트: Lead는 이미 그 캔버스예요). 병합 요청이 있는 카드도 경고색 테두리(`data-waiting`)예요. 신뢰 확인 줄([신뢰])이 보이는 동안 카드 본문의 "처음 여는 프로젝트라 신뢰 확인이 필요해요."는 자기 [신뢰하고 시작] 버튼을 숨겨요(같은 버튼을 두 번 그리지 않게).
+- **에이전트 카드**(`WorktreeCard.tsx`): `cardItem(selectAttention(s), path)`가 있으면 아래 바로 지시 입력칸 자리(48px)에 `.wt-card-attn` 안 `AttentionRow size="compact"`를 그려요. 입력칸은 `hidden`으로 남겨 두어 쓰던 지시가 지워지지 않아요. 카드의 [열기]는 그 에이전트를 열어요(병합 요청이어도 프로젝트 폴더 에이전트가 아니라 에이전트: 프로젝트 폴더 에이전트는 이미 그 캔버스예요). 병합 요청이 있는 카드도 경고색 테두리(`data-waiting`)예요. 신뢰 확인 줄([신뢰])이 보이는 동안 카드 본문의 "처음 여는 프로젝트라 신뢰 확인이 필요해요."는 자기 [신뢰하고 시작] 버튼을 숨겨요(같은 버튼을 두 번 그리지 않게).
 - **사이드바**: `rowMeta(wt, items)`(sidebarModel.ts)와 `useProjectSummary`가 `selectAttention`을 읽어요. → [사이드바](side-panels.md)
 - **단축키**: `useShortcuts`의 `nextAttention` = `nextItem(selectAttention(s), selectedPath)` → `select(path, true)`.
-- **시험**: `scripts/attention-check.ts`(`npm test`): 종류별 수집과 줄 글, 정렬(프로젝트 → 종류 → 순서), 경로 대소문자·슬래시(`C:\a\b` = `c:/a/b/`), `blockingCount`, `countByRoot`, `prNeedsHand`(열림+CI 실패 = 참, 열림+CI 진행 중 = 거짓, 병합됨 = 거짓 등), `nextItem`(현재 경로 다음, 끝에서 처음으로), `cardItem`(승인 → 터미널 질문 → 병합 요청, PR은 아님, Lead 카드에는 없음), 신뢰 확인(에이전트마다 한 건, 터미널 질문 뒤·병합 요청 앞, 다른 철자의 경로, 멈춰 세우는 것으로 셈, 에이전트 카드 줄, 아직 모르는 에이전트는 프로젝트 밖). 행 둘째 줄의 우선순위(터미널 질문 > 신뢰 대기 > 병합 요청, 다른 에이전트의 신뢰 확인은 이 행의 것이 아님)는 `scripts/sidebar-check.ts`가 같은 목록으로 확인해요.
+- **시험**: `scripts/attention-check.ts`(`npm test`): 종류별 수집과 줄 글, 정렬(프로젝트 → 종류 → 순서), 경로 대소문자·슬래시(`C:\a\b` = `c:/a/b/`), `blockingCount`, `countByRoot`, `prNeedsHand`(열림+CI 실패 = 참, 열림+CI 진행 중 = 거짓, 병합됨 = 거짓 등), `nextItem`(현재 경로 다음, 끝에서 처음으로), `cardItem`(승인 → 터미널 질문 → 병합 요청, PR은 아님, 프로젝트 폴더 에이전트 카드에는 없음), 신뢰 확인(에이전트마다 한 건, 터미널 질문 뒤·병합 요청 앞, 다른 철자의 경로, 멈춰 세우는 것으로 셈, 에이전트 카드 줄, 아직 모르는 에이전트는 프로젝트 밖). 행 둘째 줄의 우선순위(터미널 질문 > 신뢰 대기 > 병합 요청, 다른 에이전트의 신뢰 확인은 이 행의 것이 아님)는 `scripts/sidebar-check.ts`가 같은 목록으로 확인해요.
 
 ## 제약과 알려진 문제
 

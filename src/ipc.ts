@@ -9,7 +9,7 @@ import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { TermRunning } from "./termState";
 import type { RelFile, Relation } from "./relations";
-import type { TaskDetail, TaskKind, TaskQuery, TaskRow } from "./tasksModel";
+import type { TaskDetail, TaskKind, TaskLabel, TaskPr, TaskQuery, TaskRow, TaskView } from "./tasksModel";
 import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrChecks, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
@@ -201,9 +201,14 @@ export const ipc = {
   /** cached 5 minutes; recheck ("다시 확인") asks again */
   prReadiness: (root: string, recheck = false) => invoke<PrReadiness>("pr_readiness", { root, recheck }),
   /** 작업 board (tasks.rs): one project's issues or PRs */
-  taskList: (root: string, query: TaskQuery) => invoke<{ slug: string; rows: TaskRow[] }>("task_list", { root, query }),
+  taskList: (root: string, query: TaskQuery) => invoke<{ slug: string; rows: TaskRow[]; prs: TaskPr[] }>("task_list", { root, query }),
   /** 작업's 시작: one issue or PR with its body (a PR's branch fetched) */
+  taskLabels: (root: string) => invoke<TaskLabel[]>("task_labels", { root }),
+  taskView: (root: string, kind: TaskKind, number: number) => invoke<TaskView>("task_view", { root, kind, number }),
   taskDetail: (root: string, kind: TaskKind, number: number) => invoke<TaskDetail>("task_detail", { root, kind, number }),
+  /** 새 이슈: `gh issue create` on the project's repo; the new issue as the list's one row */
+  taskCreate: (root: string, issue: { title: string; body: string; labels: string[]; assignee: string }) =>
+    invoke<{ slug: string; rows: TaskRow[]; prs: TaskPr[] }>("task_create", { root, issue }),
   listPrs: () => invoke<PullRequest[]>("list_prs"),
   /** poll the project's PRs (every project's without a root) now */
   refreshPrs: (root?: string) => invoke<void>("refresh_prs", { root: root ?? null }),
@@ -265,6 +270,9 @@ export const ipc = {
   savePasteImage: (dataB64: string, ext: string) => invoke<string>("save_paste_image", { dataB64, ext }),
   /** an http(s) link opened in the default browser */
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  /** the empty stage's star button: signedIn false when gh has no github.com account */
+  starStatus: () => invoke<{ signedIn: boolean; starred: boolean }>("star_status"),
+  starRepo: () => invoke<void>("star_repo"),
   /** the chat's PR card: a PR an agent opened, read by its URL with the user's gh (rejects with gh's words) */
   prGlance: (url: string) => invoke<PrGlance>("pr_glance", { url }),
   /** the code editors whose launcher is on PATH (openin.rs) */

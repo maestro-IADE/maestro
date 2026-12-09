@@ -488,7 +488,8 @@ fn ssh_alias_message(host: &str, owner: &str, repo: &str) -> String {
     )
 }
 
-enum Auth {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Auth {
     Ready,
     /// no account for the host
     LoggedOut,
@@ -502,7 +503,7 @@ enum Auth {
 /// is shown or kept. Logged out only when gh says no account is set up. "Failed to log in … token … is invalid"
 /// is also what gh prints offline (it can't validate the token), so `gh api rate_limit` (no quota, no token output)
 /// then tells the network apart from a token GitHub refuses.
-fn auth_status(tools: &Tools, host: &str) -> Auth {
+pub(crate) fn auth_status(tools: &Tools, host: &str) -> Auth {
     let mut out = tools.gh_read(&["auth", "status", "--hostname", host, "--active"], tools.t.auth);
     if out.stderr.to_lowercase().contains("unknown flag") {
         out = tools.gh_read(&["auth", "status", "--hostname", host], tools.t.auth);

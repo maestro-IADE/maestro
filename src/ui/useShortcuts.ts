@@ -16,10 +16,10 @@ const ACTIONS: Record<ShortcutId, (e: KeyboardEvent) => void> = {
     s.setAttentionOpen(false);
     s.setQuickOpen(true);
   },
-  // 파일 찾기 (FileFinder.tsx): over 빠른 이동 if that was open
+  // 빠른 이동 opened on its 파일 list (QuickSwitch.tsx)
   findFile: () => {
     const s = useStore.getState();
-    s.setQuickOpen(false);
+    s.setAttentionOpen(false);
     s.setFindOpen(true);
   },
   // the right panel's 검색 tab, shown and focused (App and RightPanel listen)

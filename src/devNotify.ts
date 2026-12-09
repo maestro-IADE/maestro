@@ -19,7 +19,7 @@ const LEAD = `${ROOT}/lead`;
 const W1 = `${ROOT}/w1`;
 const W2 = `${ROOT}/w2`;
 const SOLO = `${ROOT}/solo`;
-export const NAMES = { lead: "시험 Lead", w1: "로그인 고치기", w2: "api 테스트", solo: "혼자" } as const;
+export const NAMES = { lead: "시험 지휘", w1: "로그인 고치기", w2: "api 테스트", solo: "혼자" } as const;
 /** The chat choice case 채팅 선택지 asks (its notice says `askText` of it). */
 export const CHAT_QUESTION = "어느 쪽으로 고칠까요?";
 
@@ -69,11 +69,11 @@ export function notifyCases(project: string, items: ItemsOf, askText: (title: st
     { title: "승인 기다림", see: "에이전트가 도구를 쓰려고 승인을 기다려요.", before: s(), after: s({ approvals: [SOLO] }) },
     { title: "터미널 질문", see: "터미널로 보는 에이전트가 답을 기다려요.", before: s(), after: s({ tuiWaits: [SOLO] }) },
     { title: "프로젝트 신뢰 기다림", see: "클론하거나 열어 온 프로젝트에서 에이전트가 신뢰 확인을 기다려요.", before: s(), after: s({ trustWaits: [W1] }) },
-    { title: "병합 요청", see: "에이전트가 병합을 부탁해서 Lead가 기다려요.", before: s(), after: s({ merges: 1 }) },
+    { title: "병합 요청", see: "에이전트가 병합을 부탁해서 상위 에이전트가 기다려요.", before: s(), after: s({ merges: 1 }) },
     { title: "채팅 선택지", see: "에이전트가 채팅에 선택지를 내고 답을 기다려요.", before: s(), after: s({ asks: [chat] }) },
     { title: "작업 끝", see: "혼자 일하던 에이전트의 차례가 끝났어요. 설정이 \"모두\"일 때만 가요.", before: s(), after: s({ status: { [SOLO]: "IDLE" } }) },
-    { title: "에이전트의 작업 끝", see: "에이전트의 끝은 Lead가 받아요. 알림이 없어야 맞아요.", before: s(), after: s({ status: { [W1]: "IDLE" } }) },
-    { title: "에이전트가 도는 동안 Lead 쉼", see: "Lead는 에이전트의 보고가 오면 이어 가요. 알림이 없어야 맞아요.", before: s(), after: s({ status: { [LEAD]: "IDLE" } }) },
+    { title: "에이전트의 작업 끝", see: "에이전트의 끝은 상위 에이전트가 받아요. 알림이 없어야 맞아요.", before: s(), after: s({ status: { [W1]: "IDLE" } }) },
+    { title: "에이전트가 도는 동안 상위 쉼", see: "상위 에이전트는 에이전트의 보고가 오면 이어 가요. 알림이 없어야 맞아요.", before: s(), after: s({ status: { [LEAD]: "IDLE" } }) },
     { title: "여럿이 한꺼번에", see: "2초 안에 여럿이 생기면 알림 하나로 묶여요.", before: s(), after: s({ approvals: [W1], tuiWaits: [W2], status: { [SOLO]: "IDLE" } }) },
   ];
 }

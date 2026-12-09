@@ -47,6 +47,7 @@ mod term;
 mod termio;
 mod transcript;
 mod tasks;
+mod star;
 mod tui_wait;
 mod usage;
 mod util;
@@ -777,7 +778,13 @@ pub(crate) struct WorktreeInfo {
 /// The name the project's coordinating agent (role "maestro") is shown and addressed by. It is fixed (the agent
 /// settings dialog hides it), so it is always this one, whatever an older meta file saved ("Maestro" before the
 /// rename: docs/features/ui/terms.md).
-pub(crate) const LEAD_NAME: &str = "Lead";
+/// The name the project folder's agent once had to carry: kept in its meta from then, it reads as no name.
+const OLD_LEAD_NAME: &str = "Lead";
+
+/// The project folder's agent goes by its own name, or by the folder's when it has none (or the old fixed one).
+pub(crate) fn project_agent_name(name: Option<String>, path: &str) -> Option<String> {
+    name.filter(|n| !n.is_empty() && n != OLD_LEAD_NAME).or_else(|| std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()))
+}
 
 pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) -> WorktreeInfo {
     let meta = f.read_meta().unwrap_or_default();
@@ -791,7 +798,7 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         state: state.get(&path).map(|a| a.state.lock().unwrap().clone()).unwrap_or(AgentState::Idle),
         adapter_id: some(meta.adapter_id),
         permission_mode: some(meta.permission_mode),
-        name: if is_lead { Some(LEAD_NAME.into()) } else { meta.name },
+        name: if is_lead { project_agent_name(meta.name, &path) } else { meta.name },
         description: meta.description,
         model: meta.model.filter(|m| !m.is_empty()),
         effort: meta.effort.filter(|e| !e.is_empty()),
@@ -954,7 +961,7 @@ fn create_with_rollback<T>(meta: &Path, write: impl FnOnce() -> Result<(), Strin
 #[tauri::command]
 async fn create_maestro(app: AppHandle, state: State<'_, AppState>, req: CreateMaestroReq) -> Result<WorktreeInfo, String> {
     let f = files(&app, &req.project_root, &req.project_root)?;
-    f.check_free("이 프로젝트에는 이미 Lead가 있어요")?;
+    f.check_free("이 프로젝트 폴더에는 이미 에이전트가 있어요")?;
     let base = req.base_branch.trim().to_string();
     check_new_agent(&req.adapter_id, &req.permission_mode, &req.model)?;
     check_maestro_project(&req.project_root, &base)?;
@@ -964,13 +971,12 @@ async fn create_maestro(app: AppHandle, state: State<'_, AppState>, req: CreateM
         model: Some(req.model.trim().to_string()).filter(|m| !m.is_empty()),
         suggest: agent::suggest_level(&req.suggest)?,
         info_level: agent::info_level(&req.info_level)?,
-        name: Some(LEAD_NAME.into()),
         role: Some("maestro".into()),
         base_branch: Some(base).filter(|b| !b.is_empty()),
         ..Default::default()
     };
     create_with_rollback(&f.meta, || f.write_meta(&meta), || ensure(&app, &state, &req.project_root, &req.project_root))?;
-    worktree_infos(&app, &state, &req.project_root)?.into_iter().find(|w| w.is_maestro).ok_or("Lead를 만들지 못했어요".into())
+    worktree_infos(&app, &state, &req.project_root)?.into_iter().find(|w| w.is_maestro).ok_or("프로젝트 폴더의 에이전트를 만들지 못했어요".into())
 }
 
 #[derive(Deserialize)]
@@ -1186,7 +1192,7 @@ fn agent_files(app: &AppHandle, project_root: &str) -> Result<Vec<(String, Files
 /// agent a person added to a worktree (a peer: nobody's worker, so it has no half state that reports to someone).
 pub(crate) fn link(app: &AppHandle, project_root: &str, parent: &str, child: &str) -> Result<(), String> {
     if is_root(project_root, child) {
-        return Err("Lead는 다른 블록의 에이전트가 될 수 없어요".into());
+        return Err("프로젝트 폴더의 에이전트는 다른 에이전트 아래에 둘 수 없어요".into());
     }
     if util::here_slug(child).is_some() && files(app, project_root, child)?.read_meta().is_some_and(|m| m.peer) {
         return Err("워크트리에 더한 에이전트는 에이전트가 될 수 없어요".into());
@@ -1258,6 +1264,15 @@ fn relink(tree: &[(String, Vec<String>)], parent: &str, child: &str) -> Result<V
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_project_folder_agent_goes_by_its_own_name() {
+        assert_eq!(super::project_agent_name(Some("지휘".into()), "C:/work/shop").as_deref(), Some("지휘"));
+        // no name, or the one it was once made to carry: the folder's
+        assert_eq!(super::project_agent_name(None, "C:/work/shop").as_deref(), Some("shop"));
+        assert_eq!(super::project_agent_name(Some("Lead".into()), "C:/work/shop").as_deref(), Some("shop"));
+        assert_eq!(super::project_agent_name(Some(String::new()), "C:/work/shop").as_deref(), Some("shop"));
+    }
+
     #[test]
     fn an_old_agent_canvas_is_folded_onto_its_worktrees() {
         use serde_json::json;
@@ -2474,6 +2489,28 @@ async fn task_list(app: AppHandle, root: String, query: tasks::TaskQuery) -> Res
     tauri::async_runtime::spawn_blocking(move || tasks::list(&github::Tools::system(), &root, &base, &query)).await.map_err(|e| e.to_string())?
 }
 
+/// 작업's 라벨 filter: the project's repo's labels.
+#[tauri::command]
+async fn task_labels(app: AppHandle, root: String) -> Result<Vec<tasks::TaskLabel>, String> {
+    let base = base_branch(&app, &root);
+    tauri::async_runtime::spawn_blocking(move || tasks::labels(&github::Tools::system(), &root, &base)).await.map_err(|e| e.to_string())?
+}
+
+/// 작업's 새 이슈: makes the issue (`gh issue create`) and returns it as a row.
+#[tauri::command]
+async fn task_create(app: AppHandle, root: String, issue: tasks::NewIssue) -> Result<tasks::TaskList, String> {
+    let base = base_branch(&app, &root);
+    let id = merge::now_ms();
+    tauri::async_runtime::spawn_blocking(move || tasks::create(&github::Tools::system(), &root, &base, &issue, id)).await.map_err(|e| e.to_string())?
+}
+
+/// 작업's side view: one issue or PR's body and comments.
+#[tauri::command]
+async fn task_view(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskView, String> {
+    let base = base_branch(&app, &root);
+    tauri::async_runtime::spawn_blocking(move || tasks::view(&github::Tools::system(), &root, &base, &kind, number)).await.map_err(|e| e.to_string())?
+}
+
 /// 작업's 시작: one issue or PR with its body (a PR's branch fetched for its worktree).
 #[tauri::command]
 async fn task_detail(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskDetail, String> {
@@ -2577,6 +2614,18 @@ fn save_paste_image(data_b64: String, ext: String) -> Result<String, String> {
 }
 
 /// A link clicked in a terminal, opened in the default browser (http/https only).
+/// The empty stage's star button: whether the user's gh account has starred Maestro (signedIn false: no gh account).
+#[tauri::command]
+async fn star_status() -> Result<star::Star, String> {
+    tauri::async_runtime::spawn_blocking(|| star::status(&github::Tools::system())).await.map_err(|e| e.to_string())
+}
+
+/// Stars Maestro's repository with the user's gh account (the button pressed); an Err lets the page open instead.
+#[tauri::command]
+async fn star_repo() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| star::star(&github::Tools::system())).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
     termio::open_link(&url)
@@ -2731,16 +2780,16 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         forget_agent(&app, &project_root, k)?;
     }
     forget_agent(&app, &project_root, &worktree_path)?;
-    // its merge request goes with it (no note: nothing was merged or refused); a discarded Maestro takes the requests
-    // it asked for too, since no card could show them and nobody would hear the answer
+    // its merge request goes with it (no note: nothing was merged or refused), and so do the requests it asked for
+    // its own workers (any agent that started workers may ask), since no card could show them and nobody would hear
+    // the answer
     merges.withdraw_worker(&app, &worktree_path);
-    if is_root(&project_root, &worktree_path) {
-        merges.withdraw_maestro(&app, &worktree_path);
-        // its PRs stay with their workers, no longer with a Maestro (no note, no card for a later one)
-        for r in app.state::<pr::Prs>().orphan_maestro(&worktree_path) {
-            let _ = app.emit("maestro://pr", serde_json::json!(r));
-        }
-    } else if app.state::<pr::Prs>().remove_worker(&worktree_path).is_some() {
+    merges.withdraw_maestro(&app, &worktree_path);
+    // the PRs it asked for stay with their workers, no longer with anyone who asked (no note, no card for a later one)
+    for r in app.state::<pr::Prs>().orphan_maestro(&worktree_path) {
+        let _ = app.emit("maestro://pr", serde_json::json!(r));
+    }
+    if !is_root(&project_root, &worktree_path) && app.state::<pr::Prs>().remove_worker(&worktree_path).is_some() {
         // its PR record goes (the PR and its remote branch stay on GitHub)
         let _ = app.emit("maestro://pr-done", serde_json::json!({ "workerPath": worktree_path }));
     }
@@ -3537,7 +3586,12 @@ fn main() {
             remove_project_run,
             pr_readiness,
             task_list,
+            task_labels,
+            task_view,
             task_detail,
+            task_create,
+            star_status,
+            star_repo,
             list_prs,
             refresh_prs,
             merge_pr,

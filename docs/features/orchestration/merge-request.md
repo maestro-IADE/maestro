@@ -46,16 +46,16 @@ updated: 2026-12-04
 
 ## 요약
 
-에이전트 브랜치를 기준 브랜치에 합치는 일은 기본으로 에이전트가 아니라 앱이 해요(PRD D4). 지휘자(Lead)는 검증을 마친 뒤 `maestro merge-request --to <에이전트> --verified "…"`로 요청만 하고, 사용자가 Lead 블록의 병합 카드에서 승인하면 Maestro(Rust)가 프로젝트 폴더에서 `git merge --no-ff`로 합쳐요. 프로젝트의 병합 방식이 "PR"이면(R6, 설정 > 프로젝트) 승인은 대신 브랜치를 푸시하고 `gh`로 PR을 만들어요. 이 문서는 기본인 "로컬" 방식을 다루고, PR 방식은 [PR 모드](pr-mode.md)를 보세요. 로컬 방식의 결과(병합, 거부, 기준 브랜치가 바뀜, 충돌)는 `[maestro] 병합 …` 메모로 지휘자에게 가요. Maestro는 에이전트의 명령을 막지 않아요(2026-11-27, Orca와 같아요). 브리프는 병합을 보통 이 요청으로 하고, 직접 합치기·푸시·PR 병합·강제 푸시·되돌리기 어려운 git 명령은 사용자가 부탁할 때만 하라고 말해요. 에이전트가 그런 명령을 실행하면 다른 명령처럼 승인 카드를 거쳐요(승인 건너뛰기 모드면 바로 실행).
+에이전트 브랜치를 기준 브랜치에 합치는 일은 기본으로 에이전트가 아니라 앱이 해요(PRD D4). 지휘자(프로젝트 폴더 에이전트)는 검증을 마친 뒤 `maestro merge-request --to <에이전트> --verified "…"`로 요청만 하고, 사용자가 프로젝트 폴더 에이전트 블록의 병합 카드에서 승인하면 Maestro(Rust)가 프로젝트 폴더에서 `git merge --no-ff`로 합쳐요. 프로젝트의 병합 방식이 "PR"이면(R6, 설정 > 프로젝트) 승인은 대신 브랜치를 푸시하고 `gh`로 PR을 만들어요. 이 문서는 기본인 "로컬" 방식을 다루고, PR 방식은 [PR 모드](pr-mode.md)를 보세요. 로컬 방식의 결과(병합, 거부, 기준 브랜치가 바뀜, 충돌)는 `[maestro] 병합 …` 메모로 지휘자에게 가요. Maestro는 에이전트의 명령을 막지 않아요(2026-11-27, Orca와 같아요). 브리프는 병합을 보통 이 요청으로 하고, 직접 합치기·푸시·PR 병합·강제 푸시·되돌리기 어려운 git 명령은 사용자가 부탁할 때만 하라고 말해요. 에이전트가 그런 명령을 실행하면 다른 명령처럼 승인 카드를 거쳐요(승인 건너뛰기 모드면 바로 실행).
 
 ## 동작
 
-**요청 (사용자가 직접, Lead 없이)**
-- 변경 탭 아래 `병합` 버튼(로컬 병합 방식)이나 워크트리 메뉴 `병합·PR 요청`으로 워크트리의 요청을 사용자가 직접 만들어요. 그 폴더의 어느 에이전트를 보고 있어도 돼요(요청은 폴더의 것이에요). 변경 탭의 `PR 만들기`는 카드 없이 PR 모드 요청을 만들어 곧바로 승인해요(병합 방식과 상관없이, 실패하면 카드가 남아요). 확인하는 것과 카드는 아래 Lead 요청과 같아요. 카드는 그 워크트리의 모든 에이전트 화면에 떠요(폴더의 첫 에이전트, 그 폴더에 더한 에이전트, 같은 폴더 에이전트 어느 쪽에서든 승인·거부해요). 이렇게 만든 PR의 카드도 같아요. 결과 메모는 그 폴더의 첫 에이전트에게 가요(`maestro_path` = 그 폴더). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
+**요청 (사용자가 직접, 프로젝트 폴더 에이전트 없이)**
+- 변경 탭 아래 `병합` 버튼(로컬 병합 방식)이나 워크트리 메뉴 `병합·PR 요청`으로 워크트리의 요청을 사용자가 직접 만들어요. 그 폴더의 어느 에이전트를 보고 있어도 돼요(요청은 폴더의 것이에요). 변경 탭의 `PR 만들기`는 카드 없이 PR 모드 요청을 만들어 곧바로 승인해요(병합 방식과 상관없이, 실패하면 카드가 남아요). 확인하는 것과 카드는 아래 프로젝트 폴더 에이전트 요청과 같아요. 카드는 그 워크트리의 모든 에이전트 화면에 떠요(폴더의 첫 에이전트, 그 폴더에 더한 에이전트, 같은 폴더 에이전트 어느 쪽에서든 승인·거부해요). 이렇게 만든 PR의 카드도 같아요. 결과 메모는 그 폴더의 첫 에이전트에게 가요(`maestro_path` = 그 폴더). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
 
 **요청 (지휘자)**
 - `maestro merge-request <에이전트>` 또는 `maestro merge-request --to <에이전트> [--verified "확인한 내용과 결과"]`. 에이전트는 이름·브랜치·폴더 이름·경로 중 하나예요(`feat/x` 같은 브랜치도 그대로 써요).
-- 그 프로젝트의 Lead만 쓸 수 있어요. 에이전트가 부르면 "merge-request는 이 프로젝트의 Lead만 쓸 수 있어요 …" 오류예요. 대상은 프로젝트 폴더가 아닌 이 프로젝트의 어떤 워크트리든 돼요(하위 에이전트, 외부 워크트리 포함). 카드가 대상을 보여 줘요.
+- 요청하는 쪽: 대상을 만든 에이전트(대상이 그 에이전트의 `workers`에 있음), 또는 프로젝트 폴더 에이전트(이 프로젝트의 어떤 워크트리든: 하위 에이전트, 외부 워크트리 포함). 둘 다 아니면 "merge-request는 내가 만든 에이전트(whoami의 workers)에만 쓸 수 있어요 …" 오류예요. 프로젝트 폴더는 대상이 아니에요. 카드가 대상을 보여 줘요.
 - 요청할 때 확인하는 것(하나라도 걸리면 지휘자에게 오류로 돌려줘요, 카드 없음):
   - 기준 브랜치(`base_branch`)가 로컬 브랜치예요(`HEAD`는 안 돼요).
   - 프로젝트 폴더가 기준 브랜치에 있어요.
@@ -68,21 +68,21 @@ updated: 2026-12-04
 - 같은 에이전트의 새 요청이 PR 모드 요청을 바꿀 때, 앞 요청의 애매한 PR 만들기(`createAttemptAt`)는 브랜치가 같으면 새 요청으로 넘어가요(`Merges::add`, `PrProgress::carried`). 새 승인도 먼저 찾기만 해서 중복 PR을 만들지 않아요.
 
 **카드 (사용자)**
-- Lead의 블록(허브 캔버스의 에이전트 블록·막대, 채팅·CLI 뷰, 전체 보기)에서 도구 승인 카드 위에 `병합 요청` 카드가 떠요(`ApprovalCards`가 함께 그려요). 사이드바의 Lead 행 둘째 줄에는 "병합 요청 N"이 보여요.
-- **에이전트 카드 확인 줄**(Lead 캔버스): 병합을 요청받은 에이전트의 카드는 아래 바로 지시 입력칸 자리에 32px 한 줄을 보여요. `GitMerge` + "병합 요청 · 파일 N" + [변경 보기](아래 비교 창, 바닥에서 병합·거부) · [열기](그 에이전트). 입력칸과 같은 높이(48px)라 카드가 커지지 않고, 줄이 사라지면 쓰던 지시가 그대로 남아 있어요. 예전의 `병합 요청` 칩과 "Lead 블록의 카드에서…" 툴팁은 없앴어요. 그 에이전트에게 도구 승인이나 터미널 질문이 있으면 그것이 먼저 보여요. → [확인할 일](../ui/attention.md)
-- 카드 내용: 에이전트 이름, `브랜치 → 기준`, `기준sha..에이전트sha`, `+추가 −삭제`, Lead의 검증 글(8줄 넘으면 "더 보기", 없으면 "Lead가 검증 내용을 적지 않았어요"), 경고(요청 때 프로젝트 폴더에 커밋하지 않은 변경, 에이전트의 추적 안 하는 새 파일, 충돌 사전 점검 못 함), 커밋 목록(10개, "더 보기"), 변경 파일 목록(코드 `A M D R T`, 경로, `+a −d`, 바이너리).
-- **확인할 일 팝오버**(상단 막대): 대기 중인 병합 요청이 Lead의 프로젝트 아래 한 줄씩 떠요. 1줄 `GitMerge` + 에이전트 이름, 2줄 "<브랜치> → <기준> · 파일 N · 검증 있음/없음", 버튼 [변경 보기](아래 비교 창) · [열기](Lead를 고정 탭으로). 팝오버에서는 병합·거부하지 않아요. 보지 않고 누르지 않게, 병합과 거부는 이 카드나 [변경 보기] 창 바닥에서 해요. PR 모드에서 손이 필요한 PR(CI 실패, 병합할 수 있음)도 같은 팝오버에 "PR #N · …"으로 떠요. → [확인할 일](../ui/attention.md)
+- 프로젝트 폴더 에이전트의 블록(허브 캔버스의 에이전트 블록·막대, 채팅·CLI 뷰, 전체 보기)에서 도구 승인 카드 위에 `병합 요청` 카드가 떠요(`ApprovalCards`가 함께 그려요). 사이드바의 프로젝트 폴더 에이전트 행 둘째 줄에는 "병합 요청 N"이 보여요.
+- **에이전트 카드 확인 줄**(프로젝트 폴더 에이전트 캔버스): 병합을 요청받은 에이전트의 카드는 아래 바로 지시 입력칸 자리에 32px 한 줄을 보여요. `GitMerge` + "병합 요청 · 파일 N" + [변경 보기](아래 비교 창, 바닥에서 병합·거부) · [열기](그 에이전트). 입력칸과 같은 높이(48px)라 카드가 커지지 않고, 줄이 사라지면 쓰던 지시가 그대로 남아 있어요. 예전의 `병합 요청` 칩과 "프로젝트 폴더 에이전트 블록의 카드에서…" 툴팁은 없앴어요. 그 에이전트에게 도구 승인이나 터미널 질문이 있으면 그것이 먼저 보여요. → [확인할 일](../ui/attention.md)
+- 카드 내용: 에이전트 이름, `브랜치 → 기준`, `기준sha..에이전트sha`, `+추가 −삭제`, 프로젝트 폴더 에이전트의 검증 글(8줄 넘으면 "더 보기", 없으면 "검증 내용을 적지 않았어요"), 경고(요청 때 프로젝트 폴더에 커밋하지 않은 변경, 에이전트의 추적 안 하는 새 파일, 충돌 사전 점검 못 함), 커밋 목록(10개, "더 보기"), 변경 파일 목록(코드 `A M D R T`, 경로, `+a −d`, 바이너리).
+- **확인할 일 팝오버**(상단 막대): 대기 중인 병합 요청이 프로젝트 폴더 에이전트의 프로젝트 아래 한 줄씩 떠요. 1줄 `GitMerge` + 에이전트 이름, 2줄 "<브랜치> → <기준> · 파일 N · 검증 있음/없음", 버튼 [변경 보기](아래 비교 창) · [열기](프로젝트 폴더 에이전트를 고정 탭으로). 팝오버에서는 병합·거부하지 않아요. 보지 않고 누르지 않게, 병합과 거부는 이 카드나 [변경 보기] 창 바닥에서 해요. PR 모드에서 손이 필요한 PR(CI 실패, 병합할 수 있음)도 같은 팝오버에 "PR #N · …"으로 떠요. → [확인할 일](../ui/attention.md)
 - `변경 보기`나 파일 줄을 누르면 비교 창이 열려요. 왼쪽 파일 목록, 오른쪽 읽기 전용 Monaco 비교. 내용은 요청 때 기록한 병합 기준(merge-base)과 에이전트 끝 커밋이에요. 에이전트가 그 뒤에 바꾼 파일이 아니에요. 바이너리나 2MB 넘는 파일은 안내만 나와요.
 - **비교 창 바닥(48px)**: 왼쪽에 "파일 3/5"(지금 보는 파일의 순서 / 바뀐 파일 수)와, 로컬 방식이고 요청 때 프로젝트 폴더에 커밋하지 않은 변경이 있었으면 경고 한 줄(경고색, 툴팁에 파일 목록). 오른쪽은 방식마다 달라요.
-  - 로컬: [거부…] [병합](주). [거부…]를 누르면 바닥이 사유 입력칸(선택, "거부 사유 (선택, Lead에게 전해요)") + [확인] [취소]로 바뀌어요. 입력칸의 Enter는 거부, Esc는 사유 입력만 닫아요(창은 그대로). 누르는 동안 "합치는 중…" / "거부하는 중…".
+  - 로컬: [거부…] [병합](주). [거부…]를 누르면 바닥이 사유 입력칸(선택, "거부 사유 (선택, 요청한 에이전트에게 전해요)") + [확인] [취소]로 바뀌어요. 입력칸의 Enter는 거부, Esc는 사유 입력만 닫아요(창은 그대로). 누르는 동안 "합치는 중…" / "거부하는 중…".
   - PR: 12px 흐린 글 "PR 모드는 카드에서 PR을 만들어요" + [닫기]. PR 제목·본문·커밋 선택이 카드에 있어서 PR 모드의 승인은 카드에서만 해요.
   - 답이 가면 창이 닫히고 결과는 카드에 남아요(병합되면 카드가 사라지고, 준비 안 된 폴더·기준 브랜치 바뀜·충돌·실패는 카드와 오류 알림으로). 호출 자체가 실패하면 창이 닫히지 않고 바닥 왼쪽에 이유가 빨간 글로 보여요.
-  - 확인할 일 팝오버의 [변경 보기]도 같은 창이라, 팝오버 → 변경 보기 → 파일 훑기 → 병합으로 Lead 화면을 거치지 않고 끝나요.
+  - 확인할 일 팝오버의 [변경 보기]도 같은 창이라, 팝오버 → 변경 보기 → 파일 훑기 → 병합으로 프로젝트 폴더 에이전트 화면을 거치지 않고 끝나요.
 - `병합`: 누르는 동안 "합치는 중…". 끝나면 카드가 사라져요. 기준 브랜치가 바뀌었거나 충돌·실패면 화면 오류 알림으로도 알려요.
   - 프로젝트 폴더가 준비 안 됐으면(다른 브랜치, 커밋하지 않은 추적 파일 변경, 다른 git 작업 중, 병합이 더할 파일 자리에 추적하지 않는 파일이나 무시된 파일(`.env` 등)이 있음, git이 시작 전에 거부) 카드가 남고 이유가 카드 안에 보여요. 정리한 뒤 다시 누르면 돼요.
 - 카드 영역(`.approvals`)은 블록 높이의 60%까지만 차지하고 넘치면 스크롤돼요. 병렬 라운드 뒤처럼 병합 카드가 여러 장 쌓여도 아래 입력창이나 터미널이 밀려나지 않아요(캔버스 휠 확대도 그 안에서는 안 돼요: `nowheel`).
-- `거부`: 사유 입력(선택)이 열리고 `확인`이면 거부해요. 사유는 Lead에게 가는 메모에 들어가요.
-- 요청은 앱을 다시 켜도 남아요. 에이전트를 폐기하면 그 요청은 메모 없이 사라져요. Lead를 폐기하면 그 Lead의 대기 요청도 메모 없이 사라져요.
+- `거부`: 사유 입력(선택)이 열리고 `확인`이면 거부해요. 사유는 프로젝트 폴더 에이전트에게 가는 메모에 들어가요.
+- 요청은 앱을 다시 켜도 남아요. 에이전트를 폐기하면 그 요청은 메모 없이 사라져요. 요청한 에이전트를 폐기하면 그 에이전트가 한 대기 요청도 메모 없이 사라져요.
 
 **결과 메모 (지휘자 입력창)** — 에이전트 완료 메모와 같은 길(입력창에 붙이거나, 꺼져 있으면 보관했다가 다음 시작 때)로 가요.
 - 병합: `[maestro] 병합 완료: 에이전트 '<이름>' (<브랜치>) → <기준>, 병합 커밋 <sha7> (커밋 N개). 프로젝트 폴더에서 빌드·테스트로 확인하세요.` 요청 뒤 에이전트 브랜치에 커밋이 더 생겼으면 "(… 이번 병합에는 들어가지 않았어요)"가 붙어요.
@@ -93,7 +93,7 @@ updated: 2026-12-04
 
 **에이전트의 git 명령**
 - Maestro는 에이전트의 명령을 따로 검사하거나 막지 않아요(2026-11-27, Orca와 같아요). 기준 브랜치에서의 `git merge`, `git push`, `gh pr create`·`gh pr merge`, 강제 푸시, `git reset --hard` 같은 명령도 다른 명령처럼 그 에이전트의 권한 모드를 따라요: `default`·`acceptEdits`는 승인 카드, `bypassPermissions`는 바로 실행이에요. → [승인](../agents/approvals.md)
-- 브리프는 끝난 브랜치를 보통 이 병합 요청으로 넣고, 직접 합치기·푸시·PR 만들기와 병합·강제 푸시·되돌리기 어려운 git 명령은 사용자가 부탁할 때만 하라고 말해요. 에이전트가 자기 워크트리 안에서 기준 브랜치를 merge·rebase로 받는 것(충돌 풀기)은 브리프가 권하는 일이에요. → [Lead 에이전트](maestro-agent.md)
+- 브리프는 끝난 브랜치를 보통 이 병합 요청으로 넣고, 직접 합치기·푸시·PR 만들기와 병합·강제 푸시·되돌리기 어려운 git 명령은 사용자가 부탁할 때만 하라고 말해요. 에이전트가 자기 워크트리 안에서 기준 브랜치를 merge·rebase로 받는 것(충돌 풀기)은 브리프가 권하는 일이에요. → [프로젝트 폴더 에이전트](maestro-agent.md)
 - 앱이 프로젝트 폴더에 병합하거나 PR 모드 승인이 에이전트 폴더에서 커밋하는 동안에도 에이전트의 git 명령을 막는 잠금은 없어요. 병합은 `git merge` 바로 앞의 다시 확인과 끝난 뒤 확인(아래 7·9)이, PR 모드 커밋은 에이전트가 쉬고 있는지 확인이 대신해요.
 
 ## 구현
@@ -110,7 +110,7 @@ updated: 2026-12-04
 - `lock_root(root)`: 프로젝트 폴더마다 병합 하나(RAII `BusyGuard`, 키 `root:<폴더>`). 잡혀 있으면 "이 프로젝트는 지금 합치는 중이에요". R6에서 `lock_key`로 일반화했어요: `lock_pr(worker)`(키 `pr:<에이전트>`)는 에이전트당 PR 동작 하나예요. 이 잠금은 앱의 동작끼리만 막아요. 에이전트의 git 명령을 막던 `merging`과 `commit_lock`(`CommitGuard`, `committing`)은 2026-11-27에 명령 가드와 함께 없앴어요.
 - 저장은 `durable::write_json`이에요: 임시 파일에 쓰고 `sync_all` 뒤 이름 바꾸기, 이전 파일은 `.bak`, 손상된 파일은 `.corrupt-<ms>`로 옮기기, 더 새 Maestro의 파일(높은 `version`)은 덮어쓰지 않기([디스크 저장 위치](../../reference/storage-layout.md)의 저장 방식). `update(id, f)`가 요청을 고치고 저장해요(저장 실패는 경고 창으로 한 번 알려요). PR 모드의 단계 기록(`pr`)은 외부 호출 전에 디스크에 있어야 해서 `try_update(id, f)`로 써요: 저장하지 못하면 메모리의 변경도 되돌리고 Err를 돌려줘서 그 호출을 하지 않아요. 예전 요청 파일도 그대로 읽혀요(새 필드는 모두 기본값). 손상된 파일은 `.bak`가 읽히면 그것으로, 아니면 빈 목록으로 시작해요.
 - `withdraw_worker(path)`: `discard_worktree`가 성공하면 불러요. `merge-done {outcome: "withdrawn"}`, 메모 없음.
-- `withdraw_maestro(path)`: 폐기한 것이 Lead(`is_root`)면 `maestroPath`가 그 경로인 요청을 모두 같은 방식으로 빼요. 그 카드를 그릴 블록이 없고, 같은 폴더에 새 Lead가 생겨도 그가 한 요청이 아니라서예요. PR 모드 요청이 끝나지 않았거나(`Merges::pr_active_in`) 그 프로젝트 PR의 병합 클릭이 진행 중이면 폐기 자체를 거절해요. 폐기한 뒤에 오는 PR 메모(CI 실패, 닫힘, 병합)는 Lead가 없으니 버려요(`AppHost::note`).
+- `withdraw_maestro(path)`: 어느 에이전트를 폐기하든 `maestroPath`가 그 경로인 요청을 모두 같은 방식으로 빼요(2026-12-09부터: 프로젝트 폴더 에이전트가 아니어도 요청할 수 있어서). 그 에이전트가 요청한 PR도 `orphan_maestro`로 요청한 쪽 없이 남아요. 그 카드를 그릴 블록이 없고, 같은 폴더에 새 프로젝트 폴더 에이전트가 생겨도 그가 한 요청이 아니라서예요. PR 모드 요청이 끝나지 않았거나(`Merges::pr_active_in`) 그 프로젝트 PR의 병합 클릭이 진행 중이면 폐기 자체를 거절해요. 폐기한 뒤에 오는 PR 메모(CI 실패, 닫힘, 병합)는 프로젝트 폴더 에이전트가 없으니 버려요(`AppHost::note`).
 
 **승인:** `answer_merge(id, approve, reason, pr)` → `merge::answer`(`spawn_blocking`). 요청의 `mode`가 `pr`이면 `pr::approve`/`pr::reject`로 가고(`pr`은 카드의 제목·본문·커밋 메시지 등 `PrOptions`), 아래는 로컬 방식이에요. 결과 `outcome`은 로컬이면 `merged | rejected | stale | conflict | failed`, PR이면 `pr | recovered | pr-updated | found | rejected`. `found`는 `다시 확인`(또는 재시작)이 브랜치의 열린 PR을 찾았지만 이 요청이 푸시할 것이 아직 거기 없거나 커밋할 변경이 남은 경우예요: PR만 기록하고 요청은 남아서(카드가 사라지지 않음, 메모 없음) 다음 승인이 커밋·푸시해 그 PR을 갱신해요. → [PR 모드](pr-mode.md)
 - `lock_root` 뒤 요청이 아직 있는지 다시 봐요(다른 창에서 이미 답했으면 "이미 처리된 요청이에요").
@@ -130,17 +130,17 @@ updated: 2026-12-04
 - 최종 결과: 요청 삭제 → `merge-done {id, maestroPath, outcome}`(+ 병합이면 `maestro://worktrees`) → 메모. `Block`은 `Err(메시지)`라 카드가 남아요.
 - 결과 `MergeResult { outcome, commit, message }`.
 
-**메모:** `merge::merge_note(req, outcome, reason)`(순수 함수)가 글을 만들고, `control::tell(app, root, maestroPath, key, note)`가 보내요. 키는 `merge:<에이전트 경로 소문자>`라 같은 에이전트의 완료 메모(키 = 에이전트 이름)와 서로 지우지 않아요. 별도 스레드에서 보내요(Lead 입력창을 기다리므로). → [에이전트 완료 메모](worker-done-notes.md)
+**메모:** `merge::merge_note(req, outcome, reason)`(순수 함수)가 글을 만들고, `control::tell(app, root, maestroPath, key, note)`가 보내요. 키는 `merge:<에이전트 경로 소문자>`라 같은 에이전트의 완료 메모(키 = 에이전트 이름)와 서로 지우지 않아요. 별도 스레드에서 보내요(프로젝트 폴더 에이전트 입력창을 기다리므로). → [에이전트 완료 메모](worker-done-notes.md)
 
 **비교 내용:** `merge_file(id, path)` → `merge::file_diff`. `path`는 그 요청의 `files[].path` 중 하나여야 해요(그래서 `..`나 절대 경로가 들어올 수 없어요). `original = show_at(root, merge_base, oldPath ‖ path)`, `modified = show_at(root, tip_sha, path)`, 없는 쪽은 `null`. 한쪽이 2MB를 넘으면 `tooLarge`, numstat가 `-`였거나 앞 8KB에 NUL이 있으면 `binary`(둘 다 내용은 보내지 않아요).
 
-**화면:** `ApprovalCards`가 `useMerges(path)`(Lead 경로 대소문자·슬래시 무시)의 `MergeCard`를 도구 승인보다 먼저 그려요. `useMerges`와 `usePrs`(PR 카드)는 순수 `requestShowsOn(maestroPath, workerPath, path)`(worktreeModel.ts)로 걸러요: 요청한 에이전트(Lead)의 블록, 사용자가 워크트리에 직접 올린 것(양 끝이 그 폴더)은 그 폴더의 모든 에이전트 블록, Lead가 폐기된 PR(`maestroPath` 빔)은 그 워크트리의 모든 에이전트 블록이에요. Lead가 다른 폴더에 한 요청은 Lead에만 보여요. 저장된 요청은 그대로예요(요청자 = 폴더). 시험 `scripts/worktree-model-check.ts`. 대기 표시는 `useWaiting(path)` = 도구 승인 또는 병합 요청. `Workspace.tsx`가 시작할 때 `listMerges()`로 채우고 `maestro://merge`(추가), `maestro://merge-done`(삭제)를 들어요. `addMerge`는 같은 에이전트의 이전 요청을 빼요. 비교 창 `MergeDiffDialog`는 lazy로 읽어서 Monaco가 열 때만 로드돼요. 카드의 답하기는 `answerMergeRequest(id, approve, reason?, pr?)`(MergeCard.tsx에서 내보냄)로 묶여 있어서 카드와 비교 창 바닥이 같은 함수를 불러요: `ipc.answerMerge` 뒤 `stale | conflict | failed`와 할 말이 있는 거부를 오류 알림(`setError`)으로 보내고, 호출 실패는 던져서 부른 쪽(카드 안 오류 / 바닥 빨간 글)이 보여요. 바닥은 그리드 셋째 줄(`grid-template-rows: auto 1fr 48px`, `.merge-diff-foot`)이에요. Monaco 설정(에이전트, 테마, `OPTIONS`, `languageOf`)은 `src/monaco.ts`로 옮겨 `CodeView`와 같이 써요.
+**화면:** `ApprovalCards`가 `useMerges(path)`(프로젝트 폴더 에이전트 경로 대소문자·슬래시 무시)의 `MergeCard`를 도구 승인보다 먼저 그려요. `useMerges`와 `usePrs`(PR 카드)는 순수 `requestShowsOn(maestroPath, workerPath, path)`(worktreeModel.ts)로 걸러요: 요청한 에이전트(프로젝트 폴더 에이전트)의 블록, 사용자가 워크트리에 직접 올린 것(양 끝이 그 폴더)은 그 폴더의 모든 에이전트 블록, 프로젝트 폴더 에이전트가 폐기된 PR(`maestroPath` 빔)은 그 워크트리의 모든 에이전트 블록이에요. 프로젝트 폴더 에이전트가 다른 폴더에 한 요청은 프로젝트 폴더 에이전트에만 보여요. 저장된 요청은 그대로예요(요청자 = 폴더). 시험 `scripts/worktree-model-check.ts`. 대기 표시는 `useWaiting(path)` = 도구 승인 또는 병합 요청. `Workspace.tsx`가 시작할 때 `listMerges()`로 채우고 `maestro://merge`(추가), `maestro://merge-done`(삭제)를 들어요. `addMerge`는 같은 에이전트의 이전 요청을 빼요. 비교 창 `MergeDiffDialog`는 lazy로 읽어서 Monaco가 열 때만 로드돼요. 카드의 답하기는 `answerMergeRequest(id, approve, reason?, pr?)`(MergeCard.tsx에서 내보냄)로 묶여 있어서 카드와 비교 창 바닥이 같은 함수를 불러요: `ipc.answerMerge` 뒤 `stale | conflict | failed`와 할 말이 있는 거부를 오류 알림(`setError`)으로 보내고, 호출 실패는 던져서 부른 쪽(카드 안 오류 / 바닥 빨간 글)이 보여요. 바닥은 그리드 셋째 줄(`grid-template-rows: auto 1fr 48px`, `.merge-diff-foot`)이에요. Monaco 설정(에이전트, 테마, `OPTIONS`, `languageOf`)은 `src/monaco.ts`로 옮겨 `CodeView`와 같이 써요.
 
-**`/api` 토큰:** `Approvals::agent_token(path)`(실행마다 새 키, 경로 소문자·슬래시 통일)을 `MAESTRO_TOKEN`으로 넣고, `/api`는 `x-maestro-token`이 `x-maestro-worktree`의 토큰과 같을 때만 받아요. 에이전트가 `MAESTRO_WORKTREE`를 프로젝트 폴더로 바꿔도 403이라 Lead인 척 `merge-request`를 부를 수 없어요. → [로컬 서버](../../architecture/local-server.md)
+**`/api` 토큰:** `Approvals::agent_token(path)`(실행마다 새 키, 경로 소문자·슬래시 통일)을 `MAESTRO_TOKEN`으로 넣고, `/api`는 `x-maestro-token`이 `x-maestro-worktree`의 토큰과 같을 때만 받아요. 에이전트가 `MAESTRO_WORKTREE`를 프로젝트 폴더로 바꿔도 403이라 프로젝트 폴더 에이전트인 척 `merge-request`를 부를 수 없어요. → [로컬 서버](../../architecture/local-server.md)
 
 **테스트**
 - `worktree.rs`(임시 저장소): `plan_merge_lists_commits_and_files`, `plan_refuses`, `worker_untracked_only_warns`, `merge_no_ff_two_parents`, `merge_merges_the_recorded_tip`, `moved_base_is_stale`, `project_folder_blocks`(추적 변경·진행 중 작업·다른 브랜치는 막고, 추적 안 하는 파일은 안 막음), `conflict_aborts_clean`, `files_in_the_way_block`(무시된 `.env`, 추적 안 하는 파일, 폴더 자리의 파일), `tracked_files_are_not_in_the_way`(대소문자만 바꾼 이름 변경, 추적 파일이 폴더가 됨: 막지 않고 합쳐짐), `failed_merge_leaves_someone_elses_staged_work`(남의 스테이지 변경은 `Block::Dirty`로 그대로, 병합 자신의 스테이지 쓰기만 되돌림), `precheck_reports_conflict`, `identity_fallback`, `merged_worker_discards_clean`, `parses_status_z_entries`(`-z` 항목: 이름 바꾸기의 옛 경로, ` -> `·따옴표·한글이 든 이름), `status_keeps_korean_and_renamed_names`(`core.quotePath=true`에서도 한글·이름 바뀐 파일이 그대로, HEAD 내용도 같은 이름으로 읽힘).
-- `merge.rs`: `notes_for_each_outcome`, `verified_text_is_cleaned_and_capped`, `pending_requests_persist_and_replace_per_worker`(Lead 폐기 때의 `remove_maestro`, 프로젝트 폴더당 병합 하나인 `lock_root` 포함). `control.rs`: `merge_target_from_route_or_flag`, `check_merge_caller_only_maestro`(에이전트가 부르면 "작업이 끝났다고 답하세요" 오류), `merge_notes_keep_worker_done`. `approval.rs`: `agent_tokens_differ_per_worktree_ignore_case_and_slashes`.
+- `merge.rs`: `notes_for_each_outcome`, `verified_text_is_cleaned_and_capped`, `pending_requests_persist_and_replace_per_worker`(프로젝트 폴더 에이전트 폐기 때의 `remove_maestro`, 프로젝트 폴더당 병합 하나인 `lock_root` 포함). `control.rs`: `merge_target_from_route_or_flag`, `check_merge_caller_only_maestro`(에이전트가 부르면 "작업이 끝났다고 답하세요" 오류), `merge_notes_keep_worker_done`. `approval.rs`: `agent_tokens_differ_per_worktree_ignore_case_and_slashes`.
 
 ## 제약과 알려진 문제
 
@@ -154,6 +154,7 @@ updated: 2026-12-04
 
 ## 결정 기록
 
+- 2026-12-09 (사용자: "LEAD 라는 개념을 명세하여 쓸 필요가 있을까???? 그냥 런북 이런데에서만 개념적으로 가지고 있으면 되는 거 안야?", Orca의 오케스트레이션 비교를 들은 뒤 "이슈로 남기고 바로 작업을 시작해 … 잘못 정한 거 있으면 다시 첨삭하면 되니까"): 병합 요청을 "Lead만"에서 "대상을 만든 에이전트, 또는 프로젝트 폴더 에이전트"로 넓혔어요(#84, `check_merge_caller(project_agent, mine, target_is_root)`). 지휘가 앱의 종류가 아니라 역할이 되면서, 에이전트를 만든 쪽이면 누구든 끝까지 이끌 수 있어야 해서예요. 결과 메모와 카드는 원래 요청한 쪽(`maestroPath`)의 것이라 그대로예요. 폐기한 에이전트가 한 요청과 PR은 이제 종류와 상관없이 함께 빠져요.
 - 2026-12-04 (워크트리 그릇): 한 워크트리에 에이전트가 여럿일 수 있게 되면서 사용자가 직접 올리는 요청을 워크트리의 것으로 봤어요. 정한 것:
   - 요청은 폴더의 어느 에이전트를 보며 눌러도 그 워크트리(첫 에이전트의 키)로 올라가요. 화면의 요청(`request_merge`, `pr_draft`, `create_pr`)은 `merge_folder`로 키를 폴더로 바꾸고, `maestro merge-request --to <더한 에이전트>`도 그 워크트리를 요청해요. 예전에는 같은 폴더 에이전트를 화면에 두면 변경 탭의 병합·PR 버튼이 없었는데, 폴더의 브랜치는 하나라서 누구를 보고 있든 같은 요청이에요. `maestro merge-request --to <같은 폴더 에이전트>`는 예전처럼 거절해요(도우미의 길은 바꾸지 않았어요).
   - 사용자가 올린 요청의 카드와 PR 카드는 그 폴더의 모든 에이전트 화면에 떠요(`requestShowsOn`). 저장된 요청은 바꾸지 않았어요.

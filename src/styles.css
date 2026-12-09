@@ -571,6 +571,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .menu-sep { margin: 4px 6px; border: 0; border-top: 1px solid var(--mae-line); }
 /* a setting that is on (✓ on the right), and a row of icon choices (Menu.tsx `choices`) */
 .menu-check { flex: none; margin-left: 16px; color: var(--mae-text-2); }
+.menu-hint { flex: 0 1 auto; max-width: 160px; margin-left: 16px; font-size: var(--fs-body); color: var(--mae-muted); }
+.menu-more { flex: none; margin-left: 8px; color: var(--mae-muted); }
 .menu-choices { gap: 2px; cursor: default; }
 .menu-choices:hover { background: none; }
 .menu-choices > .menu-label { margin-right: 16px; }
@@ -601,14 +603,25 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .quick { width: 600px; max-width: 100%; max-height: calc(80vh - 16px); display: flex; flex-direction: column; overflow: hidden; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); border-radius: var(--mae-r-menu); box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .quick-input { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--mae-line); color: var(--mae-muted); cursor: text; }
 .quick-input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; font-size: 14px; color: var(--mae-text); }
+/* the root's tabs (전체 / 에이전트 / 동작): text under the input, the one on shown by colour and a bar at its foot */
+.quick-tabs { flex: none; display: flex; gap: 4px; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--mae-line); }
+.quick-tabs > button { height: 100%; padding: 0 8px; border: 0; border-radius: 0; background: none; font-size: var(--fs-body); color: var(--mae-muted); }
+.quick-tabs > button:hover { background: none; color: var(--mae-text-2); }
+.quick-tabs > button[data-on] { color: var(--mae-text); box-shadow: inset 0 -2px 0 var(--mae-text); }
+/* a section's name over its rows (최근, 에이전트, 프로젝트, 동작) */
+.quick-section { padding: 8px 12px 4px; font-size: var(--fs-meta); color: var(--mae-muted); }
 .quick-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }
 .quick-row { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--mae-r-item); font-size: var(--fs-title); color: var(--mae-text); cursor: pointer; }
 .quick-row[data-hot] { background: var(--mae-hover); }
+/* a row in a folder: its icon under the folder's name */
+.quick-row[data-depth] { padding-left: 36px; }
 .quick-lead { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--mae-muted); }
 .quick-label { flex: 0 1 auto; min-width: 0; }
 .quick-meta { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); color: var(--mae-muted); }
-.quick-logo { flex: none; display: grid; place-items: center; margin-left: auto; opacity: .7; }
+.quick-logo { flex: none; display: grid; place-items: center; margin-left: auto; }
 .quick-row .keycap { flex: none; margin-left: auto; color: var(--mae-muted); }
+.quick-fold { flex: none; display: grid; place-items: center; width: 16px; margin-left: auto; color: var(--mae-muted); }
+.quick-row .keycap + .quick-fold, .quick-logo + .quick-fold { margin-left: 0; }
 .quick-empty { padding: 24px 16px; text-align: center; font-size: var(--fs-body); color: var(--mae-muted); }
 .quick-foot { flex: none; display: flex; align-items: center; height: 28px; padding: 0 12px; border-top: 1px solid var(--mae-line); font-size: var(--fs-meta); color: var(--mae-muted); }
 /* side panels slide shut by animating width; contents keep full width so they don't reflow mid-animation.
@@ -1170,8 +1183,9 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .code[data-code="D"] { color: var(--mae-del); }
 
 /* ---------- code editor (CodeView.tsx): Monaco over the stage ---------- */
-/* the theme color over black, so a see-through canvas colour never shows behind the code */
-.code-view { --cv-bg: linear-gradient(var(--mae-node), var(--mae-node)), #000; position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--cv-bg); }
+/* the full-screen chat's ground (--mae-chat: 그래파이트 sets it deeper than its blocks) over black, so the code reads on
+   the same colour as the agent beside it and a see-through colour never shows behind it */
+.code-view { --cv-bg: linear-gradient(var(--mae-chat), var(--mae-chat)), #000; position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--cv-bg); }
 /* Monaco paints its sticky scope lines with the (transparent) editor background, so the code scrolled under them showed through */
 .code-view .monaco-editor .sticky-widget { background: var(--cv-bg) !important; box-shadow: 0 1px 0 var(--mae-border); }
 .code-view.empty { align-items: center; justify-content: center; }
@@ -1197,7 +1211,16 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .cv-err { padding: 6px 10px; }
 .cv-body { flex: 1; min-height: 0; }
 /* Markdown preview: the chat's .md styles, laid out as a readable page */
+/* an .html file's 미리보기: a page is drawn on white, as a browser would without its own background */
+.cv-html { display: block; width: 100%; height: 100%; border: none; background: #fff; }
 .cv-md { height: 100%; overflow: auto; box-sizing: border-box; padding: 20px 28px 40px; max-width: 860px; margin: 0 auto; font-size: 14px; line-height: 1.65; user-select: text; }
+/* 서식 (CodeView, a Markdown file): the rich editor over the whole body, no box of its own; the toolbar along the
+   top, the text in the reading column (like the agents' replies), scrolling under it */
+.cv-rich { height: 100%; outline: none; }
+.cv-rich .md-editor { height: 100%; background: none; border: 0; border-radius: 0; }
+.cv-rich .md-editor-bar { height: 36px; padding: 0 12px; }
+.cv-rich .md-editor-text { flex: 1; min-height: 0; max-height: none; padding: 20px 28px 40px; font-size: 14px; line-height: 1.65; user-select: text; }
+.cv-rich .md-editor-text .ProseMirror { max-width: 860px; min-height: 100%; margin: 0 auto; }
 
 /* ---------- canvas & nodes ---------- */
 /* the floating toolbars (the map's, every agent canvas's): 36 tall = 4 + a 28px button + 4 (the border inside),
@@ -2197,9 +2220,33 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .logo { flex: none; color: var(--mae-text); }
 /* a whole stage loading (a canvas, the project list): the moving logo, large, above the text */
 .logo-loading { gap: 16px; justify-items: center; }
+/* the big loading screen's ring (LogoLoading): the everyday ring, larger and quieter */
+.spinner.spinner-big { width: 28px; height: 28px; margin: 0; border-width: 2px; color: var(--mae-muted); }
 /* nothing open (no tab, no project): the still logo above a line */
 .logo-hello { display: grid; gap: 16px; justify-items: center; }
 .logo-hello > p { margin: 0; }
+/* the stage with nothing chosen (StageHome.tsx): tile, name, a line, three buttons, the keys, then 확인할 일; larger
+   type than the rest of the app (it is a page of its own, read from a distance) and tight steps between the parts */
+.stage-home { display: grid; justify-items: center; width: 460px; font-size: 14px; }
+/* the app-icon tile as the README's logo draws it: a near-black square lit a little from the top, a thin lighter rim,
+   corners at 22% and the mark across 83% of it (in every theme); hovering the mark gathers it (as on the website).
+   Flex, so the mark (its box wider than the tile) overflows evenly on both sides */
+.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 132px; height: 132px; box-sizing: border-box; border-radius: 29px; background: linear-gradient(#1f1f1f, #121212); border: 2px solid #2c2c2c; color: #f3f3f3; }
+.stage-home-logo { flex: none; cursor: pointer; }
+/* the name sits close under the tile (one block with it), the line a little further under the name */
+.stage-home-title { margin: 12px 0 0; font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; color: var(--mae-text); }
+.stage-home-sub { margin: 12px 0 0; font-size: 17px; color: var(--mae-text-2); }
+/* a yellow pill apart from the rest, near the stage's bottom edge (the .empty around the page holds it), the star
+   filled in once given */
+.empty:has(> .stage-home) { position: relative; }
+.stage-home-star { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--mae-warn); border-color: color-mix(in srgb, var(--mae-warn) 45%, transparent); background: color-mix(in srgb, var(--mae-warn) 8%, transparent); }
+.stage-home-star:hover:not(:disabled) { background: color-mix(in srgb, var(--mae-warn) 16%, transparent); border-color: color-mix(in srgb, var(--mae-warn) 65%, transparent); }
+.stage-home-acts { display: flex; gap: 8px; margin-top: 20px; }
+.stage-home-key { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-top: 8px; padding: 0 8px; border: none; background: none; font-size: 14px; color: var(--mae-muted); }
+.stage-home-key:hover { color: var(--mae-text-2); background: none; }
+.stage-home-key .keycap { font-size: 12px; padding: 2px 6px; opacity: 1; }
+.stage-home-key > kbd:first-of-type { margin-left: 4px; }
+.stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; font-size: 14px; font-weight: 500; color: var(--mae-text); }
 /* every other wait: a plain ring at text size, in the text's own colour, on the text line */
 .spinner { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
 
@@ -2422,7 +2469,18 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 /* 작업 (TasksBoard.tsx): GitHub issues or PRs as rows. The head wraps when narrow; each row is one edge-to-edge band */
 .tasks .system-head { flex-wrap: wrap; height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
 .tasks .seg button { line-height: 22px; font-size: 12px; }
-.tasks-search { width: 220px; }
+/* the second row: 필터 and the search box, which takes the width (the filters are written in it) */
+.tasks-query { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 24px 10px 32px; border-bottom: 1px solid var(--mae-border); }
+.tasks-search { flex: 1; min-width: 0; height: 32px; }
+.tasks-search > input { font-family: var(--mae-mono); font-size: 12px; }
+.tasks-search > .icon { flex: none; width: 22px; height: 22px; }
+/* the filters set, under the search row: each its name, its value, ✕ */
+.tasks-query:has(+ .tasks-chips) { border-bottom: 0; padding-bottom: 8px; }
+.tasks-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px 10px 32px; border-bottom: 1px solid var(--mae-border); }
+.tasks-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 260px; height: 24px; padding: 0 2px 0 10px; font-size: 12px; border: 1px solid var(--mae-border); border-radius: 999px; }
+.tasks-chip > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tasks-chip > .icon { width: 20px; height: 20px; border-radius: 50%; }
+.tasks-filter-count { min-width: 16px; padding: 0 5px; font-size: 11px; line-height: 16px; text-align: center; color: var(--mae-text); background: var(--mae-raised); border-radius: 999px; font-variant-numeric: tabular-nums; }
 .tasks-project { height: 28px; max-width: 180px; font-size: 12px; }
 .tasks-body { padding-left: 0; padding-right: 0; }
 .tasks-body > * { max-width: none; }
@@ -2431,21 +2489,132 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .tasks-empty { padding: 24px 32px; margin: 0; }
 .tasks-list { display: flex; flex-direction: column; transition: opacity var(--mae-color) var(--mae-color-ease); }
 .tasks-list[data-loading] { opacity: 0.6; }
-.tasks-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 24px 10px 32px; border-bottom: 1px solid var(--mae-line); }
+.tasks-row { display: grid; grid-template-columns: 16px 16px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 24px 10px 16px; border-bottom: 1px solid var(--mae-line); }
+.tasks-row[data-picked] { background: color-mix(in srgb, var(--mae-accent) 8%, transparent); }
+/* a lane for the pick box (only rows nobody has taken have one), so every title starts at the same place */
+.tasks-pick { display: flex; align-self: start; padding-top: 2px; }
+.tasks-pick > input { margin: 0; accent-color: var(--mae-accent); }
+/* in a group head the lane lines up with the rows' (16 + 10 to the dot, as to their icons) */
+.tasks-group-head > .tasks-pick { width: 16px; margin-right: 2px; align-self: center; padding-top: 0; }
+/* the groups by whose move it is: a quiet head with a dot in the group's colour and its count */
+.tasks-group { --turn: var(--mae-muted); }
+.tasks-group[data-turn="mine"] { --turn: var(--mae-warn); }
+.tasks-group[data-turn="doing"] { --turn: var(--mae-accent); }
+.tasks-group[data-turn="done"] { --turn: var(--mae-add); }
+.tasks-group-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 20px 24px 8px 16px; font-size: 12px; font-weight: 500; color: var(--mae-text); border-bottom: 1px solid var(--mae-line); }
+.tasks-group:first-child > .tasks-group-head { padding-top: 4px; }
+.tasks-group-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--turn); }
+.tasks-group-count { color: var(--mae-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* where a started task stands, first on its second line, in its colour */
+.tasks-sub > .tasks-turn { font-weight: 500; color: var(--mae-muted); }
+.tasks-turn[data-tone="warn"] { color: var(--mae-warn); }
+.tasks-turn[data-tone="err"] { color: var(--mae-err); }
+.tasks-turn[data-tone="accent"] { color: var(--mae-accent); }
+.tasks-turn[data-tone="ok"] { color: var(--mae-add); }
+/* the picked issues' bar, under the list */
+.tasks-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 24px 10px 16px; border-top: 1px solid var(--mae-border); background: var(--mae-raised, var(--mae-hover)); font-size: 12px; }
+.tasks-bar > b { font-weight: 500; }
+/* 맡기기 (TaskHandOff.tsx): the tasks it hands off, one line each, under the title */
+.handoff-tasks { list-style: none; margin: -8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--mae-text-2); }
+.handoff-tasks li { display: flex; gap: 8px; min-width: 0; }
+.handoff-tasks .tasks-num { flex: none; color: var(--mae-muted); font-family: var(--mae-mono); }
+.task-handoff .seg, .new-issue .seg { align-self: flex-start; }
+/* 새 이슈 (NewIssue.tsx): the repo beside the title, a big title box, the body in the markdown editor, 라벨 and 담당자
+   as select-like buttons side by side (the labels picked show as their chips) */
+.modal.form-dialog.new-issue { width: 720px; }
+.new-issue-slug { min-width: 0; font: 400 12px/1 var(--mae-mono); color: var(--mae-muted); }
+.form-dialog input.new-issue-title { height: 40px; font-size: 15px; font-weight: 500; color: var(--mae-text); }
+.new-issue-pick { display: flex; align-items: center; gap: 8px; height: var(--h-control-lg); box-sizing: border-box; padding: 0 8px 0 10px; min-width: 0; text-align: left; font-size: var(--fs-body); color: var(--mae-text); background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
+.new-issue-pick > :first-child { flex: 1; min-width: 0; }
+.new-issue-pick > svg { flex: none; color: var(--mae-muted); }
+/* the markdown editor (MarkdownEditor.tsx, Milkdown): one field box, the toolbar on top (32px, icons), the text
+   below it in the reading style (.md), growing with what is written up to a scroll */
+.md-editor { display: flex; flex-direction: column; min-width: 0; background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); transition: border-color var(--mae-color) var(--mae-color-ease); }
+.md-editor:focus-within { border-color: var(--mae-focus, var(--mae-line-strong)); }
+.md-editor[data-disabled] { opacity: .6; }
+.md-editor-bar { flex: none; display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px; border-bottom: 1px solid var(--mae-border); overflow-x: auto; }
+.md-editor-bar > .icon { flex: none; color: var(--mae-text-2); }
+.md-editor-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--mae-border); }
+.md-editor-text { min-height: 240px; max-height: 480px; overflow-y: auto; padding: 10px 12px; font-size: var(--fs-body); line-height: 1.55; color: var(--mae-text); cursor: text; }
+.md-editor-text .ProseMirror { min-height: 220px; outline: none; white-space: pre-wrap; word-wrap: break-word; }
+.md-editor-text .ProseMirror > :first-child { margin-top: 0; }
+.md-editor-text .ProseMirror pre { white-space: pre; }
+.md-editor-text .ProseMirror > p:only-child:has(> br:only-child)::before { content: var(--md-placeholder, ""); position: absolute; color: var(--mae-muted); pointer-events: none; }
+.md-editor-text li[data-item-type="task"] { list-style: none; position: relative; }
+.md-editor-text li[data-item-type="task"]::before { content: ""; position: absolute; left: -1.3em; top: .3em; width: .85em; height: .85em; box-sizing: border-box; border: 1.5px solid var(--mae-muted); border-radius: 3px; }
+.md-editor-text li[data-item-type="task"][data-checked="true"]::before { background: var(--mae-accent); border-color: var(--mae-accent); }
+.md-editor-text hr { border: 0; border-top: 1px solid var(--mae-border); margin: 12px 0; }
+.tasks-bar-list { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-muted); font-family: var(--mae-mono); }
 .tasks-row:hover { background: var(--mae-hover); }
 .tasks-kind { display: flex; align-self: start; padding-top: 2px; color: var(--mae-add); }
 .tasks-row[data-draft] .tasks-kind, .tasks-row[data-state="closed"] .tasks-kind { color: var(--mae-muted); }
 .tasks-row[data-state="merged"] .tasks-kind { color: var(--mae-accent); }
+.tasks-card[data-state="closed"] .tasks-kind, .tasks-side-head > .tasks-kind[data-state="closed"] { color: var(--mae-muted); }
+.tasks-card[data-state="merged"] .tasks-kind, .tasks-side-head > .tasks-kind[data-state="merged"] { color: var(--mae-accent); }
+.tasks-row { cursor: pointer; }
+.tasks-row:focus-visible, .tasks-card:focus-visible { outline: 2px solid var(--mae-accent); outline-offset: -2px; }
+/* the row read beside the list: a square band, colour only (nothing moves) */
+.tasks-row[data-open], .tasks-row[data-open]:hover { background: color-mix(in srgb, var(--mae-accent) 12%, transparent); }
+.tasks-row[data-open] .tasks-acts > .icon { visibility: visible; }
+/* the list (or the columns) and, when a row is open, its side view */
+.tasks-split { flex: 1; min-height: 0; display: flex; }
+.tasks-split > .tasks-body { min-width: 0; }
+/* the 유틸 panel's 이슈 view (TaskSide.tsx): it fills the panel */
+.tasks-side { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tasks-side-head { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 14px 12px 8px 16px; }
+.tasks-side-head > .tasks-kind { padding-top: 3px; }
+.tasks-side-head > .tasks-kind { margin-right: 4px; }
+.tasks-side-head > h3 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.tasks-side-head > h3 > .tasks-num { font-weight: 400; }
+.tasks-side-meta { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 16px 14px 42px; border-bottom: 1px solid var(--mae-line); }
+.tasks-side-meta > .tasks-labels { flex-wrap: wrap; overflow: visible; }
+.tasks-side-meta > .tasks-acts { justify-content: flex-start; }
+.tasks-side-meta > .tasks-acts > .icon { visibility: visible; }
+.tasks-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; }
+.tasks-md { font-size: 13px; line-height: 1.6; color: var(--mae-text); overflow-wrap: anywhere; }
+.tasks-md a { color: var(--mae-accent); text-decoration: none; cursor: pointer; }
+.tasks-md a:hover { text-decoration: underline; }
+.tasks-md img { max-width: 100%; height: auto; }
+.tasks-md input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -2px; }
+.tasks-md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.2em; }
+.tasks-comment { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--mae-line); }
+.tasks-comment > .tasks-sub { margin-bottom: 6px; }
+.tasks-comment > .tasks-sub > b { flex: none; font-weight: 500; color: var(--mae-text-2); }
+/* 칸반: the groups side by side, each a column of cards; a column scrolls on its own */
+.tasks-body[data-view="board"] { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.tasks-board { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); grid-template-rows: minmax(0, 1fr); overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; transition: opacity var(--mae-color) var(--mae-color-ease); }
+.tasks-board[data-loading] { opacity: 0.6; }
+.tasks-col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--mae-line); }
+.tasks-col:last-child { border-right: 0; }
+.tasks-col > .tasks-group-head, .tasks-group:first-child.tasks-col > .tasks-group-head { padding: 14px 12px 10px; }
+.tasks-cards { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 24px; }
+.tasks-card { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--mae-border); border-radius: 8px; cursor: pointer; }
+.tasks-card:hover { background: var(--mae-hover); }
+.tasks-card[data-picked] { background: color-mix(in srgb, var(--mae-accent) 8%, transparent); }
+.tasks-card[data-open] { border-color: var(--mae-accent); background: color-mix(in srgb, var(--mae-accent) 12%, transparent); }
+.tasks-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.tasks-card-top > input { margin: 0; accent-color: var(--mae-accent); }
+.tasks-card-top > .tasks-kind { padding-top: 0; align-self: center; }
+.tasks-card-top > .tasks-num { color: var(--mae-muted); font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
+.tasks-card-title { font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--mae-text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tasks-card > .tasks-labels { flex-wrap: wrap; overflow: visible; }
+.tasks-card > .tasks-acts { justify-content: flex-start; }
+.tasks-card > .tasks-acts > .icon { order: 1; margin-left: auto; }
+.tasks-card:hover > .tasks-acts > .icon { visibility: visible; }
 .tasks-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 /* the title first: it keeps its width and the labels after it give way (clipped) when the row is narrow */
 .tasks-line { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
 .tasks-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; color: var(--mae-text); }
 .tasks-labels { flex: 0 100 auto; display: flex; gap: 4px; min-width: 0; overflow: hidden; }
-/* a label in its own colour, quietly: a hairline and text in the colour, no fill */
-.tasks-label { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; font-size: 11px; line-height: 18px; color: color-mix(in srgb, var(--label) 70%, var(--mae-text)); border: 1px solid color-mix(in srgb, var(--label) 50%, transparent); border-radius: var(--mae-r-badge); }
+/* a label as a badge: a pill with no border (a border made it read as a button), filled with a tint of its colour
+   over a neutral (GitHub's colours are often pale: as text or alone they vanish on a light theme), readable text, and
+   its colour as a dot */
+.tasks-label { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 160px; height: 18px; padding: 0 8px 0 6px; font-size: 11px; font-weight: 500; line-height: 18px; color: var(--mae-text-2); background: color-mix(in srgb, var(--label) 24%, var(--mae-hover)); border-radius: 999px; }
+.tasks-label::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--label); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mae-text) 25%, transparent); }
+.tasks-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks-sub { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--mae-muted); }
 .tasks-sub > span { flex: none; }
-.tasks-sub > span:first-child { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
+.tasks-sub > .tasks-num { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
 .tasks-sub > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tasks-sub > span + span::before { content: "·"; padding: 0 6px; }
 .tasks-acts { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }

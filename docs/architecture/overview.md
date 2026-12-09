@@ -11,7 +11,7 @@ updated: 2026-12-04
 
 ## 요약
 
-Maestro는 Tauri v2 앱이에요. Rust 백엔드가 에이전트 CLI를 PTY(가상 터미널)로 띄워서 관리하고, React 프런트엔드가 그 에이전트들을 사이드바, 캔버스, 전체 화면 뷰로 보여 줘요. 에이전트는 git 워크트리에서 돌아요. 보통 워크트리 하나에 에이전트 하나이고, 한 워크트리에 에이전트를 여럿 둘 수도 있어요. 프로젝트(저장소)마다 Lead(조율자) 에이전트를 하나 둘 수 있어요.
+Maestro는 Tauri v2 앱이에요. Rust 백엔드가 에이전트 CLI를 PTY(가상 터미널)로 띄워서 관리하고, React 프런트엔드가 그 에이전트들을 사이드바, 캔버스, 전체 화면 뷰로 보여 줘요. 에이전트는 git 워크트리에서 돌아요. 보통 워크트리 하나에 에이전트 하나이고, 한 워크트리에 에이전트를 여럿 둘 수도 있어요. 프로젝트(저장소)마다 프로젝트 폴더 에이전트(조율자) 에이전트를 하나 둘 수 있어요.
 
 ## 동작
 
@@ -20,14 +20,14 @@ Maestro는 Tauri v2 앱이에요. Rust 백엔드가 에이전트 CLI를 PTY(가�
 - **스테이지:** 무엇을 골랐는지에 따라 보여 주는 게 달라요.
   - 프로젝트만 골랐을 때: 워크트리 카드가 놓인 프로젝트 캔버스(`ProjectMap`)
   - 워크트리를 골랐을 때: 그 에이전트의 전체 화면(`AgentFull`) 또는 워크트리 캔버스(`Canvas`)
-  - Lead를 골랐을 때: 항상 캔버스
+  - 프로젝트 폴더 에이전트를 골랐을 때: 항상 캔버스
 - **편집기:** 파일을 열면 Monaco 편집기(`CodeView`)가 스테이지 위에 덮여 열려요. 아래 화면은 그대로 살아 있어요.
 
 ## 구현
 
 **기술 스택**
 - 백엔드: Tauri v2(Rust), `portable-pty` 0.9(Windows는 ConPTY), `base64`
-- 프런트엔드: React 19, TypeScript, Vite, `@xyflow/react` v12(캔버스), `zustand` v5(상태), `@xterm/xterm`(CLI 뷰), `react-markdown` + `remark-gfm`(채팅 마크다운), `monaco-editor`(편집기)
+- 프런트엔드: React 19, TypeScript, Vite, `@xyflow/react` v12(캔버스), `zustand` v5(상태), `@xterm/xterm`(CLI 뷰), `react-markdown` + `remark-gfm`(채팅 마크다운; 파일 미리보기는 `rehype-raw` + `rehype-sanitize`로 HTML도), `monaco-editor`(편집기), `@milkdown/kit` + `@milkdown/react`(서식이 보이는 마크다운 편집기: 새 이슈 본문)
 - 창: `decorations: false`로 기본 제목 표시줄을 없애고 직접 그려요. → [창 프레임](../features/ui/window-frame.md)
 
 **프로세스 구성**

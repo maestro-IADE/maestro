@@ -2,7 +2,7 @@
 title: 코드 편집기와 diff 뷰 (Monaco)
 area: editor
 status: done
-files: [src/CodeView.tsx, src/sharedDocs.ts, src/ui/Confirm.tsx, src/monaco.ts, src/App.tsx, src/store.ts, src/RightPanel.tsx, src/settings/EditorSection.tsx, src/settings.ts, src/MergeDiffDialog.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css]
+files: [src/CodeView.tsx, src/MarkdownEditor.tsx, src/mdDoc.ts, scripts/md-doc-check.ts, src/sharedDocs.ts, src/ui/Confirm.tsx, src/monaco.ts, src/App.tsx, src/store.ts, src/RightPanel.tsx, src/settings/EditorSection.tsx, src/settings.ts, src/MergeDiffDialog.tsx, src-tauri/src/main.rs, src-tauri/src/worktree.rs, src/styles.css]
 related: [features/editor/file-explorer.md, features/editor/drag-attach.md, features/ui/stage-tabs.md, features/orchestration/merge-request.md]
 updated: 2026-12-04
 ---
@@ -20,7 +20,14 @@ updated: 2026-12-04
 - **머리줄:** 32px(`--h-bar`)로 탭 줄, 에이전트 헤더, 사이드바 머리와 같은 높이예요. 왼쪽에 파일 경로(고정폭 12px), 오른쪽에 모드 전환과 닫기(24×24, `X` 14).
 - **모드 전환:** 위쪽 "편집 / 변경 비교"로 바꿔요. 저장 안 한 편집은 전환해도 남아요.
 - **Maestro 문서·런북:** `~/.maestro`의 런북·페르소나·문서를 `편집`이나 `변경 비교`로 바꾸면 처음 한 번 확인 창이 떠요(앱이 켜져 있는 동안 파일마다). 기본 제공 파일이 넣어 둔 글과 다르면 머리줄 모드 전환 왼쪽에 `기본값으로`가 보여요. → [문서와 페르소나](../orchestration/library-and-personas.md)
-- **마크다운 미리보기:** `.md`/`.markdown`/`.mdx`는 "미리보기" 모드가 더 있고, 처음 열면 미리보기로 열려요(변경 탭에서 열면 변경 비교). 채팅 답변과 같은 렌더러로 표, 목록, 코드 블록을 그려요. 저장 안 한 편집이 있으면 그 내용으로 보여 줘요. Monaco에는 마크다운 뷰어가 없어서 따로 붙였어요.
+- **마크다운 서식 편집:** `.md`/`.markdown`/`.mdx`는 머리의 모드가 `서식 | 원문 | 미리보기 | 변경 비교`예요(`.html`/`.htm`은 `편집 | 미리보기 | 변경 비교`, 다른 파일은 `편집 | 변경 비교`). 처음 열면 `서식`이에요(변경 탭에서 열면 변경 비교).
+  - `서식`: 서식이 보이는 편집기(Milkdown, 새 이슈 본문과 같은 `MarkdownEditor`)로 바로 고쳐요. 위에 도구 막대(제목 1·2·3 | 굵게·기울임·취소선·코드 | 목록·번호 목록·체크리스트 | 인용·코드 블록·구분선), 글은 가운데 860px 읽기 폭이에요. Ctrl+S로 저장하고, 자동 저장도 같아요. 저장 안 한 편집이 있으면 그 내용으로 열려요.
+  - 맨 위의 머리말(`---` … `---`, 문서·런북의 `title:`, `files:`)은 편집기에 보이지 않고 그대로 남아요. 파일의 줄 끝(CRLF/LF)과 마지막 줄바꿈도 그대로예요.
+  - 열기만 하면 파일은 바뀌지 않아요. 한 번 고치면 본문 전체가 편집기의 마크다운 모양으로 다시 써져요(목록 기호, 빈 줄, 이스케이프 등). 그래서 고친 곳보다 변경 비교가 넓게 보일 수 있어요.
+  - 공유 파일(문서·런북·페르소나)은 `서식`에서 읽기만 되다가, 글을 바꿀 키(이동·선택·복사는 빼고)나 도구 막대를 처음 누를 때 원문 편집과 같은 확인을 물어요. 이 창에서 이미 허락한 파일은 다시 묻지 않아요.
+  - `원문`: 지금까지의 Monaco 편집이에요. 검색으로 줄을 찾아오면 `원문`으로 바뀌어요.
+  - `미리보기`: 읽기만 돼요. 채팅 답변과 같은 렌더러로 그리고(머리말도 보여요), 저장 안 한 편집이 있으면 그 내용으로 보여 줘요. 파일 안의 HTML(`<details>`, `<kbd>`, `<img>`, `<br>` 등)도 그려요. 스크립트·스타일·이벤트 속성은 GitHub처럼 걸러 내요.
+- **HTML 미리보기:** `.html`/`.htm`은 `편집`으로 열리고, `미리보기`를 누르면 페이지를 흰 바탕에 그려요(저장 안 한 편집 포함). 아무것도 허용하지 않는 샌드박스라 스크립트·폼이 돌지 않고 앱에 닿지 못해요. 상대 경로로 연결한 파일(CSS, 이미지)은 불러오지 않아요.
 - **변경 비교:** 왼쪽이 HEAD, 오른쪽이 지금 파일이에요. 오른쪽은 고칠 수 있어요. 변경 탭의 "브랜치 전체"에서 열면 왼쪽이 브랜치가 기준 브랜치에서 갈라진 커밋이에요(탭의 `against`). → [커밋·푸시 버튼과 비교 범위](../worktrees/commit-push.md)
 - **줄 코멘트:** 에이전트 파일의 변경 비교에서 줄 번호를 눌러 코멘트를 남기고, 머리줄 `코멘트 N개 보내기`로 한 번에 보내요. → [diff 줄 코멘트](diff-comments.md)
   - 새 파일은 왼쪽이 비어 보여요.
@@ -66,20 +73,25 @@ updated: 2026-12-04
 **키 입력과 캔버스**
 - `.code-view`에 `nokey` 클래스가 있어요. 아래에 살아 있는 React Flow는 `.nokey` 안의 키를 무시해요(`isInputDOMNode`).
 - Monaco 0.55는 textarea 대신 EditContext로 입력을 받아요. 그래서 이 클래스가 없으면 React Flow가 입력 중인 줄 모르고, 스페이스를 캔버스 이동용으로 가져가 버렸어요(스페이스가 안 눌리던 버그). Backspace/Delete로 선택된 캔버스 블록을 지울 위험도 있었어요.
-- 미리보기는 `RichText`(AgentNode.tsx, `className="cv-md"`)로 그려요. 미리보기 중에는 편집기가 내려가 있어서 저장은 `draft`에서 읽어요.
+- `서식`은 `MarkdownEditor`(MarkdownEditor.tsx)에 `richBody(draft ?? 디스크)`(mdDoc.ts: 머리말과 그 뒤 빈 줄, CR을 뺀 본문)를 열 때 한 번 주고, 바뀔 때마다 `withBody(지금 글, md)`(머리말·줄 끝·마지막 줄바꿈을 원래대로)를 Monaco와 같은 `edited(v)`로 넘겨요(초안, 더러움 표시, 자동 저장). 디스크에서 다시 읽을 때마다 `reads`가 올라 편집기를 새로 열어요. Monaco가 내려가 있어서 저장은 `draft`에서 읽어요. `미리보기`는 `RichText`(AgentNode.tsx, `className="cv-md"`, `html`)예요. `html`이면 `rehype-raw`로 HTML을 읽고 `rehype-sanitize`(기본 스키마 = GitHub)로 걸러요. 채팅 답변은 `html` 없이 그대로예요. `.html`의 `미리보기`는 `<iframe className="cv-html" sandbox="" srcDoc>`예요. 보기는 `mdView`(`rich` | `preview` | `edit`)이고 변경 비교에서 돌아오면 그대로예요. 공유 파일은 `mayEdit`(처음 값 `editAllowed(path)`)가 거짓인 동안 `readOnly`이고, 바깥 상자(`.cv-rich`, `tabIndex=-1`)가 키를 받아 `okToEdit`를 물어요. 읽기 전용에서 다시 편집 가능으로 바뀔 때는 `editorViewCtx`에 `setProps({})`로 알려요.
 
 **스타일**(styles.css, "code editor" 구역)
 - `.code-view`는 스테이지 위 `position: absolute; inset: 0; z-index: 30`이에요.
-- 배경은 `--cv-bg`(테마 색 아래 검정)예요. 비치는 테마(네온)에서 캔버스가 뒤로 보이지 않게 해요.
+- 배경은 `--cv-bg`(채팅 화면 바닥색 `--mae-chat` 아래 검정)예요. 그래서 옆의 에이전트 채팅과 같은 색이에요(그래파이트는 블록 색보다 진해요). 비치는 테마(네온)에서 캔버스가 뒤로 보이지 않게 해요.
 
 ## 제약과 알려진 문제
 
 - 열린 파일마다 Monaco 편집기가 하나씩 살아 있어서, 파일을 아주 많이 열어 두면 메모리를 더 써요.
 - 프로젝트 설정(tsconfig, node_modules)을 모르니 타입 오류는 꺼 뒀어요.
-- 실제 앱에서 열고 저장하는 흐름은 확인하지 않았어요.
+- 실제 앱에서 열고 저장하는 흐름은 확인하지 않았어요. `서식`의 한글 입력과 저장도 화면에서 보지 않았어요.
+- `서식`에서 한 번 고치면 본문의 마크다운 모양이 편집기 방식으로 바뀌어요(위 참고). 에이전트가 함께 고치는 문서는 변경 비교가 지저분해질 수 있어요.
+- `서식`에는 링크 버튼이 없어요(주소를 붙여 넣으면 링크가 돼요). 표는 보이지만 표를 고치는 도구는 없어요.
 
 ## 결정 기록
 
+- 2026-12-09 (사용자: "근데 미리보기가 html은 못 읽는 건가?" → 마크다운 안 HTML과 `.html` 파일 중 "둘 다"): 마크다운 `미리보기`가 파일 안 HTML 태그를 걸러서 그리고, `.html` 파일에 샌드박스 `미리보기`를 더했어요. 채팅 답변은 HTML을 글자로 두는 그대로예요(에이전트 답변이 화면을 바꾸지 않게).
+- 2026-12-09 (사용자: "테마에서 에이전트 채팅 배경보다 코드 에디터 배경이 연하네?"): 코드 편집기 배경을 블록 색(`--mae-node`)에서 채팅 바닥색(`--mae-chat`)으로 바꿨어요. 그래파이트만 두 색이 달라서(#2c2c2c / #1e1e1e) 편집기가 더 밝아 보였어요. 다른 테마는 두 색이 같아 그대로예요.
+- 2026-12-09 (사용자: "마크다운 편집할때 모나코만 쓰는 곳들에 혹시 이걸 선택지로 줄 수도 있으려나?" → "서식 편집을 기본으로 해서 진행해"): 마크다운 파일에 고칠 수 있는 `서식`(새 이슈와 같은 Milkdown 편집기)을 더하고 기본 모드로 뒀어요. 처음엔 `미리보기`를 `서식`으로 바꿨다가 (사용자: "미리보기가 빠진거 같은데?") 읽기만 하는 `미리보기`를 다시 넣었어요. Monaco 편집은 `원문`이에요. 머리말은 편집기에 넣지 않고 떼어 두었다가 그대로 붙이고, 줄 끝과 마지막 줄바꿈도 원래대로 둬요. 한 번 고치면 본문 모양이 정리되는 것은 Milkdown이 마크다운을 다시 쓰는 방식이라 남아요.
 - 2026-12-04 (사용자: "줄바꿈 ON, material파일 아이콘 을 기본으로"): 줄 바꿈의 기본을 켬으로 바꿨어요. 첫 빌드에서 꺼진 채 저장된 값(`editorWrap: false`)은 설정 v9에서 한 번 켬으로 옮겨요. 파일 아이콘은 처음부터 Material이 기본이에요.
 - 2026-12-04 (사용자: "가로 넘치면 줄바꿈 하는 거 설정 할 수 없나? 약간 기본적인 편집기 설정 같은 것들도 있어야 할 거 같아서..."): 설정의 화면 묶음에 "편집기"를 더했어요. 줄 바꿈, 글자 크기, 줄 번호, 미니맵, 공백 표시, 자동 저장(일반 → 파일 편집에서 옮김)이에요. 줄 바꿈은 VS Code처럼 편집기 안에서 Alt+Z로도 바꿔요. 들여쓰기 크기는 넣지 않았어요: Monaco가 파일 내용에서 알아내서(`detectIndentation`) 설정 값이 거의 쓰이지 않아요.
 - 2026-11-25: 비교 기준(`against`)과 줄 코멘트를 더했어요. 범위를 바꾸면 왼쪽만 다시 읽어 저장 안 한 편집이 남아요.

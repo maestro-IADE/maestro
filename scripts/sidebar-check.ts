@@ -2,7 +2,7 @@
 // the list shows, a several-agent card's lane, the second line's priority, and the order Ctrl+Shift+↑/↓ walks.
 // Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, sidebarBlocks, MAX_DEPTH, reasonText, rowMeta, stepPath, subtree, visibleRows } from "../src/sidebarModel.ts";
+import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, rowsAbove, sidebarBlocks, MAX_DEPTH, reasonText, rowMeta, stepPath, subtree, visibleRows } from "../src/sidebarModel.ts";
 import { attentionItems } from "../src/attention.ts";
 import type { Approval, MergeRequest, TuiWait } from "../src/types.ts";
 
@@ -66,6 +66,11 @@ deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w3"), agentKey("C:\\p")]).ma
 deepStrictEqual(visibleRows(rows, [agentKey("C:\\p\\w4")]).length, rows.length, "an agent with no workers folds nothing");
 deepStrictEqual(visibleRows(here, [agentKey("C:\\p\\")]).map((c) => c.key), ["c:/p"], "a folded worktree keeps its own agents; the worktrees under it go");
 deepStrictEqual(here.map((_, i) => childCount(here, i)), [1, 0], "the chip counts worktrees, not the agents inside");
+// an agent coming on screen unfolds what it hangs under: its leads up to the top, not their other branches
+deepStrictEqual(rowsAbove(rows, "c:/p/w3").map((r) => r.primary!.path), ["C:\\p", "C:\\p\\w1", "C:\\p\\w2"], "w3: p, w1, w2");
+deepStrictEqual(rowsAbove(rows, "C:\\p\\solo-kid").map((r) => r.primary!.path), ["C:\\p\\solo"], "solo-kid: only solo");
+deepStrictEqual(rowsAbove(rows, "C:\\p"), [], "a top row hangs under nothing");
+deepStrictEqual(rowsAbove(rows, "C:\\elsewhere"), [], "not on the list: nothing");
 
 // b: no Maestro → no 독립 에이전트 subhead; a broken (cyclic) link still lists every agent once
 const plain = cardRows([wt("a", { workers: ["b"] }), wt("b", { workers: ["a"] }), wt("c")]);

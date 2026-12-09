@@ -59,7 +59,7 @@ export function PrLogDialog({ p, onClose }: { p: PullRequest; onClose: () => voi
         <div className="modal-actions">
           <span className="seg" title="보낼 곳">
             <button data-on={to === "worker" || undefined} onClick={() => setTo("worker")}>에이전트 ({p.workerName})</button>
-            <button data-on={to === "maestro" || undefined} disabled={!p.maestroPath} title={p.maestroPath ? undefined : "이 PR을 요청한 Lead가 없어요"} onClick={() => setTo("maestro")}>Lead</button>
+            <button data-on={to === "maestro" || undefined} disabled={!p.maestroPath} title={p.maestroPath ? undefined : "이 PR을 요청한 에이전트가 없어요"} onClick={() => setTo("maestro")}>요청한 에이전트</button>
           </span>
           <span className="spacer" />
           <button className="primary" disabled={busy || !text?.trim()} onClick={send}>{busy ? <Spinner /> : "보내기"}</button>

@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, boardRows, issueBranch, newIssueUrl, repoName, stateWord, subParts, taskName, taskPrompt, type TaskRow } from "../src/tasksModel.ts";
+import { ago, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -74,5 +74,115 @@ const sub = (r: Partial<TaskRow> & { slug: string }) => subParts({ ...row(78, "2
 deepStrictEqual(sub({ slug: "o/maestro", author: "ann" }), ["#78", "maestro", "ann 작성", "1시간 전 바뀜"]);
 deepStrictEqual(sub({ slug: "o/r", author: "", assignees: ["bo", "cy"], state: "MERGED" }), ["#78", "r", "담당 bo, cy", "1시간 전 바뀜", "병합됨"]);
 deepStrictEqual(sub({ slug: "o/r", isDraft: true, updatedAt: "" }), ["#78", "r", "a 작성", "초안"]);
+
+// isIssueBranch: issue-N and its -2… suffixes, not issue-N0 or another issue
+ok(isIssueBranch("issue-78", 78) && isIssueBranch("issue-78-2", 78));
+ok(!isIssueBranch("issue-780", 78) && !isIssueBranch("issue-7", 78) && !isIssueBranch("feat/issue-78", 78));
+
+// prsBySlug: the first list of a repo keeps it
+const pr = (number: number, headRefName: string, state = "OPEN", ci: TaskPr["ci"] = "success", isDraft = false): TaskPr => ({ number, url: `u${number}`, state, isDraft, headRefName, ci, failed: ci === "failure" ? ["test"] : [] });
+deepStrictEqual(Object.keys(prsBySlug([{ slug: "o/r", prs: [pr(1, "a")] }, { slug: "o/r", prs: [] }, { slug: "", prs: [] }])), ["o/r"]);
+equal(prsBySlug([{ slug: "o/r", prs: [pr(1, "a")] }, { slug: "o/r", prs: [] }])["o/r"].length, 1);
+
+// taskWorktree: by its URL in the description, else by branch in the same repo; never a Lead or a closed worker
+const br78: BoardRow = { ...row(78, "2026-12-08T00:00:00Z"), root: "C:/a", slug: "o/r" };
+const wt = (p: Partial<TaskWt>): TaskWt => ({ root: "C:/a", path: "C:/a/w", branch: "x", isMaestro: false, closed: false, ...p });
+const slugOf = (root: string) => ({ "C:/a": "o/r", "C:/b": "o/r", "C:/c": "o/s" })[root];
+equal(taskWorktree(br78, "issue", [wt({ branch: "issue-78" })], slugOf)?.branch, "issue-78");
+equal(taskWorktree(br78, "issue", [wt({ root: "C:/b", path: "C:/b/w", branch: "issue-78-2" })], slugOf)?.path, "C:/b/w", "another project of the same repo");
+equal(taskWorktree(br78, "issue", [wt({ root: "C:/c", branch: "issue-78" })], slugOf), undefined, "issue-78 of another repo");
+equal(taskWorktree(br78, "issue", [wt({ branch: "feat/x", description: br78.url })], slugOf)?.branch, "feat/x", "a Lead's worker found by its description");
+equal(taskWorktree(br78, "issue", [wt({ branch: "issue-78", isMaestro: true }), wt({ branch: "issue-78", closed: true })], slugOf), undefined);
+equal(taskWorktree(br78, "issue", [wt({ path: "p1", branch: "issue-78" }), wt({ path: "p2", branch: "issue-78", adapterId: "pi" })], slugOf)?.path, "p2", "one with an agent first");
+const prRow: BoardRow = { ...br78, number: 80, headRefName: "feat/mac", url: "pr80" };
+equal(taskWorktree(prRow, "pr", [wt({ branch: "feat/mac" })], slugOf)?.branch, "feat/mac");
+equal(taskWorktree({ ...prRow, headRefName: "" }, "pr", [wt({ branch: "" })], slugOf), undefined);
+
+// taskPr: a PR row's own; an issue's on its worktree's branch, else any issue-N branch, an open one first
+const prs = [pr(90, "issue-78", "CLOSED"), pr(91, "issue-78-2"), pr(92, "feat/mac")];
+equal(taskPr(br78, "issue", undefined, prs)?.number, 91);
+equal(taskPr(br78, "issue", { branch: "issue-78" }, prs)?.number, 90);
+equal(taskPr(br78, "issue", { branch: "elsewhere" }, prs), undefined);
+equal(taskPr({ number: 92 }, "pr", undefined, prs)?.number, 92);
+
+// turnOf: whose move it is
+const open = { state: "OPEN" };
+const t = (look: Parameters<typeof turnOf>[2], p?: TaskPr, w = true) => turnOf(open, w, look, p);
+deepStrictEqual([turnOf({ state: "CLOSED" }, false, null, undefined).turn, turnOf({ state: "MERGED" }, false, null, undefined).word], ["done", "병합됨"]);
+deepStrictEqual(t({ glyph: "waiting", wait: { word: "질문 대기", text: "캐시할까요?" } }, pr(1, "b", "OPEN", "failure")), { turn: "mine", word: "질문 대기", tone: "warn", detail: "캐시할까요?", act: "answer" }, "a question before a failed CI");
+deepStrictEqual(t({ glyph: "running" }, pr(1, "b", "OPEN", "failure")), { turn: "mine", word: "CI 실패", tone: "err", detail: "PR #1 · test", act: "open" });
+equal(t(null, pr(1, "b", "OPEN", "failure"), false).act, "pr", "no agent: the PR itself");
+equal(t({ glyph: "running" }).turn, "doing");
+deepStrictEqual([t({ glyph: "unread" }).turn, t({ glyph: "unread" }).word], ["mine", "새 응답"]);
+deepStrictEqual([t({ glyph: "idle" }, pr(1, "b", "OPEN", "pending")).turn, t({ glyph: "idle" }, pr(1, "b", "OPEN", "pending")).word], ["doing", "CI 도는 중"]);
+equal(t({ glyph: "idle" }, pr(1, "b", "OPEN", "success", true)).word, "초안 PR");
+deepStrictEqual([t({ glyph: "idle" }, pr(1, "b")).turn, t({ glyph: "idle" }, pr(1, "b")).word, t({ glyph: "idle" }, pr(1, "b")).act], ["mine", "리뷰할 PR", "pr"]);
+deepStrictEqual([t({ glyph: "off" }, pr(1, "b", "MERGED")).turn, t({ glyph: "off" }, pr(1, "b", "MERGED")).word], ["done", "PR 병합됨"]);
+deepStrictEqual([t({ glyph: "idle" }).turn, t({ glyph: "idle" }).word, t({ glyph: "off" }).word], ["doing", "쉬는 중", "꺼짐"]);
+deepStrictEqual(t(null, undefined, false), { turn: "todo", word: "", tone: "muted", act: "start" });
+equal(t(null, pr(1, "b", "CLOSED"), false).turn, "todo", "a closed PR without an agent: nobody's yet");
+
+// leadPrompt: the issues, and how the board will find the workers
+const lp = leadPrompt("o/r", [{ number: 54, title: " Browser ", url: "https://github.com/o/r/issues/54" }, { number: 55, title: "Terminals", url: "u55" }]);
+ok(lp.startsWith("GitHub 이슈 2개를 맡아 주세요 (o/r):\n- #54 Browser (https://github.com/o/r/issues/54)\n- #55 Terminals (u55)"));
+ok(lp.includes("`issue-<번호>`") && lp.includes("--description") && lp.includes("gh issue view <번호> -R o/r"));
+
+// leadPrompt names the labels the issues were picked by
+ok(leadPrompt("o/r", [{ number: 1, title: "a", url: "u1" }], ["agents"]).startsWith("GitHub 이슈 1개를 맡아 주세요 (o/r, 라벨 agents):"));
+
+// filters: what differs from the defaults, in menu order; 병합됨 only for PRs
+const fq = { kind: "issue" as const, state: "open" as const, author: "", assignee: "", labels: [] as string[] };
+deepStrictEqual(filterChips(fq), []);
+deepStrictEqual(
+  filterChips({ ...fq, state: "closed", author: "@me", labels: ["bug", "ui"], assignee: "bo" }).map((c) => `${c.label}:${c.value}`),
+  ["상태:닫힘", "작성자:나", "라벨:bug", "라벨:ui", "담당자:bo"],
+);
+deepStrictEqual(filterChips({ ...fq, state: "merged" }), [], "an issue list reads merged as open");
+deepStrictEqual(filterChips({ ...fq, kind: "pr", state: "merged" }).map((c) => c.value), ["병합됨"]);
+deepStrictEqual(filterStates("issue").map(([id]) => id), ["open", "closed", "all"]);
+deepStrictEqual(filterStates("pr").map(([id]) => id), ["open", "closed", "merged", "all"]);
+
+// peopleOf: 나 first, then everyone seen, plus the chosen one
+const people = [{ author: "zed", assignees: ["bo"] }, { author: "ann", assignees: [] }, { author: "zed", assignees: ["ann", "bo"] }];
+deepStrictEqual(peopleOf(people, "author"), ["@me", "ann", "zed"]);
+deepStrictEqual(peopleOf(people, "assignee", "cy"), ["@me", "ann", "bo", "cy"]);
+
+// mergeLabels: one per name across repos, by name
+deepStrictEqual(mergeLabels([[{ name: "bug", color: "d73a4a" }, { name: "UI", color: "1" }], [{ name: "Bug", color: "x" }, { name: "agents", color: "2" }]]).map((l) => `${l.name}#${l.color}`), ["agents#2", "bug#d73a4a", "UI#1"]);
+
+// migrateQuery: 내 담당 becomes assigned to me
+deepStrictEqual(migrateQuery({ kind: "issue", mine: true }), { kind: "issue", assignee: "@me" });
+deepStrictEqual(migrateQuery({ kind: "issue", mine: false, assignee: "" }), { kind: "issue", assignee: "" });
+
+// pickAll: all of them, or none when all were; the rest untouched
+deepStrictEqual([...pickAll(new Set(["x"]), ["a", "b"])].sort(), ["a", "b", "x"]);
+deepStrictEqual([...pickAll(new Set(["a", "b", "x"]), ["a", "b"])], ["x"]);
+deepStrictEqual([...pickAll(new Set(["a"]), ["a", "b"])].sort(), ["a", "b"]);
+deepStrictEqual([...pickAll(new Set(), [])], []);
+
+// the search box is the filters: read and written back
+deepStrictEqual(parseQuery('is:open author:@me label:bug label:"area: ui" assignee:bo 캐시 no:milestone'), { state: "open", author: "@me", assignee: "bo", labels: ["bug", "area: ui"], search: "캐시 no:milestone" });
+deepStrictEqual(parseQuery(""), { state: "all", author: "", assignee: "", labels: [], search: "" }, "no is: word: every state");
+deepStrictEqual(parseQuery("IS:Closed is:pr label:bug label:bug"), { state: "closed", author: "", assignee: "", labels: ["bug"], search: "", kind: "pr" });
+equal(parseQuery("is:blocked author:").search, "is:blocked author:", "what isn't a filter goes to GitHub as is");
+equal(queryText({ state: "open", author: "@me", assignee: "", labels: ["bug", "area: ui"], search: " 캐시 " }), 'is:open author:@me label:bug label:"area: ui" 캐시');
+equal(queryText({ state: "all", author: "", assignee: "", labels: [], search: "" }), "");
+const round = 'is:merged label:"good first issue" assignee:ann x';
+equal(queryText(parseQuery(round)), round);
+
+// 맡기기: one task to a new agent; several issues split by the project folder's agent, else a new agent each; a
+// PR its branch's agent has already goes back to that agent
+deepStrictEqual(handOffStart("issue", 1, "C:/p"), { to: "new", how: "self", agent: "C:/p" });
+deepStrictEqual(handOffStart("issue", 3, "C:/p"), { to: "agent", how: "split", agent: "C:/p" });
+deepStrictEqual(handOffStart("issue", 3, undefined), { to: "new", how: "self", agent: "" });
+deepStrictEqual(handOffStart("pr", 2, "C:/p"), { to: "new", how: "self", agent: "C:/p" });
+deepStrictEqual(handOffStart("pr", 1, "C:/p", "C:/p/.wt/x"), { to: "agent", how: "self", agent: "C:/p/.wt/x" });
+// one agent, several tasks: each message in full, one after another
+const dA = { number: 1, title: "A", body: "a", url: "u1", headRefName: "", cross: false };
+const dB = { number: 2, title: "B", body: "", url: "u2", headRefName: "", cross: false };
+equal(bundlePrompt("issue", [dA], "o/r"), taskPrompt("issue", dA, "o/r"));
+const both = bundlePrompt("issue", [dA, dB], "o/r");
+ok(both.startsWith("GitHub 이슈 2개를 맡아 주세요. 한 브랜치에서 차례로 해 주세요.\n\n---\n\n"));
+ok(both.includes(taskPrompt("issue", dA, "o/r")) && both.endsWith(taskPrompt("issue", dB, "o/r")));
 
 console.log("tasks-check: ok");

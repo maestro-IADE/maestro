@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Ellipsis, ExternalLink, Globe, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { AppWindow, CircleDot, Ellipsis, ExternalLink, GitPullRequest, Globe, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { TaskSide, useTaskOpen } from "./TaskSide";
 import { WebRows, WebView } from "./WebView";
 import { newTab } from "./web";
 import { useStore } from "./store";
@@ -75,6 +76,9 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
       void unGroup.then((f) => f());
     };
   }, []);
+  // the 작업 board on screen: the panel is its issue view only (no terminals, no web; their shells keep running)
+  const taskOn = useTaskOpen((s) => s.board);
+  const taskPr = useTaskOpen((s) => s.kind === "pr");
   const opensTab = useSettings((s) => s.termOpen === "tab");
   const endsOnClose = useSettings((s) => s.termClose === "end");
   // hovering the 터미널 tab: the list of them under it (the stage's 터미널 tab does the same); the 웹 tab: its tabs
@@ -108,12 +112,16 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             { icon: <PanelRight size={14} />, title: "오른쪽에 붙이기", on: dock === "right", onSelect: () => set({ utilDock: "right" }) },
           ],
         },
-        "sep",
-        ...(here ? [...newItems(here), "sep" as const] : []),
-        ...(shown ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
-        { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
-        // a terminal tab's × ends the terminal (it asks first, StageTabs.tsx); off: the tab only, no question
-        { label: "탭 닫으면 터미널 종료", icon: <Power size={14} />, checked: endsOnClose, onSelect: () => set({ termClose: endsOnClose ? "tab" : "end" }) },
+        ...(taskOn ? [] : ["sep" as const]),
+        ...(taskOn ? [] : here ? [...newItems(here), "sep" as const] : []),
+        ...(shown && !taskOn ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
+        ...(taskOn
+          ? []
+          : [
+              { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
+              // a terminal tab's × ends the terminal (it asks first, StageTabs.tsx); off: the tab only, no question
+              { label: "탭 닫으면 터미널 종료", icon: <Power size={14} />, checked: endsOnClose, onSelect: () => set({ termClose: endsOnClose ? "tab" : "end" }) },
+            ]),
       ],
       { owner },
     );
@@ -128,6 +136,12 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
     <aside className="utilpanel" data-dock={dock}>
       <div className="util-inner">
         <div className="rp-head" role="tablist" aria-label="유틸">
+          {taskOn && (
+            <button className="rp-tab" role="tab" aria-selected aria-label={taskPr ? "PR" : "이슈"} title={taskPr ? "PR" : "이슈"}>
+              {taskPr ? <GitPullRequest size={16} /> : <CircleDot size={16} />}
+            </button>
+          )}
+          {!taskOn && (
           <button
             ref={tab}
             className="rp-tab"
@@ -142,6 +156,8 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
             <SquareTerminal size={16} />
             {mine.length > 0 && <span className="rp-count">{mine.length}</span>}
           </button>
+          )}
+          {!taskOn && (
           <button
             ref={webTab}
             className="rp-tab"
@@ -155,10 +171,11 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
           >
             <Globe size={16} />
           </button>
+          )}
           {/* just the tabs and ⋯: what a tab shows (a terminal, its name, back to the cards) its hover list tells */}
           <span className="spacer" />
           {/* + : one more of what the panel shows — a terminal (made at once, as the hover list's 새 터미널) or a web tab */}
-          {here && (
+          {here && !taskOn && (
             <button className="icon rp-act" title={tool === "web" ? "새 탭" : "새 터미널"} aria-label={tool === "web" ? "새 탭" : "새 터미널"} onClick={() => (tool === "web" ? newTab(here) : add())}>
               <Plus size={14} />
             </button>
@@ -169,8 +186,9 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
         </div>
         <div className="util-body">
           <div className="util-main">
-            {tool === "web" && (here ? <WebView key={here} folder={here} /> : <p className="term-dash-empty muted">프로젝트를 고르세요</p>)}
-            {tool === "term" && !shown && (
+            {taskOn && <TaskSide />}
+            {!taskOn && tool === "web" && (here ? <WebView key={here} folder={here} /> : <p className="term-dash-empty muted">프로젝트를 고르세요</p>)}
+            {!taskOn && tool === "term" && !shown && (
               <div className="util-cards nokey">
                 {!here ? (
                   <p className="term-dash-empty muted">프로젝트를 고르세요</p>
@@ -185,11 +203,11 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
               </div>
             )}
             {terms.map((t) => (
-              <TermView key={t.id} tab={t} active={tool === "term" && shown?.id === t.id} />
+              <TermView key={t.id} tab={t} active={!taskOn && tool === "term" && shown?.id === t.id} />
             ))}
           </div>
           {/* docked at the bottom it is wide: the list beside it, as an IDE's terminal panel has it */}
-          {dock === "bottom" && here && tool === "term" && (
+          {dock === "bottom" && here && !taskOn && tool === "term" && (
             <>
               <div
                 className="util-list-resizer"

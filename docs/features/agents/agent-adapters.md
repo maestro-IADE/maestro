@@ -81,7 +81,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
   - `permission_modes`(프런트 `permissionModes`): 그 에이전트가 받는 권한 모드, 고르는 목록 순서대로. Claude Code `default, acceptEdits, auto, bypassPermissions, plan`, Antigravity `acceptEdits, auto, bypassPermissions, plan`("매번 묻기"가 없어요), Codex `default, acceptEdits, auto, bypassPermissions`(계획이 없어요). 이름과 설명은 [용어](../ui/terms.md) "권한 모드"
   - `features`: `approval_hook`, `image_input`, `session_resume`, `model_command`(채팅 `/model` 목록), `assistant`(보조 모델로 쓸 수 있으면 기본 모델, `""`는 CLI 기본값)
 - `get(id)`, `require(id)`, `default_id()`(첫 항목, 다른 정보가 없을 때의 기본 에이전트), `launchable()`, `npm_package()`
-- `validate_permission(adapter_id, mode)`: 카탈로그에 없는 에이전트("알 수 없는 에이전트"), 빈 모드("권한을 골라 주세요"), 그 에이전트의 `permission_modes`에 없는 모드("<이름>에서는 쓸 수 없는 권한이에요: <모드>")를 거절해요. 사용자가 고르는 곳(`create_agent`, `attach_agent`, `create_maestro`, `update_agent`)이 써요. `maestro worktree create`의 Lead 권한 상속(control.rs)은 거치지 않아요
+- `validate_permission(adapter_id, mode)`: 카탈로그에 없는 에이전트("알 수 없는 에이전트"), 빈 모드("권한을 골라 주세요"), 그 에이전트의 `permission_modes`에 없는 모드("<이름>에서는 쓸 수 없는 권한이에요: <모드>")를 거절해요. 사용자가 고르는 곳(`create_agent`, `attach_agent`, `create_maestro`, `update_agent`)이 써요. `maestro worktree create`의 프로젝트 폴더 에이전트 권한 상속(control.rs)은 거치지 않아요
 - 프런트로 넘기지 않는 필드(`dirs`, `login`, `login_hints`, `slash*`, `models`, `version_args`)는 `#[serde(skip)]`이에요.
 
 **최소 버전 근거**
@@ -142,7 +142,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 - GitHub Copilot CLI(1.0.121)는 실제로 확인했어요(`MAESTRO_LIVE_AGENT=copilot cargo test -- --ignored native_acp_live_generic --nocapture`, `native_acp_live_generic_asks`): 한 턴, 같은 세션 다시 열기, 첫 프롬프트의 브리프가 기록에 안 보이는 것, 매번 묻기의 승인 질문과 실행, 계획 모드. 세션의 모드는 `modes`와 `mode` 설정 옵션 둘 다 줘요. Copilot은 매번 묻기에서도 `echo` 같은 안전한 명령은 묻지 않고 실행해요(쓰기 명령은 물어요). 권한은 `allow_all` 설정 옵션(off / auto / on)이 따로 있어서, Maestro의 "자동"을 `auto`(LLM이 안전하다고 본 것만 허용)에 맞출 수 있지만 아직 넣지 않았어요. npm이 만드는 `copilot.ps1`은 PowerShell 실행 정책에 막힐 수 있어요. Maestro는 `.cmd`를 찾아 실행해서 상관없고, 사용자가 직접 로그인할 때는 `copilot.cmd login`이에요.
 - 나머지 다섯(Grok, Kimi, Vibe, Droid, Hermes)은 실제로 돌려 보지 않았어요: 이 컴퓨터에 설치·로그인이 없어요. 명령, 모드 id, 로그인 파일 자리는 공식 문서와 소스를 조사한 대로예요(2026-12-05). 특히 Grok 2.x(Cursor 바탕)의 모드, Droid의 자율 수준, Vibe·Hermes의 실제 모드 목록은 첫 실행에서 확인해야 해요. 모드를 맞추지 못하면 시작이 그 이유로 실패해요(채팅 전용이라 터미널로 넘어가지 못해요).
 - 채팅 전용 여섯은 터미널 보기가 없어요. 넣으려면 에이전트마다 TUI 실행 인자와 자기 기록 파일 읽기가 필요해요.
-- pi는 "모두 허용" 하나뿐이라, 매번 묻기·수정 허용으로 도는 Lead는 `--agent pi` 워커를 만들 수 없어요(`not_looser`가 더 느슨한 모드를 주지 않아요).
+- pi는 "모두 허용" 하나뿐이라, 매번 묻기·수정 허용으로 도는 프로젝트 폴더 에이전트는 `--agent pi` 워커를 만들 수 없어요(`not_looser`가 더 느슨한 모드를 주지 않아요).
 - OpenCode의 터미널 보기에서 새로 연 세션은 Maestro가 id를 모르고(파일이 없어요), 채팅 보기는 따로 새 세션을 열어요. 채팅 보기에서 연 세션을 터미널로 열면(`--session`) 같은 세션이에요.
 - pi는 `/tree`로 가지를 나누면 두 가지가 파일 순서대로 다 보여요. 지금 가지만 고르지 않아요.
 - pi는 로그인 없이 확인했어요: 실행 인자(`--append-system-prompt`, `--session`)를 받아 로그인 안내까지 가는 것, rpc가 뜨고 거절이 로그인 안내로 끝나는 것, 세션 파일 읽기(단위)와 가짜 pi로 한 실행(단위)만 확인했고, 실제 답을 받는 것은 확인하지 못했어요.

@@ -157,7 +157,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   useBodyKeys(onKey);
 
   const permNow = perms.find((p) => p.id === perm) ?? permissionOf(perm);
-  const title = maestro ? `Lead 만들기 · ${repo.name}` : parentPath ? `새 워크트리 · ${parentName ?? repo.name} 아래` : `새 워크트리 · ${repo.name}`;
+  const title = maestro ? `프로젝트 폴더 에이전트 만들기 · ${repo.name}` : parentPath ? `새 워크트리 · ${parentName ?? repo.name} 아래` : `새 워크트리 · ${repo.name}`;
   const settingsLink = blocker === "꺼 둠" ? "설정에서 켜기" : blocker === "준비 중" ? "" : "설정에서 설치";
 
   return (
@@ -172,11 +172,11 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         </h3>
         {maestro && (
           <p className="dialog-lead">
-            프로젝트 폴더에서 바로 일하는 지휘 에이전트예요. 일을 나눠 에이전트에게 맡기고, 끝난 결과를 기준 브랜치에 합쳐 달라고 요청해요
+            프로젝트 폴더에서 바로 일하는 에이전트예요. 일을 나눠 다른 에이전트에게 맡기고, 끝난 결과를 기준 브랜치에 합쳐 달라고 요청해요
           </p>
         )}
         {existingMaestro ? (
-          <p className="field-hint">이 프로젝트에는 Lead가 이미 있어요</p>
+          <p className="field-hint">이 프로젝트 폴더에는 에이전트가 이미 있어요</p>
         ) : (
           <>
             <label className="field">
@@ -186,7 +186,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
                 rows={3}
                 value={task}
                 disabled={busy}
-                placeholder={maestro ? "Lead에게 맡길 일" : "이 에이전트가 할 일"}
+                placeholder="이 에이전트가 할 일"
                 onChange={(e) => setTask(e.target.value)}
               />
             </label>
@@ -230,7 +230,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
               </label>
             </div>
             <p className="field-hint" data-warn={permNow.warn || undefined}>{permNow.hint}</p>
-            {maestro && perm === "bypassPermissions" && <p className="field-hint" data-warn>Lead가 만드는 에이전트도 이 권한을 물려받아요</p>}
+            {maestro && perm === "bypassPermissions" && <p className="field-hint" data-warn>이 에이전트가 만드는 에이전트도 이 권한을 물려받아요</p>}
             {maestro ? (
               <div className="field-row">
                 <label className="field">
@@ -324,7 +324,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
         {err && <div className="dialog-error" role="alert"><span className="wrap">{err}</span></div>}
         <div className="dialog-foot">
           <button type="submit" className="primary" disabled={existingMaestro ? false : !canMake}>
-            {existingMaestro ? "Lead 열기" : busy ? "만드는 중…" : "만들고 열기"}
+            {existingMaestro ? "열기" : busy ? "만드는 중…" : "만들고 열기"}
             {!busy && <kbd className="keycap">Ctrl ↵</kbd>}
           </button>
         </div>

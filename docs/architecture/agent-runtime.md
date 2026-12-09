@@ -93,9 +93,9 @@ main.rs와 control.rs가 부르는 API: `spawn`, `run`(설정의 설치 터미�
 
 **`Agent::send` / `send_note`**: 꺼져 있으면 `"에이전트가 꺼져 있어요"` → 지금 런타임이 입력을 받을 때까지 기다림(`wait_ready`와 같음, 신뢰 확인 중이면 `"프로젝트 신뢰 확인이 먼저 필요해요"`, 시작 실패면 그 이유) → `sending` 잠금 → 기다린 런타임이 아직 지금 런타임인지 확인(아니면 처음부터 다시) → `runtime.prompt` → `Sent::Turn`이면 `emit_state(Running)`. 부르는 쪽이 먼저 `wait_ready`를 했어도, 그 뒤 `sending`을 얻기 전에 전환이 아직 뜨는 중인 새 런타임을 넣을 수 있어서예요(뜨지 않은 TUI에 붙여넣은 글과 그 에이전트 메모는 사라져요). `send_note`는 `control::pass_notes`가 메모 항목을 같이 넘길 때 써요.
 
-**`accept_trust`**: 지금 런타임의 `accept_trust`(ACP: Maestro의 질문을 풀어요. PTY: Claude 창에서 "Yes"를 고르는 키). 그 사이 런타임이 바뀌어 오류가 났으면 오류를 무시해요. 그다음 사용자의 "예"를 프로젝트의 것으로 남겨요(`project::set_trusted_in(Files::project_dir())`, 못 쓰면 로그만). 그래서 같은 프로젝트의 다른 에이전트는 다음에 떠도 묻지 않아요. 이미 기다리던 에이전트는 `accept_trust` 명령(main.rs)이 풀어요: 같은 프로젝트 데이터 폴더(`project_dir`)에서 주인이 ACP이고 살아 있고(`alive`) `waits_trust`인 에이전트마다 `accept_trust` + `deliver_kept_notes`. 아직 질문에 닿지 않았던 채팅 런타임 에이전트는 이 목록에 없지만, 부팅이 기다리는 동안 0.5초마다 프로젝트의 신뢰를 다시 읽어 스스로 지나가요(아래 "부팅" 3). 다른 곳에 떠 있는 TUI의 창은 사용자에게 남겨요(Claude의 창에 답하면 Claude의 설정이 바뀌어서예요). 명령은 `async`이고 일은 `spawn_blocking`에서 해요(TUI 키는 150ms 간격이고 `project.json`을 써요. 메인 스레드를 붙잡지 않아요). 살아 있지 않은 에이전트는 "에이전트가 실행 중이 아니에요"로 거절해요. `Files::project_dir()`은 meta의 할아버지 폴더예요(meta는 에이전트, Lead `maestro.json`, 바깥 워크트리 `ext-<id>.json` 모두 `<프로젝트 데이터 폴더>/agents/` 안에 있어요).
+**`accept_trust`**: 지금 런타임의 `accept_trust`(ACP: Maestro의 질문을 풀어요. PTY: Claude 창에서 "Yes"를 고르는 키). 그 사이 런타임이 바뀌어 오류가 났으면 오류를 무시해요. 그다음 사용자의 "예"를 프로젝트의 것으로 남겨요(`project::set_trusted_in(Files::project_dir())`, 못 쓰면 로그만). 그래서 같은 프로젝트의 다른 에이전트는 다음에 떠도 묻지 않아요. 이미 기다리던 에이전트는 `accept_trust` 명령(main.rs)이 풀어요: 같은 프로젝트 데이터 폴더(`project_dir`)에서 주인이 ACP이고 살아 있고(`alive`) `waits_trust`인 에이전트마다 `accept_trust` + `deliver_kept_notes`. 아직 질문에 닿지 않았던 채팅 런타임 에이전트는 이 목록에 없지만, 부팅이 기다리는 동안 0.5초마다 프로젝트의 신뢰를 다시 읽어 스스로 지나가요(아래 "부팅" 3). 다른 곳에 떠 있는 TUI의 창은 사용자에게 남겨요(Claude의 창에 답하면 Claude의 설정이 바뀌어서예요). 명령은 `async`이고 일은 `spawn_blocking`에서 해요(TUI 키는 150ms 간격이고 `project.json`을 써요. 메인 스레드를 붙잡지 않아요). 살아 있지 않은 에이전트는 "에이전트가 실행 중이 아니에요"로 거절해요. `Files::project_dir()`은 meta의 할아버지 폴더예요(meta는 에이전트, 프로젝트 폴더 에이전트 `maestro.json`, 바깥 워크트리 `ext-<id>.json` 모두 `<프로젝트 데이터 폴더>/agents/` 안에 있어요).
 
-**신뢰 기다림이 끝날 때의 보관 메모**: 채팅 런타임이 `on_trust(false)`를 부르면 파사드가 `note_trust(false)` 뒤 `deliver_kept_notes`를 불러요. 다른 에이전트의 "예"로 스스로 지나간 에이전트도 보관한 지시(Lead의 `--prompt`)를 받아요. `accept_trust` 명령의 `deliver_kept_notes`와 겹쳐도 한 번만 가요.
+**신뢰 기다림이 끝날 때의 보관 메모**: 채팅 런타임이 `on_trust(false)`를 부르면 파사드가 `note_trust(false)` 뒤 `deliver_kept_notes`를 불러요. 다른 에이전트의 "예"로 스스로 지나간 에이전트도 보관한 지시(프로젝트 폴더 에이전트의 `--prompt`)를 받아요. `accept_trust` 명령의 `deliver_kept_notes`와 겹쳐도 한 번만 가요.
 
 **신뢰 기다림 알리기(`note_trust`)**: 기다림이 바뀔 때만 `agent://trust-wait { worktreePath, wait }`를 보내요(`trust_wait: Arc<AtomicBool>`를 바꿔 보고 같으면 보내지 않아요).
 - ACP: 부팅이 묻기 시작할 때 `true`, 기다림이 끝날 때 `false`(`AcpCtx.on_trust`).
@@ -155,7 +155,7 @@ main.rs와 control.rs가 부르는 API: `spawn`, `run`(설정의 설치 터미�
 2. 방금 끝난 턴이 아직 그리는 중이면 3초까지 `still()`을 기다려요. `processes()`로 백그라운드 셸을 봐요.
 3. `switching` → `sending`을 잡고 다시 봐요: 폐기·꺼짐, 승인·터미널 질문, `still()` 아님, 셸, 그사이 전환으로 주인 종류가 바뀜이면 이유와 함께 거부(`RESTART_*` 상수).
 4. `gen += 1` → `old.shutdown()` → `confirm_dead`(안 되면 `kill` 후 한 번 더). 끝나지 않으면 세대를 되돌리고 오류(두 번째 쓰기 주체를 띄우지 않아요).
-5. `start(target, Restart)` → 교체 → ACP면 `begin()`. `start`가 meta를 새로 읽어서 바뀐 권한·모델·브리프(정보량, auto, Lead의 기준 브랜치)가 들어가요. 실패하면 `TERMINATED`(다음 `ensure()`가 새로 띄워요). 성공하면 보관해 둔 에이전트 메모를 보내요.
+5. `start(target, Restart)` → 교체 → ACP면 `begin()`. `start`가 meta를 새로 읽어서 바뀐 권한·모델·브리프(정보량, auto, 프로젝트 폴더 에이전트의 기준 브랜치)가 들어가요. 실패하면 `TERMINATED`(다음 `ensure()`가 새로 띄워요). 성공하면 보관해 둔 에이전트 메모를 보내요.
 
 `kill()` 뒤 `ensure()`로 새 `Agent`를 만들지 않고 전환처럼 같은 `Agent` 안에서 바꿔요. `kill`은 비동기라 `ensure`가 아직 살아 있는 옛 에이전트를 돌려받을 수 있고, 그 사이 화면이 "꺼짐"을 보거나 마운트가 두 번째 에이전트를 띄울 수 있어서예요. 같은 보기를 지키는 것도 이 방식이 쉬워요. 다시 시작하는 동안 채팅은 새 epoch(`reset restart`)를 받아 잠깐 부팅 화면으로 바뀌었다가 기록을 다시 받아요. 정상이에요.
 
@@ -431,7 +431,7 @@ main.rs와 control.rs가 부르는 API: `spawn`, `run`(설정의 설치 터미�
 - **늦게 온 블록(straggler):** Claude는 한 메시지(`message.id`)를 블록마다 한 줄로 쓰고, 생각 줄과 글 줄이 둘 다 `end_turn`을 달고 오기도 해요(로컬 기록 40개에서 1112번). 닫힌 턴의 메시지에서 온 줄은 그 턴에 붙고 턴을 다시 열거나 두 번 닫지 않아요. 그래서 그런 줄이 **다음 tail 묶음**에 따로 읽히면, 예전처럼 상태를 Idle로 바꾸거나 `worker_done`을 다시 부르지 않아요(예전에는 낙관적 전송 직후 Idle로 돌아갈 수 있었어요). 의도한 유일한 상태 차이예요.
 - **대화 따라가기는 꺼져 있어요(`FOLLOW_SESSIONS = false`).** 켜면 바뀌는 것: 채팅·카드 요약·`maestro read`·다음 `--resume`이 새 대화를 봐요. 켜기 전에 할 일:
   - `/clear` 따라가기는 Claude가 `SessionStart`(`source: "clear"`)를 보낸다는 문서에 기대요. 이 PC에서 끝까지 확인하고 사용자 동의를 받아요. 카탈로그의 `/clear` 안내 문구("새 세션이 시작돼 Chat 보기가 이어지지 않아요")도 같이 바꿔요.
-  - agy 따라가기는 `last_conversations.json`을 봐요. 사용자가 같은 폴더(특히 Lead가 도는 프로젝트 루트)에서 agy를 직접 실행해 만든 대화도 가져오므로 막아야 해요.
+  - agy 따라가기는 `last_conversations.json`을 봐요. 사용자가 같은 폴더(특히 프로젝트 폴더 에이전트가 도는 프로젝트 루트)에서 agy를 직접 실행해 만든 대화도 가져오므로 막아야 해요.
   - 따라간 대화는 `prime`으로 읽어서, 알아채기 전(agy는 최대 2초)에 끝난 턴은 에이전트 완료 메모를 보내지 않아요.
 - 승인 카드의 `toolCallId`는 이름·입력으로 찾아요. 이름·입력이 같은 호출이 보일 때까지 100ms씩 3번 다시 봐요. 그래도 없으면 이름만 같은 가장 최근 호출의 **턴만** 쓰고 `toolCallId`는 null이에요. 다른 입력의 같은 도구(병렬 Bash)가 열려 있으면 그 호출일 수 있어서, 화면이 이 id로 도구 카드를 찾을 때 엉뚱한 카드에 붙지 않게 해요.
 - `/clear`·agy 따라가기는 meta의 `cliSessionId`를 바꿔요. meta를 통째로 쓰는 곳 중 오래 쥐는 곳(카드 요약: 모델 호출 수 초)은 쓰기 직전에 meta를 다시 읽고 자기 필드만 바꿔요. 그러지 않으면 옛 세션 id가 되살아나 채팅·`maestro read`·다음 `--resume`이 옛 대화를 읽어요.

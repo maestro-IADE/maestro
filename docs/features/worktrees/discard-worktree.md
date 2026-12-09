@@ -38,12 +38,12 @@ updated: 2026-12-04
 
 ## 요약
 
-워크트리 메뉴의 "폐기…"(Lead는 "Lead 없애기…")로 워크트리를 지울 때, Maestro는 먼저 지우면 잃는 작업(커밋하지 않은 파일, 기준 브랜치에 없는 커밋)이 있는지 점검해요(`check_discard`). 없으면 확인 한 번 뒤 `git worktree remove`(force 없이)와 `git branch -d`로 지우고, 있으면 목록을 보여 주고 보관 / 버리기 / 취소를 고르게 해요. 버릴 때도 `refs/maestro/trash/<브랜치>`에 백업 ref를 남겨서 되돌릴 수 있어요. 점검과 삭제는 git 명령을 여러 번 부르므로, 실행 중에는 메뉴의 폐기 항목이 꺼지고 에이전트 헤더와 사이드바 행(둘째 줄)에 "확인 중…" / "지우는 중…"이 보여요(백신이 프로세스 시작을 붙잡는 PC에서는 몇 초씩 걸려요). 폐기는 두 가지예요: **워크트리 폐기**(폴더의 첫 에이전트와 그 폴더의 에이전트 모두)와 **에이전트 버리기**(그 밖의 에이전트 하나, 폴더는 그대로).
+워크트리 메뉴의 "폐기…"(프로젝트 폴더 에이전트는 "에이전트 없애기…")로 워크트리를 지울 때, Maestro는 먼저 지우면 잃는 작업(커밋하지 않은 파일, 기준 브랜치에 없는 커밋)이 있는지 점검해요(`check_discard`). 없으면 확인 한 번 뒤 `git worktree remove`(force 없이)와 `git branch -d`로 지우고, 있으면 목록을 보여 주고 보관 / 버리기 / 취소를 고르게 해요. 버릴 때도 `refs/maestro/trash/<브랜치>`에 백업 ref를 남겨서 되돌릴 수 있어요. 점검과 삭제는 git 명령을 여러 번 부르므로, 실행 중에는 메뉴의 폐기 항목이 꺼지고 에이전트 헤더와 사이드바 행(둘째 줄)에 "확인 중…" / "지우는 중…"이 보여요(백신이 프로세스 시작을 붙잡는 PC에서는 몇 초씩 걸려요). 폐기는 두 가지예요: **워크트리 폐기**(폴더의 첫 에이전트와 그 폴더의 에이전트 모두)와 **에이전트 버리기**(그 밖의 에이전트 하나, 폴더는 그대로).
 
 ## 동작
 
 - **두 흐름**
-  - **워크트리 폐기**("폐기…", Lead의 폴더는 "Lead 없애기…"): 워크트리 메뉴의 빨간 끝 항목이에요. 사이드바 행과 카드 머리, 캔버스·지도 카드, 워크트리 탭과 하나뿐인 에이전트 탭의 우클릭, 에이전트가 하나인 워크트리의 에이전트 헤더 ⋯에 있어요(열지 않고도 돼요). 폴더의 첫 에이전트를 버리는 것이고, 그 폴더의 다른 에이전트도 모두 함께 지워져요. 아래의 점검과 확인은 이 흐름이에요.
+  - **워크트리 폐기**("폐기…", 프로젝트 폴더 에이전트의 폴더는 "에이전트 없애기…"): 워크트리 메뉴의 빨간 끝 항목이에요. 사이드바 행과 카드 머리, 캔버스·지도 카드, 워크트리 탭과 하나뿐인 에이전트 탭의 우클릭, 에이전트가 하나인 워크트리의 에이전트 헤더 ⋯에 있어요(열지 않고도 돼요). 폴더의 첫 에이전트를 버리는 것이고, 그 폴더의 다른 에이전트도 모두 함께 지워져요. 아래의 점검과 확인은 이 흐름이에요.
   - **에이전트 버리기**("에이전트 버리기…"): 폴더의 첫 에이전트가 아닌 에이전트(같은 폴더 에이전트, 사용자가 더한 에이전트)의 에이전트 메뉴 끝에 있어요. 사이드바 에이전트 줄, 에이전트 헤더 ⋯, 그 에이전트 탭의 우클릭이에요. 확인 창 "에이전트 버리기 · <이름>", "폴더와 고친 내용은 그대로 두고 이 에이전트와 대화 기록만 지워요.", 빨간 [버리기]. 일하는 중이면 글이 "지금 하는 일이 멈춰요."로 시작해요. 폴더를 건드리지 않아서 점검은 없어요.
     - 그 에이전트가 `--here`로 만든 같은 폴더 에이전트(와 그 에이전트가 만든 에이전트)도 함께 지워져요. 아직 열려 있는 것이 있으면 글이 "폴더와 고친 내용은 그대로 두고 이 에이전트와 이 에이전트가 만든 같은 폴더 에이전트 N개, 그 대화 기록을 지워요."로 바뀌고 그 이름들이 목록으로 나와요. "지금 하는 일이 멈춰요."는 그 에이전트나 그 에이전트 중 하나라도 일하는 중이면 붙어요. 보고하고 닫힌 에이전트는 세지도 적지도 않아요(워크트리 폐기와 같아요).
   - 폴더의 첫 에이전트만 버리고 워크트리를 남길 수는 없어요(그 에이전트의 키가 폴더예요). 첫 에이전트의 에이전트 메뉴에는 빨간 항목이 없어요.
@@ -51,8 +51,8 @@ updated: 2026-12-04
 - **그 폴더에 다른 에이전트가 있으면** 확인 글이 함께 지워지는 에이전트를 세고 이름을 목록으로 보여 줘요. 세는 것은 보이는 에이전트예요. 보고하고 닫힌 같은 폴더 에이전트는 세지도 이름을 쓰지도 않고 말없이 함께 지워요(예전과 같아요). 그래서 보이는 에이전트가 하나인 워크트리의 글은 아래 그대로이고, 예전과 한 글자도 다르지 않아요.
   - Maestro가 만든 워크트리: 제목이 "워크트리 폐기 · <이름>"이 되고, 끝 문장 "대화 기록은 사라져요."가 "에이전트 N개의 대화 기록이 모두 사라져요."로 바뀌어요(N은 첫 에이전트까지 센 수). 잃는 작업 창도 제목이 같고, "지우면 잃는 작업이 있어요" 아래에 "에이전트 N개의 대화 기록도 사라져요" 한 줄이 더 있어요.
   - 외부 워크트리: 제목은 그대로 "에이전트 폐기 · <이름>"이고 글이 "폴더는 그대로 두고 에이전트 N개를 모두 떼어 내요. 앱 밖에서 만든 워크트리라 브랜치도 남아요."예요.
-  - Lead: 글에 "이 폴더의 다른 에이전트 N개도 함께 지워요."가 한 줄 더 있어요(N은 Lead를 뺀 수). PR 문장은 그 뒤에 그대로예요.
-- Lead와 외부 워크트리: 확인 창으로 묻고 에이전트만 떼요. 폴더와 브랜치는 건드리지 않아요. Lead는 "Lead 없애기 · <이름>"과 [Lead 없애기], 외부 워크트리는 "에이전트 폐기 · <이름>", "폴더는 그대로 두고 에이전트만 떼어 내요"와 [폐기]예요.
+  - 프로젝트 폴더 에이전트: 글에 "이 폴더의 다른 에이전트 N개도 함께 지워요."가 한 줄 더 있어요(N은 프로젝트 폴더 에이전트를 뺀 수). PR 문장은 그 뒤에 그대로예요.
+- 프로젝트 폴더 에이전트와 외부 워크트리: 확인 창으로 묻고 에이전트만 떼요. 폴더와 브랜치는 건드리지 않아요. 프로젝트 폴더 에이전트는 "에이전트 없애기 · <이름>"과 [에이전트 없애기], 외부 워크트리는 "에이전트 폐기 · <이름>", "폴더는 그대로 두고 에이전트만 떼어 내요"와 [폐기]예요.
 - Maestro가 만든 워크트리:
   - 잃는 작업이 없으면: 확인 창 "에이전트 폐기 · <이름>"에 "워크트리와 브랜치 '<브랜치>'를 지워요. 잃는 작업은 없어요: 커밋은 모두 '<기준>'에 들어가 있어요."가 나오고, 빨간 [폐기]를 누르면 지워요(처음 포커스는 [취소], Enter로 바로 확인되지 않아요). 기존 브랜치를 체크아웃한 워크트리(`keepBranch`)는 "브랜치는 남겨요"로 안내하고 폴더만 지워요.
   - 잃는 작업이 있으면 `에이전트 폐기 · <이름>` 창이 떠요.
@@ -61,13 +61,13 @@ updated: 2026-12-04
     - `보관`(기본 버튼): 폴더와 에이전트만 지우고 브랜치는 남겨요. 커밋하지 않은 파일은 그 브랜치에 `maestro: 커밋하지 않은 작업 보관 (<브랜치>)` 커밋으로 넣어요. 나중에 `기존 브랜치`로 워크트리를 다시 만들면 이어서 볼 수 있어요.
     - `버리기`: 브랜치까지 지워요(`keepBranch`면 브랜치는 남아요). 지우기 전에 백업 ref를 남겨요.
     - `취소`(또는 Esc, 바깥 클릭): 아무것도 하지 않아요. 에이전트도 끄지 않아요.
-- 한 폴더에 에이전트가 여럿이면: 폴더의 첫 에이전트(워크트리 에이전트, Lead, 외부 워크트리의 에이전트)를 버릴 때 그 폴더의 다른 에이전트(같은 폴더 에이전트, 사용자가 더한 에이전트)도 모두 꺼지고 지워져요. 다른 에이전트 하나만 버리면 그 에이전트와 그것이 `--here`로 만든 에이전트만 지워지고 폴더는 남아요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md)
+- 한 폴더에 에이전트가 여럿이면: 폴더의 첫 에이전트(워크트리 에이전트, 프로젝트 폴더 에이전트, 외부 워크트리의 에이전트)를 버릴 때 그 폴더의 다른 에이전트(같은 폴더 에이전트, 사용자가 더한 에이전트)도 모두 꺼지고 지워져요. 다른 에이전트 하나만 버리면 그 에이전트와 그것이 `--here`로 만든 에이전트만 지워지고 폴더는 남아요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md)
 - 되돌리기: `git branch <새 이름> refs/maestro/trash/<브랜치>`. 커밋하지 않은 파일이 있었으면 그 ref는 브랜치 끝 위에 그 파일들을 담은 커밋 하나가 더 얹힌 모양이에요. 백업 목록은 `git for-each-ref refs/maestro/trash`로 봐요.
 
 ## 구현
 
 - 프론트(`src/discard.tsx`): 훅이 아니라 모듈 상태예요. `useDiscardState`(zustand)가 `busy`(에이전트 키 → `"check" | "remove"`. 폴더의 첫 에이전트의 키는 폴더예요)와 `losing`(`{ wt, check, others } | null`)을 들어요. 메뉴 항목(agentMenu.tsx의 `discard`, `dropAgent`)이 아래 두 함수를 불러요.
-  - `discardWorktree(p)`: 첫 에이전트가 아니면 `dropAgent`로 넘겨요. `others = othersOf(worktrees, p.path)`. Lead·외부면 `ask(leadText(…) | externalText(…))` 후 `finish(p, "clean")`(묻기 전에 `busy`를 풀어요). 아니면 `ipc.checkDiscard(root, path, branch)`로 점검하고, `changes`나 `commits`가 있으면 `losing`에 넣어요. 없으면 `ask(cleanText(…))` 후 `finish(p, "clean")`.
+  - `discardWorktree(p)`: 첫 에이전트가 아니면 `dropAgent`로 넘겨요. `others = othersOf(worktrees, p.path)`. 프로젝트 폴더 에이전트·외부면 `ask(leadText(…) | externalText(…))` 후 `finish(p, "clean")`(묻기 전에 `busy`를 풀어요). 아니면 `ipc.checkDiscard(root, path, branch)`로 점검하고, `changes`나 `commits`가 있으면 `losing`에 넣어요. 없으면 `ask(cleanText(…))` 후 `finish(p, "clean")`.
   - `dropAgent(w)`: `helpers = helpersOf(worktrees, w.path)`(discardText.ts: 백엔드 `goes_with`의 둘째 갈래처럼 `workers`를 따라 내려가며 같은 폴더의 `|` 키를 모으고, 닫힌 것은 지나가되 돌려주지 않아요. 목록 순서). `ask(dropAgentText(w.name, running, helpers의 이름))` 후 `finish(w, "clean")`. `running`은 `w`나 `helpers` 중 하나라도 `RUNNING`이면 참이에요. 백엔드의 같은 `discard_worktree`가 `<폴더>|<이름>` 키면 폴더를 건드리지 않아요.
   - `finish(w, choice)`: `ipc.discardWorktree(root, path, branch, choice)` 후 스토어 `remove(path)`. `remove`는 폴더의 첫 에이전트면 그 폴더의 에이전트 전부와 그 탭을 빼요(`worktreeModel.ts`의 `isPrimaryKey`, `folderKey`).
   - `<DiscardHost />`: `losing`이 있으면 `DiscardDialog`를 `createPortal`로 `document.body`에 그려요. 창마다 한 번(`WindowLayers`, Workspace.tsx, `ConfirmHost` 옆)이에요. 행이나 카드가 아니라 창이 들고 있어서, 폐기를 시작한 곳(접힌 프로젝트, 닫힌 탭)이 사라져도 창은 남아요.
@@ -75,11 +75,11 @@ updated: 2026-12-04
   - `useDiscard(wt)`: 예전 호출부를 위한 얇은 껍데기예요(`here`면 `dropAgent`, 아니면 `discardWorktree`. `dialog`는 늘 `null`).
   - `DiscardDialog`: `.modal.discard` 창, 목록은 `.discard-list`(styles.css). 제목은 `discardTitle(name, others)`, 다른 에이전트가 있으면 `losingNote(others)` 한 줄. 버튼 순서는 `취소`, `버리기`(`danger`), `보관`(`primary`, autoFocus). 실행 중에는 버튼이 비활성이에요.
   - 글(`src/discardText.ts`, 순수 함수. `{ title, body, list?, confirm }`): `dropAgentText(name, running, helpers = [])`, `cleanText`(잃는 작업 없음의 세 가지 글과 열린 PR 문장), `discardTitle`, `losingNote`, `externalText`, `leadText`, `mergeMethod`, `busyNote`(폐기가 도는 동안 사이드바 행·에이전트 줄·에이전트 헤더가 쓰는 "확인 중…" / "지우는 중…"). `othersOf(agents, target)`: 대상과 같은 폴더의, 닫히지 않은 다른 에이전트의 이름(메뉴가 세는 `MenuFacts.agents - 1`과 같은 집합).
-  - 시험 `scripts/discard-check.ts`(`npm test`): 다른 에이전트가 없을 때 모든 글이 나누기 전의 글과 글자 그대로 같은지(닫힌 도우미만 있는 폴더도), 둘 있을 때의 제목·수(3)·목록, 일하는 중의 앞 문장, Lead의 PR 문장이 끝에 남는지, 에이전트 버리기에 함께 가는 같은 폴더 에이전트(`helpersOf`: 더한 에이전트의 에이전트, 에이전트의 에이전트, 닫힌 것은 빼고 그 아래는 포함, 다른 폴더의 에이전트는 제외)와 그 글.
+  - 시험 `scripts/discard-check.ts`(`npm test`): 다른 에이전트가 없을 때 모든 글이 나누기 전의 글과 글자 그대로 같은지(닫힌 도우미만 있는 폴더도), 둘 있을 때의 제목·수(3)·목록, 일하는 중의 앞 문장, 프로젝트 폴더 에이전트의 PR 문장이 끝에 남는지, 에이전트 버리기에 함께 가는 같은 폴더 에이전트(`helpersOf`: 더한 에이전트의 에이전트, 에이전트의 에이전트, 닫힌 것은 빼고 그 아래는 포함, 다른 폴더의 에이전트는 제외)와 그 글.
 - 타입(`types.ts`): `DiscardCheck { base, changes, commits, keepBranch }`, `DiscardChoice = "clean" | "keep" | "discard"`.
 - 명령(`main.rs`):
-  - `owns_folder(app, root, path)`: Lead(`is_root`)가 아니고 `worktree::is_managed`(경로가 `<project_dir>/worktrees` 아래)일 때만 참이에요. 이때만 폴더와 브랜치를 건드려요.
-  - `check_discard(projectRoot, worktreePath, branch)`: `owns_folder`가 아니면 빈 `DiscardCheck`. 아니면 meta의 `keep_branch`와 `base_branch(app, root)`(Lead의 기준 브랜치, 없으면 저장소 기본 브랜치)로 `worktree::check_discard`. 에이전트는 끄지 않아요.
+  - `owns_folder(app, root, path)`: 프로젝트 폴더 에이전트(`is_root`)가 아니고 `worktree::is_managed`(경로가 `<project_dir>/worktrees` 아래)일 때만 참이에요. 이때만 폴더와 브랜치를 건드려요.
+  - `check_discard(projectRoot, worktreePath, branch)`: `owns_folder`가 아니면 빈 `DiscardCheck`. 아니면 meta의 `keep_branch`와 `base_branch(app, root)`(프로젝트 폴더 에이전트의 기준 브랜치, 없으면 저장소 기본 브랜치)로 `worktree::check_discard`. 에이전트는 끄지 않아요.
   - `discard_worktree(projectRoot, worktreePath, branch, choice)`: 에이전트를 끄고, 아직 도는 준비 명령(준비 터미널)도 프로세스 트리째 멈춰요(`prep::forget`과 `stop_terms_under`, 끝 메모는 보내지 않음, 준비 탭도 닫힘 → [워크트리 준비](worktree-setup.md)). 둘 중 하나라도 멈췄으면 300ms 기다려 파일 잠금이 풀리게 해요. `owns_folder`면 `worktree::discard(..., choice)`와 준비 명령 로그(`setup-logs/<워크트리 폴더>.log`) 삭제, 그다음 `forget_agent`. 돌려주는 값은 작업이 간 곳(남긴 브랜치 이름이나 백업 ref), 없으면 `null`이에요. `worktree::discard`가 실패하면 meta는 지우지 않아요.
   - 함께 가는 에이전트: `goes_with(대상, 에이전트들)`이 고르고 `stop_agents`가 먼저 꺼요(`retire`). `forget_agent`는 `worktree::discard`가 끝난 뒤에 해요: 폴더를 지우지 못하면 그 에이전트들의 meta도 지우지 않아요(꺼지기만 해요). 폴더의 첫 에이전트면 그 폴더의 `<폴더>|<이름>` 에이전트 전부, `<폴더>|<이름>` 에이전트면 같은 폴더에서 그 아래(`workers`)의 것만이에요. 다른 폴더의 에이전트는 고르지 않아요. 하나라도 갔으면 끝에 `maestro://worktrees`를 보내서 모든 창이 목록을 다시 읽어요. 테스트: `discarding_a_folder_takes_all_its_agents_and_a_peer_only_its_helpers`.
   - `forget_agent`는 `<폴더>|<이름>` 에이전트의 캔버스 파일과 `.bak`도 지워요(같은 이름으로 다시 더하면 예전 캔버스가 열리지 않게).
@@ -105,10 +105,10 @@ updated: 2026-12-04
 ## 제약과 알려진 문제
 
 - `.gitignore`로 무시한 파일(빌드 결과, `node_modules` 등)은 점검에 안 잡히고 보관·백업에도 들어가지 않아요. 창에 안내 문구가 있어요.
-- 기준은 Lead의 기준 브랜치(없으면 저장소 기본 브랜치) 하나예요. 워크트리를 만든 기준이 달랐어도(다른 브랜치에서 갈라짐) 그 브랜치와 비교해요. 워크트리별 기준은 meta에 저장하지 않아요.
+- 기준은 프로젝트 폴더 에이전트의 기준 브랜치(없으면 저장소 기본 브랜치) 하나예요. 워크트리를 만든 기준이 달랐어도(다른 브랜치에서 갈라짐) 그 브랜치와 비교해요. 워크트리별 기준은 meta에 저장하지 않아요.
 - `git cherry`는 병합 커밋을 보지 않아요. 기준 브랜치를 받아 온 병합 커밋만 있는 브랜치는 깨끗하게 나와요.
-- PR 모드(R6)에서 앱이 본 PR 병합은 그 PR의 머리를 `mergedHeads`(`~/.maestro/pull-requests.json`)에 남겨요. `check_discard`·`discard`·`unmerged`가 받는 `merged_heads`는 그 목록이고(`Prs::merged_heads(에이전트, 브랜치)`), 로컬에 있는 머리만 써요: 잃는 커밋 = R1 판정 ∩ `rev-list tip ^머리1 ^머리2 …`. 그래서 squash로 합쳐졌거나(앱의 squash든 GitHub에서 한 squash·rebase든 `git cherry`로 안 보임) 로컬 기준을 아직 빨리감기하지 않았어도 그 머리까지의 커밋은 합쳐진 것으로 보고, 그 뒤 커밋은 그대로 보여요. 점검 결과의 `mergedByPr`(`{ number, method }`, 열린 PR이면 `{ number, open: true }`)로 확인 창이 "PR #N으로 합쳐졌어요 (squash)" 또는 "열린 PR #N과 원격 브랜치는 남아요"를 말해요. squash로 합쳐진 브랜치는 `branch -d`가 안 되고 기준의 조상도 아니라서 기존 길대로 백업 ref를 남기고 `-D`로 지워요. 점검 결과의 `backup`(PR 병합 머리가 있을 때만 봐요: `-d`가 지울 수 없고(업스트림, 없으면 프로젝트 폴더 HEAD에 끝이 없음) 기준에도 끝이 없음)이 참일 때만 확인 창이 "로컬 브랜치는 백업 ref를 남기고 지워요"를 말해요. 방식은 한국어로 보여요(병합 커밋 / squash / GitHub에서 합침). 앱이 보지 못한 병합(기록이 없음)은 R1 판정 그대로예요. PR 작업(커밋·푸시·만들기) 중이거나 만들기 결과가 애매해 PR을 아직 찾지 못한 에이전트는 "PR 작업 중이거나, 앱이 만든 PR을 아직 찾지 못한 병합 요청이 있어요. 병합 요청 카드에서 '다시 확인'으로 PR을 찾거나 요청을 거부한 뒤 다시 해 주세요"로 거절하고(Lead는 그 프로젝트의 어느 요청이든 그렇거나 PR 병합 클릭이 진행 중이면 거절), PR이 병합을 기다리는 에이전트(병합 클릭 진행 중, 머지 큐·자동 병합)도 "이 에이전트의 PR이 병합을 기다리고 있어요 …"로 거절해요(폐기 점검에서 먼저). 폐기한 뒤에는 그 에이전트의 PR 기록도 지워요(`maestro://pr-done`, GitHub의 PR과 원격 브랜치는 그대로). → [PR 모드](../orchestration/pr-mode.md)
-- 앱이 `--no-ff`로 합친 에이전트(병합 요청 승인, R5)는 브랜치 끝이 기준의 조상이 되어 `unmerged()`가 비고, 깨끗하게 폐기되며 `branch -d`도 돼요(테스트 `merged_worker_discards_clean`). 폐기하면 그 에이전트의 대기 중인 병합 요청도 사라져요(`Merges::withdraw_worker`). Lead를 폐기하면 그 Lead의 대기 요청도 메모 없이 사라져요(`Merges::withdraw_maestro`). 그 Lead의 PR 기록은 에이전트에 남지만 Lead 연결이 끊겨요(`Prs::orphan_maestro`: 메모 없음, 새 Lead 블록에 안 보임). 그 PR 카드는 각 에이전트 자신의 블록으로 옮겨 가서 병합·기준 브랜치 받기·실패 로그 첨부(에이전트에게)·닫기를 계속 쓸 수 있어요. Lead 폐기 확인 창은 그런 PR이 있으면 이것과 "그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요"를 덧붙여요. → [병합 요청](../orchestration/merge-request.md)
+- PR 모드(R6)에서 앱이 본 PR 병합은 그 PR의 머리를 `mergedHeads`(`~/.maestro/pull-requests.json`)에 남겨요. `check_discard`·`discard`·`unmerged`가 받는 `merged_heads`는 그 목록이고(`Prs::merged_heads(에이전트, 브랜치)`), 로컬에 있는 머리만 써요: 잃는 커밋 = R1 판정 ∩ `rev-list tip ^머리1 ^머리2 …`. 그래서 squash로 합쳐졌거나(앱의 squash든 GitHub에서 한 squash·rebase든 `git cherry`로 안 보임) 로컬 기준을 아직 빨리감기하지 않았어도 그 머리까지의 커밋은 합쳐진 것으로 보고, 그 뒤 커밋은 그대로 보여요. 점검 결과의 `mergedByPr`(`{ number, method }`, 열린 PR이면 `{ number, open: true }`)로 확인 창이 "PR #N으로 합쳐졌어요 (squash)" 또는 "열린 PR #N과 원격 브랜치는 남아요"를 말해요. squash로 합쳐진 브랜치는 `branch -d`가 안 되고 기준의 조상도 아니라서 기존 길대로 백업 ref를 남기고 `-D`로 지워요. 점검 결과의 `backup`(PR 병합 머리가 있을 때만 봐요: `-d`가 지울 수 없고(업스트림, 없으면 프로젝트 폴더 HEAD에 끝이 없음) 기준에도 끝이 없음)이 참일 때만 확인 창이 "로컬 브랜치는 백업 ref를 남기고 지워요"를 말해요. 방식은 한국어로 보여요(병합 커밋 / squash / GitHub에서 합침). 앱이 보지 못한 병합(기록이 없음)은 R1 판정 그대로예요. PR 작업(커밋·푸시·만들기) 중이거나 만들기 결과가 애매해 PR을 아직 찾지 못한 에이전트는 "PR 작업 중이거나, 앱이 만든 PR을 아직 찾지 못한 병합 요청이 있어요. 병합 요청 카드에서 '다시 확인'으로 PR을 찾거나 요청을 거부한 뒤 다시 해 주세요"로 거절하고(프로젝트 폴더 에이전트는 그 프로젝트의 어느 요청이든 그렇거나 PR 병합 클릭이 진행 중이면 거절), PR이 병합을 기다리는 에이전트(병합 클릭 진행 중, 머지 큐·자동 병합)도 "이 에이전트의 PR이 병합을 기다리고 있어요 …"로 거절해요(폐기 점검에서 먼저). 폐기한 뒤에는 그 에이전트의 PR 기록도 지워요(`maestro://pr-done`, GitHub의 PR과 원격 브랜치는 그대로). → [PR 모드](../orchestration/pr-mode.md)
+- 앱이 `--no-ff`로 합친 에이전트(병합 요청 승인, R5)는 브랜치 끝이 기준의 조상이 되어 `unmerged()`가 비고, 깨끗하게 폐기되며 `branch -d`도 돼요(테스트 `merged_worker_discards_clean`). 폐기하면 그 에이전트의 대기 중인 병합 요청도 사라져요(`Merges::withdraw_worker`). 프로젝트 폴더 에이전트를 폐기하면 그 프로젝트 폴더 에이전트의 대기 요청도 메모 없이 사라져요(`Merges::withdraw_maestro`). 그 프로젝트 폴더 에이전트의 PR 기록은 에이전트에 남지만 프로젝트 폴더 에이전트 연결이 끊겨요(`Prs::orphan_maestro`: 메모 없음, 새 프로젝트 폴더 에이전트 블록에 안 보임). 그 PR 카드는 각 에이전트 자신의 블록으로 옮겨 가서 병합·기준 브랜치 받기·실패 로그 첨부(에이전트에게)·닫기를 계속 쓸 수 있어요. 프로젝트 폴더 에이전트 폐기 확인 창은 그런 PR이 있으면 이것과 "그 PR의 CI·병합 소식은 더 이상 어느 프로젝트 폴더 에이전트에게도 전하지 않아요"를 덧붙여요. → [병합 요청](../orchestration/merge-request.md)
 - 백업 ref(`refs/maestro/*`)는 `git push` 기본 동작으로 올라가지 않고, 저절로 지워지지 않아요. 정리는 `git update-ref -d refs/maestro/trash/<이름>`으로 직접 해요.
 - `보관`은 기존 브랜치(`keepBranch`)에도 커밋을 하나 얹어요. 그 브랜치를 다른 곳에서 쓰고 있었다면 커밋이 하나 늘어난 것으로 보여요.
 - 서브모듈이 있는 워크트리는 `git worktree remove`(force 없음)가 거절해요. 그 오류가 그대로 보여요.

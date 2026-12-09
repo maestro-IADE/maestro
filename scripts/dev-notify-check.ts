@@ -28,7 +28,7 @@ deepStrictEqual(sends("병합 요청", "all"), one(NAMES.lead, "병합 요청 1"
 deepStrictEqual(sends("채팅 선택지", "all"), one(NAMES.solo, `질문 · ${CHAT_QUESTION}`));
 deepStrictEqual(sends("작업 끝", "all"), one(NAMES.solo, DONE_TEXT));
 deepStrictEqual(sends("에이전트의 작업 끝", "all"), []);
-deepStrictEqual(sends("에이전트가 도는 동안 Lead 쉼", "all"), []);
+deepStrictEqual(sends("에이전트가 도는 동안 상위 쉼", "all"), []);
 deepStrictEqual(sends("여럿이 한꺼번에", "all"), [{ title: SUMMARY_TITLE, body: summaryText(2, 1) }]);
 equal(summaryText(2, 1), "기다림 2 · 끝남 1");
 

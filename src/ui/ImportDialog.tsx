@@ -9,7 +9,7 @@ import { X } from "../icons";
  * 가져오기 (docs/features/ui/side-panels.md "그룹"): the repos found right inside a folder, each with a checkbox, and
  * how to take the picked ones in: each on its own (별도로) or as one group (그룹으로). `await pickImport({...})` is
  * the choice, or null when cancelled. Optionally one agent setting for all of them (에이전트 붙이기): each picked
- * project gets a Lead, or an agent on a new worktree, with it. One at a time, drawn by `<ImportHost />` (mounted once per window, beside the
+ * project gets an agent on its own folder, or an agent on a new worktree, with it. One at a time, drawn by `<ImportHost />` (mounted once per window, beside the
  * confirmation dialog's host).
  */
 
@@ -23,7 +23,7 @@ export type ImportOptions = {
   /** a folder just picked offers both; a group's 새 저장소 찾기 only "group" */
   ways: ImportAs[];
 };
-/** 에이전트 붙이기: the same agent for every picked project, as its Lead or as an agent on a new worktree. */
+/** 에이전트 붙이기: the same agent for every picked project, on the project folder or on a new worktree. */
 export type AttachAgent = { role: "maestro" | "agent"; adapterId: string; permissionMode: string; model: string };
 export type ImportResult = { as: ImportAs; picks: string[]; attach: AttachAgent | null };
 
@@ -163,9 +163,9 @@ function ImportDialog({ req, onDone }: { req: Request; onDone: (r: ImportResult 
         </label>
         {attaching && (
           <div className="import-agent">
-            <span className="seg" role="radiogroup" aria-label="역할">
-              <button type="button" role="radio" aria-checked={role === "maestro"} data-on={role === "maestro" || undefined} onClick={() => setRole("maestro")}>Lead</button>
-              <button type="button" role="radio" aria-checked={role === "agent"} data-on={role === "agent" || undefined} onClick={() => setRole("agent")}>에이전트</button>
+            <span className="seg" role="radiogroup" aria-label="자리">
+              <button type="button" role="radio" aria-checked={role === "maestro"} data-on={role === "maestro" || undefined} onClick={() => setRole("maestro")}>프로젝트 폴더</button>
+              <button type="button" role="radio" aria-checked={role === "agent"} data-on={role === "agent" || undefined} onClick={() => setRole("agent")}>새 워크트리</button>
             </span>
             <div className="field-row new-agent-row">
               <label className="field">
