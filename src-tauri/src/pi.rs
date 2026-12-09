@@ -1,5 +1,6 @@
-//! pi (`pi`, @mariozechner/pi-coding-agent) under the PTY runtime: its TUI is the CLI view, and the chat view reads
-//! its session file, as agy's transcript is read. Docs: docs/features/agents/agent-adapters.md.
+//! pi (`pi`, @mariozechner/pi-coding-agent): its TUI is the CLI view (the PTY runtime), its rpc mode the chat view
+//! (`pi --mode rpc`, pi_runtime.rs). Both write the same session file, which is the record the chat reads.
+//! Docs: docs/features/agents/agent-adapters.md, docs/features/agents/pi-chat.md.
 //! - session files: `<agent dir>/sessions/--<cwd with / \ : as ->--/<name>.jsonl` (`PI_CODING_AGENT_DIR`, else
 //!   `~/.pi/agent`), pi's own tree of entries (docs/session-format.md in the package)
 //! - a new agent gets a file of Maestro's naming (`maestro_<id>.jsonl`), given with `--session <path>`: pi writes a
@@ -7,7 +8,7 @@
 //!   found by its id.
 //! - Maestro's brief: `--append-system-prompt <file>` (a file outside the worktree)
 //! - pi never asks before a tool runs; it has no permission modes
-//! - its own protocol (`--mode rpc`) would give a chat runtime like Codex's: not used yet
+//! - the model is `provider/id` (`--model`), the reasoning level pi's thinking level (`--thinking`)
 
 use crate::agent::{system_brief, AgentMeta, Files};
 use crate::catalog::AgentDef;
@@ -54,7 +55,7 @@ fn new_id() -> String {
     format!("{ms:x}{:x}", std::process::id())
 }
 
-pub fn argv(exe: Vec<String>, brief: Option<&Path>, session: Option<&Path>, model: Option<&str>) -> Vec<String> {
+pub fn argv(exe: Vec<String>, brief: Option<&Path>, session: Option<&Path>, model: Option<&str>, thinking: Option<&str>) -> Vec<String> {
     let mut a = exe;
     if let Some(b) = brief {
         a.extend(["--append-system-prompt".into(), b.to_string_lossy().into()]);
@@ -65,8 +66,66 @@ pub fn argv(exe: Vec<String>, brief: Option<&Path>, session: Option<&Path>, mode
     if let Some(m) = model.filter(|m| !m.is_empty()) {
         a.extend(["--model".into(), m.into()]);
     }
+    if let Some(t) = thinking.filter(|t| !t.is_empty()) {
+        a.extend(["--thinking".into(), t.into()]);
+    }
     a
 }
+
+/// The chat runtime's argv: `argv` in rpc mode.
+pub fn rpc_argv(exe: Vec<String>, brief: &Path, session: &Path, model: Option<&str>, thinking: Option<&str>) -> Vec<String> {
+    let mut a = argv(exe, Some(brief), Some(session), model, thinking);
+    a.extend(["--mode".into(), "rpc".into()]);
+    a
+}
+
+/// What a start of pi needs, for either runtime: Maestro's brief written to a file outside the worktree, and the
+/// session file (a new agent's id chosen and remembered first). Returns (brief, session file, resumed).
+pub fn prepare(home: &Path, worktree: &str, meta: &mut AgentMeta, files: &Files) -> Result<(PathBuf, PathBuf, bool), String> {
+    let dir = files.meta.with_extension("brief");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let brief = dir.join("AGENTS.md");
+    std::fs::write(&brief, system_brief(home, meta, worktree)).map_err(|e| e.to_string())?;
+    let resumed = meta.cli_session_id.is_some();
+    if !resumed {
+        meta.cli_session_id = Some(new_id());
+        crate::agent::remember_conversation(files, meta)?;
+    }
+    let id = meta.cli_session_id.clone().unwrap_or_default();
+    let file = session_file(home, worktree, &id);
+    let resumed = resumed && file.is_file();
+    Ok((brief, file, resumed))
+}
+
+/// `provider/id` → (provider, id); a bare id has no provider.
+pub fn model_parts(model: &str) -> Option<(&str, &str)> {
+    let (p, id) = model.split_once('/')?;
+    (!p.is_empty() && !id.is_empty()).then_some((p, id))
+}
+
+/// `pi --list-models`: a table (`provider  model  context  max-out  thinking  images`, padded) → (`provider/model`,
+/// "model · provider"). The header and anything else (pi's "No models available…") give nothing.
+pub fn parse_models(stdout: &str) -> Vec<(String, String)> {
+    stdout
+        .lines()
+        .filter_map(|l| {
+            // columns are padded apart (two spaces or more); a sentence's words are one space apart
+            let cols: Vec<&str> = l.split("  ").map(str::trim).filter(|c| !c.is_empty()).collect();
+            let (provider, model) = (*cols.first()?, *cols.get(1)?);
+            // a row has all six columns; the header is the one row that names them
+            (cols.len() >= 6 && provider != "provider").then(|| (format!("{provider}/{model}"), format!("{model} · {provider}")))
+        })
+        .collect()
+}
+
+/// pi's own words for "no provider logged in" (a prompt refused, `--list-models` empty).
+pub fn needs_login(text: &str) -> bool {
+    let t = text.to_lowercase();
+    ["no api key found", "no models available", "no model selected", "use /login"].iter().any(|k| t.contains(k))
+}
+
+/// What the chat says when pi has no provider to run a prompt with.
+pub const LOGIN_NEEDED: &str = "pi에 로그인된 제공자가 없어요. CLI 보기에서 /login 으로 제공자를 연결해 주세요";
 
 impl PtyAgent for PiAgent {
     fn id(&self) -> &'static str {
@@ -74,19 +133,8 @@ impl PtyAgent for PiAgent {
     }
 
     fn launch(&self, ctx: &LaunchCtx, meta: &mut AgentMeta, files: &Files, exe: Vec<String>) -> Result<Launch, String> {
-        let dir = files.meta.with_extension("brief");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let brief = dir.join("AGENTS.md");
-        std::fs::write(&brief, system_brief(ctx.home, meta, ctx.worktree)).map_err(|e| e.to_string())?;
-        let resumed = meta.cli_session_id.is_some();
-        if !resumed {
-            meta.cli_session_id = Some(new_id());
-            crate::agent::remember_conversation(files, meta)?;
-        }
-        let id = meta.cli_session_id.clone().unwrap_or_default();
-        let file = session_file(ctx.home, ctx.worktree, &id);
-        let resumed = resumed && file.is_file();
-        let argv = argv(exe, Some(&brief), Some(&file), meta.model.as_deref());
+        let (brief, file, resumed) = prepare(ctx.home, ctx.worktree, meta, files)?;
+        let argv = argv(exe, Some(&brief), Some(&file), meta.model.as_deref(), meta.effort.as_deref());
         Ok(Launch { argv, transcript: Some(file), resumed, env: vec![] })
     }
 
@@ -99,7 +147,7 @@ impl PtyAgent for PiAgent {
     }
 
     fn preview(&self, def: &AgentDef, _permission_mode: &str, model: Option<&str>) -> Vec<String> {
-        argv(vec![def.bin.into()], None, None, model)
+        argv(vec![def.bin.into()], None, None, model, None)
     }
 
     fn summarize(&self, _exe: Vec<String>, _system: &str, _input: &str, _model: &str) -> Result<String, String> {
@@ -206,8 +254,22 @@ mod tests {
             // not there yet: Maestro's name, where pi will write it
             assert!(session_file(home, "/r", "abc").ends_with("maestro_abc.jsonl"));
         }
-        let a = argv(vec!["pi".into()], Some(Path::new("B")), Some(Path::new("S")), Some("anthropic/claude-sonnet-5-5"));
-        assert_eq!(a, ["pi", "--append-system-prompt", "B", "--session", "S", "--model", "anthropic/claude-sonnet-5-5"]);
+        let a = argv(vec!["pi".into()], Some(Path::new("B")), Some(Path::new("S")), Some("anthropic/claude-sonnet-5-5"), Some("high"));
+        assert_eq!(a, ["pi", "--append-system-prompt", "B", "--session", "S", "--model", "anthropic/claude-sonnet-5-5", "--thinking", "high"]);
+        let r = rpc_argv(vec!["pi".into()], Path::new("B"), Path::new("S"), Some(""), None);
+        assert_eq!(r, ["pi", "--append-system-prompt", "B", "--session", "S", "--mode", "rpc"]);
+    }
+
+    #[test]
+    fn reads_pis_model_list_and_login_words() {
+        let out = "provider   model              context  max-out  thinking  images\nanthropic  claude-sonnet-5-5  1M       64K      yes       yes\nopenai     gpt-5.5            400K     128K     yes       yes\n";
+        assert_eq!(parse_models(out), [("anthropic/claude-sonnet-5-5".to_string(), "claude-sonnet-5-5 · anthropic".to_string()), ("openai/gpt-5.5".to_string(), "gpt-5.5 · openai".to_string())]);
+        assert!(parse_models("No models available. Use /login to log into a provider via OAuth or API key. See:").is_empty());
+        assert_eq!(model_parts("anthropic/claude-sonnet-5-5"), Some(("anthropic", "claude-sonnet-5-5")));
+        assert_eq!(model_parts("openrouter/meta/llama"), Some(("openrouter", "meta/llama")));
+        assert_eq!(model_parts("sonnet"), None);
+        assert!(needs_login("No API key found for the selected model.\n\nUse /login to log into a provider"));
+        assert!(!needs_login("rate limited"));
     }
 
     #[test]

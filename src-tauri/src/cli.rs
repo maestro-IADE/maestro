@@ -440,6 +440,15 @@ pub fn models(def: &AgentDef) -> Result<Vec<ModelChoice>, String> {
         None => Ok(vec![]),
         Some(Models::Claude(fallback)) => Ok(claude_models(def).map(|l| with_efforts(&l)).unwrap_or_else(|| fixed(fallback))),
         Some(Models::Codex) => codex_models(def),
+        Some(Models::Pi) => {
+            let exe = command(def)?;
+            let mut cmd = Command::new(&exe[0]);
+            cmd.args(&exe[1..]).arg("--list-models").stdin(Stdio::null());
+            let out = quiet(&mut cmd).output().map_err(|e| format!("{} 실행 실패: {e}", def.bin))?;
+            // (the table goes to stdout; "No models available" to either)
+            let list = crate::pi::parse_models(&String::from_utf8_lossy(&out.stdout));
+            Ok(list.into_iter().map(|(id, label)| ModelChoice { id, label, listed: true, default: false, effort: None }).collect())
+        }
         Some(Models::Command(args)) => {
             let exe = command(def)?;
             let mut cmd = Command::new(&exe[0]);

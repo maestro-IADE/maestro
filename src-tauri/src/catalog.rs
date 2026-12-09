@@ -110,6 +110,8 @@ pub enum Models {
     Claude(&'static [(&'static str, &'static str)]),
     /// Codex's `model/list`, asked from a short-lived `codex app-server` (`codex::models`)
     Codex,
+    /// pi's `--list-models` table (`pi::parse_models`): the providers it is logged in to
+    Pi,
 }
 
 #[derive(Serialize)]
@@ -355,9 +357,9 @@ pub static AGENTS: [AgentDef; 11] = [
         install: Install::Npm { package: "@mariozechner/pi-coding-agent" },
         // its TUI: `/login` there picks a provider
         login_cmd: "pi",
-        // its TUI in the terminal; the chat view reads its session file (pi.rs). pi has a protocol of its own (`--mode
-        // rpc`), not ACP: not run yet
-        runtimes: &[Runtime::Pty],
+        // the chat view runs `pi --mode rpc` (its own protocol, pi_runtime.rs), the CLI view its TUI; both keep the
+        // same session file (pi.rs)
+        runtimes: &[Runtime::Acp, Runtime::Pty],
         acp: None,
         version_args: &["--version"],
         // `--session`, `--append-system-prompt`, session format v3 (0.73.1 is what was run here)
@@ -366,10 +368,11 @@ pub static AGENTS: [AgentDef; 11] = [
         login_hints: &["no api key found", "use /login"],
         slash: Slash::None,
         slash_builtins: &[],
-        models: None,
+        models: Some(Models::Pi),
         // pi never asks before a tool runs: it has no permission modes but this one
         permission_modes: &["bypassPermissions"],
-        efforts: &[],
+        // `--thinking` / `set_thinking_level`
+        efforts: &["off", "minimal", "low", "medium", "high", "xhigh"],
         features: Features { approval_hook: false, image_input: false, session_resume: true, model_command: false, assistant: None },
     },
     // ---- chat view only (acp_agent.rs): CLIs that serve ACP themselves, with Maestro's own record ----
