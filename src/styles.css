@@ -2219,8 +2219,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .stage-home-attn { width: 100%; margin-top: 32px; text-align: left; }
 .stage-home-head { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 12px; color: var(--mae-muted); font-variant-numeric: tabular-nums; }
 .stage-home-list { max-height: 50vh; overflow-y: auto; border-top: 1px solid var(--mae-line); user-select: text; }
-/* the app-icon tile: a rounded square, the mark in the middle; hovering the mark gathers it (as on the website) */
-.stage-home-icon { display: grid; place-items: center; width: 144px; height: 144px; margin-bottom: 20px; border-radius: 34px; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); color: var(--mae-text); }
+/* the app-icon tile: black in every theme, as the app icon is, with the mark light on it; hovering the mark gathers
+   it (as on the website) */
+.stage-home-icon { display: grid; place-items: center; width: 144px; height: 144px; margin-bottom: 20px; border-radius: 34px; background: #000; border: 1px solid rgba(255, 255, 255, .12); color: #f2f2f2; }
 .stage-home-logo { cursor: pointer; }
 .stage-home > p { margin: 0; }
 .stage-home-acts { display: flex; gap: 8px; margin-top: 24px; }
