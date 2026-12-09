@@ -6,8 +6,8 @@ import { keysOf, type ShortcutId } from "./shortcuts";
 import { useAttention, useStore } from "./store";
 import { FolderOpen, FolderPlus, Link } from "./icons";
 
-// The stage with nothing chosen (docs/features/ui/stage-home.md): the logo, the 확인할 일 (when there are any, answered
-// right here as in the top bar's popover), the three ways to add a project and the keys that get somewhere from here.
+// The stage with nothing chosen (docs/features/ui/stage-home.md): the logo, the 확인할 일 (always there: answered right
+// here as in the top bar's popover, or one quiet line when nothing waits), the three ways to add a project and the keys that get somewhere from here.
 
 const KEYS: { id: ShortcutId; label: string }[] = [
   { id: "quickSwitch", label: "빠른 이동" },
@@ -24,14 +24,12 @@ export function StageHome() {
   const items = useAttention();
   const [diff, setDiff] = useState<number | null>(null);
   return (
-    <div className="stage-home" data-attn={items.length > 0 || undefined}>
+    <div className="stage-home">
       <LogoMotion height={72} className="logo" />
       {hasProjects && <p className="muted">왼쪽에서 프로젝트를 고르세요</p>}
-      {items.length > 0 && (
-        <section className="stage-home-attn nowheel" aria-label="확인할 일">
-          <AttentionGroups items={items} onDiff={setDiff} />
-        </section>
-      )}
+      <section className="stage-home-attn nowheel" aria-label="확인할 일">
+        {items.length ? <AttentionGroups items={items} onDiff={setDiff} /> : <div className="stage-home-none">확인할 일 없음</div>}
+      </section>
       <div className="stage-home-acts">
         <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>
         <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>

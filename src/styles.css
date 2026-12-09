@@ -2213,12 +2213,12 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .logo-hello { display: grid; gap: 16px; justify-items: center; }
 .logo-hello > p { margin: 0; }
 /* the stage with nothing chosen (StageHome.tsx): logo, a line, three buttons, then the keys in one column */
-.stage-home { display: grid; justify-items: center; width: 340px; }
-/* with 확인할 일: as wide as the top bar's popover, the list in a bordered box that scrolls past half the height */
-.stage-home[data-attn] { width: 440px; }
+/* as wide as the top bar's 확인할 일 popover; the list in a bordered box that scrolls past half the height */
+.stage-home { display: grid; justify-items: center; width: 440px; }
 .stage-home-attn { width: 100%; box-sizing: border-box; margin-top: 24px; max-height: 50vh; overflow-y: auto; padding: 4px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); text-align: left; user-select: text; }
 .stage-home > .logo { margin-bottom: 16px; }
 .stage-home > p { margin: 0; }
+.stage-home-none { display: flex; align-items: center; justify-content: center; height: var(--h-row); color: var(--mae-muted); }
 .stage-home-acts { display: flex; gap: 8px; margin-top: 24px; }
 .stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; }
 .stage-home-keys { width: 100%; margin: 32px 0 0; display: grid; gap: 4px; }
