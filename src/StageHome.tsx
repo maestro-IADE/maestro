@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { ipc } from "./ipc";
 import { LogoLive } from "./LogoLive";
 import { addProject, cloneProject, newProject } from "./Sidebar";
+import { keysOf } from "./shortcuts";
 import { useStore } from "./store";
 import { FolderOpen, FolderPlus, Link, StarIcon } from "./icons";
 
 // The stage with nothing chosen (docs/features/ui/stage-home.md): the Star button, the logo, the name and a line, the
-// three ways to add a project. (확인할 일 stays in the top bar, the keys in the quick switch and tooltips.)
+// three ways to add a project and the one key that reaches everything else (빠른 이동). (확인할 일 stays in the top bar.)
 
 
 const REPO_URL = "https://github.com/maestro-IADE/maestro";
@@ -65,6 +66,11 @@ export function StageHome() {
         <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>
         <button onClick={() => void newProject()}><FolderPlus size={14} />새 프로젝트</button>
       </div>
+      {/* the one key worth knowing from here: 빠른 이동 finds any agent, file or action; a press opens it too */}
+      <button className="stage-home-key" onClick={() => useStore.getState().setQuickOpen(true)}>
+        빠른 이동
+        {keysOf("quickSwitch").split(/\+(?=.)/).map((c, i) => <kbd key={i} className="keycap">{c}</kbd>)}
+      </button>
     </div>
   );
 }
