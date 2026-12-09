@@ -2220,7 +2220,7 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 /* the app-icon tile as the README's logo draws it: a near-black square lit a little from the top, a thin lighter rim,
    corners at 22% and the mark across 83% of it (in every theme); hovering the mark gathers it (as on the website).
    Flex, so the mark (its box wider than the tile) overflows evenly on both sides */
-.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 132px; height: 132px; box-sizing: border-box; border-radius: 29px; background: linear-gradient(#1f1f28, #121216); border: 2px solid #2c2c36; color: #f3f3f5; }
+.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 132px; height: 132px; box-sizing: border-box; border-radius: 29px; background: linear-gradient(#1f1f1f, #121212); border: 2px solid #2c2c2c; color: #f3f3f3; }
 .stage-home-logo { flex: none; cursor: pointer; }
 /* the name sits close under the tile (one block with it), the line a little further under the name */
 .stage-home-title { margin: 12px 0 0; font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; color: var(--mae-text); }
