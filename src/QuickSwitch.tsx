@@ -379,10 +379,11 @@ function EntryRow({ e, depth, open }: { e: Entry; depth: 0 | 1; open?: boolean }
   const meta = inside ? e.shortMeta : e.meta;
   return (
     <>
-      <span className="quick-lead">{e.w ? <AgentGlyph w={e.w} /> : e.icon}</span>
+      {/* an agent: its logo in the icon column (as the project's tile is), its state at the right end */}
+      <span className="quick-lead">{e.w ? <AgentLogo id={e.w.adapterId} size={14} /> : e.icon}</span>
       <span className="quick-label ellipsis">{(inside && e.short) || e.label}</span>
       {meta && <span className="quick-meta ellipsis">{meta}</span>}
-      {e.w && <span className="quick-logo"><AgentLogo id={e.w.adapterId} size={12} /></span>}
+      {e.w && <span className="quick-logo"><AgentGlyph w={e.w} size={12} /></span>}
       {e.keys && <kbd className="keycap">{e.keys}</kbd>}
       {/* a folder row: its chevron at the right end, so every row's icon stays in one column */}
       {open !== undefined && <span className="quick-fold">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}

@@ -618,7 +618,7 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .quick-lead { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--mae-muted); }
 .quick-label { flex: 0 1 auto; min-width: 0; }
 .quick-meta { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); color: var(--mae-muted); }
-.quick-logo { flex: none; display: grid; place-items: center; margin-left: auto; opacity: .7; }
+.quick-logo { flex: none; display: grid; place-items: center; margin-left: auto; }
 .quick-row .keycap { flex: none; margin-left: auto; color: var(--mae-muted); }
 .quick-fold { flex: none; display: grid; place-items: center; width: 16px; margin-left: auto; color: var(--mae-muted); }
 .quick-row .keycap + .quick-fold, .quick-logo + .quick-fold { margin-left: 0; }
