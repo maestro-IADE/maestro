@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTaskOpen } from "./TaskSide";
+import { showUtil } from "./termList";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useSettings } from "./settings";
@@ -15,7 +15,6 @@ import { useAsked } from "./asked";
 import type { Asked } from "./osNotify";
 import { glyphState } from "./status";
 import {
-  ago,
   boardRows,
   filterChips,
   filterStates,
@@ -46,8 +45,7 @@ import {
   type TaskPr,
   type TaskQuery,
   type TaskRow,
-  type TaskView,
-  type TaskTurn,
+  type FilterChip,
 } from "./tasksModel";
 
 /**
@@ -93,12 +91,19 @@ export function TasksBoard() {
     setPrefs(patch);
     setTyped(queryText({ ...prefs, ...patch }));
   };
-  /** Enter: the search box's words become the filters (and the kind, for is:issue / is:pr) */
-  const applyTyped = () => {
+  /** the search box's words as the filters (and the kind, for is:issue / is:pr); Enter also writes them back tidy */
+  const applyTyped = (tidy: boolean) => {
     const { kind, ...parts } = parseQuery(typed);
-    setPrefs({ ...parts, ...(kind ? { kind } : {}) });
-    setTyped(queryText(parts));
+    if (queryText(parts) !== queryText(prefs) || (kind && kind !== prefs.kind)) setPrefs({ ...parts, ...(kind ? { kind } : {}) });
+    if (tidy) setTyped(queryText(parts));
   };
+  // typed (or deleted) words apply by themselves once the typing stops, so the filters always say what the box says
+  const applyRef = useRef(applyTyped);
+  applyRef.current = applyTyped;
+  useEffect(() => {
+    const t = window.setTimeout(() => applyRef.current(false), 600);
+    return () => window.clearTimeout(t);
+  }, [typed]);
   // a project that left the list falls back to all of them
   const project = repos.some((r) => r.root === prefs.project) ? prefs.project : "";
   const roots = useMemo(() => (project ? [project] : repos.map((r) => r.root)), [project, repos]);
@@ -150,6 +155,8 @@ export function TasksBoard() {
 
   /** 필터: 상태, 작성자, 라벨, 담당자, each opening its choices in its place; 라벨 stays open to pick several. */
   const chips = filterChips(prefs);
+  const dropChip = (c: FilterChip) =>
+    applyFilters(c.key === "state" ? { state: "open" } : c.key === "label" ? { labels: prefs.labels.filter((l) => l !== c.value) } : { [c.key]: "" });
   const openFilters = (at: Element) => {
     const people = (which: "author" | "assignee") => {
       const now = prefs[which];
@@ -262,22 +269,25 @@ export function TasksBoard() {
   }, [rows, prs, slugs, worktrees, attention, asks, asked, prefs.kind]);
   type Item = (typeof groups)[number]["items"][number];
 
-  // the row read in full beside the list (its url); gone from the list, the view closes
-  const [openUrl, setOpenUrl] = useState("");
+  // the row read in full in the 유틸 panel (TaskSide.tsx); while the board is on screen the panel shows that only
+  const openUrl = useTaskOpen((s) => s.row?.url ?? "");
   const openItem = openUrl ? groups.flatMap((g) => g.items).find((v) => v.r.url === openUrl) : undefined;
-  /** a click on a row opens it, except on its buttons and its pick box */
-  const openFrom = (e: React.MouseEvent, url: string) => {
-    if (!(e.target as Element).closest("button, input, a, .tasks-label")) setOpenUrl(openUrl === url ? "" : url);
-  };
   useEffect(() => {
-    if (!openUrl) return;
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as Element | null;
-      if (e.key === "Escape" && !t?.closest("input, textarea, [contenteditable]")) setOpenUrl("");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [openUrl]);
+    useTaskOpen.setState({ board: true });
+    return () => useTaskOpen.setState({ board: false });
+  }, []);
+  useEffect(() => {
+    if (useTaskOpen.getState().kind !== prefs.kind) useTaskOpen.setState({ kind: prefs.kind, row: null, extra: null });
+  }, [prefs.kind]);
+  /** a click on a row opens it in the panel (again: closes it), except on its buttons and its pick box */
+  const openRow = (v: Item) => {
+    if (openUrl === v.r.url) return useTaskOpen.setState({ row: null, extra: null });
+    useTaskOpen.setState({ kind: prefs.kind, row: v.r });
+    showUtil();
+  };
+  const openFrom = (e: React.MouseEvent, v: Item) => {
+    if (!(e.target as Element).closest("button, input, a, .tasks-label")) openRow(v);
+  };
   const board = prefs.view === "board";
 
   // a row's pieces, the same in the list, on a card and in the side view
@@ -327,6 +337,19 @@ export function TasksBoard() {
       )}
     </>
   );
+  // the panel's view of the open row kept current: its latest data, its agent's state, its buttons (drawn there)
+  useEffect(() => {
+    if (!openItem) return void (useTaskOpen.getState().extra && useTaskOpen.setState({ extra: null }));
+    useTaskOpen.setState({
+      row: openItem.r,
+      extra: (
+        <>
+          {openItem.turn.turn !== "todo" && openItem.turn.turn !== "done" && <div className="tasks-sub">{turnParts(openItem)}</div>}
+          <div className="tasks-acts">{actsOf(openItem)}</div>
+        </>
+      ),
+    });
+  });
   const groupHead = (g: (typeof groups)[number]) => (
     <h3 className="tasks-group-head">
       {/* 모두 고르기: every issue nobody took, in the pick lane over theirs (filter by a label, pick all, hand them to the Lead) */}
@@ -389,28 +412,37 @@ export function TasksBoard() {
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (isImeComposing(e)) return;
-              if (e.key === "Enter") applyTyped();
+              if (e.key === "Enter") applyTyped(true);
               // Esc: back to what is applied
               if (e.key === "Escape") setTyped(queryText(prefs));
             }}
           />
-          {/* typed but not applied yet: Enter applies, Esc goes back */}
-          {typed !== queryText(prefs) && <kbd className="tasks-enter">Enter</kbd>}
           {typed && (
             <button
               className="icon"
               title="모두 지우기"
               aria-label="모두 지우기"
-              onClick={() => {
-                setTyped("");
-                setPrefs(parseQuery(""));
-              }}
+              onClick={() => setTyped("")}
             >
               <X size={12} />
             </button>
           )}
         </div>
       </div>
+      {/* the filters set, as before: each with its ✕ (the box above loses that word too) */}
+      {chips.length > 0 && (
+        <div className="tasks-chips">
+          {chips.map((c) => (
+            <span key={`${c.key}:${c.value}`} className="tasks-chip">
+              <span className="muted">{c.label}:</span>
+              <b>{c.value}</b>
+              <button className="icon" title="이 필터 지우기" aria-label={`${c.label} ${c.value} 필터 지우기`} onClick={() => dropChip(c)}>
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="tasks-split">
         <div className="system-body tasks-body" data-view={board ? "board" : "list"}>
           {/* one project: why it couldn't be read; all of them: how many weren't (often not on GitHub at all), the why on hover */}
@@ -430,10 +462,9 @@ export function TasksBoard() {
           ) : !rows.length ? (
             <p className="muted tasks-empty">{loading ? "읽는 중…" : pr ? "PR이 없어요" : "이슈가 없어요"}</p>
           ) : board ? (
-            // 칸반: the same groups as columns (끝남 only when it has any); a card moves when its agent does, never by a drag
+            // 칸반: the same groups as columns, all four always; a card moves when its agent does, never by a drag
             <div className="tasks-board" data-loading={loading || undefined}>
               {groups
-                .filter((g) => g.turn !== "done" || g.items.length)
                 .map((g) => (
                   <section key={g.turn} className="tasks-col tasks-group" data-turn={g.turn}>
                     {groupHead(g)}
@@ -447,8 +478,8 @@ export function TasksBoard() {
                           data-state={v.r.state.toLowerCase()}
                           data-picked={picked.has(v.r.url) || undefined}
                           data-open={openUrl === v.r.url || undefined}
-                          onClick={(e) => openFrom(e, v.r.url)}
-                          onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenUrl(v.r.url)}
+                          onClick={(e) => openFrom(e, v)}
+                          onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && openRow(v)}
                         >
                           <div className="tasks-card-top">
                             {pickBox(v)}
@@ -483,8 +514,8 @@ export function TasksBoard() {
                         data-draft={v.r.isDraft || undefined}
                         data-picked={picked.has(v.r.url) || undefined}
                         data-open={openUrl === v.r.url || undefined}
-                        onClick={(e) => openFrom(e, v.r.url)}
-                        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenUrl(v.r.url)}
+                        onClick={(e) => openFrom(e, v)}
+                        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && openRow(v)}
                       >
                         <span className="tasks-pick">{pickBox(v)}</span>
                         <span className="tasks-kind" title={stateWord(v.r)}>{pr ? <GitPullRequest size={16} /> : <CircleDot size={16} />}</span>
@@ -513,10 +544,6 @@ export function TasksBoard() {
             </div>
           )}
         </div>
-        {/* the row clicked, read in full: its body and comments, beside the list */}
-        {openItem && (
-          <TaskSide key={openItem.r.url} kind={prefs.kind} item={openItem} now={now} labels={labelsOf(openItem.r)} status={openItem.turn.turn !== "todo" ? <div className="tasks-sub">{turnParts(openItem)}</div> : null} acts={actsOf(openItem)} onClose={() => setOpenUrl("")} />
-        )}
       </div>
       {/* the picked issues: started one by one, or handed to their project's Lead, which splits them into workers */}
       {pickedRows.length > 0 && (
@@ -609,92 +636,6 @@ function lookOf(wt: Worktree, items: AttentionItem[], asks: Record<string, ChatA
  * which reads them and starts a worker for each (`leadPrompt` tells it the branch and description the board finds
  * them by). The last Lead told is opened.
  */
-// links in an issue open in the browser (a click would replace the app in its webview); pictures fit the column
-const SIDE_MD: Components = {
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      title={href}
-      onClick={(e) => {
-        e.preventDefault();
-        if (href && /^https?:/i.test(href)) void ipc.openLink(href).catch(() => {});
-      }}
-    >
-      {children}
-    </a>
-  ),
-  img: ({ src, alt }) => <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} loading="lazy" />,
-};
-
-/**
- * The side view: a row read in full. Its head from the list (title, labels, where it stands, its buttons), then its
- * body and comments read through gh (`task_view`, read again each time it opens).
- */
-function TaskSide({ kind, item, now, labels, status, acts, onClose }: { kind: TaskKind; item: { r: BoardRow; turn: TaskTurn }; now: number; labels: ReactNode; status: ReactNode; acts: ReactNode; onClose: () => void }) {
-  const { r } = item;
-  const [view, setView] = useState<TaskView | null>(null);
-  const [why, setWhy] = useState("");
-  useEffect(() => {
-    let live = true;
-    ipc.taskView(r.root, kind, r.number).then(
-      (v) => live && setView(v),
-      (e) => live && setWhy(String(e).split("\n")[0]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [r.root, kind, r.number]);
-  return (
-    <aside className="tasks-side" aria-label={`#${r.number} ${r.title}`}>
-      <header className="tasks-side-head">
-        <span className="tasks-kind" data-state={r.state.toLowerCase()} title={stateWord(r)}>
-          {kind === "pr" ? <GitPullRequest size={16} /> : <CircleDot size={16} />}
-        </span>
-        <h3>
-          {r.title} <span className="tasks-num muted">#{r.number}</span>
-        </h3>
-        <button className="icon" title="닫기 (Esc)" aria-label="닫기" onClick={onClose}>
-          <X size={14} />
-        </button>
-      </header>
-      <div className="tasks-side-meta">
-        <div className="tasks-sub">
-          <span>{stateWord(r) || "열림"}</span>
-          <span>{r.slug.split("/").pop()}</span>
-          {r.author && <span>{r.author} 작성</span>}
-          {view?.createdAt && <span>{ago(view.createdAt, now)}</span>}
-          {r.assignees.length > 0 && <span>담당 {r.assignees.join(", ")}</span>}
-        </div>
-        {labels}
-        {status}
-        <div className="tasks-acts">{acts}</div>
-      </div>
-      <div className="tasks-side-body">
-        {why ? (
-          <p className="tasks-failed">{why}</p>
-        ) : !view ? (
-          <p className="muted">읽는 중…</p>
-        ) : (
-          <>
-            <div className="md tasks-md">{view.body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={SIDE_MD}>{view.body}</Markdown> : <p className="muted">본문 없음</p>}</div>
-            {view.comments.map((c, i) => (
-              <section key={i} className="tasks-comment">
-                <div className="tasks-sub">
-                  <b>{c.author || "알 수 없음"}</b>
-                  {c.createdAt && <span>{ago(c.createdAt, now)}</span>}
-                </div>
-                <div className="md tasks-md">
-                  <Markdown remarkPlugins={[remarkGfm]} components={SIDE_MD}>{c.body}</Markdown>
-                </div>
-              </section>
-            ))}
-          </>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 /** The pick box of a group: on when all its rows are picked, half when some are; a click picks all or none. */
 function PickAll({ urls, picked, onChange }: { urls: string[]; picked: Set<string>; onChange: (s: Set<string>) => void }) {
   const n = urls.filter((u) => picked.has(u)).length;

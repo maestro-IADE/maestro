@@ -2429,7 +2429,12 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .tasks-search { flex: 1; min-width: 0; height: 32px; }
 .tasks-search > input { font-family: var(--mae-mono); font-size: 12px; }
 .tasks-search > .icon { flex: none; width: 22px; height: 22px; }
-.tasks-enter { flex: none; padding: 0 5px; font: 11px/16px var(--mae-mono); color: var(--mae-muted); border: 1px solid var(--mae-border); border-radius: 4px; }
+/* the filters set, under the search row: each its name, its value, ✕ */
+.tasks-query:has(+ .tasks-chips) { border-bottom: 0; padding-bottom: 8px; }
+.tasks-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px 10px 32px; border-bottom: 1px solid var(--mae-border); }
+.tasks-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 260px; height: 24px; padding: 0 2px 0 10px; font-size: 12px; border: 1px solid var(--mae-border); border-radius: 999px; }
+.tasks-chip > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tasks-chip > .icon { width: 20px; height: 20px; border-radius: 50%; }
 .tasks-filter-count { min-width: 16px; padding: 0 5px; font-size: 11px; line-height: 16px; text-align: center; color: var(--mae-text); background: var(--mae-raised); border-radius: 999px; font-variant-numeric: tabular-nums; }
 .tasks-project { height: 28px; max-width: 180px; font-size: 12px; }
 .tasks-body { padding-left: 0; padding-right: 0; }
@@ -2479,16 +2484,18 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 /* the list (or the columns) and, when a row is open, its side view */
 .tasks-split { flex: 1; min-height: 0; display: flex; }
 .tasks-split > .tasks-body { min-width: 0; }
-.tasks-side { flex: none; width: clamp(360px, 42%, 680px); display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--mae-border); }
-.tasks-side-head { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 16px 16px 8px 24px; }
+/* the 유틸 panel's 이슈 view (TaskSide.tsx): it fills the panel */
+.tasks-side { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tasks-side-head { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 14px 12px 8px 16px; }
 .tasks-side-head > .tasks-kind { padding-top: 3px; }
+.tasks-side-head > .tasks-kind { margin-right: 4px; }
 .tasks-side-head > h3 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .tasks-side-head > h3 > .tasks-num { font-weight: 400; }
-.tasks-side-meta { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 24px 16px 50px; border-bottom: 1px solid var(--mae-line); }
+.tasks-side-meta { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 16px 14px 42px; border-bottom: 1px solid var(--mae-line); }
 .tasks-side-meta > .tasks-labels { flex-wrap: wrap; overflow: visible; }
 .tasks-side-meta > .tasks-acts { justify-content: flex-start; }
 .tasks-side-meta > .tasks-acts > .icon { visibility: visible; }
-.tasks-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 24px 48px; }
+.tasks-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; }
 .tasks-md { font-size: 13px; line-height: 1.6; color: var(--mae-text); overflow-wrap: anywhere; }
 .tasks-md a { color: var(--mae-accent); text-decoration: none; cursor: pointer; }
 .tasks-md a:hover { text-decoration: underline; }
