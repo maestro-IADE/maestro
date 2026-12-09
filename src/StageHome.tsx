@@ -2,22 +2,12 @@ import { useEffect, useState } from "react";
 import { ipc } from "./ipc";
 import { LogoLive } from "./LogoLive";
 import { addProject, cloneProject, newProject } from "./Sidebar";
-import { keysOf, type ShortcutId } from "./shortcuts";
 import { useStore } from "./store";
 import { FolderOpen, FolderPlus, Link, StarIcon } from "./icons";
 
 // The stage with nothing chosen (docs/features/ui/stage-home.md): the Star button, the logo, the name and a line, the
-// three ways to add a project and the keys that get somewhere from here. (확인할 일 stays in the top bar.)
+// three ways to add a project. (확인할 일 stays in the top bar, the keys in the quick switch and tooltips.)
 
-const KEYS: { id: ShortcutId; label: string }[] = [
-  { id: "quickSwitch", label: "빠른 이동" },
-  { id: "nextAttention", label: "다음 확인할 일" },
-  { id: "nextAgent", label: "다음 에이전트" },
-  { id: "settings", label: "설정" },
-];
-
-/** "Ctrl+Shift+↓" as keycaps: Ctrl, Shift, ↓ ("Ctrl+," keeps its comma) */
-const caps = (keys: string) => keys.split(/\+(?=.)/);
 
 const REPO_URL = "https://github.com/maestro-IADE/maestro";
 
@@ -75,14 +65,6 @@ export function StageHome() {
         <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>
         <button onClick={() => void newProject()}><FolderPlus size={14} />새 프로젝트</button>
       </div>
-      <dl className="stage-home-keys">
-        {KEYS.map((k) => (
-          <div key={k.id}>
-            <dt>{k.label}</dt>
-            <dd>{caps(keysOf(k.id)).map((c, i) => <kbd key={i} className="keycap">{c}</kbd>)}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   );
 }
