@@ -52,6 +52,15 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
+    ("task open", "--title \"한 줄 제목\" [--sub \"세부 작업 한 줄\" …] [--later true] [--issue 이슈주소]  (사용자의 지시에 작업으로 답해요: 메인 작업 하나와, 지시가 여러 가지면 그마다 세부 작업. --sub 는 여러 번 줘요. 세부는 사용자가 시킨 것만, 한 줄씩(내 진행 단계는 세부가 아니에요). 새 작업을 열면 지금 열린 작업은 완료로 넘어가요. --later true: 같은 메시지의 다른 작업이라 나중에 시작(할 일). 이슈에서 온 지시면 --issue 에 그 주소를 주고 세부는 그 이슈의 To do 줄로. 답: id)"),
+    ("task sub", "--id 번호 --line \"세부 작업 한 줄\"  (그 작업에 세부 작업을 더해요)"),
+    ("task done", "--id 번호.세부 [--result 커밋|PR 주소]  (세부 작업을 끝냈다고 표시해요. 이슈와 이어진 작업이면 그 이슈의 체크박스도 체크돼요. --id 3 처럼 메인 번호만 주면 메인 작업을 완료해요: 메인은 보통 사용자가 닫거나, 다음 새 작업이나 PR 병합으로 닫혀요. 사용자가 시킬 때만 직접 닫아요)"),
+    ("task start", "--id 번호  (할 일로 둔 작업을 시작해요: 지금 열린 작업은 완료로 넘어가요)"),
+    ("task reopen", "--id 번호  (끝난 작업을 다시 열어요: 그 결과를 고치라는 말이 왔을 때. 새 일이면 새 작업을 여세요)"),
+    ("task cancel", "--id 번호  (작업을 취소해요: 완료 아래에 취소로 남아요)"),
+    ("task note", "--id 번호 [--title 제목] [--now 왜·지금 상태] [--done-when 끝난 기준] [--issue 이슈주소] [--result 커밋|PR 주소]  (작업의 설명을 고쳐요. 이슈로 공유하면 Now / Done when 이 돼요)"),
+    ("task list", "[--all true]  (내 작업들. --all true: 이 프로젝트의 모든 에이전트 작업)"),
+    ("task share", "--id 번호 [--labels \"라벨,라벨\"]  (작업을 GitHub 이슈로 공유해요: 제목, Now, To do(세부 작업 체크박스), Done when. 공개되는 일이라 사용자가 시킬 때만 해요. 답: issue 주소)"),
     ("merge-request", "에이전트 | --to 에이전트 [--verified \"확인한 내용과 결과\"]  (내가 만든 에이전트(whoami의 workers)에, 프로젝트 폴더의 에이전트는 이 프로젝트의 어느 에이전트에든: 에이전트 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요)"),
 ];
 
@@ -550,9 +559,98 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             }
             Ok(out)
         }
+        // 작업: my tasks (agent_tasks.rs), the same actions the board gives the user
+        r if r == "task" || r.starts_with("task/") => task_route(app, &root, &me.path, r.strip_prefix("task/").unwrap_or("list"), input),
         // 웹: the worktree's agent page (webagent.rs), the one the user sees in the 유틸 panel
         r if r.starts_with("web/") => crate::webagent::handle(app, &me.folder, &r[4..], input),
         _ => Err(format!("모르는 명령: {}. `maestro --help`를 보세요.", route.replace('/', " "))),
+    }
+}
+
+/// A flag given once (a string) or several times (a list: the CLI makes repeated flags one).
+fn flag_list(input: &Value, k: &str) -> Vec<String> {
+    match &input[k] {
+        Value::String(s) => vec![s.clone()],
+        Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        _ => vec![],
+    }
+}
+
+/// `maestro task …` (agent_tasks.rs): the caller's own tasks file; the board hears of every change.
+pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, input: &Value) -> Result<Value, String> {
+    use crate::agent_tasks as t;
+    let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
+    let path = t::path_of(&files(app, root, me)?.meta);
+    let now = crate::merge::now_ms();
+    let id = || t::parse_ref(&arg("id"));
+    let main_id = || -> Result<u32, String> {
+        match id()? {
+            (m, None) => Ok(m),
+            (m, Some(n)) => Err(format!("여기에는 메인 작업 번호만 줘요 ({m}.{n} → {m})")),
+        }
+    };
+    let changed = |out: Value| {
+        let _ = app.emit("maestro://tasks", json!({ "root": root }));
+        Ok(out)
+    };
+    match what {
+        "open" => {
+            let n = t::update(&path, me, |f| t::open(f, &arg("title"), &flag_list(input, "sub"), arg("later") == "true", &arg("issue"), now))?;
+            changed(json!({ "id": n, "note": "세부 작업을 끝낼 때마다 maestro task done --id N.M 으로 표시해요" }))
+        }
+        "sub" => {
+            let m = main_id()?;
+            let n = t::update(&path, me, |f| t::add_sub(f, m, &arg("line"), now))?;
+            changed(json!({ "id": format!("{m}.{n}") }))
+        }
+        "done" => {
+            let r = id()?;
+            let d = t::update(&path, me, |f| t::done(f, r, &arg("result"), now))?;
+            let mut out = json!({ "done": arg("id") });
+            if let t::Done::Sub { line, issue } = d {
+                if !issue.is_empty() {
+                    // the linked issue's checkbox, without holding the agent up
+                    std::thread::spawn(move || {
+                        if let Err(e) = t::tick_issue(&crate::github::Tools::system(), &issue, &line) {
+                            eprintln!("[maestro] task tick: {e}");
+                        }
+                    });
+                    out["issue"] = json!("이어진 이슈의 체크박스를 체크해요");
+                }
+            }
+            changed(out)
+        }
+        "start" | "reopen" => {
+            let m = main_id()?;
+            t::update(&path, me, |f| t::make_current(f, m, now))?;
+            changed(json!({ "current": m }))
+        }
+        "cancel" => {
+            let m = main_id()?;
+            t::update(&path, me, |f| t::cancel(f, m, now))?;
+            changed(json!({ "cancelled": m }))
+        }
+        "note" => {
+            let m = main_id()?;
+            t::update(&path, me, |f| t::note(f, m, &arg("title"), &arg("now"), &arg("done-when"), &arg("issue"), &arg("result"), now))?;
+            changed(json!({ "noted": m }))
+        }
+        "list" => {
+            if arg("all") == "true" {
+                let pdir = worktree::project_dir(&home(app)?, root);
+                return Ok(json!(t::list(&pdir)));
+            }
+            Ok(json!(t::read(&path)))
+        }
+        "share" => {
+            let m = main_id()?;
+            let main = t::read(&path).mains.into_iter().find(|x| x.id == m).ok_or_else(|| format!("작업 {m}이 없어요"))?;
+            let labels: Vec<String> = arg("labels").split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+            let url = t::share(&crate::github::Tools::system(), root, &base_branch(app, root), &main, labels, now)?;
+            t::update(&path, me, |f| t::note(f, m, "", "", "", &url, "", now))?;
+            changed(json!({ "issue": url }))
+        }
+        _ => Err(format!("모르는 명령: task {what}. `maestro --help`를 보세요.")),
     }
 }
 

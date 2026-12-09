@@ -1,0 +1,419 @@
+//! 작업 (docs/features/agents/tasks.md): an agent answers an instruction with a task bundle — a main task, with a sub
+//! task per thing the message asked for — as it answers a question with text. Kept with the agent's own records
+//! (`agents/<agent>.tasks.json` beside its `.json`), never in the repo; the 작업 board gathers every agent's. Agents
+//! change theirs with `maestro task …` (control.rs), the user from the board (main.rs `agent_task_act`): the same
+//! actions either way. A main can be shared as a GitHub issue (its subs become the To do checkboxes), and a sub done
+//! ticks its line in the linked issue.
+
+use crate::durable;
+use crate::github::{GhErr, Tools};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// The format this build writes and the newest it reads.
+const VERSION: u64 = 1;
+/// A sub is one `-` line: no line breaks, and short.
+const SUB_MAX: usize = 200;
+const TITLE_MAX: usize = 120;
+
+/// One agent's tasks.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskFile {
+    /// the agent's key (its worktree path, or `<folder>|<slug>` for a same-folder agent)
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub mains: Vec<Main>,
+}
+
+/// todo: answered but not started (a second main of one message); open: the agent's current one (at most one);
+/// done; cancelled (shown under 완료 with a mark).
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Main {
+    pub id: u32,
+    pub title: String,
+    pub status: String,
+    #[serde(default)]
+    pub subs: Vec<Sub>,
+    /// why, and where it stands (an issue's Now)
+    #[serde(default)]
+    pub now: String,
+    /// when it is done (an issue's Done when)
+    #[serde(default)]
+    pub done_when: String,
+    /// the GitHub issue it is shared as or came from (its URL)
+    #[serde(default)]
+    pub issue: String,
+    /// what it left: commits, PRs (URLs or hashes)
+    #[serde(default)]
+    pub results: Vec<String>,
+    pub created: u64,
+    pub updated: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sub {
+    pub id: u32,
+    pub line: String,
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
+    pub result: String,
+}
+
+/// An agent's tasks file: beside its meta (`agents/x.json` → `agents/x.tasks.json`).
+pub fn path_of(meta: &Path) -> PathBuf {
+    meta.with_extension("tasks.json")
+}
+
+static LOCK: Mutex<()> = Mutex::new(());
+
+pub fn read(path: &Path) -> TaskFile {
+    durable::read_or_default(path, VERSION)
+}
+
+/// Reads, changes and writes one agent's file under one lock; returns what `f` returned.
+pub fn update<R>(path: &Path, agent: &str, f: impl FnOnce(&mut TaskFile) -> Result<R, String>) -> Result<R, String> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut file: TaskFile = durable::read_for_write(path, VERSION)?;
+    if file.agent.is_empty() {
+        file.agent = agent.to_string();
+    }
+    let out = f(&mut file)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    durable::write_json(path, &file, VERSION)?;
+    Ok(out)
+}
+
+/// Every agent's tasks in a project's `agents/` folder (agents closed long ago included).
+pub fn list(pdir: &Path) -> Vec<TaskFile> {
+    let Ok(rd) = std::fs::read_dir(pdir.join("agents")) else { return vec![] };
+    let mut out: Vec<TaskFile> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with(".tasks.json"))
+        .map(|p| read(&p))
+        .filter(|f| !f.mains.is_empty() && !f.agent.is_empty())
+        .collect();
+    out.sort_by(|a, b| a.agent.cmp(&b.agent));
+    out
+}
+
+// ---------- the actions (pure: on a TaskFile) ----------
+
+fn clean_line(s: &str, max: usize, what: &str) -> Result<String, String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Err(format!("{what}이 비어 있어요"));
+    }
+    if s.contains('\n') || s.contains('\r') {
+        return Err(format!("{what}은 한 줄이어야 해요 (여러 줄이면 세부 작업으로 나누세요)"));
+    }
+    if s.chars().count() > max {
+        return Err(format!("{what}이 너무 길어요 ({max}자까지)"));
+    }
+    Ok(s.to_string())
+}
+
+/// `3` → (3, None), `3.2` → (3, Some(2)).
+pub fn parse_ref(s: &str) -> Result<(u32, Option<u32>), String> {
+    let bad = || format!("--id 는 작업 번호(3)나 세부 작업 번호(3.2)예요: {s}");
+    let s = s.trim().trim_start_matches('#');
+    match s.split_once('.') {
+        Some((m, n)) => Ok((m.parse().map_err(|_| bad())?, Some(n.parse().map_err(|_| bad())?))),
+        None => Ok((s.parse().map_err(|_| bad())?, None)),
+    }
+}
+
+fn main_mut(f: &mut TaskFile, id: u32) -> Result<&mut Main, String> {
+    f.mains.iter_mut().find(|m| m.id == id).ok_or_else(|| format!("작업 {id}이 없어요 (maestro task list)"))
+}
+
+/// The open main, if any, made done: a new instruction to the same agent means the last one was taken.
+fn close_open(f: &mut TaskFile, now: u64, except: u32) {
+    for m in f.mains.iter_mut().filter(|m| m.status == "open" && m.id != except) {
+        m.status = "done".into();
+        m.updated = now;
+    }
+}
+
+/// A new main (its subs one line each). Not `later`: it is the agent's current one, and the one before is done.
+pub fn open(f: &mut TaskFile, title: &str, subs: &[String], later: bool, issue: &str, now: u64) -> Result<u32, String> {
+    let title = clean_line(title, TITLE_MAX, "제목")?;
+    let subs = subs.iter().map(|s| clean_line(s, SUB_MAX, "세부 작업")).collect::<Result<Vec<_>, _>>()?;
+    let id = f.mains.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+    if !later {
+        close_open(f, now, id);
+    }
+    f.mains.push(Main {
+        id,
+        title,
+        status: if later { "todo" } else { "open" }.into(),
+        subs: subs.into_iter().enumerate().map(|(i, line)| Sub { id: i as u32 + 1, line, ..Default::default() }).collect(),
+        issue: issue.trim().to_string(),
+        created: now,
+        updated: now,
+        ..Default::default()
+    });
+    Ok(id)
+}
+
+pub fn add_sub(f: &mut TaskFile, id: u32, line: &str, now: u64) -> Result<u32, String> {
+    let line = clean_line(line, SUB_MAX, "세부 작업")?;
+    let m = main_mut(f, id)?;
+    if m.status == "done" || m.status == "cancelled" {
+        return Err(format!("작업 {id}은 끝났어요. 고치는 일이면 maestro task reopen --id {id}, 새 일이면 새 작업을 여세요"));
+    }
+    let n = m.subs.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+    m.subs.push(Sub { id: n, line, ..Default::default() });
+    m.updated = now;
+    Ok(n)
+}
+
+/// What `done` changed: a sub (its line, to tick in a linked issue) or a main.
+#[derive(Debug, PartialEq)]
+pub enum Done {
+    Sub { line: String, issue: String },
+    Main,
+}
+
+pub fn done(f: &mut TaskFile, r: (u32, Option<u32>), result: &str, now: u64) -> Result<Done, String> {
+    let m = main_mut(f, r.0)?;
+    m.updated = now;
+    let result = result.trim();
+    match r.1 {
+        Some(n) => {
+            let issue = m.issue.clone();
+            let s = m.subs.iter_mut().find(|s| s.id == n).ok_or_else(|| format!("세부 작업 {}.{n}이 없어요", r.0))?;
+            s.done = true;
+            if !result.is_empty() {
+                s.result = result.to_string();
+            }
+            Ok(Done::Sub { line: s.line.clone(), issue })
+        }
+        None => {
+            m.status = "done".into();
+            if !result.is_empty() && !m.results.iter().any(|x| x == result) {
+                m.results.push(result.to_string());
+            }
+            Ok(Done::Main)
+        }
+    }
+}
+
+pub fn cancel(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
+    let m = main_mut(f, id)?;
+    m.status = "cancelled".into();
+    m.updated = now;
+    Ok(())
+}
+
+/// A main becomes the current one again (`start` a todo one, `reopen` a done one for a fix); the open one before is done.
+pub fn make_current(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
+    main_mut(f, id)?;
+    close_open(f, now, id);
+    let m = main_mut(f, id)?;
+    m.status = "open".into();
+    m.updated = now;
+    Ok(())
+}
+
+pub fn note(f: &mut TaskFile, id: u32, title: &str, now_text: &str, done_when: &str, issue: &str, result: &str, now: u64) -> Result<(), String> {
+    let title = if title.trim().is_empty() { None } else { Some(clean_line(title, TITLE_MAX, "제목")?) };
+    let m = main_mut(f, id)?;
+    if let Some(t) = title {
+        m.title = t;
+    }
+    if !now_text.trim().is_empty() {
+        m.now = now_text.trim().to_string();
+    }
+    if !done_when.trim().is_empty() {
+        m.done_when = done_when.trim().to_string();
+    }
+    if !issue.trim().is_empty() {
+        m.issue = issue.trim().to_string();
+    }
+    let result = result.trim();
+    if !result.is_empty() && !m.results.iter().any(|x| x == result) {
+        m.results.push(result.to_string());
+    }
+    m.updated = now;
+    Ok(())
+}
+
+// ---------- GitHub ----------
+
+/// A main as an issue body, in the repo's issue form: Now, To do (a checkbox per sub, its result at the end), Done when.
+pub fn issue_body(m: &Main) -> String {
+    let mut out = String::new();
+    out.push_str("## Now\n\n");
+    out.push_str(if m.now.trim().is_empty() { "-" } else { m.now.trim() });
+    out.push_str("\n\n## To do\n\n");
+    if m.subs.is_empty() {
+        out.push_str(&format!("- [{}] {}\n", if m.status == "done" { "x" } else { " " }, m.title));
+    }
+    for s in &m.subs {
+        let tail = if s.result.is_empty() { String::new() } else { format!(" ({})", s.result) };
+        out.push_str(&format!("- [{}] {}{}\n", if s.done { "x" } else { " " }, s.line, tail));
+    }
+    out.push_str("\n## Done when\n\n");
+    out.push_str(if m.done_when.trim().is_empty() { "-" } else { m.done_when.trim() });
+    if !m.results.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&m.results.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n"));
+    }
+    out.push('\n');
+    out
+}
+
+/// The issue body with `line`'s checkbox ticked (`- [ ] line` → `- [x] line`); None when there is no such open box.
+pub fn tick_body(body: &str, line: &str) -> Option<String> {
+    let want = line.trim();
+    let mut hit = false;
+    let lines: Vec<String> = body
+        .split('\n')
+        .map(|l| {
+            let t = l.trim_start();
+            let indent = &l[..l.len() - t.len()];
+            if !hit {
+                for open in ["- [ ] ", "* [ ] "] {
+                    if let Some(rest) = t.strip_prefix(open) {
+                        let text = rest.trim_end_matches('\r').trim();
+                        if text == want || text.starts_with(&format!("{want} (")) {
+                            hit = true;
+                            return format!("{indent}{}[x] {rest}", &open[..2]);
+                        }
+                    }
+                }
+            }
+            l.to_string()
+        })
+        .collect();
+    hit.then(|| lines.join("\n"))
+}
+
+fn gh_err(out: &crate::exec::Out, what: &str) -> String {
+    match crate::github::classify(out) {
+        k @ (GhErr::SpawnFailed | GhErr::Auth | GhErr::RateLimited) => crate::tasks::gh_message(k, ""),
+        _ => format!("{what}\n{}", out.tail()),
+    }
+}
+
+/// Ticks a sub's line in its main's linked issue (best effort: a body without that box is left alone).
+pub fn tick_issue(tools: &Tools, issue: &str, line: &str) -> Result<bool, String> {
+    let v = tools.gh_read(&["issue", "view", issue, "--json", "body"], tools.t.gh_read);
+    if !v.ok() {
+        return Err(gh_err(&v, "이슈를 읽지 못했어요"));
+    }
+    let body = serde_json::from_str::<serde_json::Value>(v.text()).ok().and_then(|j| j["body"].as_str().map(String::from)).unwrap_or_default();
+    let Some(next) = tick_body(&body, line) else { return Ok(false) };
+    let dir = crate::util::unique_temp_dir("maestro-tick");
+    let file = dir.join("body.md");
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, &next)).map_err(|e| e.to_string())?;
+    let out = tools.gh_write(&["issue", "edit", issue, "--body-file", &file.to_string_lossy()], tools.t.create);
+    let _ = std::fs::remove_dir_all(&dir);
+    if !out.ok() {
+        return Err(gh_err(&out, "이슈 체크박스를 고치지 못했어요"));
+    }
+    Ok(true)
+}
+
+/// Shares a main as a new issue on the project's repo; returns its URL.
+pub fn share(tools: &Tools, root: &str, base: &str, m: &Main, labels: Vec<String>, id: u64) -> Result<String, String> {
+    if !m.issue.is_empty() {
+        return Err(format!("이미 이슈와 이어져 있어요: {}", m.issue));
+    }
+    let n = crate::tasks::NewIssue { title: m.title.clone(), body: issue_body(m), labels, assignee: String::new() };
+    let made = crate::tasks::create(tools, root, base, &n, id)?;
+    let row = made.rows.first().ok_or("이슈를 만들었지만 읽지 못했어요")?;
+    Ok(if row.url.is_empty() { format!("https://github.com/{}/issues/{}", made.slug, row.number) } else { row.url.clone() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn subs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn open_makes_the_last_one_done_unless_later() {
+        let mut f = TaskFile::default();
+        let a = open(&mut f, "빈 화면 다듬기", &subs(&["간격 줄이기", "안내 글자 작게"]), false, "", 1).unwrap();
+        let b = open(&mut f, "사이드바 강조 색", &[], true, "", 2).unwrap();
+        assert_eq!((a, b), (1, 2));
+        assert_eq!(f.mains[0].status, "open");
+        assert_eq!(f.mains[1].status, "todo");
+        assert_eq!(f.mains[0].subs[1], Sub { id: 2, line: "안내 글자 작게".into(), ..Default::default() });
+        make_current(&mut f, 2, 3).unwrap();
+        assert_eq!((f.mains[0].status.as_str(), f.mains[1].status.as_str()), ("done", "open"));
+        open(&mut f, "새 일", &[], false, "", 4).unwrap();
+        assert_eq!(f.mains.iter().filter(|m| m.status == "open").count(), 1);
+        assert_eq!(f.mains[2].status, "open");
+    }
+
+    #[test]
+    fn a_sub_is_one_line() {
+        let mut f = TaskFile::default();
+        assert!(open(&mut f, "x", &subs(&["a\nb"]), false, "", 1).is_err());
+        assert!(open(&mut f, " ", &[], false, "", 1).is_err());
+        assert!(f.mains.is_empty());
+        open(&mut f, "x", &[], false, "", 1).unwrap();
+        assert!(add_sub(&mut f, 1, &"가".repeat(201), 2).is_err());
+        assert_eq!(add_sub(&mut f, 1, "하나 더", 2), Ok(1));
+    }
+
+    #[test]
+    fn done_a_sub_or_a_main() {
+        let mut f = TaskFile::default();
+        open(&mut f, "x", &subs(&["a", "b"]), false, "https://github.com/o/r/issues/9", 1).unwrap();
+        assert_eq!(done(&mut f, parse_ref("1.2").unwrap(), "abc123", 2), Ok(Done::Sub { line: "b".into(), issue: "https://github.com/o/r/issues/9".into() }));
+        assert!(f.mains[0].subs[1].done && f.mains[0].subs[1].result == "abc123");
+        assert_eq!(f.mains[0].status, "open");
+        assert_eq!(done(&mut f, parse_ref("#1").unwrap(), "", 3), Ok(Done::Main));
+        assert_eq!(f.mains[0].status, "done");
+        assert!(add_sub(&mut f, 1, "c", 4).is_err());
+        make_current(&mut f, 1, 5).unwrap();
+        assert_eq!(f.mains[0].status, "open");
+        cancel(&mut f, 1, 6).unwrap();
+        assert_eq!(f.mains[0].status, "cancelled");
+        assert!(parse_ref("x").is_err() && parse_ref("1.x").is_err());
+    }
+
+    #[test]
+    fn an_issue_body_and_its_ticks() {
+        let mut f = TaskFile::default();
+        open(&mut f, "빈 화면 다듬기", &subs(&["간격 줄이기", "안내 글자 작게"]), false, "", 1).unwrap();
+        done(&mut f, (1, Some(2)), "abc123", 2).unwrap();
+        note(&mut f, 1, "", "간격이 들쭉날쭉해요", "두 덩어리로 보여요", "", "", 3).unwrap();
+        let body = issue_body(&f.mains[0]);
+        assert_eq!(body, "## Now\n\n간격이 들쭉날쭉해요\n\n## To do\n\n- [ ] 간격 줄이기\n- [x] 안내 글자 작게 (abc123)\n\n## Done when\n\n두 덩어리로 보여요\n");
+        let ticked = tick_body(&body, "간격 줄이기").unwrap();
+        assert!(ticked.contains("- [x] 간격 줄이기\n"));
+        assert_eq!(tick_body(&ticked, "간격 줄이기"), None);
+        assert_eq!(tick_body("- [ ] 간격 줄이기 (abc)\r\n- [ ] b", "간격 줄이기").as_deref(), Some("- [x] 간격 줄이기 (abc)\r\n- [ ] b"));
+        assert_eq!(tick_body("  * [ ] b", "b").as_deref(), Some("  * [x] b"));
+        assert_eq!(tick_body("- [ ] bc", "b"), None);
+    }
+
+    #[test]
+    fn files_sit_beside_the_agents_meta_and_list_skips_empty_ones() {
+        assert_eq!(path_of(Path::new("/p/agents/maestro.json")), Path::new("/p/agents/maestro.tasks.json"));
+        assert_eq!(path_of(Path::new("/p/agents/app~a1.json")), Path::new("/p/agents/app~a1.tasks.json"));
+        let dir = crate::util::unique_temp_dir("maestro-tasks-test");
+        let p = path_of(&dir.join("agents").join("w.json"));
+        update(&p, "C:/w", |f| open(f, "x", &[], false, "", 1)).unwrap();
+        std::fs::write(dir.join("agents").join("e.tasks.json"), "{}").unwrap();
+        let all = list(&dir);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].agent, "C:/w");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

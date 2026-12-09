@@ -176,13 +176,13 @@ export function taskPr(r: Pick<TaskRow, "number">, kind: TaskKind, wt: Pick<Task
   return on.find((p) => p.state === "OPEN") ?? on[0];
 }
 
-/** Whose move a row is: the user's, an agent's, nobody's yet, or done. The board's groups, in this order. */
+/** Whose move a row is: the user's (확인 필요), an agent's (진행 중), nobody's yet (할 일), or done (완료). The board's groups, in this order (the user's first: they are the bottleneck). */
 export type Turn = "mine" | "doing" | "todo" | "done";
 export const TURNS: ReadonlyArray<[Turn, string]> = [
-  ["mine", "내 차례"],
-  ["doing", "에이전트가 하는 중"],
-  ["todo", "아직 아무도 안 함"],
-  ["done", "끝남"],
+  ["mine", "확인 필요"],
+  ["doing", "진행 중"],
+  ["todo", "할 일"],
+  ["done", "완료"],
 ];
 /** The row's colour word: warn (waits on the user), err (CI failed), accent (moving), ok (ready or merged), muted. */
 export type Tone = "warn" | "err" | "accent" | "ok" | "muted";
@@ -320,3 +320,65 @@ export function queryText(q: Pick<TaskQuery, "state" | "author" | "assignee" | "
     .filter(Boolean)
     .join(" ");
 }
+
+// ---------- 작업: an agent's answer to an instruction (agent_tasks.rs) ----------
+
+/** agent_tasks.rs `Sub`: one `-` line the person asked for */
+export type AgentSub = { id: number; line: string; done: boolean; result: string };
+/** agent_tasks.rs `Main`. todo: answered, not started; open: the agent's current one; done; cancelled. */
+export type AgentMain = {
+  id: number;
+  title: string;
+  status: "todo" | "open" | "done" | "cancelled";
+  subs: AgentSub[];
+  now: string;
+  doneWhen: string;
+  issue: string;
+  results: string[];
+  created: number;
+  updated: number;
+};
+/** agent_tasks.rs `TaskFile`: one agent's tasks */
+export type AgentTaskFile = { agent: string; mains: AgentMain[] };
+/** A main on the board: its project and its agent (the agent's key: a worktree path, or `<folder>|<slug>`). */
+export type MainRow = AgentMain & { root: string; agent: string; key: string };
+
+/** Every project's mains as one list, the latest change first. */
+export function mainRows(lists: ReadonlyArray<{ root: string; files: readonly AgentTaskFile[] }>): MainRow[] {
+  const out: MainRow[] = [];
+  for (const l of lists) for (const f of l.files) for (const m of f.mains) out.push({ ...m, root: l.root, agent: f.agent, key: `${f.agent}#${m.id}` });
+  return out.sort((a, b) => b.updated - a.updated);
+}
+
+/** The agent's folder: a same-folder agent's key is `<folder>|<slug>`. */
+export const agentFolder = (agent: string): string => agent.split("|")[0];
+
+/** "세부 2/3", or nothing without subs. */
+export const subsWord = (m: Pick<AgentMain, "subs">): string => (m.subs.length ? `세부 ${m.subs.filter((s) => s.done).length}/${m.subs.length}` : "");
+
+/** What GitHub says of a main's linked issue and its worktree's PR. */
+export type MainGh = { issueState?: string; pr?: TaskPr; prMergedAt?: number };
+
+/**
+ * Where a main stands. In order: cancelled or done → 완료; its issue closed → 완료; its worktree's PR merged after it
+ * began → 완료; not started → 할 일; then by its agent: waits on the user → 확인 필요; works → 진행 중; answered while
+ * unseen, resting or off → 확인 필요 (the result is the user's to look at).
+ */
+export function mainTurn(m: Pick<AgentMain, "status" | "created">, look: AgentLook | null, gh: MainGh = {}): TaskTurn {
+  if (m.status === "cancelled") return { turn: "done", word: "취소", tone: "muted", act: "none" };
+  if (m.status === "done") return { turn: "done", word: "완료", tone: "ok", act: "none" };
+  if (gh.issueState && gh.issueState !== "OPEN") return { turn: "done", word: "이슈 닫힘", tone: "ok", act: "none" };
+  const ref = gh.pr ? `PR #${gh.pr.number}` : undefined;
+  if (gh.pr?.state === "MERGED" && (gh.prMergedAt ?? Infinity) >= m.created) return { turn: "done", word: "PR 병합됨", tone: "ok", detail: ref, act: "none" };
+  if (m.status === "todo") return { turn: "todo", word: "", tone: "muted", act: "open" };
+  if (look?.wait) return { turn: "mine", word: look.wait.word, tone: "warn", detail: look.wait.text, act: "answer" };
+  if (look?.glyph === "running") return { turn: "doing", word: "작업 중", tone: "accent", detail: ref, act: "open" };
+  if (look?.glyph === "unread") return { turn: "mine", word: "새 응답", tone: "accent", detail: ref, act: "open" };
+  return { turn: "mine", word: "결과 확인", tone: "ok", detail: ref, act: "open" };
+}
+
+/** A linked issue's number and repo from its URL ("https://github.com/o/r/issues/87" → "#87"). */
+export const issueRef = (url: string): string => {
+  const m = /\/issues\/(\d+)/.exec(url);
+  return m ? `#${m[1]}` : url;
+};

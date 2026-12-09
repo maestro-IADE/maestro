@@ -47,6 +47,7 @@ mod term;
 mod termio;
 mod transcript;
 mod tasks;
+mod agent_tasks;
 mod star;
 mod tui_wait;
 mod usage;
@@ -2511,6 +2512,18 @@ async fn task_view(app: AppHandle, root: String, kind: String, number: u64) -> R
     tauri::async_runtime::spawn_blocking(move || tasks::view(&github::Tools::system(), &root, &base, &kind, number)).await.map_err(|e| e.to_string())?
 }
 
+/// 작업 board: every agent's tasks in a project (agent_tasks.rs; closed agents' too).
+#[tauri::command]
+fn agent_tasks(app: AppHandle, root: String) -> Result<Vec<agent_tasks::TaskFile>, String> {
+    Ok(agent_tasks::list(&worktree::project_dir(&home(&app)?, &root)))
+}
+
+/// The board's buttons on a task (done, cancel, reopen, share): the same route an agent's `maestro task …` takes.
+#[tauri::command]
+async fn agent_task_act(app: AppHandle, root: String, agent: String, act: String, id: String) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || control::task_route(&app, &root, &agent, &act, &serde_json::json!({ "id": id }))).await.map_err(|e| e.to_string())?
+}
+
 /// 작업's 시작: one issue or PR with its body (a PR's branch fetched for its worktree).
 #[tauri::command]
 async fn task_detail(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskDetail, String> {
@@ -3589,6 +3602,8 @@ fn main() {
             task_labels,
             task_view,
             task_detail,
+            agent_tasks,
+            agent_task_act,
             task_create,
             star_status,
             star_repo,

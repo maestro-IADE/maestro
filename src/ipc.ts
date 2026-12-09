@@ -9,7 +9,7 @@ import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { TermRunning } from "./termState";
 import type { RelFile, Relation } from "./relations";
-import type { TaskDetail, TaskKind, TaskLabel, TaskPr, TaskQuery, TaskRow, TaskView } from "./tasksModel";
+import type { TaskDetail, TaskKind, TaskLabel, TaskPr, TaskQuery, TaskRow, TaskView, AgentTaskFile } from "./tasksModel";
 import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrChecks, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
@@ -209,6 +209,11 @@ export const ipc = {
   /** 새 이슈: `gh issue create` on the project's repo; the new issue as the list's one row */
   taskCreate: (root: string, issue: { title: string; body: string; labels: string[]; assignee: string }) =>
     invoke<{ slug: string; rows: TaskRow[]; prs: TaskPr[] }>("task_create", { root, issue }),
+  /** 작업: every agent's tasks in a project (agent_tasks.rs) */
+  agentTasks: (root: string) => invoke<AgentTaskFile[]>("agent_tasks", { root }),
+  /** 작업's buttons, the same as an agent's `maestro task <act> --id <id>`: done, cancel, reopen (start), share */
+  agentTaskAct: (root: string, agent: string, act: "done" | "cancel" | "reopen" | "share", id: string) =>
+    invoke<Record<string, unknown>>("agent_task_act", { root, agent, act, id }),
   listPrs: () => invoke<PullRequest[]>("list_prs"),
   /** poll the project's PRs (every project's without a root) now */
   refreshPrs: (root?: string) => invoke<void>("refresh_prs", { root: root ?? null }),

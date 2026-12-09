@@ -251,7 +251,7 @@ pub fn parse_view(stdout: &str) -> Result<TaskView, String> {
 }
 
 /// A failed gh call in Korean.
-fn gh_message(kind: GhErr, tail: &str) -> String {
+pub(crate) fn gh_message(kind: GhErr, tail: &str) -> String {
     match kind {
         GhErr::SpawnFailed => "gh(GitHub CLI)를 실행하지 못했어요".into(),
         GhErr::Auth => "gh 로그인이 필요해요. 터미널에서 gh auth login 해 주세요".into(),

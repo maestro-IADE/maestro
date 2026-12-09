@@ -9,11 +9,10 @@ import { useAttention, useStore, type Worktree } from "./store";
 import { CircleDot, ExternalLink, GitPullRequest, ListFilter, Play, Plus, RefreshIcon, Search, X } from "./icons";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { agentLabel } from "./agents";
-import { cardItem, samePath, type AttentionItem } from "./attention";
-import { chatAsksOf, useChatAsks, type ChatAsk } from "./chatAsks";
+import { useChatAsks } from "./chatAsks";
 import { useAsked } from "./asked";
-import type { Asked } from "./osNotify";
-import { glyphState } from "./status";
+import { lookOf } from "./taskLook";
+import { AgentTasks } from "./AgentTasks";
 import {
   boardRows,
   filterChips,
@@ -53,9 +52,9 @@ import {
  */
 
 /** what the board shows besides the query: a project (or all), and as a list or as columns (칸반) */
-type Prefs = TaskQuery & { project: string; view: "list" | "board" };
+type Prefs = TaskQuery & { project: string; view: "list" | "board"; tab: "task" | "gh" };
 const PREFS = "maestro.tasks";
-const DEF: Prefs = { kind: "issue", state: "open", search: "", author: "", assignee: "", labels: [], project: "", view: "list" };
+const DEF: Prefs = { kind: "issue", state: "open", search: "", author: "", assignee: "", labels: [], project: "", view: "list", tab: "task" };
 const readPrefs = (): Prefs => {
   try {
     const p: Prefs = { ...DEF, ...migrateQuery(JSON.parse(localStorage.getItem(PREFS) ?? "{}")) };
@@ -112,7 +111,10 @@ export function TasksBoard() {
   const [slugs, setSlugs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const run = useRef(0);
+  const tasksTab = prefs.tab === "task";
   const load = () => {
+    // the 작업 tab reads agents' tasks itself (AgentTasks.tsx)
+    if (tasksTab) return;
     const n = ++run.current;
     setLoading(true);
     const q: TaskQuery = { kind: prefs.kind, state: prefs.state, search: prefs.search, author: prefs.author, assignee: prefs.assignee, labels: prefs.labels };
@@ -132,7 +134,7 @@ export function TasksBoard() {
       setLoading(false);
     });
   };
-  useEffect(load, [roots, prefs.kind, prefs.state, prefs.search, prefs.author, prefs.assignee, prefs.labels.join("\n")]);
+  useEffect(load, [roots, tasksTab, prefs.kind, prefs.state, prefs.search, prefs.author, prefs.assignee, prefs.labels.join("\n")]);
   // the repos' labels (the 라벨 filter's choices), read once per set of projects
   const [labelChoices, setLabelChoices] = useState<TaskLabel[]>([]);
   useEffect(() => {
@@ -347,8 +349,9 @@ export function TasksBoard() {
       <header className="system-head">
         <h2>작업</h2>
         <span className="seg" role="radiogroup" aria-label="종류">
-          <button type="button" role="radio" aria-checked={!pr} data-on={!pr || undefined} onClick={() => setPrefs({ kind: "issue" })}>이슈</button>
-          <button type="button" role="radio" aria-checked={pr} data-on={pr || undefined} onClick={() => setPrefs({ kind: "pr" })}>PR</button>
+          <button type="button" role="radio" aria-checked={tasksTab} data-on={tasksTab || undefined} onClick={() => setPrefs({ tab: "task" })}>작업</button>
+          <button type="button" role="radio" aria-checked={!tasksTab && !pr} data-on={(!tasksTab && !pr) || undefined} onClick={() => setPrefs({ tab: "gh", kind: "issue" })}>이슈</button>
+          <button type="button" role="radio" aria-checked={!tasksTab && pr} data-on={(!tasksTab && pr) || undefined} onClick={() => setPrefs({ tab: "gh", kind: "pr" })}>PR</button>
         </span>
         <select className="tasks-project" value={project} aria-label="프로젝트" onChange={(e) => setPrefs({ project: e.target.value })}>
           <option value="">모든 프로젝트</option>
@@ -366,12 +369,12 @@ export function TasksBoard() {
         <button className="icon" title="새 이슈" aria-label="새 이슈" disabled={!repos.length} onClick={() => setWriting(true)}>
           <Plus size={14} />
         </button>
-        <button className="icon" title="다시 읽기" aria-label="다시 읽기" disabled={loading} onClick={load}>
+        <button className="icon" title="다시 읽기" aria-label="다시 읽기" disabled={loading || tasksTab} onClick={load}>
           <RefreshIcon />
         </button>
       </header>
       {/* the filters as GitHub search words: the menu writes them here, words typed here set the menu's ✓ */}
-      <div className="tasks-query">
+      {!tasksTab && <div className="tasks-query">
         <button className="sys-btn tasks-filter" aria-haspopup="menu" onClick={(e) => openFilters(e.currentTarget)}>
           <ListFilter size={14} />
           필터
@@ -403,9 +406,9 @@ export function TasksBoard() {
             </button>
           )}
         </div>
-      </div>
+      </div>}
       {/* the filters set, as before: each with its ✕ (the box above loses that word too) */}
-      {chips.length > 0 && (
+      {!tasksTab && chips.length > 0 && (
         <div className="tasks-chips">
           {chips.map((c) => (
             <span key={`${c.key}:${c.value}`} className="tasks-chip">
@@ -420,6 +423,7 @@ export function TasksBoard() {
       )}
       <div className="tasks-split">
         <div className="system-body tasks-body" data-view={board ? "board" : "list"}>
+          {tasksTab ? <AgentTasks roots={roots} board={board} /> : <>
           {/* one project: why it couldn't be read; all of them: how many weren't (often not on GitHub at all), the why on hover */}
           {project
             ? failed.map((f) => (
@@ -518,10 +522,11 @@ export function TasksBoard() {
                 ))}
             </div>
           )}
+          </>}
         </div>
       </div>
       {/* the picked issues: started together, set in the 시작 window */}
-      {pickedRows.length > 0 && (
+      {!tasksTab && pickedRows.length > 0 && (
         <div className="tasks-bar" role="toolbar" aria-label="고른 이슈">
           <b>{pickedRows.length}개 고름</b>
           <span className="tasks-bar-list" title={pickedRows.map((r) => `#${r.number} ${r.title}`).join("\n")}>
@@ -553,22 +558,6 @@ export function TasksBoard() {
       )}
     </div>
   );
-}
-
-/** What keeps a row's agent waiting, in a word and the question or what it wants; where to answer it (a merge request: its Lead). */
-const WAIT_WORD: Record<string, string> = { approval: "승인 대기", tui: "터미널 질문", trust: "신뢰 확인", merge: "병합 요청" };
-function lookOf(wt: Worktree, items: AttentionItem[], asks: Record<string, ChatAsk[]>, asked: Asked[]): AgentLook & { at?: string } {
-  const item = cardItem(items, wt.path);
-  const ask = chatAsksOf({ byAgent: asks }, wt.path)[0];
-  const q = asked.find((a) => samePath(a.path, wt.path));
-  const wait = item
-    ? { word: WAIT_WORD[item.kind] ?? item.title, text: item.detail ?? item.title }
-    : ask
-      ? { word: "질문 대기", text: ask.title }
-      : q
-        ? { word: "질문 대기", text: q.text }
-        : undefined;
-  return { glyph: glyphState({ status: wt.status, waiting: !!wait, unread: wt.unread, noAgent: !wt.adapterId }), wait, at: item?.path };
 }
 
 /** The pick box of a group: on when all its rows are picked, half when some are; a click picks all or none. */

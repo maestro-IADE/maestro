@@ -1,0 +1,199 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { ipc } from "./ipc";
+import { useAttention, useStore } from "./store";
+import { Check, Ellipsis, ExternalLink, ListChecks } from "./icons";
+import { openMenu, type MenuItem } from "./ui/Menu";
+import { agentLabel } from "./agents";
+import { samePath } from "./attention";
+import { useChatAsks } from "./chatAsks";
+import { useAsked } from "./asked";
+import { lookOf } from "./taskLook";
+import { ago, agentFolder, issueRef, mainRows, mainTurn, subsWord, TURNS, type MainRow, type TaskPr, type TaskRow } from "./tasksModel";
+
+/**
+ * 작업 tab of the board (docs/features/agents/tasks.md): what agents answered instructions with — a main task, with a
+ * sub per thing asked — read from every agent's tasks file (agent_tasks.rs), in the board's four groups. Where a main
+ * stands follows its agent (working, waiting on the user, done talking) and GitHub (its issue closed, its PR merged);
+ * the user closes the rest. The buttons do what `maestro task …` does for an agent.
+ */
+export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }) {
+  const setError = useStore((s) => s.setError);
+  const select = useStore((s) => s.select);
+  const worktrees = useStore((s) => s.worktrees);
+  const attention = useAttention();
+  const asks = useChatAsks((s) => s.byAgent);
+  const asked = useAsked((s) => s.list);
+
+  const [mains, setMains] = useState<MainRow[] | null>(null);
+  const run = useRef(0);
+  const load = () => {
+    const n = ++run.current;
+    void Promise.all(roots.map((root) => ipc.agentTasks(root).then((files) => ({ root, files }), () => ({ root, files: [] })))).then((lists) => {
+      if (n === run.current) setMains(mainRows(lists));
+    });
+  };
+  useEffect(load, [roots]);
+  // an agent's `maestro task …` (or a button here) changed a file: read again
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    const un = listen<{ root: string }>("maestro://tasks", () => loadRef.current());
+    return () => void un.then((f) => f());
+  }, []);
+
+  // GitHub, for the mains it decides: a linked issue's state, a worktree's PR (read after the tasks, slower)
+  const [gh, setGh] = useState<{ issues: Record<string, string>; prs: TaskPr[] }>({ issues: {}, prs: [] });
+  const needGh = !!mains?.some((m) => m.status === "open" || m.status === "todo");
+  useEffect(() => {
+    if (!needGh) return;
+    let live = true;
+    const q = { kind: "issue" as const, state: "all" as const, search: "", author: "", assignee: "", labels: [] };
+    void Promise.all(roots.map((root) => ipc.taskList(root, q).catch(() => ({ slug: "", rows: [] as TaskRow[], prs: [] as TaskPr[] })))).then((lists) => {
+      if (!live) return;
+      const issues: Record<string, string> = {};
+      for (const l of lists) for (const r of l.rows) if (r.url) issues[r.url] = r.state;
+      setGh({ issues, prs: lists.flatMap((l) => l.prs) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [roots, needGh]);
+
+  const groups = useMemo(() => {
+    const view = (mains ?? []).map((m) => {
+      const wt = worktrees.find((w) => samePath(w.path, m.agent)) ?? worktrees.find((w) => samePath(w.path, agentFolder(m.agent)));
+      const look = wt ? lookOf(wt, attention, asks, asked) : null;
+      const on = wt ? gh.prs.filter((p) => p.headRefName === wt.branch) : [];
+      const pr = on.find((p) => p.state === "OPEN") ?? on[0];
+      const turn = mainTurn(m, look, { issueState: m.issue ? gh.issues[m.issue] : undefined, pr: wt && !wt.isMaestro ? pr : undefined });
+      return { m, wt, turn, at: look?.at };
+    });
+    return TURNS.map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) }));
+  }, [mains, worktrees, attention, asks, asked, gh]);
+  type Item = (typeof groups)[number]["items"][number];
+
+  const act = (m: MainRow, what: "done" | "cancel" | "reopen" | "share") =>
+    void ipc.agentTaskAct(m.root, m.agent, what, String(m.id)).then(load, setError);
+  const menu = (at: Element, { m, turn }: Item) => {
+    const items: MenuItem[] = [];
+    if (turn.turn !== "done") items.push({ label: "완료", onSelect: () => act(m, "done") }, { label: "취소", onSelect: () => act(m, "cancel") });
+    else if (m.status === "done" || m.status === "cancelled") items.push({ label: "다시 열기", onSelect: () => act(m, "reopen") });
+    items.push("sep");
+    if (m.issue) items.push({ label: `이슈 ${issueRef(m.issue)} 열기`, onSelect: () => void ipc.openLink(m.issue).catch(setError) });
+    else items.push({ label: "이슈로 공유", onSelect: () => act(m, "share") });
+    openMenu(at, items, { minWidth: 200 });
+  };
+  const now = Date.now();
+  const subLine = ({ m, wt, turn }: Item) => (
+    <>
+      {turn.word && (
+        <span className="tasks-turn" data-tone={turn.tone}>
+          {turn.word}
+        </span>
+      )}
+      {turn.detail && <span title={turn.detail}>{turn.detail}</span>}
+      {subsWord(m) && <span>{subsWord(m)}</span>}
+      {wt && <span title={m.agent}>{wt.name || agentLabel(wt.adapterId)}</span>}
+      {m.issue && <span title={m.issue}>{issueRef(m.issue)}</span>}
+      <span title={new Date(m.updated).toISOString()}>{ago(new Date(m.updated).toISOString(), now)}</span>
+    </>
+  );
+  const acts = (v: Item) => (
+    <>
+      {(v.turn.act === "answer" || v.turn.act === "open") && (v.at || v.wt) && (
+        <button className={v.turn.act === "answer" ? "sys-btn tasks-start primary" : "sys-btn tasks-start"} onClick={() => select((v.at ?? v.wt?.path)!, true)}>
+          {v.turn.act === "answer" ? "답하기" : "열기"}
+        </button>
+      )}
+      {v.turn.turn === "mine" && v.turn.act !== "answer" && (
+        <button className="sys-btn tasks-start" onClick={() => act(v.m, "done")}>
+          <Check size={12} />
+          완료
+        </button>
+      )}
+      {v.m.issue && (
+        <button className="icon" title="이슈 열기" aria-label="이슈 열기" onClick={() => void ipc.openLink(v.m.issue).catch(setError)}>
+          <ExternalLink size={14} />
+        </button>
+      )}
+      <button className="icon" title="더 보기" aria-label="더 보기" onClick={(e) => menu(e.currentTarget, v)}>
+        <Ellipsis size={14} />
+      </button>
+    </>
+  );
+  // a main's subs: one line each, as the person asked them
+  const subs = ({ m }: Item) =>
+    m.subs.length > 0 && (
+      <ul className="tasks-subs">
+        {m.subs.map((s) => (
+          <li key={s.id} data-done={s.done || undefined} title={s.result || undefined}>
+            <span className="tasks-subs-box">{s.done && <Check size={10} />}</span>
+            <span className="ellipsis">{s.line}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  const head = (g: (typeof groups)[number]) => (
+    <h3 className="tasks-group-head">
+      <span className="tasks-pick" />
+      <span className="tasks-group-dot" />
+      {g.label}
+      <span className="tasks-group-count">{g.items.length}</span>
+    </h3>
+  );
+  const cancelled = (v: Item) => v.m.status === "cancelled" || undefined;
+
+  if (mains === null) return <p className="muted tasks-empty">읽는 중…</p>;
+  if (!mains.length) return <p className="muted tasks-empty">작업이 없어요</p>;
+  if (board)
+    return (
+      <div className="tasks-board">
+        {groups.map((g) => (
+          <section key={g.turn} className="tasks-col tasks-group" data-turn={g.turn}>
+            {head(g)}
+            <div className="tasks-cards" role="list">
+              {g.items.map((v) => (
+                <div key={v.m.key} className="tasks-card" role="listitem" data-cancelled={cancelled(v)}>
+                  <div className="tasks-card-title">{v.m.title}</div>
+                  {subs(v)}
+                  <div className="tasks-sub">{subLine(v)}</div>
+                  <div className="tasks-acts">{acts(v)}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    );
+  return (
+    <div className="tasks-list" role="list">
+      {groups
+        .filter((g) => g.items.length)
+        .map((g) => (
+          <section key={g.turn} className="tasks-group" data-turn={g.turn}>
+            {head(g)}
+            {g.items.map((v) => (
+              <div key={v.m.key} className="tasks-row" role="listitem" data-cancelled={cancelled(v)}>
+                <span className="tasks-pick" />
+                <span className="tasks-kind">
+                  <ListChecks size={16} />
+                </span>
+                <div className="tasks-main">
+                  <div className="tasks-line">
+                    <span className="tasks-title" title={v.m.title}>
+                      {v.m.title}
+                    </span>
+                  </div>
+                  {v.turn.turn !== "done" && subs(v)}
+                  <div className="tasks-sub">{subLine(v)}</div>
+                </div>
+                <span className="tasks-acts">{acts(v)}</span>
+              </div>
+            ))}
+          </section>
+        ))}
+    </div>
+  );
+}
+
