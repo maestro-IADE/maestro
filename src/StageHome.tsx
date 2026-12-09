@@ -29,19 +29,10 @@ export function StageHome() {
       <div className="stage-home-icon">
         <LogoLive size={150} className="stage-home-logo" />
       </div>
-      {hasProjects && <p className="muted">왼쪽에서 프로젝트를 고르세요</p>}
-      {/* a head line like the keys' (name left, how many right), then the list under a hairline: no box */}
-      <section className="stage-home-attn" aria-label="확인할 일">
-        <div className="stage-home-head">
-          <span>확인할 일</span>
-          <span>{items.length || "없음"}</span>
-        </div>
-        {items.length > 0 && (
-          <div className="stage-home-list nowheel">
-            <AttentionGroups items={items} onDiff={setDiff} />
-          </div>
-        )}
-      </section>
+      <h1 className="stage-home-title">Maestro</h1>
+      <p className="stage-home-sub">
+        {hasProjects ? <>사이드바에서 <b>프로젝트</b>를 고르거나 새로 시작하세요</> : <><b>프로젝트</b>를 추가해 시작하세요</>}
+      </p>
       <div className="stage-home-acts">
         <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>
         <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>
@@ -50,13 +41,23 @@ export function StageHome() {
       <dl className="stage-home-keys">
         {KEYS.map((k) => (
           <div key={k.id}>
-            <dt>
-              {k.label}
-            </dt>
+            <dt>{k.label}</dt>
             <dd>{caps(keysOf(k.id)).map((c, i) => <kbd key={i} className="keycap">{c}</kbd>)}</dd>
           </div>
         ))}
       </dl>
+      {/* last: a box a step off the stage, its head line (name, how many), the list under a hairline */}
+      <section className="stage-home-attn" aria-label="확인할 일">
+        <div className="stage-home-head">
+          <span>확인할 일</span>
+          <b data-on={items.length > 0 || undefined}>{items.length || "없음"}</b>
+        </div>
+        {items.length > 0 && (
+          <div className="stage-home-list nowheel">
+            <AttentionGroups items={items} onDiff={setDiff} />
+          </div>
+        )}
+      </section>
       {diff != null && <MergeDiff id={diff} onClose={() => setDiff(null)} />}
     </div>
   );

@@ -2212,26 +2212,31 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 /* nothing open (no tab, no project): the still logo above a line */
 .logo-hello { display: grid; gap: 16px; justify-items: center; }
 .logo-hello > p { margin: 0; }
-/* the stage with nothing chosen (StageHome.tsx): logo, a line, three buttons, then the keys in one column */
-/* as wide as the top bar's 확인할 일 popover; the list in a bordered box that scrolls past half the height */
-.stage-home { display: grid; justify-items: center; width: 440px; }
-/* 확인할 일: a box a step off the stage's colour with small corners, its head line (name, how many) and under a
-   hairline the list, scrolling past half the height */
-.stage-home-attn { width: 100%; box-sizing: border-box; margin-top: 32px; text-align: left; background: color-mix(in srgb, var(--mae-text) 4%, transparent); border: 1px solid var(--mae-line); border-radius: var(--mae-r-item); }
-.stage-home-head { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 12px; color: var(--mae-muted); font-variant-numeric: tabular-nums; }
-.stage-home-list { max-height: 50vh; overflow-y: auto; padding: 0 4px 4px; border-top: 1px solid var(--mae-line); user-select: text; }
+/* the stage with nothing chosen (StageHome.tsx): tile, name, a line, three buttons, the keys, then 확인할 일; larger
+   type than the rest of the app (it is a page of its own, read from a distance) and tight steps between the parts */
+.stage-home { display: grid; justify-items: center; width: 460px; font-size: 14px; }
 /* the app-icon tile as the README's logo draws it: a near-black square lit a little from the top, a thin lighter rim,
    corners at 22% and the mark across 83% of it (in every theme); hovering the mark gathers it (as on the website).
    Flex, so the mark (its box wider than the tile) overflows evenly on both sides */
-.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 144px; height: 144px; box-sizing: border-box; margin-bottom: 20px; border-radius: 32px; background: linear-gradient(#1f1f28, #121216); border: 2px solid #2c2c36; color: #f3f3f5; }
+.stage-home-icon { display: flex; align-items: center; justify-content: center; width: 144px; height: 144px; box-sizing: border-box; border-radius: 32px; background: linear-gradient(#1f1f28, #121216); border: 2px solid #2c2c36; color: #f3f3f5; }
 .stage-home-logo { flex: none; cursor: pointer; }
-.stage-home > p { margin: 0; }
-.stage-home-acts { display: flex; gap: 8px; margin-top: 24px; }
-.stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; }
-.stage-home-keys { width: 100%; margin: 24px 0 0; display: grid; gap: 4px; }
-.stage-home-keys > div { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 12px; }
-.stage-home-keys dt { color: var(--mae-muted); display: inline-flex; align-items: center; gap: 6px; }
+.stage-home-title { margin: 20px 0 0; font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; color: var(--mae-text); }
+.stage-home-sub { margin: 8px 0 0; font-size: 15px; color: var(--mae-text-2); }
+.stage-home-sub b { font-weight: 600; color: var(--mae-text); }
+.stage-home-acts { display: flex; gap: 8px; margin-top: 20px; }
+.stage-home-acts > button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; font-size: 14px; font-weight: 500; color: var(--mae-text); }
+.stage-home-keys { width: 100%; margin: 20px 0 0; display: grid; gap: 2px; }
+.stage-home-keys > div { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px; }
+.stage-home-keys dt { color: var(--mae-text-2); font-weight: 500; }
 .stage-home-keys dd { margin: 0; display: inline-flex; gap: 4px; }
+.stage-home-keys .keycap { font-size: 12px; padding: 2px 6px; opacity: 1; }
+/* 확인할 일: a box a step off the stage's colour with small corners, its head line (name, how many) and under a
+   hairline the list, scrolling past a third of the height */
+.stage-home-attn { width: 100%; box-sizing: border-box; margin-top: 16px; text-align: left; background: color-mix(in srgb, var(--mae-text) 4%, transparent); border: 1px solid var(--mae-line); border-radius: var(--mae-r-item); }
+.stage-home-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 12px; font-weight: 500; color: var(--mae-text-2); font-variant-numeric: tabular-nums; }
+.stage-home-head > b { font-weight: 500; color: var(--mae-muted); }
+.stage-home-head > b[data-on] { font-weight: 700; color: var(--mae-warn, var(--mae-text)); }
+.stage-home-list { max-height: 34vh; overflow-y: auto; padding: 0 4px 4px; border-top: 1px solid var(--mae-line); user-select: text; }
 /* every other wait: a plain ring at text size, in the text's own colour, on the text line */
 .spinner { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
 
