@@ -313,7 +313,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
 }
 
 /** A labelled 2-way choice (`.seg`); `off`: the option that can't be picked now. */
-function Choice<T extends string>({ label, value, options, onChange, disabled, off }: {
+export function Choice<T extends string>({ label, value, options, onChange, disabled, off }: {
   label: ReactNode;
   value: T;
   options: Array<[T, string]>;

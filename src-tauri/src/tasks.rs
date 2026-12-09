@@ -1,7 +1,7 @@
 //! 작업 (docs/features/ui/tasks-board.md): a project's GitHub issues and pull requests through the user's own `gh`,
-//! listed on the 작업 board and started as agents. Read only: the board never writes to GitHub (a new issue opens in
-//! the browser). The project's repo comes from PR mode's readiness check (github.rs), so the same remote, host and
-//! login rules hold.
+//! listed on the 작업 board and started as agents. It writes to GitHub only when the user submits the 새 이슈 window
+//! (`create`). The project's repo comes from PR mode's readiness check (github.rs), so the same remote, host and login
+//! rules hold.
 
 use crate::exec;
 use crate::github::{self, GhErr, PrReadiness, Tools};
@@ -124,6 +124,18 @@ pub struct TaskQuery {
     /// with every one of these labels
     #[serde(default)]
     pub labels: Vec<String>,
+}
+
+/// What the 새 이슈 window submits.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NewIssue {
+    pub title: String,
+    /// markdown; may be empty
+    pub body: String,
+    pub labels: Vec<String>,
+    /// "@me" or a login; empty: nobody
+    pub assignee: String,
 }
 
 /// A repo's label, for the board's 라벨 filter.
@@ -320,6 +332,52 @@ pub fn labels(tools: &Tools, root: &str, base: &str) -> Result<Vec<TaskLabel>, S
     Ok(parse_labels(out.text()))
 }
 
+/// `gh issue create`'s arguments; the body goes through a file (any length, any characters).
+pub fn create_args(slug: &str, n: &NewIssue, body_file: &str) -> Vec<String> {
+    let mut a: Vec<String> = ["issue", "create", "-R", slug, "--title", n.title.trim(), "--body-file", body_file].iter().map(|s| s.to_string()).collect();
+    for l in n.labels.iter().filter(|l| !l.trim().is_empty()) {
+        a.extend(["--label".to_string(), l.clone()]);
+    }
+    if !n.assignee.trim().is_empty() {
+        a.extend(["--assignee".to_string(), n.assignee.trim().to_string()]);
+    }
+    a
+}
+
+/// The new issue's number, from the URL `gh issue create` prints last.
+pub fn created_number(stdout: &str) -> Option<u64> {
+    stdout.lines().rev().find_map(|l| {
+        let i = l.rfind("/issues/")?;
+        l[i + "/issues/".len()..].trim().parse().ok()
+    })
+}
+
+/// 새 이슈: makes the issue on the project's repo and returns it as a board row (read back; if that fails, what is known).
+pub fn create(tools: &Tools, root: &str, base: &str, n: &NewIssue, id: u64) -> Result<TaskList, String> {
+    if n.title.trim().is_empty() {
+        return Err("제목을 써 주세요".into());
+    }
+    let r = ready(tools, root, base)?;
+    let dir = crate::util::unique_temp_dir(&format!("maestro-issue-{id}"));
+    let file = dir.join("body.md");
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, &n.body)).map_err(|e| format!("본문을 쓰지 못했어요: {e}"))?;
+    let args = create_args(&r.slug, n, &file.to_string_lossy());
+    let out = tools.gh_write(&args.iter().map(String::as_str).collect::<Vec<_>>(), tools.t.create);
+    let _ = std::fs::remove_dir_all(&dir);
+    if !out.ok() {
+        return Err(match github::classify(&out) {
+            k @ (GhErr::SpawnFailed | GhErr::Auth | GhErr::RateLimited) => gh_message(k, ""),
+            _ => format!("이슈를 만들지 못했어요\n{}", out.tail()),
+        });
+    }
+    let number = created_number(out.text()).ok_or_else(|| "이슈는 만들었지만 번호를 읽지 못했어요. ↻로 다시 읽어 주세요".to_string())?;
+    let num = number.to_string();
+    let v = tools.gh_read(&["issue", "view", &num, "-R", &r.slug, "--json", ISSUE_FIELDS], tools.t.gh_read);
+    let row = if v.ok() { parse_rows(&format!("[{}]", v.text().trim())).ok().and_then(|mut rs| rs.pop()) } else { None };
+    let row = row.unwrap_or_else(|| TaskRow { number, title: n.title.trim().to_string(), state: "OPEN".into(), ..Default::default() });
+    Ok(TaskList { slug: r.slug.clone(), rows: vec![row], prs: vec![] })
+}
+
 /// One issue or PR to read on the board: its body and comments. Only reads (no fetch, unlike `detail`).
 pub fn view(tools: &Tools, root: &str, base: &str, kind: &str, number: u64) -> Result<TaskView, String> {
     let r = ready(tools, root, base)?;
@@ -358,6 +416,17 @@ mod tests {
 
     fn q(kind: &str, state: &str, mine: bool, search: &str) -> TaskQuery {
         TaskQuery { kind: kind.into(), state: state.into(), search: search.into(), author: String::new(), assignee: if mine { "@me".into() } else { String::new() }, labels: vec![] }
+    }
+
+    #[test]
+    fn create_args_and_the_new_number() {
+        let n = NewIssue { title: " Fix it ".into(), body: "b".into(), labels: vec!["bug".into(), " ".into()], assignee: "@me".into() };
+        assert_eq!(create_args("o/r", &n, "f.md"), ["issue", "create", "-R", "o/r", "--title", "Fix it", "--body-file", "f.md", "--label", "bug", "--assignee", "@me"]);
+        let bare = NewIssue { title: "t".into(), ..Default::default() };
+        assert_eq!(create_args("o/r", &bare, "f.md").len(), 8, "no labels, nobody assigned");
+        assert_eq!(created_number("Creating issue in o/r\n\nhttps://github.com/o/r/issues/91\n"), Some(91));
+        assert_eq!(created_number("https://ghe.example.com/o/r/issues/7"), Some(7));
+        assert_eq!(created_number("nothing"), None);
     }
 
     #[test]

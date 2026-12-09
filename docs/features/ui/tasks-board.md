@@ -2,7 +2,7 @@
 title: 작업 (GitHub 이슈·PR을 누구 차례인지로 묶은 보드, 시작 창에서 에이전트를 정해 시작)
 area: ui
 status: done
-files: [src/TasksBoard.tsx, src/TaskHandOff.tsx, src/TaskSide.tsx, src/UtilPanel.tsx, src/tasksModel.ts, src/ui/Menu.tsx, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
+files: [src/TasksBoard.tsx, src/TaskHandOff.tsx, src/NewIssue.tsx, src/TaskSide.tsx, src/UtilPanel.tsx, src/tasksModel.ts, src/ui/Menu.tsx, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
 related: [features/ui/attention.md, features/orchestration/maestro-agent.md, features/ui/system-tab.md, features/ui/side-panels.md, features/orchestration/pr-mode.md, features/worktrees/create-worktree.md, features/ui/quick-switch.md]
 updated: 2026-12-09
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-09
 
 ## 요약
 
-프로젝트들의 GitHub 이슈와 PR을 **누가 움직일 차례인지**로 묶어 보여 주는 보드예요: 내 차례, 에이전트가 하는 중, 아직 아무도 안 함, 끝남. 시작한 줄에는 그 일을 맡은 에이전트의 상태(질문 대기, 작업 중, CI 실패, 리뷰할 PR…)가 붙고, 버튼이 그 상태에 맞게 바뀌어요(답하기, 열기, PR 보기). 줄의 `시작`을 누르면 시작 창에서 에이전트(새 에이전트: 종류·워크트리·브랜치·상위 에이전트, 또는 기존 에이전트: 직접·하위 에이전트에 분배)를 정하고, 그 이슈나 PR(제목, 주소, 본문)이 에이전트의 첫 메시지로 가요. GitHub은 사용자의 `gh`로 읽기만 하고, 앱은 GitHub에 아무것도 쓰지 않아요(새 이슈는 브라우저에서 열려요). 여러 이슈를 골라 한 번에 시작할 수도 있어요. 줄을 누르면 유틸 패널에 본문과 댓글이 열리고, 목록 대신 칸반(묶음이 열)으로도 볼 수 있어요.
+프로젝트들의 GitHub 이슈와 PR을 **누가 움직일 차례인지**로 묶어 보여 주는 보드예요: 내 차례, 에이전트가 하는 중, 아직 아무도 안 함, 끝남. 시작한 줄에는 그 일을 맡은 에이전트의 상태(질문 대기, 작업 중, CI 실패, 리뷰할 PR…)가 붙고, 버튼이 그 상태에 맞게 바뀌어요(답하기, 열기, PR 보기). 줄의 `시작`을 누르면 시작 창에서 에이전트(새 에이전트: 종류·워크트리·브랜치·상위 에이전트, 또는 기존 에이전트: 직접·하위 에이전트에 분배)를 정하고, 그 이슈나 PR(제목, 주소, 본문)이 에이전트의 첫 메시지로 가요. GitHub은 사용자의 `gh`로 읽고, 쓰는 것은 새 이슈 창에서 `만들기`를 눌렀을 때뿐이에요. 여러 이슈를 골라 한 번에 시작할 수도 있어요. 줄을 누르면 유틸 패널에 본문과 댓글이 열리고, 목록 대신 칸반(묶음이 열)으로도 볼 수 있어요.
 
 ## 동작
 
@@ -27,7 +27,10 @@ updated: 2026-12-09
     - 라벨: 저장소의 라벨 전부(`gh label list`, 여러 프로젝트면 이름으로 합쳐요), 색 점과 함께. 고를 때마다 메뉴가 다시 열려서 여러 개를 고를 수 있어요(모두 붙은 것만).
     - 필터는 gh가 걸러요(`--author`, `--assignee`, `--label`). 그래서 100개 제한 안에서도 맞는 것만 와요.
   - 프로젝트 고르기: `모든 프로젝트` 또는 하나
-  - `+ 새 이슈`: 고른 프로젝트 저장소의 새 이슈 페이지를 브라우저로 열어요. `모든 프로젝트`일 때는 꺼져 있어요.
+  - `+ 새 이슈`: 앱 안에서 새 이슈 창을 열어요(`NewIssue.tsx`). 프로젝트가 하나도 없을 때만 꺼져 있어요.
+    - 칸: `프로젝트`(처음은 보드에서 고른 프로젝트, `모든 프로젝트`면 첫 프로젝트), `제목`, `본문`(마크다운, 내용만큼 커지는 칸), `라벨`(그 저장소의 라벨을 칩으로. 누르면 고르고, 안 고른 칩은 흐려요. 라벨이 없으면 칸도 없어요), `담당자: 없음 | 나`.
+    - `만들기`(Ctrl+Enter): 이슈를 만들고 목록을 다시 읽어요(PR 보기였으면 이슈로 바꿔요). `만들고 시작`: 만든 다음 그 이슈로 시작 창을 열어요.
+    - 제목이 비면 버튼이 꺼져요. 실패하면 창에 그 글이 남아요(로그인 필요, 권한 없는 라벨 등).
   - ↻ 다시 읽기
   - 고른 값들은 저장돼요(localStorage `maestro.tasks`).
 - **이슈 보기 (유틸 패널)**: 줄(칸반이면 카드)을 누르면 유틸 패널이 열리고 그 이슈·PR을 보여요. 버튼·고르기 칸을 누를 때는 안 열리고, 같은 줄을 다시 누르거나 보기의 ✕로 닫아요. 열린 줄은 강조색 띠예요.
@@ -71,6 +74,7 @@ updated: 2026-12-09
 
 - 백엔드 `tasks.rs`
   - `task_list(root, query)`: `gh issue list` / `gh pr list -R <slug> --state … --limit 100 --json …`(`--assignee @me`, `--search`는 있을 때만). 답을 `TaskRow`로 읽어요(`parse_rows`). `prs`도 함께 줘요(`TaskPr`: 번호, 주소, 상태, 초안, 브랜치, CI `none|pending|success|failure`, 실패한 검사 이름). PR 목록이면 같은 답에서(`headRefOid,statusCheckRollup`을 더 물어요), 이슈 목록이면 `gh pr list --state all --limit 100`을 한 번 더 불러요(실패하면 빈 목록, 보드는 그대로). CI는 PR 카드와 같은 `github::live_from_view`로 읽어요.
+  - `task_create(root, issue)`: `NewIssue { title, body, labels, assignee }` → 본문을 임시 파일에 써서 `gh issue create -R <slug> --title … --body-file … [--label …] [--assignee …]`(`create_args`) → 끝 줄 주소에서 번호(`created_number`) → `gh issue view --json`으로 다시 읽어 줄 하나로 돌려줘요(`TaskList`. 다시 읽지 못하면 번호와 제목만). 시간 제한은 PR 만들기와 같은 `create`예요.
   - `task_view(root, kind, number)`: `gh … view --json number,body,createdAt,comments`(`TaskView`). `task_detail`과 달리 PR 브랜치를 받아 오지 않아요(읽기만).
   - `task_labels(root)`: `gh label list -R <slug> --limit 200 --json name,color`, 이름순.
   - `TaskQuery`의 `mine`은 없어지고 `author`·`assignee`(`@me` 가능)·`labels`가 생겼어요. 예전에 저장된 `내 담당`은 담당자 `@me`로 읽어요(`migrateQuery`).
@@ -99,6 +103,7 @@ updated: 2026-12-09
 
 ## 결정 기록
 
+- 2026-12-09 (사용자: 새 이슈 창 화면과 함께 "이거 orca는 새 이슈 누르면 이렇게 뜨는 우리는 그냥 깃허브 웹을 띄워버리더라.."): `+ 새 이슈`가 브라우저 대신 앱 안의 창을 열어요. 그래서 보드가 처음으로 GitHub에 써요(사용자가 `만들기`를 누를 때만). 본문은 서식 도구 막대 없이 마크다운 칸이에요(채팅 입력처럼). 담당자는 `없음 | 나`만 둬요(다른 사람은 GitHub에서). `만들고 시작`을 더해서 쓰고 바로 에이전트에게 넘기는 흐름이 한 번에 돼요.
 - 2026-12-09 (사용자: "워딩이 좀 별론데?? 있는 에이전트?? 맡기기???"): 창의 말을 바꿨어요. 버튼과 창은 원래 쓰던 `시작`으로 되돌렸어요(바꾸고 싶었던 것은 누르자마자 넘어가는 동작이지 이름이 아니었어요). `있는 에이전트`·`있는 워크트리`는 새 에이전트 창의 `새 브랜치 | 기존 브랜치`처럼 `기존 에이전트`·`기존 워크트리`로, `맡길 곳`은 `에이전트`로, `직접 하기 | 나눠 맡기기`는 `작업 방식: 직접 | 하위 에이전트에 분배`로, `이슈마다 하나 | 하나에 모두`는 `이슈마다 | 하나로`로, `상위`는 `상위 에이전트`로 바꿨어요.
 - 2026-12-09 (사용자: "이슈를 맡길 때 조금 너무 한 번에 넘어간다. 맡길 에이전트를 정하거나. 새로만들 에이전트나 뭐 워크트리 등등을 설정할 수 있으면 좋겠는데 워크트리 만들기도 하고 어떤 하위로 들어갈 워크트리를 설정하기도 하고 말이야..."): `시작`·`하나씩 시작`·`나눠 맡기기`가 누르자마자 기본값으로 만들거나 보냈어요. 이제 줄과 막대 모두 `맡기기` 하나이고, 맡기기 창에서 새 에이전트(종류·권한·모델, 이슈마다/하나에 모두, 새 워크트리의 브랜치·기준·상위, 또는 있는 워크트리)나 있는 에이전트(직접/나눠서)를 정한 뒤 맡겨요. 새 에이전트 창(`NewAgentDialog`)을 다시 쓰지 않은 것은, 맡기기는 여러 줄을 한 번에 다루고 있는 에이전트에게 보내는 길도 있어서예요. 처음 값은 예전 동작에 맞춰서(하나 = 새 워크트리, 여럿 = 프로젝트 폴더 에이전트가 나눔) Ctrl+Enter 한 번이면 예전과 같아요.
 - 2026-12-09 (사용자: "워커라는 개념도 뺀 거 아니야??"): 앱 화면과 에이전트에게 가는 글에서 "워커"는 이미 "에이전트"로 바뀌었는데, 작업 보드가 그 말을 다시 썼어요. 버튼 설명, Lead에게 가는 메시지, 이 문서를 "에이전트"로 고쳤어요.

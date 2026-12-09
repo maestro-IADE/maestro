@@ -206,6 +206,9 @@ export const ipc = {
   taskLabels: (root: string) => invoke<TaskLabel[]>("task_labels", { root }),
   taskView: (root: string, kind: TaskKind, number: number) => invoke<TaskView>("task_view", { root, kind, number }),
   taskDetail: (root: string, kind: TaskKind, number: number) => invoke<TaskDetail>("task_detail", { root, kind, number }),
+  /** 새 이슈: `gh issue create` on the project's repo; the new issue as the list's one row */
+  taskCreate: (root: string, issue: { title: string; body: string; labels: string[]; assignee: string }) =>
+    invoke<{ slug: string; rows: TaskRow[]; prs: TaskPr[] }>("task_create", { root, issue }),
   listPrs: () => invoke<PullRequest[]>("list_prs"),
   /** poll the project's PRs (every project's without a root) now */
   refreshPrs: (root?: string) => invoke<void>("refresh_prs", { root: root ?? null }),

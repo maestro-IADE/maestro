@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTaskOpen } from "./TaskSide";
 import { TaskHandOff } from "./TaskHandOff";
+import { NewIssue } from "./NewIssue";
 import { showUtil } from "./termList";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
@@ -24,7 +25,6 @@ import {
   peopleOf,
   pickAll,
   who,
-  newIssueUrl,
   prsBySlug,
   stateWord,
   subParts,
@@ -108,7 +108,7 @@ export function TasksBoard() {
   const [prs, setPrs] = useState<Record<string, TaskPr[]>>({});
   // the projects that couldn't be read, and why
   const [failed, setFailed] = useState<Array<{ name: string; why: string }>>([]);
-  // the slug of each project read (새 이슈 needs it)
+  // the slug of each project read (a row's PR is found by it)
   const [slugs, setSlugs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const run = useRef(0);
@@ -332,9 +332,12 @@ export function TasksBoard() {
     </h3>
   );
 
-  const newIssue = () => {
-    const slug = project ? slugs[project] : "";
-    if (slug) void ipc.openLink(newIssueUrl(slug)).catch(setError);
+  // 새 이슈: written in the app; once made the list reads again (an issue list), and 만들고 시작 opens 시작 on it
+  const [writing, setWriting] = useState(false);
+  const made = (row: BoardRow, start: boolean) => {
+    if (prefs.kind === "pr") setPrefs({ kind: "issue" });
+    else load();
+    if (start) handOff([row]);
   };
   const now = Date.now();
   const pr = prefs.kind === "pr";
@@ -360,7 +363,7 @@ export function TasksBoard() {
           <button type="button" role="radio" aria-checked={!board} data-on={!board || undefined} onClick={() => setPrefs({ view: "list" })}>목록</button>
           <button type="button" role="radio" aria-checked={board} data-on={board || undefined} onClick={() => setPrefs({ view: "board" })}>칸반</button>
         </span>
-        <button className="sys-btn" disabled={!project || !slugs[project]} title={project ? undefined : "프로젝트를 고르세요"} onClick={newIssue}>
+        <button className="sys-btn" disabled={!repos.length} onClick={() => setWriting(true)}>
           <Plus size={14} />새 이슈
         </button>
         <button className="icon" title="다시 읽기" aria-label="다시 읽기" disabled={loading} onClick={load}>
@@ -534,6 +537,7 @@ export function TasksBoard() {
           </button>
         </div>
       )}
+      {writing && <NewIssue repos={repos} root={project || repos[0].root} onClose={() => setWriting(false)} onMade={made} />}
       {handing[0] && (
         <TaskHandOff
           key={handing[0][0].url}

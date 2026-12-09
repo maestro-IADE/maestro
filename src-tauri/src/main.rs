@@ -2495,6 +2495,14 @@ async fn task_labels(app: AppHandle, root: String) -> Result<Vec<tasks::TaskLabe
     tauri::async_runtime::spawn_blocking(move || tasks::labels(&github::Tools::system(), &root, &base)).await.map_err(|e| e.to_string())?
 }
 
+/// 작업's 새 이슈: makes the issue (`gh issue create`) and returns it as a row.
+#[tauri::command]
+async fn task_create(app: AppHandle, root: String, issue: tasks::NewIssue) -> Result<tasks::TaskList, String> {
+    let base = base_branch(&app, &root);
+    let id = merge::now_ms();
+    tauri::async_runtime::spawn_blocking(move || tasks::create(&github::Tools::system(), &root, &base, &issue, id)).await.map_err(|e| e.to_string())?
+}
+
 /// 작업's side view: one issue or PR's body and comments.
 #[tauri::command]
 async fn task_view(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskView, String> {
@@ -3568,6 +3576,7 @@ fn main() {
             task_labels,
             task_view,
             task_detail,
+            task_create,
             list_prs,
             refresh_prs,
             merge_pr,
