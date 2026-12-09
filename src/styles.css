@@ -2236,7 +2236,7 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 .stage-home-keys .keycap { font-size: 12px; padding: 2px 6px; opacity: 1; }
 /* 확인할 일: a box a step off the stage's colour with small corners, its head line (name, how many) and under a
    hairline the list, scrolling past a third of the height */
-.stage-home-attn { width: 100%; box-sizing: border-box; margin-top: 16px; text-align: left; background: color-mix(in srgb, var(--mae-text) 4%, transparent); border: 1px solid var(--mae-line); border-radius: var(--mae-r-item); }
+.stage-home-attn { width: 300px; box-sizing: border-box; margin-top: 16px; text-align: left; background: color-mix(in srgb, var(--mae-text) 4%, transparent); border: 1px solid var(--mae-line); border-radius: var(--mae-r-item); }
 .stage-home-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 12px; font-weight: 500; color: var(--mae-text-2); font-variant-numeric: tabular-nums; }
 .stage-home-head > b { font-weight: 500; color: var(--mae-muted); }
 .stage-home-head > b[data-on] { font-weight: 700; color: var(--mae-warn, var(--mae-text)); }
