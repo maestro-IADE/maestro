@@ -9,6 +9,8 @@ export type TaskState = "open" | "closed" | "merged" | "all";
 /** tasks.rs `TaskQuery`: author and assignee "" (anyone) or a login ("@me": the user), every label in `labels` */
 export type TaskQuery = { kind: TaskKind; state: TaskState; search: string; author: string; assignee: string; labels: string[] };
 export type TaskLabel = { name: string; color: string };
+/** tasks.rs `TaskView`: what the side view reads of a row */
+export type TaskView = { number: number; body: string; createdAt: string; comments: Array<{ author: string; body: string; createdAt: string }> };
 /** tasks.rs `TaskRow` */
 export type TaskRow = {
   number: number;
@@ -250,4 +252,48 @@ export function pickAll(picked: ReadonlySet<string>, urls: readonly string[]): S
   const all = urls.length > 0 && urls.every((u) => picked.has(u));
   for (const u of urls) all ? next.delete(u) : next.add(u);
   return next;
+}
+
+/** The filters the search box spells out, GitHub style: `is:open author:@me label:"area: ui" 남은 검색어`. */
+export type QueryParts = Pick<TaskQuery, "state" | "author" | "assignee" | "labels" | "search"> & { kind?: TaskKind };
+
+/** The search box's words, a quoted part kept whole (`label:"area: ui"` is one). */
+function words(text: string): string[] {
+  return text.match(/(?:[^\s"]+|"[^"]*"?)+/g) ?? [];
+}
+const unquote = (v: string) => v.replace(/^"|"$/g, "");
+const quote = (v: string) => (/[\s"]/.test(v) ? `"${v.replace(/"/g, "")}"` : v);
+
+/**
+ * The search box read as filters: `is:open|closed|merged` (or `state:`) the state, no such word meaning all of them;
+ * `is:issue|pr` the kind; `author:`, `assignee:`, every `label:`; whatever else is left goes to GitHub's search as is.
+ */
+export function parseQuery(text: string): QueryParts {
+  const q: QueryParts = { state: "all", author: "", assignee: "", labels: [], search: "" };
+  const rest: string[] = [];
+  for (const w of words(text)) {
+    const m = /^(is|state|author|assignee|label):(.+)$/i.exec(w);
+    const key = m?.[1].toLowerCase();
+    const v = m ? unquote(m[2]) : "";
+    if (key && (key === "is" || key === "state") && /^(open|closed|merged|all)$/i.test(v)) q.state = v.toLowerCase() as TaskState;
+    else if (key === "is" && /^(issue|pr)$/i.test(v)) q.kind = v.toLowerCase() as TaskKind;
+    else if ((key === "author" || key === "assignee") && v) q[key] = v;
+    else if (key === "label" && v) q.labels.includes(v) || q.labels.push(v);
+    else rest.push(w);
+  }
+  q.search = rest.join(" ");
+  return q;
+}
+
+/** The filters written back into the search box, in the menu's order, the rest after them. */
+export function queryText(q: Pick<TaskQuery, "state" | "author" | "assignee" | "labels" | "search">): string {
+  return [
+    q.state !== "all" ? `is:${q.state}` : "",
+    q.author ? `author:${quote(q.author)}` : "",
+    ...q.labels.map((l) => `label:${quote(l)}`),
+    q.assignee ? `assignee:${quote(q.assignee)}` : "",
+    q.search.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

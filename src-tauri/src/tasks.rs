@@ -85,6 +85,26 @@ pub struct TaskDetail {
     pub cross: bool,
 }
 
+/// What the board's side view reads of a row (the rest it has from the list): its body and its comments.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskView {
+    pub number: u64,
+    pub body: String,
+    /// ISO 8601
+    pub created_at: String,
+    pub comments: Vec<TaskComment>,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskComment {
+    pub author: String,
+    pub body: String,
+    /// ISO 8601
+    pub created_at: String,
+}
+
 /// What the board asks for.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -202,6 +222,22 @@ pub fn parse_detail(stdout: &str) -> Result<TaskDetail, String> {
     })
 }
 
+/// `gh … view --json number,body,createdAt,comments` as a TaskView.
+pub fn parse_view(stdout: &str) -> Result<TaskView, String> {
+    let v: Value = serde_json::from_str(stdout.trim()).map_err(|_| "gh의 답을 읽지 못했어요".to_string())?;
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok(TaskView {
+        number: v.get("number").and_then(Value::as_u64).unwrap_or_default(),
+        body: s(&v, "body"),
+        created_at: s(&v, "createdAt"),
+        comments: v
+            .get("comments")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(|c| TaskComment { author: c.get("author").map(login).unwrap_or_default(), body: s(c, "body"), created_at: s(c, "createdAt") }).collect())
+            .unwrap_or_default(),
+    })
+}
+
 /// A failed gh call in Korean.
 fn gh_message(kind: GhErr, tail: &str) -> String {
     match kind {
@@ -284,6 +320,17 @@ pub fn labels(tools: &Tools, root: &str, base: &str) -> Result<Vec<TaskLabel>, S
     Ok(parse_labels(out.text()))
 }
 
+/// One issue or PR to read on the board: its body and comments. Only reads (no fetch, unlike `detail`).
+pub fn view(tools: &Tools, root: &str, base: &str, kind: &str, number: u64) -> Result<TaskView, String> {
+    let r = ready(tools, root, base)?;
+    let n = number.to_string();
+    let out = tools.gh_read(&[if is_pr(kind) { "pr" } else { "issue" }, "view", &n, "-R", &r.slug, "--json", "number,body,createdAt,comments"], tools.t.gh_read);
+    if !out.ok() {
+        return Err(gh_message(github::classify(&out), &out.tail()));
+    }
+    parse_view(out.text())
+}
+
 pub fn detail(tools: &Tools, root: &str, base: &str, kind: &str, number: u64) -> Result<TaskDetail, String> {
     let r = ready(tools, root, base)?;
     let n = number.to_string();
@@ -326,6 +373,17 @@ mod tests {
         // the old prefs (no author/assignee/labels) still read
         let old: TaskQuery = serde_json::from_str(r#"{"kind":"issue","state":"open","search":""}"#).unwrap();
         assert!(old.labels.is_empty() && old.author.is_empty());
+    }
+
+    #[test]
+    fn view_with_comments() {
+        let v = parse_view(r###"{"number":78,"body":"## Now\nx","createdAt":"2026-12-08T01:00:00Z","comments":[{"author":{"login":"ann"},"body":"ok","createdAt":"2026-12-08T02:00:00Z"},{"author":null,"body":"ghost","createdAt":""}]}"###).unwrap();
+        assert_eq!((v.number, v.body.as_str(), v.created_at.as_str()), (78, "## Now\nx", "2026-12-08T01:00:00Z"));
+        assert_eq!(v.comments.len(), 2);
+        assert_eq!((v.comments[0].author.as_str(), v.comments[0].body.as_str()), ("ann", "ok"));
+        assert_eq!(v.comments[1].author, "");
+        assert!(parse_view(r#"{"number":1}"#).unwrap().comments.is_empty());
+        assert!(parse_view("x").is_err());
     }
 
     #[test]

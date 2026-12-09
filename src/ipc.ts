@@ -9,7 +9,7 @@ import type { WS } from "./store";
 import type { Drawing } from "./drawing";
 import type { TermRunning } from "./termState";
 import type { RelFile, Relation } from "./relations";
-import type { TaskDetail, TaskKind, TaskLabel, TaskPr, TaskQuery, TaskRow } from "./tasksModel";
+import type { TaskDetail, TaskKind, TaskLabel, TaskPr, TaskQuery, TaskRow, TaskView } from "./tasksModel";
 import type { AgentDef, AgentView, Approval, ApprovalChoice, Branch, CliStatus, DiscardCheck, DiscardChoice, GitState, MemoryReport, MergeFileDiff, MergeMode, MergeRequest, MergeResult, ModelChoice, Picked, PrChecks, PrOptions, ProjectPrep, PrReadiness, PtySnapshot, PullRequest, QueuedPrompt, Readiness, Repo, RepoGroup, RuntimeEvent, SwitchResult, SwitchWhen, TuiWait, UpdateAgentReq, UpdateAgentResult, UsageReport, WorktreeInfo } from "./types";
 /** A Markdown file in Maestro's documents or playbooks; `summary` is its first line of body text. */
 export type DocFile = { path: string; title: string; summary: string };
@@ -204,6 +204,7 @@ export const ipc = {
   taskList: (root: string, query: TaskQuery) => invoke<{ slug: string; rows: TaskRow[]; prs: TaskPr[] }>("task_list", { root, query }),
   /** 작업's 시작: one issue or PR with its body (a PR's branch fetched) */
   taskLabels: (root: string) => invoke<TaskLabel[]>("task_labels", { root }),
+  taskView: (root: string, kind: TaskKind, number: number) => invoke<TaskView>("task_view", { root, kind, number }),
   taskDetail: (root: string, kind: TaskKind, number: number) => invoke<TaskDetail>("task_detail", { root, kind, number }),
   listPrs: () => invoke<PullRequest[]>("list_prs"),
   /** poll the project's PRs (every project's without a root) now */

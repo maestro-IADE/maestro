@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useSettings } from "./settings";
@@ -13,6 +15,7 @@ import { useAsked } from "./asked";
 import type { Asked } from "./osNotify";
 import { glyphState } from "./status";
 import {
+  ago,
   boardRows,
   filterChips,
   filterStates,
@@ -20,6 +23,8 @@ import {
   leadPrompt,
   mergeLabels,
   migrateQuery,
+  parseQuery,
+  queryText,
   peopleOf,
   pickAll,
   who,
@@ -35,12 +40,14 @@ import {
   TURNS,
   type AgentLook,
   type BoardRow,
-  type FilterChip,
+  type QueryParts,
   type TaskKind,
   type TaskLabel,
   type TaskPr,
   type TaskQuery,
   type TaskRow,
+  type TaskView,
+  type TaskTurn,
 } from "./tasksModel";
 
 /**
@@ -52,12 +59,16 @@ import {
  * into workers. Nothing here writes to GitHub.
  */
 
-type Prefs = TaskQuery & { project: string };
+/** what the board shows besides the query: a project (or all), and as a list or as columns (칸반) */
+type Prefs = TaskQuery & { project: string; view: "list" | "board" };
 const PREFS = "maestro.tasks";
-const DEF: Prefs = { kind: "issue", state: "open", search: "", author: "", assignee: "", labels: [], project: "" };
+const DEF: Prefs = { kind: "issue", state: "open", search: "", author: "", assignee: "", labels: [], project: "", view: "list" };
 const readPrefs = (): Prefs => {
   try {
-    return { ...DEF, ...migrateQuery(JSON.parse(localStorage.getItem(PREFS) ?? "{}")) };
+    const p: Prefs = { ...DEF, ...migrateQuery(JSON.parse(localStorage.getItem(PREFS) ?? "{}")) };
+    // filters once typed as a search (label:bug) read as the filters they are
+    const { kind: _kind, ...parts } = parseQuery(queryText(p));
+    return { ...p, ...parts };
   } catch {
     return DEF;
   }
@@ -75,8 +86,19 @@ export function TasksBoard() {
       } catch {}
       return next;
     });
-  // the search box's text; it applies on Enter
-  const [typed, setTyped] = useState(prefs.search);
+  // the search box's text, the filters spelled out GitHub style (is:open label:bug …); it applies on Enter
+  const [typed, setTyped] = useState(() => queryText(prefs));
+  /** the filters changed (from the 필터 menu): the search box says them at once */
+  const applyFilters = (patch: Partial<QueryParts>) => {
+    setPrefs(patch);
+    setTyped(queryText({ ...prefs, ...patch }));
+  };
+  /** Enter: the search box's words become the filters (and the kind, for is:issue / is:pr) */
+  const applyTyped = () => {
+    const { kind, ...parts } = parseQuery(typed);
+    setPrefs({ ...parts, ...(kind ? { kind } : {}) });
+    setTyped(queryText(parts));
+  };
   // a project that left the list falls back to all of them
   const project = repos.some((r) => r.root === prefs.project) ? prefs.project : "";
   const roots = useMemo(() => (project ? [project] : repos.map((r) => r.root)), [project, repos]);
@@ -132,8 +154,8 @@ export function TasksBoard() {
     const people = (which: "author" | "assignee") => {
       const now = prefs[which];
       const items: MenuItem[] = [
-        { label: "모두", checked: !now, onSelect: () => setPrefs({ [which]: "" }) },
-        ...peopleOf(seenRows.current, which, now).map((p): MenuItem => ({ label: who(p), checked: now === p, onSelect: () => setPrefs({ [which]: now === p ? "" : p }) })),
+        { label: "모두", checked: !now, onSelect: () => applyFilters({ [which]: "" }) },
+        ...peopleOf(seenRows.current, which, now).map((p): MenuItem => ({ label: who(p), checked: now === p, onSelect: () => applyFilters({ [which]: now === p ? "" : p }) })),
       ];
       openMenu(at, items, { minWidth: 240 });
     };
@@ -146,7 +168,7 @@ export function TasksBoard() {
             checked: chosen.includes(l.name),
             onSelect: () => {
               const next = chosen.includes(l.name) ? chosen.filter((x) => x !== l.name) : [...chosen, l.name];
-              setPrefs({ labels: next });
+              applyFilters({ labels: next });
               requestAnimationFrame(() => at.isConnected && labelMenu(next));
             },
           }))
@@ -160,19 +182,18 @@ export function TasksBoard() {
           label: "상태",
           hint: filterStates(prefs.kind).find(([id]) => id === prefs.state)?.[1] ?? "열림",
           more: true,
-          onSelect: () => openMenu(at, filterStates(prefs.kind).map(([id, label]) => ({ label, checked: prefs.state === id, onSelect: () => setPrefs({ state: id }) })), { minWidth: 240 }),
+          onSelect: () => openMenu(at, filterStates(prefs.kind).map(([id, label]) => ({ label, checked: prefs.state === id, onSelect: () => applyFilters({ state: id }) })), { minWidth: 240 }),
         },
         { label: "작성자", hint: prefs.author ? who(prefs.author) : undefined, more: true, onSelect: () => people("author") },
         { label: "라벨", hint: prefs.labels.join(", ") || undefined, more: true, onSelect: () => labelMenu(prefs.labels) },
         { label: "담당자", hint: prefs.assignee ? who(prefs.assignee) : undefined, more: true, onSelect: () => people("assignee") },
         "sep",
-        { label: "모든 필터 지우기", disabled: !chips.length, onSelect: () => setPrefs({ state: "open", author: "", assignee: "", labels: [] }) },
+        { label: "모든 필터 지우기", disabled: !chips.length, onSelect: () => applyFilters({ state: "open", author: "", assignee: "", labels: [] }) },
       ],
       { minWidth: 240 },
     );
   };
-  const dropChip = (c: FilterChip) =>
-    setPrefs(c.key === "state" ? { state: "open" } : c.key === "label" ? { labels: prefs.labels.filter((l) => l !== c.value) } : { [c.key]: "" });
+
   // read again every 2 minutes while the window is seen: a PR an agent opened, its CI, shows without a click
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -237,8 +258,84 @@ export function TasksBoard() {
       const look = wt ? lookOf(wt, attention, asks, asked) : null;
       return { r, wt, pr: rowPr, turn: turnOf(r, !!wt, look, rowPr), at: look?.at };
     });
-    return TURNS.map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) })).filter((g) => g.items.length);
+    return TURNS.map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) }));
   }, [rows, prs, slugs, worktrees, attention, asks, asked, prefs.kind]);
+  type Item = (typeof groups)[number]["items"][number];
+
+  // the row read in full beside the list (its url); gone from the list, the view closes
+  const [openUrl, setOpenUrl] = useState("");
+  const openItem = openUrl ? groups.flatMap((g) => g.items).find((v) => v.r.url === openUrl) : undefined;
+  /** a click on a row opens it, except on its buttons and its pick box */
+  const openFrom = (e: React.MouseEvent, url: string) => {
+    if (!(e.target as Element).closest("button, input, a, .tasks-label")) setOpenUrl(openUrl === url ? "" : url);
+  };
+  useEffect(() => {
+    if (!openUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as Element | null;
+      if (e.key === "Escape" && !t?.closest("input, textarea, [contenteditable]")) setOpenUrl("");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openUrl]);
+  const board = prefs.view === "board";
+
+  // a row's pieces, the same in the list, on a card and in the side view
+  const labelsOf = (r: TaskRow) =>
+    r.labels.length > 0 && (
+      <span className="tasks-labels">
+        {r.labels.map((l) => (
+          <span key={l.name} className="tasks-label" title={l.name} style={{ "--label": `#${l.color || "888888"}` } as React.CSSProperties}>
+            <span>{l.name}</span>
+          </span>
+        ))}
+      </span>
+    );
+  const turnParts = ({ turn, wt }: Item) => (
+    <>
+      {turn.word && turn.turn !== "done" && (
+        <span className="tasks-turn" data-tone={turn.tone}>
+          {turn.word}
+        </span>
+      )}
+      {turn.detail && <span title={turn.detail}>{turn.detail}</span>}
+      {turn.turn !== "todo" && turn.turn !== "done" && wt && <span title={wt.path}>{agentLabel(wt.adapterId) || wt.name}</span>}
+    </>
+  );
+  const pickBox = ({ r, turn }: Item) =>
+    turn.turn === "todo" && !pr && r.state === "OPEN" && <input type="checkbox" aria-label={`#${r.number} 고르기`} checked={picked.has(r.url)} onChange={() => togglePick(r.url)} />;
+  const actsOf = ({ r, wt, pr: rowPr, turn, at }: Item) => (
+    <>
+      <button className="icon" title="브라우저에서 열기" aria-label="브라우저에서 열기" onClick={() => void ipc.openLink(r.url).catch(setError)}>
+        <ExternalLink size={14} />
+      </button>
+      {turn.act === "start" && (
+        <button className="sys-btn tasks-start" disabled={!!starting} title="워크트리를 만들고 에이전트에게 맡겨요" onClick={() => void start([r])}>
+          <Play size={12} />
+          {starting === r.url ? "만드는 중…" : "시작"}
+        </button>
+      )}
+      {(turn.act === "answer" || turn.act === "open") && (at || wt) && (
+        <button className={turn.act === "answer" ? "sys-btn tasks-start primary" : "sys-btn tasks-start"} onClick={() => select((at ?? wt?.path)!, true)}>
+          {turn.act === "answer" ? "답하기" : "열기"}
+        </button>
+      )}
+      {turn.act === "pr" && rowPr && (
+        <button className="sys-btn tasks-start" onClick={() => void ipc.openLink(rowPr.url).catch(setError)}>
+          PR 보기
+        </button>
+      )}
+    </>
+  );
+  const groupHead = (g: (typeof groups)[number]) => (
+    <h3 className="tasks-group-head">
+      {/* 모두 고르기: every issue nobody took, in the pick lane over theirs (filter by a label, pick all, hand them to the Lead) */}
+      <span className="tasks-pick">{g.turn === "todo" && !pr && <PickAll urls={g.items.filter((v) => v.r.state === "OPEN").map((v) => v.r.url)} picked={picked} onChange={setPicked} />}</span>
+      <span className="tasks-group-dot" />
+      {g.label}
+      <span className="tasks-group-count">{g.items.length}</span>
+    </h3>
+  );
 
   const newIssue = () => {
     const slug = project ? slugs[project] : "";
@@ -255,37 +352,6 @@ export function TasksBoard() {
           <button type="button" role="radio" aria-checked={!pr} data-on={!pr || undefined} onClick={() => setPrefs({ kind: "issue" })}>이슈</button>
           <button type="button" role="radio" aria-checked={pr} data-on={pr || undefined} onClick={() => setPrefs({ kind: "pr" })}>PR</button>
         </span>
-        <button className="sys-btn tasks-filter" aria-haspopup="menu" onClick={(e) => openFilters(e.currentTarget)}>
-          <ListFilter size={14} />
-          필터
-          {chips.length > 0 && <span className="tasks-filter-count">{chips.length}</span>}
-        </button>
-        {chips.map((c) => (
-          <span key={`${c.key}:${c.value}`} className="tasks-chip">
-            <span className="muted">{c.label}:</span>
-            <b>{c.value}</b>
-            <button className="icon" title="이 필터 지우기" aria-label={`${c.label} ${c.value} 필터 지우기`} onClick={() => dropChip(c)}>
-              <X size={12} />
-            </button>
-          </span>
-        ))}
-        <div className="search-box tasks-search">
-          <Search size={14} className="search-glass" />
-          <input
-            value={typed}
-            placeholder="GitHub 검색 · Enter"
-            spellCheck={false}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (isImeComposing(e)) return;
-              if (e.key === "Enter") setPrefs({ search: typed.trim() });
-              if (e.key === "Escape" && typed) {
-                setTyped("");
-                setPrefs({ search: "" });
-              }
-            }}
-          />
-        </div>
         <select className="tasks-project" value={project} aria-label="프로젝트" onChange={(e) => setPrefs({ project: e.target.value })}>
           <option value="">모든 프로젝트</option>
           {repos.map((r) => (
@@ -295,6 +361,10 @@ export function TasksBoard() {
           ))}
         </select>
         <span className="spacer" />
+        <span className="seg" role="radiogroup" aria-label="보기">
+          <button type="button" role="radio" aria-checked={!board} data-on={!board || undefined} onClick={() => setPrefs({ view: "list" })}>목록</button>
+          <button type="button" role="radio" aria-checked={board} data-on={board || undefined} onClick={() => setPrefs({ view: "board" })}>칸반</button>
+        </span>
         <button className="sys-btn" disabled={!project || !slugs[project]} title={project ? undefined : "프로젝트를 고르세요"} onClick={newIssue}>
           <Plus size={14} />새 이슈
         </button>
@@ -302,100 +372,150 @@ export function TasksBoard() {
           <RefreshIcon />
         </button>
       </header>
-      <div className="system-body tasks-body">
-        {/* one project: why it couldn't be read; all of them: how many weren't (often not on GitHub at all), the why on hover */}
-        {project
-          ? failed.map((f) => (
-              <p key={f.name} className="tasks-failed">
-                {f.why}
-              </p>
-            ))
-          : failed.length > 0 && (
-              <p className="tasks-failed muted" title={failed.map((f) => `${f.name}: ${f.why}`).join("\n")}>
-                읽지 못한 프로젝트 {failed.length}개
-              </p>
-            )}
-        {rows === null ? (
-          <p className="muted tasks-empty">읽는 중…</p>
-        ) : !rows.length ? (
-          <p className="muted tasks-empty">{loading ? "읽는 중…" : pr ? "PR이 없어요" : "이슈가 없어요"}</p>
-        ) : (
-          <div className="tasks-list" role="list" data-loading={loading || undefined}>
-            {groups.map((g) => (
-              <section key={g.turn} className="tasks-group" data-turn={g.turn}>
-                <h3 className="tasks-group-head">
-                  {/* 모두 고르기: every issue nobody took, in the pick lane over theirs (filter by a label, pick all, hand them to the Lead) */}
-                  <span className="tasks-pick">{g.turn === "todo" && !pr && <PickAll urls={g.items.filter((v) => v.r.state === "OPEN").map((v) => v.r.url)} picked={picked} onChange={setPicked} />}</span>
-                  <span className="tasks-group-dot" />
-                  {g.label}
-                  <span className="tasks-group-count">{g.items.length}</span>
-                </h3>
-                {g.items.map(({ r, wt, pr: rowPr, turn, at }) => {
-                  const pickable = turn.turn === "todo" && !pr && r.state === "OPEN";
-                  return (
-                    <div key={r.url} className="tasks-row" role="listitem" data-state={r.state.toLowerCase()} data-draft={r.isDraft || undefined} data-picked={picked.has(r.url) || undefined}>
-                      <span className="tasks-pick">
-                        {pickable && <input type="checkbox" aria-label={`#${r.number} 고르기`} checked={picked.has(r.url)} onChange={() => togglePick(r.url)} />}
-                      </span>
-                      <span className="tasks-kind" title={stateWord(r)}>{pr ? <GitPullRequest size={16} /> : <CircleDot size={16} />}</span>
-                      {/* the title leads; labels after it give way first when narrow; under it, where the task stands, then the rest */}
-                      <div className="tasks-main">
-                        <div className="tasks-line">
-                          <span className="tasks-title" title={r.title}>{r.title}</span>
-                          {r.labels.length > 0 && (
-                            <span className="tasks-labels">
-                              {r.labels.map((l) => (
-                                <span key={l.name} className="tasks-label" title={l.name} style={{ "--label": `#${l.color || "888888"}` } as React.CSSProperties}>
-                                  <span>{l.name}</span>
+      {/* the filters as GitHub search words: the menu writes them here, words typed here set the menu's ✓ */}
+      <div className="tasks-query">
+        <button className="sys-btn tasks-filter" aria-haspopup="menu" onClick={(e) => openFilters(e.currentTarget)}>
+          <ListFilter size={14} />
+          필터
+          {chips.length > 0 && <span className="tasks-filter-count">{chips.length}</span>}
+        </button>
+        <div className="search-box tasks-search">
+          <Search size={14} className="search-glass" />
+          <input
+            value={typed}
+            placeholder="검색 · Enter"
+            aria-label="필터와 검색"
+            spellCheck={false}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (isImeComposing(e)) return;
+              if (e.key === "Enter") applyTyped();
+              // Esc: back to what is applied
+              if (e.key === "Escape") setTyped(queryText(prefs));
+            }}
+          />
+          {/* typed but not applied yet: Enter applies, Esc goes back */}
+          {typed !== queryText(prefs) && <kbd className="tasks-enter">Enter</kbd>}
+          {typed && (
+            <button
+              className="icon"
+              title="모두 지우기"
+              aria-label="모두 지우기"
+              onClick={() => {
+                setTyped("");
+                setPrefs(parseQuery(""));
+              }}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="tasks-split">
+        <div className="system-body tasks-body" data-view={board ? "board" : "list"}>
+          {/* one project: why it couldn't be read; all of them: how many weren't (often not on GitHub at all), the why on hover */}
+          {project
+            ? failed.map((f) => (
+                <p key={f.name} className="tasks-failed">
+                  {f.why}
+                </p>
+              ))
+            : failed.length > 0 && (
+                <p className="tasks-failed muted" title={failed.map((f) => `${f.name}: ${f.why}`).join("\n")}>
+                  읽지 못한 프로젝트 {failed.length}개
+                </p>
+              )}
+          {rows === null ? (
+            <p className="muted tasks-empty">읽는 중…</p>
+          ) : !rows.length ? (
+            <p className="muted tasks-empty">{loading ? "읽는 중…" : pr ? "PR이 없어요" : "이슈가 없어요"}</p>
+          ) : board ? (
+            // 칸반: the same groups as columns (끝남 only when it has any); a card moves when its agent does, never by a drag
+            <div className="tasks-board" data-loading={loading || undefined}>
+              {groups
+                .filter((g) => g.turn !== "done" || g.items.length)
+                .map((g) => (
+                  <section key={g.turn} className="tasks-col tasks-group" data-turn={g.turn}>
+                    {groupHead(g)}
+                    <div className="tasks-cards" role="list">
+                      {g.items.map((v) => (
+                        <div
+                          key={v.r.url}
+                          className="tasks-card"
+                          role="listitem"
+                          tabIndex={0}
+                          data-state={v.r.state.toLowerCase()}
+                          data-picked={picked.has(v.r.url) || undefined}
+                          data-open={openUrl === v.r.url || undefined}
+                          onClick={(e) => openFrom(e, v.r.url)}
+                          onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenUrl(v.r.url)}
+                        >
+                          <div className="tasks-card-top">
+                            {pickBox(v)}
+                            <span className="tasks-kind" title={stateWord(v.r)}>{pr ? <GitPullRequest size={14} /> : <CircleDot size={14} />}</span>
+                            <span className="tasks-num">#{v.r.number}</span>
+                            <span className="muted ellipsis">{v.r.slug.split("/").pop()}</span>
+                          </div>
+                          <div className="tasks-card-title">{v.r.title}</div>
+                          {labelsOf(v.r)}
+                          {v.turn.turn !== "todo" && v.turn.turn !== "done" && <div className="tasks-sub">{turnParts(v)}</div>}
+                          <div className="tasks-acts">{actsOf(v)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+            </div>
+          ) : (
+            <div className="tasks-list" role="list" data-loading={loading || undefined}>
+              {groups
+                .filter((g) => g.items.length)
+                .map((g) => (
+                  <section key={g.turn} className="tasks-group" data-turn={g.turn}>
+                    {groupHead(g)}
+                    {g.items.map((v) => (
+                      <div
+                        key={v.r.url}
+                        className="tasks-row"
+                        role="listitem"
+                        tabIndex={0}
+                        data-state={v.r.state.toLowerCase()}
+                        data-draft={v.r.isDraft || undefined}
+                        data-picked={picked.has(v.r.url) || undefined}
+                        data-open={openUrl === v.r.url || undefined}
+                        onClick={(e) => openFrom(e, v.r.url)}
+                        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenUrl(v.r.url)}
+                      >
+                        <span className="tasks-pick">{pickBox(v)}</span>
+                        <span className="tasks-kind" title={stateWord(v.r)}>{pr ? <GitPullRequest size={16} /> : <CircleDot size={16} />}</span>
+                        {/* the title leads; labels after it give way first when narrow; under it, where the task stands, then the rest */}
+                        <div className="tasks-main">
+                          <div className="tasks-line">
+                            <span className="tasks-title" title={v.r.title}>{v.r.title}</span>
+                            {labelsOf(v.r)}
+                          </div>
+                          <div className="tasks-sub">
+                            {turnParts(v)}
+                            {subParts(v.r, now)
+                              .filter((p) => !(v.turn.turn !== "todo" && p.hint === "작성자"))
+                              .map((p, i) => (
+                                <span key={i} title={p.hint} className={p.hint === "번호" ? "tasks-num" : undefined}>
+                                  {p.text}
                                 </span>
                               ))}
-                            </span>
-                          )}
+                          </div>
                         </div>
-                        <div className="tasks-sub">
-                          {turn.word && turn.turn !== "done" && (
-                            <span className="tasks-turn" data-tone={turn.tone}>
-                              {turn.word}
-                            </span>
-                          )}
-                          {turn.detail && <span title={turn.detail}>{turn.detail}</span>}
-                          {turn.turn !== "todo" && turn.turn !== "done" && wt && <span title={wt.path}>{agentLabel(wt.adapterId) || wt.name}</span>}
-                          {subParts(r, now)
-                            .filter((p) => !(turn.turn !== "todo" && p.hint === "작성자"))
-                            .map((p, i) => (
-                              <span key={i} title={p.hint} className={p.hint === "번호" ? "tasks-num" : undefined}>
-                                {p.text}
-                              </span>
-                            ))}
-                        </div>
+                        <span className="tasks-acts">{actsOf(v)}</span>
                       </div>
-                      <span className="tasks-acts">
-                        <button className="icon" title="브라우저에서 열기" aria-label="브라우저에서 열기" onClick={() => void ipc.openLink(r.url).catch(setError)}>
-                          <ExternalLink size={14} />
-                        </button>
-                        {turn.act === "start" && (
-                          <button className="sys-btn tasks-start" disabled={!!starting} title="워크트리를 만들고 에이전트에게 맡겨요" onClick={() => void start([r])}>
-                            <Play size={12} />
-                            {starting === r.url ? "만드는 중…" : "시작"}
-                          </button>
-                        )}
-                        {(turn.act === "answer" || turn.act === "open") && (at || wt) && (
-                          <button className={turn.act === "answer" ? "sys-btn tasks-start primary" : "sys-btn tasks-start"} onClick={() => select((at ?? wt?.path)!, true)}>
-                            {turn.act === "answer" ? "답하기" : "열기"}
-                          </button>
-                        )}
-                        {turn.act === "pr" && rowPr && (
-                          <button className="sys-btn tasks-start" onClick={() => void ipc.openLink(rowPr.url).catch(setError)}>
-                            PR 보기
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                  );
-                })}
-              </section>
-            ))}
-          </div>
+                    ))}
+                  </section>
+                ))}
+            </div>
+          )}
+        </div>
+        {/* the row clicked, read in full: its body and comments, beside the list */}
+        {openItem && (
+          <TaskSide key={openItem.r.url} kind={prefs.kind} item={openItem} now={now} labels={labelsOf(openItem.r)} status={openItem.turn.turn !== "todo" ? <div className="tasks-sub">{turnParts(openItem)}</div> : null} acts={actsOf(openItem)} onClose={() => setOpenUrl("")} />
         )}
       </div>
       {/* the picked issues: started one by one, or handed to their project's Lead, which splits them into workers */}
@@ -489,6 +609,92 @@ function lookOf(wt: Worktree, items: AttentionItem[], asks: Record<string, ChatA
  * which reads them and starts a worker for each (`leadPrompt` tells it the branch and description the board finds
  * them by). The last Lead told is opened.
  */
+// links in an issue open in the browser (a click would replace the app in its webview); pictures fit the column
+const SIDE_MD: Components = {
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      title={href}
+      onClick={(e) => {
+        e.preventDefault();
+        if (href && /^https?:/i.test(href)) void ipc.openLink(href).catch(() => {});
+      }}
+    >
+      {children}
+    </a>
+  ),
+  img: ({ src, alt }) => <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} loading="lazy" />,
+};
+
+/**
+ * The side view: a row read in full. Its head from the list (title, labels, where it stands, its buttons), then its
+ * body and comments read through gh (`task_view`, read again each time it opens).
+ */
+function TaskSide({ kind, item, now, labels, status, acts, onClose }: { kind: TaskKind; item: { r: BoardRow; turn: TaskTurn }; now: number; labels: ReactNode; status: ReactNode; acts: ReactNode; onClose: () => void }) {
+  const { r } = item;
+  const [view, setView] = useState<TaskView | null>(null);
+  const [why, setWhy] = useState("");
+  useEffect(() => {
+    let live = true;
+    ipc.taskView(r.root, kind, r.number).then(
+      (v) => live && setView(v),
+      (e) => live && setWhy(String(e).split("\n")[0]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [r.root, kind, r.number]);
+  return (
+    <aside className="tasks-side" aria-label={`#${r.number} ${r.title}`}>
+      <header className="tasks-side-head">
+        <span className="tasks-kind" data-state={r.state.toLowerCase()} title={stateWord(r)}>
+          {kind === "pr" ? <GitPullRequest size={16} /> : <CircleDot size={16} />}
+        </span>
+        <h3>
+          {r.title} <span className="tasks-num muted">#{r.number}</span>
+        </h3>
+        <button className="icon" title="닫기 (Esc)" aria-label="닫기" onClick={onClose}>
+          <X size={14} />
+        </button>
+      </header>
+      <div className="tasks-side-meta">
+        <div className="tasks-sub">
+          <span>{stateWord(r) || "열림"}</span>
+          <span>{r.slug.split("/").pop()}</span>
+          {r.author && <span>{r.author} 작성</span>}
+          {view?.createdAt && <span>{ago(view.createdAt, now)}</span>}
+          {r.assignees.length > 0 && <span>담당 {r.assignees.join(", ")}</span>}
+        </div>
+        {labels}
+        {status}
+        <div className="tasks-acts">{acts}</div>
+      </div>
+      <div className="tasks-side-body">
+        {why ? (
+          <p className="tasks-failed">{why}</p>
+        ) : !view ? (
+          <p className="muted">읽는 중…</p>
+        ) : (
+          <>
+            <div className="md tasks-md">{view.body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={SIDE_MD}>{view.body}</Markdown> : <p className="muted">본문 없음</p>}</div>
+            {view.comments.map((c, i) => (
+              <section key={i} className="tasks-comment">
+                <div className="tasks-sub">
+                  <b>{c.author || "알 수 없음"}</b>
+                  {c.createdAt && <span>{ago(c.createdAt, now)}</span>}
+                </div>
+                <div className="md tasks-md">
+                  <Markdown remarkPlugins={[remarkGfm]} components={SIDE_MD}>{c.body}</Markdown>
+                </div>
+              </section>
+            ))}
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
+
 /** The pick box of a group: on when all its rows are picked, half when some are; a click picks all or none. */
 function PickAll({ urls, picked, onChange }: { urls: string[]; picked: Set<string>; onChange: (s: Set<string>) => void }) {
   const n = urls.filter((u) => picked.has(u)).length;

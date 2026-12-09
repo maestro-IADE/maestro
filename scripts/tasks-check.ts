@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, boardRows, filterChips, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, boardRows, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -159,5 +159,15 @@ deepStrictEqual([...pickAll(new Set(["x"]), ["a", "b"])].sort(), ["a", "b", "x"]
 deepStrictEqual([...pickAll(new Set(["a", "b", "x"]), ["a", "b"])], ["x"]);
 deepStrictEqual([...pickAll(new Set(["a"]), ["a", "b"])].sort(), ["a", "b"]);
 deepStrictEqual([...pickAll(new Set(), [])], []);
+
+// the search box is the filters: read and written back
+deepStrictEqual(parseQuery('is:open author:@me label:bug label:"area: ui" assignee:bo 캐시 no:milestone'), { state: "open", author: "@me", assignee: "bo", labels: ["bug", "area: ui"], search: "캐시 no:milestone" });
+deepStrictEqual(parseQuery(""), { state: "all", author: "", assignee: "", labels: [], search: "" }, "no is: word: every state");
+deepStrictEqual(parseQuery("IS:Closed is:pr label:bug label:bug"), { state: "closed", author: "", assignee: "", labels: ["bug"], search: "", kind: "pr" });
+equal(parseQuery("is:blocked author:").search, "is:blocked author:", "what isn't a filter goes to GitHub as is");
+equal(queryText({ state: "open", author: "@me", assignee: "", labels: ["bug", "area: ui"], search: " 캐시 " }), 'is:open author:@me label:bug label:"area: ui" 캐시');
+equal(queryText({ state: "all", author: "", assignee: "", labels: [], search: "" }), "");
+const round = 'is:merged label:"good first issue" assignee:ann x';
+equal(queryText(parseQuery(round)), round);
 
 console.log("tasks-check: ok");
