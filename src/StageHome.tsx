@@ -60,16 +60,16 @@ export function StageHome() {
       <p className="stage-home-sub">
         {hasProjects ? "사이드바에서 프로젝트를 고르거나 새로 시작하세요" : "프로젝트를 추가해 시작하세요"}
       </p>
-      <div className="stage-home-acts">
-        <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>
-        <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>
-        <button onClick={() => void newProject()}><FolderPlus size={14} />새 프로젝트</button>
-      </div>
       {/* the one key worth knowing from here: 빠른 이동 finds any agent, file or action; a press opens it too */}
       <button className="stage-home-key" onClick={() => useStore.getState().setQuickOpen(true)}>
         빠른 이동
         {keysOf("quickSwitch").split(/\+(?=.)/).map((c, i) => <kbd key={i} className="keycap">{c}</kbd>)}
       </button>
+      <div className="stage-home-acts">
+        <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>
+        <button onClick={() => void cloneProject()}><Link size={14} />저장소 클론</button>
+        <button onClick={() => void newProject()}><FolderPlus size={14} />새 프로젝트</button>
+      </div>
       {/* apart from the rest, near the stage's bottom edge (styles.css: absolute in the .empty around it) */}
       <StarButton />
     </div>
