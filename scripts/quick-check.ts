@@ -1,6 +1,6 @@
 // 빠른 이동's pure parts (src/quickModel.ts): match tiers, scores, ranking, the highlighted row. Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { matchTier, moveHot, normQuery, pushRecent, quickScore, quickSections, rankQuick, rotateTab, type QuickItem } from "../src/quickModel.ts";
+import { foldRows, matchTier, moveHot, normQuery, pushRecent, quickScore, quickSections, rankQuick, rotateTab, type QuickItem } from "../src/quickModel.ts";
 
 const item = (id: string, label: string, keywords: string[] = [], kind: QuickItem["kind"] = "agent"): QuickItem => ({ id, kind, label, keywords });
 const ids = (list: QuickItem[]) => list.map((x) => x.id);
@@ -78,10 +78,10 @@ const pool: QuickItem[] = [
   item("project:m", "maestro", [], "project"),
   item("settings", "설정", ["settings"], "action"), item("files", "파일 열기", [], "action"),
 ];
-const secs = (q: string, tab: Parameters<typeof quickSections>[2], recent: string[] = []) => quickSections(pool, q, tab, recent).map((s) => [s.id, ids(s.rows)]);
+const secs = (q: string, tab: Parameters<typeof quickSections>[2], recent: string[] = []) => quickSections(pool, q, tab, recent).map((s) => [s.id, s.rows.map((r) => r.item.id)]);
 deepStrictEqual(secs("", "all", ["agent:d", "agent:a", "agent:b", "agent:c"]), [["recent", ["agent:d", "agent:a", "agent:b"]], ["action", ["settings", "files"]]], "전체, nothing typed: three recent agents, then the actions");
 deepStrictEqual(secs("", "all", ["agent:gone", "project:m"]), [["action", ["settings", "files"]]], "gone or non-agent recents drop; an empty section is left out");
-deepStrictEqual(secs("", "agents"), [["agent", ["agent:a", "agent:b", "agent:c", "agent:d"]], ["project", ["project:m"]]], "에이전트: every agent, then every project");
+deepStrictEqual(secs("", "agents"), [["project", ["agent:a", "agent:b", "agent:c", "agent:d", "project:m"]]], "에이전트: rows with no folder stand on their own");
 deepStrictEqual(secs("", "actions"), [["action", ["settings", "files"]]]);
 deepStrictEqual(secs("설정", "all"), [["action", ["settings"]]], "typed: only kinds with a match");
 deepStrictEqual(secs("ma", "all").map((s) => s[0]), ["project"], "maestro matches; nothing else holds ma");
@@ -90,5 +90,25 @@ deepStrictEqual(secs("설정", "agents"), [], "a tab searches only its own kinds
 deepStrictEqual(secs("", "files"), [], "파일 has no item sections");
 deepStrictEqual(pushRecent(["a", "b", "c"], "b"), ["b", "a", "c"], "a revisit moves to the front");
 deepStrictEqual(pushRecent(["a", "b"], "c", 2), ["c", "a"], "kept short");
+
+// i: folders (nothing typed)
+const tree: QuickItem[] = [
+  { id: "agent:a", kind: "agent", label: "api", parent: "project:m" },
+  { id: "agent:b", kind: "agent", label: "billing", parent: "project:m" },
+  { id: "agent:x", kind: "agent", label: "xeno", parent: "project:gone" },
+  { id: "project:m", kind: "project", label: "maestro" },
+  { id: "project:e", kind: "project", label: "empty" },
+  { id: "fold:new", kind: "action", label: "새 에이전트", folderOnly: true },
+  { id: "new:m", kind: "action", label: "새 에이전트 · maestro", parent: "fold:new" },
+  { id: "fold:lead", kind: "action", label: "프로젝트 폴더 에이전트 만들기", folderOnly: true },
+  { id: "lead:m", kind: "action", label: "프로젝트 폴더 에이전트 만들기 · maestro", parent: "fold:lead" },
+  { id: "lead:e", kind: "action", label: "프로젝트 폴더 에이전트 만들기 · empty", parent: "fold:lead" },
+  { id: "fold:none", kind: "action", label: "빈 폴더", folderOnly: true },
+];
+const shape = (rows: ReturnType<typeof foldRows<QuickItem>>) => rows.map((r) => `${"  ".repeat(r.depth)}${r.item.id}${r.open === undefined ? "" : r.open ? " v" : " >"}`);
+deepStrictEqual(shape(foldRows(tree, new Set())), ["agent:x", "project:m >", "project:e", "new:m", "fold:lead >"], "closed: folders only; a folder-only folder of one gives way to its row; no-row folders and lost parents stand alone");
+deepStrictEqual(shape(foldRows(tree, new Set(["project:m", "fold:lead"]))), ["agent:x", "project:m v", "  agent:a", "  agent:b", "project:e", "new:m", "fold:lead v", "  lead:m", "  lead:e"], "open: the rows right under their folder");
+deepStrictEqual(quickSections(tree, "", "agents", [], Infinity, new Set(["project:m"])).map((s) => [s.id, s.rows.length]), [["project", 5]], "에이전트: the projects as folders");
+deepStrictEqual(quickSections(tree, "maestro", "actions").map((s) => s.rows.map((r) => r.item.id)), [["new:m", "lead:m"]], "typed: no folders, folder-only rows left out, rows in folders found flat");
 
 console.log("ok quick");

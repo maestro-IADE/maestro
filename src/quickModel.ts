@@ -3,8 +3,15 @@
 
 export type QuickKind = "agent" | "project" | "action";
 
-/** One thing the palette can go to or do. `label` is what the row shows; `keywords` are also searched, below it. */
-export type QuickItem = { id: string; kind: QuickKind; label: string; keywords?: readonly string[] };
+/**
+ * One thing the palette can go to or do. `label` is what the row shows; `keywords` are also searched, below it.
+ * `parent`: the folder row it sits in while nothing is typed (an agent in its project, "새 에이전트 · X" in
+ * "새 에이전트"). `folderOnly`: a row that is only a folder (nothing to run), left out once something is typed.
+ */
+export type QuickItem = { id: string; kind: QuickKind; label: string; keywords?: readonly string[]; parent?: string; folderOnly?: true };
+
+/** A row as drawn: in a folder (`depth` 1) or not; `open` only on a folder row (true: its rows are shown under it). */
+export type QuickRow<T> = { item: T; depth: 0 | 1; open?: boolean };
 
 /** Lower case, runs of white space as one space, no space at either end. */
 export const normQuery = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -79,18 +86,45 @@ export const QUICK_TABS: readonly QuickTab[] = ["all", "agents", "actions", "fil
 export const rotateTab = (tab: QuickTab, dir: -1 | 1): QuickTab => QUICK_TABS[(QUICK_TABS.indexOf(tab) + dir + QUICK_TABS.length) % QUICK_TABS.length];
 
 /** A titled run of rows. */
-export type QuickSection<T> = { id: string; title: string; rows: T[] };
+export type QuickSection<T> = { id: string; title: string; rows: QuickRow<T>[] };
+
+/**
+ * `items` as folders: an item with rows of its own (items whose `parent` is it) is a folder row, its rows right under
+ * it while `open` has it. A folder of one row, if it is only a folder, gives way to that row. A row whose folder is not
+ * among `items` stands on its own; so does an item that is only a folder and has no rows.
+ */
+export function foldRows<T extends QuickItem>(items: readonly T[], open: ReadonlySet<string>): QuickRow<T>[] {
+  const ids = new Set(items.map((it) => it.id));
+  const kids = new Map<string, T[]>();
+  for (const it of items) if (it.parent && ids.has(it.parent)) kids.set(it.parent, [...(kids.get(it.parent) ?? []), it]);
+  const out: QuickRow<T>[] = [];
+  for (const it of items) {
+    if (it.parent && ids.has(it.parent)) continue;
+    const rows = kids.get(it.id) ?? [];
+    if (!rows.length) {
+      if (!it.folderOnly) out.push({ item: it, depth: 0 });
+    } else if (rows.length === 1 && it.folderOnly) out.push({ item: rows[0], depth: 0 });
+    else {
+      const on = open.has(it.id);
+      out.push({ item: it, depth: 0, open: on });
+      if (on) out.push(...rows.map((r): QuickRow<T> => ({ item: r, depth: 1 })));
+    }
+  }
+  return out;
+}
 
 /** How many recent agents 전체 leads with before anything is typed. */
 export const RECENT_LIMIT = 3;
 
 /**
  * The sections a tab shows. Nothing typed: 전체 is the recent agents (`recent`, latest first, ids of agent items; the
- * one on screen left out by the caller) then the actions; 에이전트 every agent then every project; 동작 every action.
- * Typed: each kind ranked on its own, the kinds ordered by their best match (ties keep agents, projects, actions).
+ * one on screen left out by the caller) then the actions in folders; 에이전트 the projects as folders of their agents;
+ * 동작 the actions in folders (`open`: the folders shown open, foldRows). Typed: no folders, each kind ranked on its
+ * own (folder-only rows left out), the kinds ordered by their best match (ties keep agents, projects, actions).
  * Empty sections are left out; each has at most `limit` rows. 파일 has none here (its rows are files, not items).
  */
-export function quickSections<T extends QuickItem>(items: readonly T[], q: string, tab: QuickTab, recent: readonly string[] = [], limit = Infinity): QuickSection<T>[] {
+export function quickSections<T extends QuickItem>(items: readonly T[], q: string, tab: QuickTab, recent: readonly string[] = [], limit = Infinity, open: ReadonlySet<string> = new Set()): QuickSection<T>[] {
+  const flat = (rows: readonly T[]): QuickRow<T>[] => rows.map((item) => ({ item, depth: 0 }));
   const of = (kind: QuickKind) => items.filter((it) => it.kind === kind);
   const kinds: { id: QuickKind; title: string }[] = [
     { id: "agent", title: "에이전트" },
@@ -102,12 +136,14 @@ export function quickSections<T extends QuickItem>(items: readonly T[], q: strin
     if (tab === "all") {
       const byId = new Map(items.map((it) => [it.id, it]));
       const rows = recent.map((id) => byId.get(id)).filter((it): it is T => !!it && it.kind === "agent").slice(0, RECENT_LIMIT);
-      out = [{ id: "recent", title: "최근", rows }, { id: "action", title: "동작", rows: of("action").slice(0, limit) }];
-    } else out = kinds.map((k) => ({ id: k.id, title: k.title, rows: of(k.id).slice(0, limit) }));
+      out = [{ id: "recent", title: "최근", rows: flat(rows) }, { id: "action", title: "동작", rows: foldRows(of("action"), open).slice(0, limit) }];
+    } else if (tab === "agents") {
+      out = [{ id: "project", title: "프로젝트", rows: foldRows(items.filter((it) => it.kind !== "action"), open).slice(0, limit) }];
+    } else out = tab === "actions" ? [{ id: "action", title: "동작", rows: foldRows(of("action"), open).slice(0, limit) }] : [];
   } else {
-    const best = (rows: T[]) => (rows.length ? quickScore(rows[0], q) : 0);
+    const best = (rows: QuickRow<T>[]) => (rows.length ? quickScore(rows[0].item, q) : 0);
     out = kinds
-      .map((k, i) => ({ i, sec: { id: k.id, title: k.title, rows: rankQuick(of(k.id), q, limit) } }))
+      .map((k, i) => ({ i, sec: { id: k.id, title: k.title, rows: flat(rankQuick(of(k.id).filter((it) => !it.folderOnly), q, limit)) } }))
       .sort((a, b) => best(b.sec.rows) - best(a.sec.rows) || a.i - b.i)
       .map((x) => x.sec);
   }

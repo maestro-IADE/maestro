@@ -15,7 +15,7 @@ import { FileIcon } from "./fileIcons";
 import { splitPath } from "./rightPanelModel";
 import { nextItem } from "./attention";
 import { useSettings } from "./settings";
-import { Bell, BookOpen, FileText, Folder, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
+import { Bell, BookOpen, ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
 
 // 빠른 이동 (Ctrl+K, docs/features/ui/quick-switch.md): a palette over the agents, the projects and the app's actions,
 // built from the store, in three tabs (전체 / 에이전트 / 동작), with a 파일 list under it (Ctrl+P opens it there). Which
@@ -32,8 +32,13 @@ type Entry = QuickItem & {
   /** a keycap on the right (actions with a shortcut) */
   keys?: string;
   w?: Worktree;
+  /** what the row shows instead of `label` and `meta` inside its folder (the folder already says the rest) */
+  short?: string;
+  shortMeta?: string;
   run: () => void;
 };
+
+const NOTHING = () => {};
 
 // the rows drawn at most: more than this many matches means the query is too short to pick from anyway
 const LIMIT = 100;
@@ -89,15 +94,22 @@ function useEntries(panels?: PanelToggles): Entry[] {
         label: w.name,
         keywords: [project, w.branch, agentLabel(w.adapterId), ...(home ? [home.name] : []), ...(w.isMaestro ? ["프로젝트 폴더", "lead"] : [])],
         meta: home ? `${home.name} · ${project}` : project,
+        // in its project's folder: only the worktree it sits beside, if any
+        parent: `project:${w.root}`,
+        shortMeta: home?.name,
         w,
         // as a sidebar row's click: a preview tab, its own first screen
         run: () => s().select(w.path),
       }];
     });
+    const count = new Map<string, number>();
+    for (const w of worktrees) count.set(w.root, (count.get(w.root) ?? 0) + 1);
     const projects: Entry[] = repos.map((r) => ({
       id: `project:${r.root}`,
       kind: "project",
       label: r.name,
+      // a folder of its agents (with none: the project map, as when found by typing)
+      meta: count.get(r.root) ? `${count.get(r.root)}` : undefined,
       keywords: [r.defaultBranch, "프로젝트 지도"],
       icon: <Folder size={14} />,
       run: () => s().setActive(r.root),
@@ -127,14 +139,18 @@ function useEntries(panels?: PanelToggles): Entry[] {
             },
           }]
         : []),
-      ...byActive.map((r) => ({ id: `new:${r.root}`, kind: "action" as const, label: `새 에이전트 · ${r.name}`, keywords: ["new agent"], icon: <Plus size={14} />, run: () => newAgent(r.root, "agent") })),
+      // one per project, in a folder each (shown open or closed while nothing is typed; flat once something is)
+      { id: "fold:new", kind: "action", label: "새 에이전트", folderOnly: true, icon: <Plus size={14} />, run: NOTHING },
+      ...byActive.map((r) => ({ id: `new:${r.root}`, kind: "action" as const, label: `새 에이전트 · ${r.name}`, short: r.name, parent: "fold:new", keywords: ["new agent"], icon: <Plus size={14} />, run: () => newAgent(r.root, "agent") })),
+      { id: "fold:maestro", kind: "action", label: "프로젝트 폴더 에이전트 만들기", folderOnly: true, icon: <Plus size={14} />, run: NOTHING },
       ...byActive
         .filter((r) => !worktrees.some((w) => w.root === r.root && w.isMaestro))
-        .map((r) => ({ id: `maestro:${r.root}`, kind: "action" as const, label: `프로젝트 폴더 에이전트 만들기 · ${r.name}`, keywords: ["new lead", "maestro", "프로젝트 폴더"], icon: <Plus />, run: () => newAgent(r.root, "maestro") })),
-      // 프로젝트 추가's three ways (the sidebar head's menu), each found by that name too
-      { id: "addProject", kind: "action", label: "폴더 열기", keywords: ["프로젝트 추가", "폴더", "add project", "open folder"], icon: <FolderOpen size={14} />, run: () => void addProject() },
-      { id: "cloneProject", kind: "action", label: "저장소 클론", keywords: ["프로젝트 추가", "add project", "git clone", "복제"], icon: <Link size={14} />, run: () => void cloneProject() },
-      { id: "newProject", kind: "action", label: "새 프로젝트", keywords: ["프로젝트 추가", "add project", "new project"], icon: <FolderPlus size={14} />, run: () => void newProject() },
+        .map((r) => ({ id: `maestro:${r.root}`, kind: "action" as const, label: `프로젝트 폴더 에이전트 만들기 · ${r.name}`, short: r.name, parent: "fold:maestro", keywords: ["new lead", "maestro", "프로젝트 폴더"], icon: <Plus />, run: () => newAgent(r.root, "maestro") })),
+      // 프로젝트 추가's three ways (the sidebar head's menu), in its folder, each found by that name too
+      { id: "fold:add", kind: "action", label: "프로젝트 추가", folderOnly: true, keywords: ["add project"], icon: <FolderPlus size={14} />, run: NOTHING },
+      { id: "addProject", kind: "action", label: "폴더 열기", parent: "fold:add", keywords: ["프로젝트 추가", "폴더", "add project", "open folder"], icon: <FolderOpen size={14} />, run: () => void addProject() },
+      { id: "cloneProject", kind: "action", label: "저장소 클론", parent: "fold:add", keywords: ["프로젝트 추가", "add project", "git clone", "복제"], icon: <Link size={14} />, run: () => void cloneProject() },
+      { id: "newProject", kind: "action", label: "새 프로젝트", parent: "fold:add", keywords: ["프로젝트 추가", "add project", "new project"], icon: <FolderPlus size={14} />, run: () => void newProject() },
       {
         id: "agentView",
         kind: "action",
@@ -161,12 +177,21 @@ function useEntries(panels?: PanelToggles): Entry[] {
 const TAB_LABEL: Record<QuickTab, string> = { all: "전체", agents: "에이전트", actions: "동작", files: "파일" };
 const PLACEHOLDER: Record<QuickTab, string> = { all: "에이전트, 프로젝트, 동작 찾기", agents: "에이전트, 프로젝트 찾기", actions: "동작 찾기", files: "파일 찾기" };
 
-type Row = { key: string; entry?: Entry; file?: { path: string; hits: number[] } };
+/** A drawn row: an entry (in a folder at `depth` 1; `open` set on a folder row) or a file. */
+type Row = { key: string; entry?: Entry; depth?: 0 | 1; open?: boolean; file?: { path: string; hits: number[] } };
 
 function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: QuickTab; onClose: () => void }) {
   const entries = useEntries(panels);
   const base = useStore(panelBase);
   const files = tab === "files";
+  // the folders shown open (projects in 에이전트, the per-project actions): the project on screen to begin with
+  const [open, setOpen] = useState<Set<string>>(() => new Set([`project:${useStore.getState().activeRoot}`]));
+  const toggle = (id: string, on = !open.has(id)) => setOpen((o) => {
+    const next = new Set(o);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  });
   const fileList = useFileList(files ? base : null);
   const [q, setQ] = useState("");
   const [hot, setHot] = useState(0);
@@ -174,11 +199,14 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
     if (!files) {
       const at = useStore.getState().selectedPath;
       const rec = recent.filter((id) => id !== `agent:${at}`);
-      return quickSections(entries, q, tab, rec, LIMIT).map((sec) => ({ title: sec.title, rows: sec.rows.map((e): Row => ({ key: e.id, entry: e })) }));
+      return quickSections(entries, q, tab, rec, LIMIT, open).map((sec) => ({
+        title: sec.title,
+        rows: sec.rows.map((r): Row => ({ key: r.item.id, entry: r.item, depth: r.depth, open: r.open })),
+      }));
     }
     const found = fileList.list ? rankPaths(fileList.list.files, q, LIMIT) : [];
     return [{ title: "", rows: found.map((f): Row => ({ key: f.path, file: f })) }];
-  }, [files, entries, q, tab, fileList.list]);
+  }, [files, entries, q, tab, fileList.list, open]);
   const rows = useMemo(() => sections.flatMap((sec) => sec.rows), [sections]);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -216,6 +244,8 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
 
   const run = (r: Row | undefined, pin = false) => {
     if (!r) return;
+    // a folder row opens or closes (the highlight stays on it)
+    if (r.entry && r.open !== undefined) return toggle(r.entry.id);
     picked.current = true;
     onClose();
     if (r.entry) r.entry.run();
@@ -247,6 +277,17 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
       run(rows[cur], e.ctrlKey || e.metaKey);
     } else if (e.key === "Escape") {
       onClose();
+    } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !q && rows[cur]?.entry) {
+      // → opens the folder on the highlight; ← closes it, or from a row in a folder goes up to that folder and closes it
+      const r = rows[cur];
+      if (e.key === "ArrowRight") {
+        if (r.open === false) toggle(r.key, true);
+      } else if (r.open) toggle(r.key, false);
+      else if (r.depth === 1 && r.entry?.parent) {
+        const up = rows.findIndex((x) => x.key === r.entry?.parent);
+        if (up >= 0) setHot(up);
+        toggle(r.entry.parent, false);
+      }
     } else if (e.key === "Tab") {
       // the next tab (Shift+Tab back); the focus stays in the input
       pickTab(rotateTab(tab, e.shiftKey ? -1 : 1));
@@ -267,7 +308,8 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
             ref={input}
             value={q}
             placeholder={placeholder}
-            disabled={files && !base}
+            // no project: nothing to type, but the input keeps the focus so Tab, Esc and the keys still work
+            readOnly={files && !base}
             spellCheck={false}
             autoComplete="off"
             role="combobox"
@@ -302,6 +344,7 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
                     aria-selected={i === cur}
                     className="quick-row"
                     data-kind={r.entry?.kind ?? "file"}
+                    data-depth={r.depth || undefined}
                     data-hot={i === cur || undefined}
                     title={r.file?.path}
                     // the input keeps the focus (typing goes on); the pointer only moves the highlight once it moves
@@ -310,7 +353,7 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
                     onClick={(e) => run(r, e.ctrlKey || e.metaKey)}
                     onDoubleClick={() => r.file && run(r, true)}
                   >
-                    {r.entry ? <EntryRow e={r.entry} /> : r.file && <FileRow f={r.file} />}
+                    {r.entry ? <EntryRow e={r.entry} depth={r.depth ?? 0} open={r.open} /> : r.file && <FileRow f={r.file} />}
                   </div>
                 );
               })}
@@ -329,12 +372,15 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
   );
 }
 
-function EntryRow({ e }: { e: Entry }) {
+function EntryRow({ e, depth, open }: { e: Entry; depth: 0 | 1; open?: boolean }) {
+  const inside = depth === 1;
+  const meta = inside ? e.shortMeta : e.meta;
   return (
     <>
-      <span className="quick-lead">{e.w ? <AgentGlyph w={e.w} /> : e.icon}</span>
-      <span className="quick-label ellipsis">{e.label}</span>
-      {e.meta && <span className="quick-meta ellipsis">{e.meta}</span>}
+      {/* a folder row: its chevron in place of the icon */}
+      <span className="quick-lead">{open !== undefined ? open ? <ChevronDown size={14} /> : <ChevronRight size={14} /> : e.w ? <AgentGlyph w={e.w} /> : e.icon}</span>
+      <span className="quick-label ellipsis">{(inside && e.short) || e.label}</span>
+      {meta && <span className="quick-meta ellipsis">{meta}</span>}
       {e.w && <span className="quick-logo"><AgentLogo id={e.w.adapterId} size={12} /></span>}
       {e.keys && <kbd className="keycap">{e.keys}</kbd>}
     </>

@@ -613,6 +613,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .quick-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }
 .quick-row { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--mae-r-item); font-size: var(--fs-title); color: var(--mae-text); cursor: pointer; }
 .quick-row[data-hot] { background: var(--mae-hover); }
+/* a row in a folder: its icon under the folder's name */
+.quick-row[data-depth] { padding-left: 36px; }
 .quick-lead { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--mae-muted); }
 .quick-label { flex: 0 1 auto; min-width: 0; }
 .quick-meta { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); color: var(--mae-muted); }
