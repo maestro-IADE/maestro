@@ -2216,7 +2216,9 @@ input[type="range"] { padding: 0; border: 0; background: none; border-radius: 0;
 /* as wide as the top bar's 확인할 일 popover; the list in a bordered box that scrolls past half the height */
 .stage-home { display: grid; justify-items: center; width: 440px; }
 .stage-home-attn { width: 100%; box-sizing: border-box; margin-top: 24px; max-height: 50vh; overflow-y: auto; padding: 4px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); text-align: left; user-select: text; }
-.stage-home > .logo { margin-bottom: 16px; }
+/* the app-icon tile: a rounded square, the mark in the middle; hovering the mark gathers it (as on the website) */
+.stage-home-icon { display: grid; place-items: center; width: 144px; height: 144px; margin-bottom: 20px; border-radius: 34px; background: var(--mae-panel); border: 1px solid var(--mae-line-strong); color: var(--mae-text); }
+.stage-home-logo { cursor: pointer; }
 .stage-home > p { margin: 0; }
 .stage-home-none { display: flex; align-items: center; justify-content: center; height: var(--h-row); color: var(--mae-muted); }
 .stage-home-acts { display: flex; gap: 8px; margin-top: 24px; }

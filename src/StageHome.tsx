@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LogoMotion } from "./LogoMotion";
+import { LogoLive } from "./LogoLive";
 import { AttentionGroups, MergeDiff } from "./nodes/Attention";
 import { addProject, cloneProject, newProject } from "./Sidebar";
 import { keysOf, type ShortcutId } from "./shortcuts";
@@ -25,7 +25,10 @@ export function StageHome() {
   const [diff, setDiff] = useState<number | null>(null);
   return (
     <div className="stage-home">
-      <LogoMotion height={72} className="logo" />
+      {/* the mark in a rounded tile like the app icon, moving as on the website (LogoLive.tsx) */}
+      <div className="stage-home-icon">
+        <LogoLive size={112} className="stage-home-logo" />
+      </div>
       {hasProjects && <p className="muted">왼쪽에서 프로젝트를 고르세요</p>}
       <section className="stage-home-attn nowheel" aria-label="확인할 일">
         {items.length ? <AttentionGroups items={items} onDiff={setDiff} /> : <div className="stage-home-none">확인할 일 없음</div>}
