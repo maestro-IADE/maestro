@@ -7,7 +7,6 @@ use crate::github::{auth_status, Auth, Tools};
 use serde::Serialize;
 
 pub const REPO: &str = "maestro-IADE/maestro";
-pub const URL: &str = "https://github.com/maestro-IADE/maestro";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
