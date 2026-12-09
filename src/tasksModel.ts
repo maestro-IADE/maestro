@@ -335,6 +335,8 @@ export type AgentMain = {
   doneWhen: string;
   issue: string;
   results: string[];
+  /** proposed, waiting for the user's go-ahead (a todo one; the chat's block asks 시작 / 아니요) */
+  ask?: boolean;
   /** the chat turn the safety net opened it in (none when the agent opened it) */
   turn?: string;
   created: number;
@@ -379,12 +381,14 @@ export type MainGh = { issueState?: string; pr?: TaskPr; prMergedAt?: number };
  * began → 완료; not started → 할 일; then by its agent: waits on the user → 확인 필요; works → 진행 중; answered while
  * unseen, resting or off → 확인 필요 (the result is the user's to look at).
  */
-export function mainTurn(m: Pick<AgentMain, "status" | "created">, look: AgentLook | null, gh: MainGh = {}): TaskTurn {
+export function mainTurn(m: Pick<AgentMain, "status" | "created"> & { ask?: boolean }, look: AgentLook | null, gh: MainGh = {}): TaskTurn {
   if (m.status === "cancelled") return { turn: "done", word: "취소", tone: "muted", act: "none" };
   if (m.status === "done") return { turn: "done", word: "완료", tone: "ok", act: "none" };
   if (gh.issueState && gh.issueState !== "OPEN") return { turn: "done", word: "이슈 닫힘", tone: "ok", act: "none" };
   const ref = gh.pr ? `PR #${gh.pr.number}` : undefined;
   if (gh.pr?.state === "MERGED" && (gh.prMergedAt ?? Infinity) >= m.created) return { turn: "done", word: "PR 병합됨", tone: "ok", detail: ref, act: "none" };
+  // proposed (the agent couldn't tell the talk was over): the user's go-ahead
+  if (m.status === "todo" && m.ask) return { turn: "mine", word: "시작 대기", tone: "warn", act: "answer" };
   if (m.status === "todo") return { turn: "todo", word: "", tone: "muted", act: "open" };
   if (look?.wait) return { turn: "mine", word: look.wait.word, tone: "warn", detail: look.wait.text, act: "answer" };
   if (look?.glyph === "running") return { turn: "doing", word: "작업 중", tone: "accent", detail: ref, act: "open" };

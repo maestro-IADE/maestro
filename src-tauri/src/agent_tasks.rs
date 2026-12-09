@@ -50,6 +50,9 @@ pub struct Main {
     /// what it left: commits, PRs (URLs or hashes)
     #[serde(default)]
     pub results: Vec<String>,
+    /// proposed, waiting for the user's go-ahead (a todo one): the chat's block asks 시작 / 아니요
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
     /// the chat turn the safety net opened it in (the chat draws its block there); empty when the agent opened it
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub turn: String,
@@ -167,6 +170,14 @@ pub fn open(f: &mut TaskFile, title: &str, subs: &[String], later: bool, issue: 
     Ok(id)
 }
 
+/// A task proposed, not started: when the agent can't tell whether the talk is over (or an instruction from a question),
+/// it lays the task out and waits; the user's 시작 (`make_current`) or yes starts it, 아니요 cancels it.
+pub fn propose(f: &mut TaskFile, title: &str, subs: &[String], issue: &str, now: u64) -> Result<u32, String> {
+    let id = open(f, title, subs, true, issue, now)?;
+    main_mut(f, id)?.ask = true;
+    Ok(id)
+}
+
 pub fn add_sub(f: &mut TaskFile, id: u32, line: &str, now: u64) -> Result<u32, String> {
     let line = clean_line(line, SUB_MAX, "세부 작업")?;
     let m = main_mut(f, id)?;
@@ -213,6 +224,7 @@ pub fn done(f: &mut TaskFile, r: (u32, Option<u32>), result: &str, now: u64) -> 
 pub fn cancel(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     let m = main_mut(f, id)?;
     m.status = "cancelled".into();
+    m.ask = false;
     m.updated = now;
     Ok(())
 }
@@ -223,6 +235,7 @@ pub fn make_current(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     close_open(f, now, id);
     let m = main_mut(f, id)?;
     m.status = "open".into();
+    m.ask = false;
     m.updated = now;
     Ok(())
 }
@@ -470,6 +483,20 @@ mod tests {
         assert_eq!(tick_body("- [ ] 간격 줄이기 (abc)\r\n- [ ] b", "간격 줄이기").as_deref(), Some("- [x] 간격 줄이기 (abc)\r\n- [ ] b"));
         assert_eq!(tick_body("  * [ ] b", "b").as_deref(), Some("  * [x] b"));
         assert_eq!(tick_body("- [ ] bc", "b"), None);
+    }
+
+    #[test]
+    fn a_proposed_task_waits_as_todo_until_started_or_cancelled() {
+        let mut f = TaskFile::default();
+        let a = open(&mut f, "열린 것", &[], false, "", 1).unwrap();
+        let b = propose(&mut f, "제안", &["하나".into()], "", 2).unwrap();
+        assert_eq!((f.mains[0].status.as_str(), f.mains[1].status.as_str(), f.mains[1].ask), ("open", "todo", true));
+        make_current(&mut f, b, 3).unwrap();
+        assert_eq!((f.mains[0].status.as_str(), f.mains[1].status.as_str(), f.mains[1].ask), ("done", "open", false));
+        let c = propose(&mut f, "또 제안", &[], "", 4).unwrap();
+        cancel(&mut f, c, 5).unwrap();
+        assert!(!f.mains[2].ask && f.mains[2].status == "cancelled");
+        let _ = a;
     }
 
     #[test]

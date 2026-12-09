@@ -52,7 +52,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
-    ("task open", "--title \"한 줄 제목\" [--sub \"세부 작업 한 줄\" …] [--later true] [--issue 이슈주소]  (사용자의 지시에 작업으로 답해요: 메인 작업 하나와, 지시가 여러 가지면 그마다 세부 작업. --sub 는 여러 번 줘요. 세부는 사용자가 시킨 것만, 한 줄씩(내 진행 단계는 세부가 아니에요). 새 작업을 열면 지금 열린 작업은 완료로 넘어가요. --later true: 같은 메시지의 다른 작업이라 나중에 시작(할 일). 이슈에서 온 지시면 --issue 에 그 주소를 주고 세부는 그 이슈의 To do 줄로. 답: id)"),
+    ("task open", "--title \"한 줄 제목\" [--sub \"세부 작업 한 줄\" …] [--later true | --ask true] [--issue 이슈주소]  (사용자의 지시에 작업으로 답해요: 메인 작업 하나와, 지시가 여러 가지면 그마다 세부 작업. --sub 는 여러 번 줘요. 세부는 사용자가 시킨 것만, 한 줄씩(내 진행 단계는 세부가 아니에요). 새 작업을 열면 지금 열린 작업은 완료로 넘어가요. --later true: 같은 메시지의 다른 작업이라 나중에 시작(할 일). --ask true: 논의가 끝났는지, 지시인지 애매할 때 시작하지 않고 제안만 해요(할 일, 채팅 블록에 시작·아니요). 사용자가 시작을 누르거나 예라고 하면 진행해요. 이슈에서 온 지시면 --issue 에 그 주소를 주고 세부는 그 이슈의 To do 줄로. 답: id)"),
     ("task sub", "--id 번호 --line \"세부 작업 한 줄\"  (그 작업에 세부 작업을 더해요)"),
     ("task done", "--id 번호.세부 [--result 커밋|PR 주소]  (세부 작업을 끝냈다고 표시해요. 이슈와 이어진 작업이면 그 이슈의 체크박스도 체크돼요. --id 3 처럼 메인 번호만 주면 메인 작업을 완료해요: 메인은 보통 사용자가 닫거나, 다음 새 작업이나 PR 병합으로 닫혀요. 사용자가 시킬 때만 직접 닫아요)"),
     ("task start", "--id 번호  (할 일로 둔 작업을 시작해요: 지금 열린 작업은 완료로 넘어가요)"),
@@ -595,7 +595,12 @@ pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, inpu
     };
     match what {
         "open" => {
-            let n = t::update(&path, me, |f| t::open(f, &arg("title"), &flag_list(input, "sub"), arg("later") == "true", &arg("issue"), now))?;
+            let (title, subs, issue) = (arg("title"), flag_list(input, "sub"), arg("issue"));
+            let n = if arg("ask") == "true" {
+                t::update(&path, me, |f| t::propose(f, &title, &subs, &issue, now))?
+            } else {
+                t::update(&path, me, |f| t::open(f, &title, &subs, arg("later") == "true", &issue, now))?
+            };
             changed(json!({ "id": n, "note": "세부 작업을 끝낼 때마다 maestro task done --id N.M 으로 표시해요" }))
         }
         "sub" => {

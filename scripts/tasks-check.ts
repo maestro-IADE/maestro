@@ -222,6 +222,9 @@ equal(issueRef("https://github.com/o/r/issues/87"), "#87");
 const look = (glyph: "waiting" | "running" | "unread" | "idle" | "off" | "none", wait?: string) => ({ glyph, ...(wait ? { wait: { word: wait } } : {}) });
 equal(mainTurn(main(1, "cancelled", 1), look("running")).word, "취소");
 equal(mainTurn(main(1, "done", 1), null).turn, "done");
+// a proposed task waits on the user (확인 필요), not in 할 일
+deepStrictEqual([mainTurn({ ...main(1, "todo", 1), ask: true }, look("idle")).turn, mainTurn({ ...main(1, "todo", 1), ask: true }, look("idle")).word], ["mine", "시작 대기"]);
+equal(mainTurn(main(1, "todo", 1), look("idle")).turn, "todo");
 equal(mainTurn(main(1, "open", 1), look("running"), { issueState: "CLOSED" }).word, "이슈 닫힘");
 const merged: TaskPr = { number: 4, url: "u", state: "MERGED", isDraft: false, headRefName: "b", ci: "none", failed: [] };
 equal(mainTurn(main(1, "open", 1), look("idle"), { pr: merged, prMergedAt: 50 }).turn, "done");

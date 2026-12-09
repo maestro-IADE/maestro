@@ -31,7 +31,9 @@ function useChatTasks() {
   const look = wt ? lookOf(wt, attention, asks, asked) : null;
   const word = (m: AgentMain) => {
     const t = mainTurn(m, look);
-    return m.status === "cancelled" ? "취소" : (TURNS.find(([k]) => k === t.turn)?.[1] ?? t.word);
+    if (m.status === "cancelled") return "취소";
+    if (m.ask && m.status === "todo") return t.word;
+    return TURNS.find(([k]) => k === t.turn)?.[1] ?? t.word;
   };
   return { who, mains: file?.mains ?? [], word };
 }
@@ -66,7 +68,7 @@ export function NetTasks({ turnId }: { turnId: string | null }) {
 }
 
 function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
-  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share">("");
+  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share" | "go">("");
   const setError = useStore.getState().setError;
   // the board's buttons: the same as the agent's `maestro task <act>` (the block follows on maestro://tasks)
   const act = (what: "done" | "cancel" | "reopen" | "share") => {
@@ -77,6 +79,16 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       .finally(() => setBusy(""));
   };
   const finished = m.status === "done" || m.status === "cancelled";
+  // proposed: 시작 makes it current and tells the agent to go ahead (the user's message); 아니요 cancels it
+  const asking = !!m.ask && m.status === "todo";
+  const go = () => {
+    setBusy("go");
+    void ipc
+      .agentTaskAct(who.root, who.path, "reopen", String(m.id))
+      .then(() => ipc.send(who.root, who.path, `작업 ${m.id} 시작해 주세요.`))
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(""));
+  };
   const more = (at: HTMLElement) => {
     const items: MenuItem[] = [];
     if (!finished) items.push({ label: "취소", onSelect: () => act("cancel") });
@@ -92,10 +104,10 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
   };
   const done = m.subs.filter((s) => s.done).length;
   return (
-    <div className="approval choice-card task-block" data-status={m.status} data-finished={finished || undefined}>
+    <div className="approval choice-card task-block" data-status={m.status} data-finished={finished || undefined} data-ask={asking || undefined}>
       <div className="approval-head">
         <ListChecks size={14} className="task-block-icon" />
-        <span className="approval-badge">작업</span>
+        <span className="approval-badge">{asking ? "작업 제안" : "작업"}</span>
         <span className="task-block-state">{word}</span>
         {m.subs.length > 0 && (
           <span className="task-block-count" title={subsWord(m)}>
@@ -114,6 +126,16 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
           ))}
         </div>
       )}
+      {asking ? (
+        <div className="approval-actions">
+          <button className="primary" disabled={!!busy} onClick={go}>
+            {busy === "go" ? "시작하는 중…" : "시작"}
+          </button>
+          <button disabled={!!busy} onClick={() => act("cancel")}>
+            아니요
+          </button>
+        </div>
+      ) : (
       <div className="approval-actions">
         {finished ? (
           <button disabled={!!busy} onClick={() => act("reopen")}>{busy === "reopen" ? "여는 중…" : "다시 열기"}</button>
@@ -138,6 +160,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
           <Ellipsis size={14} />
         </button>
       </div>
+      )}
     </div>
   );
 }
