@@ -1172,8 +1172,9 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .code[data-code="D"] { color: var(--mae-del); }
 
 /* ---------- code editor (CodeView.tsx): Monaco over the stage ---------- */
-/* the theme color over black, so a see-through canvas colour never shows behind the code */
-.code-view { --cv-bg: linear-gradient(var(--mae-node), var(--mae-node)), #000; position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--cv-bg); }
+/* the full-screen chat's ground (--mae-chat: 그래파이트 sets it deeper than its blocks) over black, so the code reads on
+   the same colour as the agent beside it and a see-through colour never shows behind it */
+.code-view { --cv-bg: linear-gradient(var(--mae-chat), var(--mae-chat)), #000; position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--cv-bg); }
 /* Monaco paints its sticky scope lines with the (transparent) editor background, so the code scrolled under them showed through */
 .code-view .monaco-editor .sticky-widget { background: var(--cv-bg) !important; box-shadow: 0 1px 0 var(--mae-border); }
 .code-view.empty { align-items: center; justify-content: center; }
