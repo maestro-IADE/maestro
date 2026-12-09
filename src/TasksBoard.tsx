@@ -537,7 +537,7 @@ export function TasksBoard() {
           </button>
         </div>
       )}
-      {writing && <NewIssue repos={repos} root={project || repos[0].root} onClose={() => setWriting(false)} onMade={made} />}
+      {writing && <NewIssue repos={repos} root={project || repos[0].root} slugs={slugs} onClose={() => setWriting(false)} onMade={made} />}
       {handing[0] && (
         <TaskHandOff
           key={handing[0][0].url}

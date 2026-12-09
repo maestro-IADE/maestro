@@ -2474,12 +2474,17 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .handoff-tasks li { display: flex; gap: 8px; min-width: 0; }
 .handoff-tasks .tasks-num { flex: none; color: var(--mae-muted); font-family: var(--mae-mono); }
 .task-handoff .seg, .new-issue .seg { align-self: flex-start; }
-/* 새 이슈 (NewIssue.tsx): a body box that grows, the repo's labels as chips to pick (unpicked ones quiet) */
-.new-issue-body { min-height: 120px; max-height: 320px; field-sizing: content; resize: vertical; line-height: 1.5; }
-.new-issue-labels { display: flex; flex-wrap: wrap; gap: 4px; max-height: 88px; overflow-y: auto; }
-.new-issue-labels .tasks-label { cursor: pointer; border: 0; opacity: 0.5; }
-.new-issue-labels .tasks-label[data-on] { opacity: 1; box-shadow: inset 0 0 0 1px var(--label); }
-.new-issue-labels .tasks-label:hover { opacity: 1; }
+/* 새 이슈 (NewIssue.tsx): the repo beside the title, a big title box, the body with 쓰기 | 미리보기, 라벨 and 담당자 as
+   select-like buttons side by side (the labels picked show as their chips) */
+.new-issue-slug { min-width: 0; font: 400 12px/1 var(--mae-mono); color: var(--mae-muted); }
+.form-dialog input.new-issue-title { height: 40px; font-size: 15px; font-weight: 500; color: var(--mae-text); }
+.new-issue-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.new-issue-body textarea, .new-issue-preview { box-sizing: border-box; width: 100%; min-height: 180px; max-height: 360px; font-size: var(--fs-body); line-height: 1.5; color: var(--mae-text); }
+.new-issue-body textarea { field-sizing: content; padding: 8px 10px; resize: vertical; }
+.new-issue-preview { overflow-y: auto; padding: 8px 10px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
+.new-issue-pick { display: flex; align-items: center; gap: 8px; height: var(--h-control-lg); box-sizing: border-box; padding: 0 8px 0 10px; min-width: 0; text-align: left; font-size: var(--fs-body); color: var(--mae-text); background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
+.new-issue-pick > :first-child { flex: 1; min-width: 0; }
+.new-issue-pick > svg { flex: none; color: var(--mae-muted); }
 .tasks-bar-list { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mae-muted); font-family: var(--mae-mono); }
 .tasks-row:hover { background: var(--mae-hover); }
 .tasks-kind { display: flex; align-self: start; padding-top: 2px; color: var(--mae-add); }

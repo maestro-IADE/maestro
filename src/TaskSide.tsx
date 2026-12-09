@@ -15,7 +15,8 @@ type TaskOpen = { board: boolean; kind: TaskKind; row: BoardRow | null; extra: R
 export const useTaskOpen = create<TaskOpen>(() => ({ board: false, kind: "issue", row: null, extra: null }));
 
 // links in an issue open in the browser (a click would replace the app in its webview); pictures fit the column
-const MD: Components = {
+/** How the 작업 views draw an issue's markdown (the side view, 새 이슈's 미리보기). */
+export const TASK_MD: Components = {
   a: ({ href, children }) => (
     <a
       href={href}
@@ -94,7 +95,7 @@ function TaskRead({ kind, r, extra }: { kind: TaskKind; r: BoardRow; extra: Reac
           <p className="muted">읽는 중…</p>
         ) : (
           <>
-            <div className="md tasks-md">{view.body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={MD}>{view.body}</Markdown> : <p className="muted">본문 없음</p>}</div>
+            <div className="md tasks-md">{view.body.trim() ? <Markdown remarkPlugins={[remarkGfm]} components={TASK_MD}>{view.body}</Markdown> : <p className="muted">본문 없음</p>}</div>
             {view.comments.map((c, i) => (
               <section key={i} className="tasks-comment">
                 <div className="tasks-sub">
@@ -102,7 +103,7 @@ function TaskRead({ kind, r, extra }: { kind: TaskKind; r: BoardRow; extra: Reac
                   {c.createdAt && <span>{ago(c.createdAt, now)}</span>}
                 </div>
                 <div className="md tasks-md">
-                  <Markdown remarkPlugins={[remarkGfm]} components={MD}>{c.body}</Markdown>
+                  <Markdown remarkPlugins={[remarkGfm]} components={TASK_MD}>{c.body}</Markdown>
                 </div>
               </section>
             ))}
