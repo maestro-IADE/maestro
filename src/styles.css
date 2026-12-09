@@ -571,6 +571,8 @@ li[data-state="bad"] .dev-mark { background: color-mix(in srgb, var(--mae-err) 1
 .menu-sep { margin: 4px 6px; border: 0; border-top: 1px solid var(--mae-line); }
 /* a setting that is on (✓ on the right), and a row of icon choices (Menu.tsx `choices`) */
 .menu-check { flex: none; margin-left: 16px; color: var(--mae-text-2); }
+.menu-hint { flex: 0 1 auto; max-width: 160px; margin-left: 16px; font-size: var(--fs-body); color: var(--mae-muted); }
+.menu-more { flex: none; margin-left: 8px; color: var(--mae-muted); }
 .menu-choices { gap: 2px; cursor: default; }
 .menu-choices:hover { background: none; }
 .menu-choices > .menu-label { margin-right: 16px; }
@@ -2423,6 +2425,11 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .tasks .system-head { flex-wrap: wrap; height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
 .tasks .seg button { line-height: 22px; font-size: 12px; }
 .tasks-search { width: 220px; }
+.tasks-filter-count { min-width: 16px; padding: 0 5px; font-size: 11px; line-height: 16px; text-align: center; color: var(--mae-text); background: var(--mae-raised); border-radius: 999px; font-variant-numeric: tabular-nums; }
+/* a filter set: its name, its value, ✕ */
+.tasks-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 28px; padding: 0 2px 0 10px; font-size: 12px; border: 1px solid var(--mae-border); border-radius: 999px; }
+.tasks-chip > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tasks-chip > .icon { width: 22px; height: 22px; border-radius: 50%; }
 .tasks-project { height: 28px; max-width: 180px; font-size: 12px; }
 .tasks-body { padding-left: 0; padding-right: 0; }
 .tasks-body > * { max-width: none; }
@@ -2436,12 +2443,14 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 /* a lane for the pick box (only rows nobody has taken have one), so every title starts at the same place */
 .tasks-pick { display: flex; align-self: start; padding-top: 2px; }
 .tasks-pick > input { margin: 0; accent-color: var(--mae-accent); }
+/* in a group head the lane lines up with the rows' (16 + 10 to the dot, as to their icons) */
+.tasks-group-head > .tasks-pick { width: 16px; margin-right: 2px; align-self: center; padding-top: 0; }
 /* the groups by whose move it is: a quiet head with a dot in the group's colour and its count */
 .tasks-group { --turn: var(--mae-muted); }
 .tasks-group[data-turn="mine"] { --turn: var(--mae-warn); }
 .tasks-group[data-turn="doing"] { --turn: var(--mae-accent); }
 .tasks-group[data-turn="done"] { --turn: var(--mae-add); }
-.tasks-group-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 20px 24px 8px 42px; font-size: 12px; font-weight: 500; color: var(--mae-text); border-bottom: 1px solid var(--mae-line); }
+.tasks-group-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 20px 24px 8px 16px; font-size: 12px; font-weight: 500; color: var(--mae-text); border-bottom: 1px solid var(--mae-line); }
 .tasks-group:first-child > .tasks-group-head { padding-top: 4px; }
 .tasks-group-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--turn); }
 .tasks-group-count { color: var(--mae-muted); font-weight: 400; font-variant-numeric: tabular-nums; }

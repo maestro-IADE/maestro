@@ -139,14 +139,14 @@ updated: 2026-12-07
 ## 구현
 
 - `src/ui/Menu.tsx`
-  - `openMenu(at, items, { owner?, minWidth?, corner? })`. `corner`: 요소의 오른쪽 아래 모서리를 기준으로 열어요(요소 위로, 오른쪽 끝을 맞춰서. 위에 자리가 없으면 아래로). 상자 아래쪽 오른편에 있는 것(입력창의 칩)에 써요. `at`은 `{ x, y }`(우클릭, `pointOf(e)`) 또는 요소(⋯ 버튼, 그 아래에 열림). 항목은 `{ label, icon?, shortcut?, danger?, disabled?, checked?, onSelect }`(`checked`: 켜진 설정, 오른쪽에 ✓), 아이콘 고르기 줄 `{ label, choices: [{ icon, title, on?, onSelect }] }`(브라우저 개발자 도구의 "Dock side"처럼 이름 뒤에 아이콘 버튼들, 지금 것이 칠해져요. 앞 아이콘이 없어 이름은 왼쪽 끝부터예요. 화살표로는 건너뛰어요), 또는 구분선 `"sep"`. `closeMenu()`.
+  - `openMenu(at, items, { owner?, minWidth?, corner? })`. `corner`: 요소의 오른쪽 아래 모서리를 기준으로 열어요(요소 위로, 오른쪽 끝을 맞춰서. 위에 자리가 없으면 아래로). 상자 아래쪽 오른편에 있는 것(입력창의 칩)에 써요. `at`은 `{ x, y }`(우클릭, `pointOf(e)`) 또는 요소(⋯ 버튼, 그 아래에 열림). 항목은 `{ label, icon?, shortcut?, danger?, disabled?, checked?, hint?, more?, onSelect }`(`checked`: 켜진 설정, 오른쪽에 ✓. `hint`: 지금 고른 값을 오른쪽에 흐리게. `more`: 다른 메뉴를 그 자리에 여는 항목, 오른쪽에 ›), 아이콘 고르기 줄 `{ label, choices: [{ icon, title, on?, onSelect }] }`(브라우저 개발자 도구의 "Dock side"처럼 이름 뒤에 아이콘 버튼들, 지금 것이 칠해져요. 앞 아이콘이 없어 이름은 왼쪽 끝부터예요. 화살표로는 건너뛰어요), 또는 구분선 `"sep"`. `closeMenu()`.
   - 모듈 안에 열린 메뉴 하나(`current`)를 두고 `useSyncExternalStore`로 `<MenuHost />`가 읽어요. `MenuHost`는 `document.body` 포털로 그리고, 창마다 `WindowLayers`(Workspace.tsx)에 한 번 있어요(메인 창, 분리 창).
   - 위치: `useLayoutEffect`에서 크기를 재고(`place`) 그리기 전에 자리를 정해요. 재기 전에는 `visibility: hidden`이라 화면 밖에 한 프레임도 보이지 않아요.
   - `owner`(기본: `at`이 요소면 그 요소)에 열린 동안 `data-menu-open`을 붙여요. 줄의 덮는 hover 버튼이 이 속성으로 계속 보여요.
   - 닫기: `window`의 캡처 `pointerdown`(메뉴 밖), `wheel`(메뉴 밖), `scroll`(`scrollClosesMenu(target, anchor, inMenu)`: 스크롤한 것이 문서이거나 메뉴의 기준 요소를 품을 때만. 기준 요소는 ⋯ 버튼이면 그 버튼, 우클릭이면 열 때 그 점의 요소(`elementFromPoint`)), `blur`, `resize`. 테스트: `scripts/chrome-check.ts`. ⋯ 버튼을 눌러 닫은 직후의 클릭은 같은 메뉴를 다시 열지 않아요(`shutBy`, 0.8초).
   - 키: 열린 동안 `window` 캡처 `keydown`을 먼저 받아 전파를 끊어요(확인 창과 같은 방식). IME 조합 중이면 건드리지 않아요.
   - 루트 클래스 `menu nodrag nopan nowheel`: React Flow가 이 클래스 아래의 끌기·이동·휠을 무시해요.
-  - 스타일(styles.css): `.menu`(z-index 65: 대화상자 50·토스트 60 위, 확인 창 70 아래), `.menu-item[data-hot|data-danger]`, `.menu-icon`, `.menu-label`, `.menu-key`, `.menu-sep`, `.menu-check`, `.menu-choices`·`.menu-choice[aria-checked]`. 높이는 `var(--h-head)`.
+  - 스타일(styles.css): `.menu`(z-index 65: 대화상자 50·토스트 60 위, 확인 창 70 아래), `.menu-item[data-hot|data-danger]`, `.menu-icon`, `.menu-label`, `.menu-key`, `.menu-sep`, `.menu-check`, `.menu-hint`, `.menu-more`, `.menu-choices`·`.menu-choice[aria-checked]`. 높이는 `var(--h-head)`.
 - 워크트리·에이전트 메뉴
   - `src/menuModel.ts`(순수): `MenuId`, `MenuFacts { hasAgent, chatOnly, off, primary, projectFolder, agents }`, `isUnion(f)`(`primary && agents <= 1`), `menuIds(scope, facts)`, `without(ids, skip)`(뺀 뒤 맨 앞·맨 끝·겹친 구분선을 정리). `agents`는 `visibleIn`(worktreeModel.ts)의 수라 보고하고 닫힌 도우미는 세지 않아요. 시험 `scripts/menu-check.ts`: 합친 목록이 나누기 전 순서 + `addAgent`인지, Lead에 `merge`가 없는지, 워크트리 목록에 에이전트의 것이 없는지, 첫 에이전트의 목록에 빨간 항목이 없는지, 헤더 ⋯의 목록, 어떤 조합에서도 구분선이 끝에 오거나 겹치지 않는지.
   - `src/agentMenu.tsx`: `worktreeItems(p, at, { skip?, only? })`(`p` = 폴더의 첫 에이전트), `agentItems(w, at, { skip?, only?, toggle? })`, `openWorktreeMenu(at, folder, owner?)`, `openAgentMenu(at, w, owner?, opts?)`, `useAgentMenu(w, scope = "agent")` → `{ open, busy, dialog: null }`. `at`은 에이전트 추가 팝업이 뜰 자리예요(요소면 그 아래). `skip`은 그 자리에 이미 있는 항목을 빼요(헤더 ⋯: 열기 · 고정 탭으로 열기. 탭: 열기 · 분할 · 새 창과 빨간 항목). `only`는 탭 메뉴가 빨간 항목만 맨 끝에 따로 붙일 때 써요. `toggle`은 헤더의 보기 전환(대화를 옮김)이고, 없으면 `showAgentAs`(그 에이전트의 보기만 바꿈)예요.
@@ -188,6 +188,7 @@ updated: 2026-12-07
 - 2026-12-08 (사용자: "새로고침 자체를 막는 쪽이 좋겠다..."): 2026-12-07의 "새로고침은 푸는 쪽"을 뒤집었어요. 앱 창의 새로고침은 백엔드가 WebView2 설정으로 꺼요(`own_page`). `browserKeys.ts`는 그대로 두고 설명만 맞췄어요. 마우스 옆 버튼, Ctrl+휠 확대처럼 브라우저 단축키 설정이 막지 않는 것은 여전히 이 파일이 막아요. → [웹 패널](web-panel.md)
 - 2026-12-08 (사용자: "탭만 닫기 터미널 동료는 설정 ...에서 미리 설정해두는 걸로 하자.. ux적으로 별로다. 두번에 걸쳐 닫는 게 말이야. 대신 터미널종료로 설정되어 있는 경우에만 경고 팝업 띄워서 탭만 닫을지 아니면 종료할지 선택. 이런 구조로 가보자"): 확인 창에 세 번째 버튼(`alt`, `askOr`)을 더했어요. 첫 사용처는 터미널 탭의 × 경고 창 [취소] [탭만 닫기] [종료]예요.
 
+- 2026-12-09 (사용자, 작업 보드에 GitHub 같은 필터를 바라며): 메뉴에 오른쪽 값(`hint`)과 `›`(`more`)를 더했어요. 하위 메뉴를 옆에 띄우지 않고, 고르면 그 자리에 다음 메뉴를 열어요(메뉴는 한 번에 하나). → [작업](tasks-board.md)
 - 2026-12-08 (사용자: "그리고 이것처럼 아이콘 표지는 ... 안에서도 유지 했으면 하는데", 개발자 도구 Dock side 그림과 함께): 공용 메뉴에 켜짐 ✓(`checked`)와 아이콘 고르기 줄(`choices`)을 더했어요. 유틸 패널 머리의 아이콘들을 ⋯ 안으로 옮기면서 아이콘을 그대로 쓰기 위해서예요. → [유틸 패널](util-panel.md)
 - 2026-12-07 (사용자: "텍스트 입력 창에서는 우클릭이 막혀 있지 않네?? 개발자 모드로 들어 갈 수 있잖아.. 막히지 않은 곳이 또 있나?", 그리고 "새로고침은 푸는 쪽이 좋지 않나?"): 입력칸의 시스템 메뉴는 붙여넣기 때문에 그대로 두고(검사는 개발 빌드에만 있어요), 막혀 있지 않던 웹뷰 기본 키를 정리했어요. 새로고침은 둬요: 에이전트가 끊기지 않고 보던 자리로 돌아오며, 화면이 꼬였을 때 빠져나올 길이에요. 뒤로·앞으로, 페이지 확대, 페이지 저장·인쇄·찾기 같은 브라우저 기능은 앱을 벗어나거나 화면을 망가뜨려서 꺼요. WebView2의 `AreBrowserAcceleratorKeysEnabled`로 한 번에 끄는 길은 Windows 전용이고 새로고침까지 꺼서 쓰지 않았어요. 설치본에서 키마다 확인하지는 않았어요.
 

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { scrollClosesMenu } from "./menuScroll";
-import { Check } from "../icons";
+import { Check, ChevronRight } from "../icons";
 
 /**
  * The app's one menu (docs/features/ui/menus-and-dialogs.md): `openMenu(at, items)` from a click or a right click,
@@ -25,6 +25,10 @@ export type MenuItem =
       disabled?: boolean;
       /** on: a ✓ on the right (a setting that is on) */
       checked?: boolean;
+      /** the value chosen now, muted on the right (a filter's "열림") */
+      hint?: string;
+      /** it opens another menu in its place: a › on the right */
+      more?: boolean;
       onSelect: () => void;
     }
   /** a row of icon buttons after its label, the one chosen now pressed (as a browser's developer tools show "Dock side") */
@@ -247,8 +251,10 @@ function Menu({ open }: { open: Open }) {
             >
               <span className="menu-icon" aria-hidden>{it.icon}</span>
               <span className="menu-label ellipsis">{it.label}</span>
+              {it.hint && <span className="menu-hint ellipsis">{it.hint}</span>}
               {it.shortcut && <kbd className="menu-key">{it.shortcut}</kbd>}
               {it.checked && <Check size={14} className="menu-check" aria-hidden />}
+              {it.more && <ChevronRight size={14} className="menu-more" aria-hidden />}
           </button>
         ),
       )}

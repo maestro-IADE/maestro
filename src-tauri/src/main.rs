@@ -2474,6 +2474,13 @@ async fn task_list(app: AppHandle, root: String, query: tasks::TaskQuery) -> Res
     tauri::async_runtime::spawn_blocking(move || tasks::list(&github::Tools::system(), &root, &base, &query)).await.map_err(|e| e.to_string())?
 }
 
+/// 작업's 라벨 filter: the project's repo's labels.
+#[tauri::command]
+async fn task_labels(app: AppHandle, root: String) -> Result<Vec<tasks::TaskLabel>, String> {
+    let base = base_branch(&app, &root);
+    tauri::async_runtime::spawn_blocking(move || tasks::labels(&github::Tools::system(), &root, &base)).await.map_err(|e| e.to_string())?
+}
+
 /// 작업's 시작: one issue or PR with its body (a PR's branch fetched for its worktree).
 #[tauri::command]
 async fn task_detail(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskDetail, String> {
@@ -3537,6 +3544,7 @@ fn main() {
             remove_project_run,
             pr_readiness,
             task_list,
+            task_labels,
             task_detail,
             list_prs,
             refresh_prs,

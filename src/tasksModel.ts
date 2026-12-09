@@ -4,8 +4,10 @@
 import type { Branch } from "./types";
 
 export type TaskKind = "issue" | "pr";
-export type TaskState = "open" | "closed" | "all";
-export type TaskQuery = { kind: TaskKind; state: TaskState; mine: boolean; search: string };
+/** "merged" is a PR list's own (an issue list reads it as open) */
+export type TaskState = "open" | "closed" | "merged" | "all";
+/** tasks.rs `TaskQuery`: author and assignee "" (anyone) or a login ("@me": the user), every label in `labels` */
+export type TaskQuery = { kind: TaskKind; state: TaskState; search: string; author: string; assignee: string; labels: string[] };
 export type TaskLabel = { name: string; color: string };
 /** tasks.rs `TaskRow` */
 export type TaskRow = {
@@ -188,12 +190,64 @@ export function turnOf(r: Pick<TaskRow, "state">, wt: boolean, look: AgentLook |
 }
 
 /** 맡기기: what a project's Lead is told of the issues picked, so the board finds its workers (branch, description). */
-export function leadPrompt(slug: string, rows: ReadonlyArray<Pick<TaskRow, "number" | "title" | "url">>): string {
+export function leadPrompt(slug: string, rows: ReadonlyArray<Pick<TaskRow, "number" | "title" | "url">>, labels: readonly string[] = []): string {
   const list = rows.map((r) => `- #${r.number} ${r.title.trim()} (${r.url})`);
+  const tag = labels.length ? `, 라벨 ${labels.join(", ")}` : "";
   return [
-    `GitHub 이슈 ${rows.length}개를 맡아 주세요 (${slug}):`,
+    `GitHub 이슈 ${rows.length}개를 맡아 주세요 (${slug}${tag}):`,
     ...list,
     "",
     `본문은 \`gh issue view <번호> -R ${slug}\`로 읽어 주세요. 이슈마다 워커를 하나씩 만들되(maestro worktree create), 브랜치는 \`issue-<번호>\`, --description 은 그 이슈의 주소로 해 주세요. 같은 파일을 건드릴 이슈는 한 워커에 묶거나 순서를 정해 주세요.`,
   ].join("\n");
+}
+
+/** The 필터 menu's states for a list kind (병합됨 only for PRs), and a state's word. */
+export const filterStates = (kind: TaskKind): Array<[TaskState, string]> => [
+  ["open", "열림"],
+  ["closed", "닫힘"],
+  ...(kind === "pr" ? ([["merged", "병합됨"]] as Array<[TaskState, string]>) : []),
+  ["all", "전체"],
+];
+/** A login as the board says it: "@me" is 나. */
+export const who = (login: string) => (login === "@me" ? "나" : login);
+
+/** The filters set apart from the defaults (열림, anyone, no label): the 필터 button's count and its chips, in menu order. */
+export type FilterChip = { key: "state" | "author" | "assignee" | "label"; label: string; value: string };
+export function filterChips(q: Pick<TaskQuery, "kind" | "state" | "author" | "assignee" | "labels">): FilterChip[] {
+  const out: FilterChip[] = [];
+  const state = q.kind !== "pr" && q.state === "merged" ? "open" : q.state;
+  if (state !== "open") out.push({ key: "state", label: "상태", value: filterStates(q.kind).find(([id]) => id === state)?.[1] ?? state });
+  if (q.author) out.push({ key: "author", label: "작성자", value: who(q.author) });
+  for (const l of q.labels) out.push({ key: "label", label: "라벨", value: l });
+  if (q.assignee) out.push({ key: "assignee", label: "담당자", value: who(q.assignee) });
+  return out;
+}
+
+/** The people the 작성자 and 담당자 menus offer: 나 first, then everyone seen in the rows (and the one chosen now), by name. */
+export function peopleOf(rows: ReadonlyArray<Pick<TaskRow, "author" | "assignees">>, which: "author" | "assignee", chosen = ""): string[] {
+  const seen = new Set<string>();
+  for (const r of rows) for (const p of which === "author" ? [r.author] : r.assignees) if (p) seen.add(p);
+  if (chosen && chosen !== "@me") seen.add(chosen);
+  return ["@me", ...[...seen].sort((a, b) => a.localeCompare(b))];
+}
+
+/** Labels of several repos as one choice list (one entry per name, the first colour), by name. */
+export function mergeLabels(lists: ReadonlyArray<readonly TaskLabel[]>): TaskLabel[] {
+  const by = new Map<string, TaskLabel>();
+  for (const l of lists.flat()) if (!by.has(l.name.toLowerCase())) by.set(l.name.toLowerCase(), l);
+  return [...by.values()].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+
+/** Old prefs (`mine`: 내 담당) as the filters: assigned to @me. */
+export function migrateQuery<T extends Partial<TaskQuery>>(p: T & { mine?: boolean }): T {
+  const { mine, ...rest } = p;
+  return { ...rest, ...(mine && !p.assignee ? { assignee: "@me" } : {}) } as unknown as T;
+}
+
+/** 모두 고르기: all of `urls` picked, or (when they all were) none of them; others stay as they were. */
+export function pickAll(picked: ReadonlySet<string>, urls: readonly string[]): Set<string> {
+  const next = new Set(picked);
+  const all = urls.length > 0 && urls.every((u) => picked.has(u));
+  for (const u of urls) all ? next.delete(u) : next.add(u);
+  return next;
 }

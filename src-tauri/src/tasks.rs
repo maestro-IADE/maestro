@@ -93,10 +93,24 @@ pub struct TaskQuery {
     pub kind: String,
     /// "open" | "closed" | "all"
     pub state: String,
-    /// only the ones assigned to the logged-in user
-    pub mine: bool,
     /// GitHub's search syntax, passed as is
     pub search: String,
+    /// by whom ("@me" is the logged-in user); empty: anyone
+    #[serde(default)]
+    pub author: String,
+    /// assigned to whom ("@me"); empty: anyone
+    #[serde(default)]
+    pub assignee: String,
+    /// with every one of these labels
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+/// A repo's label, for the board's 라벨 filter.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct TaskLabel {
+    pub name: String,
+    pub color: String,
 }
 
 fn is_pr(kind: &str) -> bool {
@@ -113,8 +127,13 @@ pub fn list_args(slug: &str, q: &TaskQuery) -> Vec<String> {
         _ => "open",
     };
     let mut a: Vec<String> = [if pr { "pr" } else { "issue" }, "list", "-R", slug, "--state", state, "--limit", LIMIT, "--json", if pr { PR_FIELDS } else { ISSUE_FIELDS }].iter().map(|s| s.to_string()).collect();
-    if q.mine {
-        a.extend(["--assignee".into(), "@me".into()]);
+    for (flag, v) in [("--author", &q.author), ("--assignee", &q.assignee)] {
+        if !v.trim().is_empty() {
+            a.extend([flag.into(), v.trim().into()]);
+        }
+    }
+    for l in q.labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+        a.extend(["--label".into(), l.into()]);
     }
     let search = q.search.trim();
     if !search.is_empty() {
@@ -241,6 +260,30 @@ pub fn list(tools: &Tools, root: &str, base: &str, q: &TaskQuery) -> Result<Task
 }
 
 /// One issue or PR with its body. A PR's branch (not a fork's) is fetched first, so the new worktree can check it out.
+/// gh's `label list --json name,color` as TaskLabels, by name.
+pub fn parse_labels(stdout: &str) -> Vec<TaskLabel> {
+    let items: Vec<Value> = serde_json::from_str(stdout.trim()).unwrap_or_default();
+    let mut out: Vec<TaskLabel> = items
+        .iter()
+        .filter_map(|v| {
+            let name = v.get("name")?.as_str()?.to_string();
+            Some(TaskLabel { name, color: v.get("color").and_then(Value::as_str).unwrap_or_default().to_string() })
+        })
+        .collect();
+    out.sort_by_key(|l| l.name.to_lowercase());
+    out
+}
+
+/// The project's repo's labels (the 라벨 filter's choices, so they don't shrink to what the filtered rows carry).
+pub fn labels(tools: &Tools, root: &str, base: &str) -> Result<Vec<TaskLabel>, String> {
+    let r = ready(tools, root, base)?;
+    let out = tools.gh_read(&["label", "list", "-R", &r.slug, "--limit", "200", "--json", "name,color"], tools.t.gh_read);
+    if !out.ok() {
+        return Err(gh_message(github::classify(&out), &out.tail()));
+    }
+    Ok(parse_labels(out.text()))
+}
+
 pub fn detail(tools: &Tools, root: &str, base: &str, kind: &str, number: u64) -> Result<TaskDetail, String> {
     let r = ready(tools, root, base)?;
     let n = number.to_string();
@@ -267,7 +310,30 @@ mod tests {
     use super::*;
 
     fn q(kind: &str, state: &str, mine: bool, search: &str) -> TaskQuery {
-        TaskQuery { kind: kind.into(), state: state.into(), mine, search: search.into() }
+        TaskQuery { kind: kind.into(), state: state.into(), search: search.into(), author: String::new(), assignee: if mine { "@me".into() } else { String::new() }, labels: vec![] }
+    }
+
+    #[test]
+    fn list_args_take_author_assignee_and_labels() {
+        let mut x = q("issue", "open", false, "");
+        x.author = " ann ".into();
+        x.labels = vec!["bug".into(), " ".into(), "area: ui".into()];
+        let a = list_args("o/r", &x);
+        assert!(a.windows(2).any(|w| w == ["--author", "ann"]));
+        assert!(a.windows(2).any(|w| w == ["--label", "bug"]) && a.windows(2).any(|w| w == ["--label", "area: ui"]));
+        assert_eq!(a.iter().filter(|s| *s == "--label").count(), 2);
+        assert!(!a.contains(&"--assignee".to_string()));
+        // the old prefs (no author/assignee/labels) still read
+        let old: TaskQuery = serde_json::from_str(r#"{"kind":"issue","state":"open","search":""}"#).unwrap();
+        assert!(old.labels.is_empty() && old.author.is_empty());
+    }
+
+    #[test]
+    fn labels_by_name() {
+        let l = parse_labels(r#"[{"name":"enhancement","color":"a2eeef"},{"name":"Bug","color":"d73a4a"},{"name":"agents"}]"#);
+        assert_eq!(l.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["agents", "Bug", "enhancement"]);
+        assert_eq!(l[0].color, "");
+        assert!(parse_labels("nope").is_empty());
     }
 
     #[test]

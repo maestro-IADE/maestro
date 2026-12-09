@@ -2,7 +2,7 @@
 title: 작업 (GitHub 이슈·PR을 누구 차례인지로 묶은 보드, 시작하면 에이전트, Lead에게 맡기기)
 area: ui
 status: done
-files: [src/TasksBoard.tsx, src/tasksModel.ts, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
+files: [src/TasksBoard.tsx, src/tasksModel.ts, src/ui/Menu.tsx, src/attention.ts, src/chatAsks.ts, src/asked.ts, src/status.tsx, scripts/tasks-check.ts, src-tauri/src/tasks.rs, src-tauri/src/main.rs, src/ipc.ts, src/store.ts, src/Sidebar.tsx, src/StageTabs.tsx, src/Workspace.tsx, src/QuickSwitch.tsx, src/icons.tsx, src/styles.css]
 related: [features/ui/attention.md, features/orchestration/maestro-agent.md, features/ui/system-tab.md, features/ui/side-panels.md, features/orchestration/pr-mode.md, features/worktrees/create-worktree.md, features/ui/quick-switch.md]
 updated: 2026-12-09
 ---
@@ -18,8 +18,12 @@ updated: 2026-12-09
 - **여는 법**: 사이드바 맨 위 `작업`(문서·런북 위), 레일의 같은 아이콘, Ctrl+K의 "작업". 문서·런북처럼 시스템 묶음으로 열리고, 첫 탭 이름이 "작업"(`ListTodo`)이에요. → [시스템](system-tab.md)
 - **머리 막대** (좁으면 줄을 바꿔요)
   - `이슈 | PR`
-  - `열림 | 닫힘 | 전체`
-  - `내 담당`: 나에게 배정된 것만(`--assignee @me`)
+  - `필터` (바꾼 필터가 있으면 개수 뱃지): 앱 메뉴로 `상태 열림 ›`, `작성자 ›`, `라벨 ›`, `담당자 ›`, `모든 필터 지우기`가 열려요. 하나를 누르면 그 자리에 고를 것들이 열려요.
+    - 상태: 열림·닫힘·전체(PR은 병합됨도)
+    - 작성자·담당자: 모두, 나, 그리고 이 보드에서 본 사람들
+    - 라벨: 저장소의 라벨 전부(`gh label list`, 여러 프로젝트면 이름으로 합쳐요), 색 점과 함께. 고를 때마다 메뉴가 다시 열려서 여러 개를 고를 수 있어요(모두 붙은 것만).
+    - 바꾼 필터는 버튼 옆에 칩(`라벨: agents ✕`)으로 보이고, ✕로 하나씩 지워요.
+    - 필터는 gh가 걸러요(`--author`, `--assignee`, `--label`). 그래서 100개 제한 안에서도 맞는 것만 와요.
   - 검색 상자: GitHub 검색 문법(`label:bug`, `author:me` 같은 것)을 그대로 넘겨요. Enter로 적용, Esc로 비워요.
   - 프로젝트 고르기: `모든 프로젝트` 또는 하나
   - `+ 새 이슈`: 고른 프로젝트 저장소의 새 이슈 페이지를 브라우저로 열어요. `모든 프로젝트`일 때는 꺼져 있어요.
@@ -43,9 +47,9 @@ updated: 2026-12-09
   - 좁아지면 라벨이 먼저 잘리고, 그다음 제목이 …으로 줄어요. 겹치는 것은 없어요.
   - 마우스를 올리면 `브라우저에서 열기`가 보여요.
 - **고르기와 맡기기** (이슈만)
-  - "아직 아무도 안 함"의 열린 이슈 줄 앞에 고르기 칸이 있어요. 고르면 목록 아래에 막대가 떠요: `N개 고름 #54, #55 · 하나씩 시작 · Lead에게 맡기기 · ✕`.
+  - "아직 아무도 안 함"의 열린 이슈 줄 앞에 고르기 칸이 있어요. 그 묶음 머리의 칸은 모두 고르기예요(일부만 골랐으면 반쯤 찬 칸, 다 골랐을 때 누르면 모두 풀어요). 그래서 라벨로 거르고, 모두 고르고, Lead에게 맡기는 흐름이 돼요. 고르면 목록 아래에 막대가 떠요: `N개 고름 #54, #55 · 하나씩 시작 · Lead에게 맡기기 · ✕`.
   - `하나씩 시작`: 고른 줄마다 `시작`을 차례로 해요. 실패한 것은 한 메시지로 모아 알리고 나머지는 계속해요.
-  - `Lead에게 맡기기`: 프로젝트마다 그 Lead에게 한 메시지로 보내요(Lead가 없으면 설정의 기본값으로 만들어요). 메시지는 이슈 목록(번호, 제목, 주소)과 "본문은 `gh issue view`로 읽고, 이슈마다 워커를 만들되 브랜치는 `issue-<번호>`, `--description`은 이슈 주소로, 같은 파일을 건드릴 이슈는 묶거나 순서를 정해 달라"예요. 그래서 Lead가 만든 워커도 그 줄에 붙어요. 마지막 Lead의 탭이 열려요.
+  - `Lead에게 맡기기`: 프로젝트마다 그 Lead에게 한 메시지로 보내요(Lead가 없으면 설정의 기본값으로 만들어요). 라벨로 걸러 두었으면 첫 줄에 그 라벨도 써요("GitHub 이슈 5개를 맡아 주세요 (o/r, 라벨 agents):"). 메시지는 이슈 목록(번호, 제목, 주소)과 "본문은 `gh issue view`로 읽고, 이슈마다 워커를 만들되 브랜치는 `issue-<번호>`, `--description`은 이슈 주소로, 같은 파일을 건드릴 이슈는 묶거나 순서를 정해 달라"예요. 그래서 Lead가 만든 워커도 그 줄에 붙어요. 마지막 Lead의 탭이 열려요.
   - 두 프로젝트가 같은 저장소를 가리키면 그 이슈는 한 번만 나와요.
 - **읽지 못한 프로젝트**: 하나를 골랐으면 이유를 빨간 글로 보여요(원격이 없음, gh 없음, 로그인 필요 등). `모든 프로젝트`이면 "읽지 못한 프로젝트 N개"만 흐리게 쓰고, 이름과 이유는 마우스를 올리면 보여요(GitHub에 없는 프로젝트가 흔해서예요).
 - **시작**
@@ -59,6 +63,8 @@ updated: 2026-12-09
 
 - 백엔드 `tasks.rs`
   - `task_list(root, query)`: `gh issue list` / `gh pr list -R <slug> --state … --limit 100 --json …`(`--assignee @me`, `--search`는 있을 때만). 답을 `TaskRow`로 읽어요(`parse_rows`). `prs`도 함께 줘요(`TaskPr`: 번호, 주소, 상태, 초안, 브랜치, CI `none|pending|success|failure`, 실패한 검사 이름). PR 목록이면 같은 답에서(`headRefOid,statusCheckRollup`을 더 물어요), 이슈 목록이면 `gh pr list --state all --limit 100`을 한 번 더 불러요(실패하면 빈 목록, 보드는 그대로). CI는 PR 카드와 같은 `github::live_from_view`로 읽어요.
+  - `task_labels(root)`: `gh label list -R <slug> --limit 200 --json name,color`, 이름순.
+  - `TaskQuery`의 `mine`은 없어지고 `author`·`assignee`(`@me` 가능)·`labels`가 생겼어요. 예전에 저장된 `내 담당`은 담당자 `@me`로 읽어요(`migrateQuery`).
   - `task_detail(root, kind, number)`: `gh issue view` / `gh pr view --json …`로 본문까지 읽어요. 포크가 아닌 PR이면 `git fetch --no-tags <remote> +refs/heads/B:refs/remotes/<remote>/B`로 브랜치를 받아 와요. 그래서 `git worktree add <path> B`가 원격 추적 브랜치에서 로컬 브랜치를 만들어요.
   - 저장소는 PR 모드의 확인(`github::check`)을 gh 로그인까지만 해서 찾아요(`full: false`). 읽기에는 푸시 권한도, 원격의 기준 브랜치도 필요 없어서예요. 찾은 저장소는 5분 동안 기억해요.
   - 모든 gh 호출은 `Tools::gh_read`(일시적 실패는 다시 시도)예요. 실패는 `github::classify`로 나눠 한국어로 알려요.
@@ -67,7 +73,7 @@ updated: 2026-12-09
   - `startTask`: `task_detail` → (PR이면 같은 브랜치의 에이전트 찾기) → `create_agent`(이슈는 새 브랜치, PR은 `existingBranch`) → `select` → `send_message`(기다리지 않아요).
   - 줄의 에이전트 상태(`lookOf`): 확인할 일의 `cardItem`(승인, 터미널 질문, 신뢰, 그 워커의 병합 요청), 채팅 선택지(`chatAsksOf`), 질문(`useAsked`), 그리고 `glyphState`(사이드바와 같은 작업 중·새 응답·쉬는 중·꺼짐).
   - `giveToLeads`: 고른 줄을 프로젝트별로 나눠, Lead(없으면 `create_maestro`)에게 `leadPrompt`를 `send_message`로 보내요. 보내지 못하면 입력창에 남겨요.
-  - `tasksModel.ts`: `boardRows`(합치기·중복 빼기·정렬), `subParts`(둘째 줄), `issueBranch`, `taskName`, `taskPrompt`, `ago`, `stateWord`, `newIssueUrl`, `prsBySlug`, `isIssueBranch`, `taskWorktree`, `taskPr`, `turnOf`(묶음·상태 말·버튼), `TURNS`, `leadPrompt`. 테스트는 `scripts/tasks-check.ts`.
+  - `tasksModel.ts`: `boardRows`(합치기·중복 빼기·정렬), `subParts`(둘째 줄), `issueBranch`, `taskName`, `taskPrompt`, `ago`, `stateWord`, `newIssueUrl`, `prsBySlug`, `filterStates`, `filterChips`, `peopleOf`, `mergeLabels`, `migrateQuery`, `pickAll`, `who`, `isIssueBranch`, `taskWorktree`, `taskPr`, `turnOf`(묶음·상태 말·버튼), `TURNS`, `leadPrompt`. 테스트는 `scripts/tasks-check.ts`.
   - `SystemView`에 `"tasks"`가 더해졌어요. `GroupView`는 `systemView === "tasks"`이면 `TasksBoard`를, 아니면 `SystemDashboard`를 그려요.
 
 ## 제약과 알려진 문제
@@ -80,9 +86,11 @@ updated: 2026-12-09
 - 채팅 선택지는 그 에이전트의 채팅을 한 번 보였거나 새로 물었을 때 알아요. 앱을 켠 뒤 한 번도 열지 않은 에이전트의 오래된 질문은 "질문 대기"로 안 보일 수 있어요.
 - PR과 CI는 2분마다 다시 읽어서 그만큼 늦을 수 있어요. 최근 PR 100개 밖의 오래된 PR은 이슈에 붙지 않아요.
 - PR 목록에서는 에이전트 없는 열린 PR이 모두 "리뷰할 PR"로 내 차례에 와요.
+- 작성자·담당자 고르기는 보드에서 본 사람만 나와요(GitHub처럼 저장소의 모든 사람을 찾지는 않아요). 다른 사람은 검색 상자에 `author:이름`으로 써요. 메뉴 안에서 글자로 찾는 칸도 아직 없어요.
 
 ## 결정 기록
 
+- 2026-12-09 (사용자, GitHub 이슈 필터 메뉴 화면을 보고: "이렇게 필터로도 있어야 할 거 같아. 그리고 모두 선택도.. 필터링해서 같은 라벨 붙은 거를 모두 선택해서.. 그 라벨을 lead 에게 맡기는 이런 흐름을 생각해볼 수 있잖아."): `열림|닫힘|전체`와 `내 담당` 토글을 GitHub처럼 `필터` 메뉴 하나와 칩으로 바꿨어요. 메뉴는 새로 만들지 않고 앱의 메뉴에 오른쪽 값(`hint`)과 `›`(`more`)만 더해서, 고르면 그 자리에 다음 메뉴가 열려요. 라벨 고르기는 걸러진 줄이 아니라 저장소의 라벨 목록에서 와요. 줄에서 모으면 한 라벨로 거르는 순간 다른 라벨이 사라지기 때문이에요. 거르기는 gh에 맡겨서 100개 제한에 걸리지 않게 했어요. 모두 고르기는 "아직 아무도 안 함" 묶음 머리에 두었어요. 고를 수 있는 줄이 거기에만 있어서예요. Lead에게 가는 메시지에는 걸러 둔 라벨도 붙여서, Lead가 그 묶음을 하나의 일로 볼 수 있게 했어요.
 - 2026-12-09 (사용자: "너무 orca와 닮아 있어서 뭔가 우리가 구조를 바꾸거나 추가할 만한게 있을까?" → 제안 중 "1,2,3 좋다. 그리고 ui도 이게 최선일까??" → 묶음 목록과 칸반 시안 중 "묶음 목록"): GitHub 목록에 시작 버튼만 붙인 모양에서, 시작한 뒤까지 아는 Maestro의 보드로 바꿨어요. 줄을 누가 움직일 차례인지로 묶고(사람이 병목이라 "내 차례"를 맨 위에), 시작한 줄에는 그 에이전트의 상태와 그에 맞는 버튼을 붙이고, 여러 이슈를 Lead에게 맡기게 했어요. 칸반은 열린 이슈가 많을 때 한 열만 길어지고 좁은 탭에서 비좁아지며, 끌어 옮기기가 기대되지만 상태는 에이전트가 정해서 맞지 않았어요. 새 상태 원천은 만들지 않고 확인할 일·질문·사이드바의 상태를 그대로 써요. PR·CI만 보드가 gh로 더 읽어요.
 - 2026-12-09 (다시, 사용자: "조금 더 뱃지 느낌을 주고 싶은데? 지금은 조금 버튼 같달까?"): 테두리 있는 네모 칩이 버튼처럼 보였어요. 테두리를 없애고 알약 모양으로 낮게(18px, 11px 글자) 만들었어요. 바탕은 라벨 색을 중립 바탕에 옅게 섞어서 옅은 색 라벨도 바탕이 보이고, 글자는 그대로 읽히는 보통 색이에요.
 - 2026-12-09 (사용자, 작업 화면을 보고: "작업에서 테그의 가독성이 좀 많이 떨어진달까?"): 라벨을 라벨 색의 글자·테두리로 그렸더니 GitHub의 옅은 색(`enhancement`의 하늘색, 거의 흰 `agents`)은 밝은 테마에서 글자가 흐리거나 테두리가 사라졌어요. 이제 글자는 늘 읽히는 보통 색이고 옅은 칩 위에 있어요. 라벨 색은 앞의 작은 점으로만 보여요(옅은 색도 보이게 가는 테두리를 둘러요).

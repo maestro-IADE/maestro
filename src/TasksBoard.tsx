@@ -3,7 +3,8 @@ import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useSettings } from "./settings";
 import { useAttention, useStore, type Worktree } from "./store";
-import { CircleDot, ExternalLink, GitPullRequest, Play, Plus, RefreshIcon, Search, X } from "./icons";
+import { CircleDot, ExternalLink, GitPullRequest, ListFilter, Play, Plus, RefreshIcon, Search, X } from "./icons";
+import { openMenu, type MenuItem } from "./ui/Menu";
 import { agentBlocker, agentLabel, defaultAgentOf, infoOf, permissionFor } from "./agents";
 import { maestroBaseArg } from "./agentForm";
 import { cardItem, samePath, type AttentionItem } from "./attention";
@@ -13,8 +14,15 @@ import type { Asked } from "./osNotify";
 import { glyphState } from "./status";
 import {
   boardRows,
+  filterChips,
+  filterStates,
   issueBranch,
   leadPrompt,
+  mergeLabels,
+  migrateQuery,
+  peopleOf,
+  pickAll,
+  who,
   newIssueUrl,
   prsBySlug,
   stateWord,
@@ -27,11 +35,12 @@ import {
   TURNS,
   type AgentLook,
   type BoardRow,
+  type FilterChip,
   type TaskKind,
+  type TaskLabel,
   type TaskPr,
   type TaskQuery,
   type TaskRow,
-  type TaskState,
 } from "./tasksModel";
 
 /**
@@ -45,20 +54,14 @@ import {
 
 type Prefs = TaskQuery & { project: string };
 const PREFS = "maestro.tasks";
-const DEF: Prefs = { kind: "issue", state: "open", mine: false, search: "", project: "" };
+const DEF: Prefs = { kind: "issue", state: "open", search: "", author: "", assignee: "", labels: [], project: "" };
 const readPrefs = (): Prefs => {
   try {
-    return { ...DEF, ...JSON.parse(localStorage.getItem(PREFS) ?? "{}") };
+    return { ...DEF, ...migrateQuery(JSON.parse(localStorage.getItem(PREFS) ?? "{}")) };
   } catch {
     return DEF;
   }
 };
-
-const STATES: Array<[TaskState, string]> = [
-  ["open", "열림"],
-  ["closed", "닫힘"],
-  ["all", "전체"],
-];
 
 export function TasksBoard() {
   const repos = useStore((s) => s.repos);
@@ -90,7 +93,7 @@ export function TasksBoard() {
   const load = () => {
     const n = ++run.current;
     setLoading(true);
-    const q: TaskQuery = { kind: prefs.kind, state: prefs.state, mine: prefs.mine, search: prefs.search };
+    const q: TaskQuery = { kind: prefs.kind, state: prefs.state, search: prefs.search, author: prefs.author, assignee: prefs.assignee, labels: prefs.labels };
     void Promise.all(
       roots.map((root) =>
         ipc.taskList(root, q).then(
@@ -107,7 +110,69 @@ export function TasksBoard() {
       setLoading(false);
     });
   };
-  useEffect(load, [roots, prefs.kind, prefs.state, prefs.mine, prefs.search]);
+  useEffect(load, [roots, prefs.kind, prefs.state, prefs.search, prefs.author, prefs.assignee, prefs.labels.join("\n")]);
+  // the repos' labels (the 라벨 filter's choices), read once per set of projects
+  const [labelChoices, setLabelChoices] = useState<TaskLabel[]>([]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all(roots.map((root) => ipc.taskLabels(root).catch(() => [] as TaskLabel[]))).then((lists) => live && setLabelChoices(mergeLabels(lists)));
+    return () => {
+      live = false;
+    };
+  }, [roots]);
+  // everyone seen in this view's rows, for the 작성자 and 담당자 choices (kept while filtering narrows the rows)
+  const seenRows = useRef<TaskRow[]>([]);
+  useEffect(() => {
+    if (rows) seenRows.current = [...rows, ...seenRows.current].slice(0, 1000);
+  }, [rows]);
+
+  /** 필터: 상태, 작성자, 라벨, 담당자, each opening its choices in its place; 라벨 stays open to pick several. */
+  const chips = filterChips(prefs);
+  const openFilters = (at: Element) => {
+    const people = (which: "author" | "assignee") => {
+      const now = prefs[which];
+      const items: MenuItem[] = [
+        { label: "모두", checked: !now, onSelect: () => setPrefs({ [which]: "" }) },
+        ...peopleOf(seenRows.current, which, now).map((p): MenuItem => ({ label: who(p), checked: now === p, onSelect: () => setPrefs({ [which]: now === p ? "" : p }) })),
+      ];
+      openMenu(at, items, { minWidth: 240 });
+    };
+    const labelMenu = (chosen: string[]) => {
+      const all = mergeLabels([labelChoices, chosen.map((name) => ({ name, color: "" }))]);
+      const items: MenuItem[] = all.length
+        ? all.map((l) => ({
+            label: l.name,
+            icon: <i className="menu-dot" style={{ background: l.color ? `#${l.color}` : undefined }} data-none={!l.color || undefined} />,
+            checked: chosen.includes(l.name),
+            onSelect: () => {
+              const next = chosen.includes(l.name) ? chosen.filter((x) => x !== l.name) : [...chosen, l.name];
+              setPrefs({ labels: next });
+              requestAnimationFrame(() => at.isConnected && labelMenu(next));
+            },
+          }))
+        : [{ label: "라벨이 없어요", disabled: true, onSelect: () => {} }];
+      openMenu(at, items, { minWidth: 240 });
+    };
+    openMenu(
+      at,
+      [
+        {
+          label: "상태",
+          hint: filterStates(prefs.kind).find(([id]) => id === prefs.state)?.[1] ?? "열림",
+          more: true,
+          onSelect: () => openMenu(at, filterStates(prefs.kind).map(([id, label]) => ({ label, checked: prefs.state === id, onSelect: () => setPrefs({ state: id }) })), { minWidth: 240 }),
+        },
+        { label: "작성자", hint: prefs.author ? who(prefs.author) : undefined, more: true, onSelect: () => people("author") },
+        { label: "라벨", hint: prefs.labels.join(", ") || undefined, more: true, onSelect: () => labelMenu(prefs.labels) },
+        { label: "담당자", hint: prefs.assignee ? who(prefs.assignee) : undefined, more: true, onSelect: () => people("assignee") },
+        "sep",
+        { label: "모든 필터 지우기", disabled: !chips.length, onSelect: () => setPrefs({ state: "open", author: "", assignee: "", labels: [] }) },
+      ],
+      { minWidth: 240 },
+    );
+  };
+  const dropChip = (c: FilterChip) =>
+    setPrefs(c.key === "state" ? { state: "open" } : c.key === "label" ? { labels: prefs.labels.filter((l) => l !== c.value) } : { [c.key]: "" });
   // read again every 2 minutes while the window is seen: a PR an agent opened, its CI, shows without a click
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -149,7 +214,7 @@ export function TasksBoard() {
     if (starting) return;
     setStarting("lead");
     try {
-      await giveToLeads(list);
+      await giveToLeads(list, prefs.labels);
       setPicked(new Set());
     } catch (e) {
       setError(e);
@@ -190,18 +255,20 @@ export function TasksBoard() {
           <button type="button" role="radio" aria-checked={!pr} data-on={!pr || undefined} onClick={() => setPrefs({ kind: "issue" })}>이슈</button>
           <button type="button" role="radio" aria-checked={pr} data-on={pr || undefined} onClick={() => setPrefs({ kind: "pr" })}>PR</button>
         </span>
-        <span className="seg" role="radiogroup" aria-label="상태">
-          {STATES.map(([id, label]) => (
-            <button key={id} type="button" role="radio" aria-checked={prefs.state === id} data-on={prefs.state === id || undefined} onClick={() => setPrefs({ state: id })}>
-              {label}
+        <button className="sys-btn tasks-filter" aria-haspopup="menu" onClick={(e) => openFilters(e.currentTarget)}>
+          <ListFilter size={14} />
+          필터
+          {chips.length > 0 && <span className="tasks-filter-count">{chips.length}</span>}
+        </button>
+        {chips.map((c) => (
+          <span key={`${c.key}:${c.value}`} className="tasks-chip">
+            <span className="muted">{c.label}:</span>
+            <b>{c.value}</b>
+            <button className="icon" title="이 필터 지우기" aria-label={`${c.label} ${c.value} 필터 지우기`} onClick={() => dropChip(c)}>
+              <X size={12} />
             </button>
-          ))}
-        </span>
-        <span className="seg">
-          <button type="button" aria-pressed={prefs.mine} data-on={prefs.mine || undefined} title="나에게 배정된 것만" onClick={() => setPrefs({ mine: !prefs.mine })}>
-            내 담당
-          </button>
-        </span>
+          </span>
+        ))}
         <div className="search-box tasks-search">
           <Search size={14} className="search-glass" />
           <input
@@ -257,6 +324,8 @@ export function TasksBoard() {
             {groups.map((g) => (
               <section key={g.turn} className="tasks-group" data-turn={g.turn}>
                 <h3 className="tasks-group-head">
+                  {/* 모두 고르기: every issue nobody took, in the pick lane over theirs (filter by a label, pick all, hand them to the Lead) */}
+                  <span className="tasks-pick">{g.turn === "todo" && !pr && <PickAll urls={g.items.filter((v) => v.r.state === "OPEN").map((v) => v.r.url)} picked={picked} onChange={setPicked} />}</span>
                   <span className="tasks-group-dot" />
                   {g.label}
                   <span className="tasks-group-count">{g.items.length}</span>
@@ -420,7 +489,25 @@ function lookOf(wt: Worktree, items: AttentionItem[], asks: Record<string, ChatA
  * which reads them and starts a worker for each (`leadPrompt` tells it the branch and description the board finds
  * them by). The last Lead told is opened.
  */
-async function giveToLeads(list: BoardRow[]) {
+/** The pick box of a group: on when all its rows are picked, half when some are; a click picks all or none. */
+function PickAll({ urls, picked, onChange }: { urls: string[]; picked: Set<string>; onChange: (s: Set<string>) => void }) {
+  const n = urls.filter((u) => picked.has(u)).length;
+  return (
+    <input
+      type="checkbox"
+      aria-label="모두 고르기"
+      title="모두 고르기"
+      disabled={!urls.length}
+      checked={!!urls.length && n === urls.length}
+      ref={(el) => {
+        if (el) el.indeterminate = n > 0 && n < urls.length;
+      }}
+      onChange={() => onChange(pickAll(picked, urls))}
+    />
+  );
+}
+
+async function giveToLeads(list: BoardRow[], labels: string[] = []) {
   const byRoot = new Map<string, BoardRow[]>();
   for (const r of list) byRoot.set(r.root, [...(byRoot.get(r.root) ?? []), r]);
   for (const [root, rows] of byRoot) {
@@ -445,7 +532,7 @@ async function giveToLeads(list: BoardRow[]) {
       lead = useStore.getState().worktrees.find((w) => samePath(w.path, info.path));
       if (!lead) throw new Error("Lead를 만들지 못했어요");
     }
-    const prompt = leadPrompt(rows[0].slug, rows);
+    const prompt = leadPrompt(rows[0].slug, rows, labels);
     const path = lead.path;
     s.select(path, true);
     await ipc.send(root, path, prompt).catch((e) => {

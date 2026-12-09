@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, boardRows, isIssueBranch, issueBranch, leadPrompt, newIssueUrl, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, boardRows, filterChips, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -126,5 +126,38 @@ equal(t(null, pr(1, "b", "CLOSED"), false).turn, "todo", "a closed PR without an
 const lp = leadPrompt("o/r", [{ number: 54, title: " Browser ", url: "https://github.com/o/r/issues/54" }, { number: 55, title: "Terminals", url: "u55" }]);
 ok(lp.startsWith("GitHub 이슈 2개를 맡아 주세요 (o/r):\n- #54 Browser (https://github.com/o/r/issues/54)\n- #55 Terminals (u55)"));
 ok(lp.includes("`issue-<번호>`") && lp.includes("--description") && lp.includes("gh issue view <번호> -R o/r"));
+
+// leadPrompt names the labels the issues were picked by
+ok(leadPrompt("o/r", [{ number: 1, title: "a", url: "u1" }], ["agents"]).startsWith("GitHub 이슈 1개를 맡아 주세요 (o/r, 라벨 agents):"));
+
+// filters: what differs from the defaults, in menu order; 병합됨 only for PRs
+const fq = { kind: "issue" as const, state: "open" as const, author: "", assignee: "", labels: [] as string[] };
+deepStrictEqual(filterChips(fq), []);
+deepStrictEqual(
+  filterChips({ ...fq, state: "closed", author: "@me", labels: ["bug", "ui"], assignee: "bo" }).map((c) => `${c.label}:${c.value}`),
+  ["상태:닫힘", "작성자:나", "라벨:bug", "라벨:ui", "담당자:bo"],
+);
+deepStrictEqual(filterChips({ ...fq, state: "merged" }), [], "an issue list reads merged as open");
+deepStrictEqual(filterChips({ ...fq, kind: "pr", state: "merged" }).map((c) => c.value), ["병합됨"]);
+deepStrictEqual(filterStates("issue").map(([id]) => id), ["open", "closed", "all"]);
+deepStrictEqual(filterStates("pr").map(([id]) => id), ["open", "closed", "merged", "all"]);
+
+// peopleOf: 나 first, then everyone seen, plus the chosen one
+const people = [{ author: "zed", assignees: ["bo"] }, { author: "ann", assignees: [] }, { author: "zed", assignees: ["ann", "bo"] }];
+deepStrictEqual(peopleOf(people, "author"), ["@me", "ann", "zed"]);
+deepStrictEqual(peopleOf(people, "assignee", "cy"), ["@me", "ann", "bo", "cy"]);
+
+// mergeLabels: one per name across repos, by name
+deepStrictEqual(mergeLabels([[{ name: "bug", color: "d73a4a" }, { name: "UI", color: "1" }], [{ name: "Bug", color: "x" }, { name: "agents", color: "2" }]]).map((l) => `${l.name}#${l.color}`), ["agents#2", "bug#d73a4a", "UI#1"]);
+
+// migrateQuery: 내 담당 becomes assigned to me
+deepStrictEqual(migrateQuery({ kind: "issue", mine: true }), { kind: "issue", assignee: "@me" });
+deepStrictEqual(migrateQuery({ kind: "issue", mine: false, assignee: "" }), { kind: "issue", assignee: "" });
+
+// pickAll: all of them, or none when all were; the rest untouched
+deepStrictEqual([...pickAll(new Set(["x"]), ["a", "b"])].sort(), ["a", "b", "x"]);
+deepStrictEqual([...pickAll(new Set(["a", "b", "x"]), ["a", "b"])], ["x"]);
+deepStrictEqual([...pickAll(new Set(["a"]), ["a", "b"])].sort(), ["a", "b"]);
+deepStrictEqual([...pickAll(new Set(), [])], []);
 
 console.log("tasks-check: ok");
