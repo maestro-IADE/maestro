@@ -1,16 +1,21 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
 import { issueRef, mainTurn, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
 import { useChatAsks } from "../chatAsks";
 import { useAsked } from "../asked";
-import { Check, ListChecks } from "../icons";
+import { ipc } from "../ipc";
+import { openMenu, type MenuItem } from "../ui/Menu";
+import { Check, Ellipsis, ExternalLink, ListChecks } from "../icons";
 import { useAttention, useStore } from "../store";
 
 // The chat's task block (docs/features/agents/tasks.md): where a turn's own `maestro task open` (or `start`, `reopen`)
 // ran — in place of that call — the task bundle it answered the instruction with: the main, its subs ticked as they
-// finish, its group on the board, kept current. A task the safety net opened shows at the turn's first file edit.
-// Drawn as the chat's own cards (the choice card's frame), quiet: it waits for nothing.
+// finish, its group on the board, kept current, and the board's buttons for it. A task the safety net opened shows at
+// the turn's first file edit. An agent answers with text or with a task, so the block stands out as much as a reply:
+// the accent frame of the chat's cards and a reply-sized title; done or cancelled, it goes quiet.
+
+type Who = { root: string; path: string };
 
 /** This chat's agent's tasks, and the board's group word for one (the same rule: the agent's state decides). */
 function useChatTasks() {
@@ -28,17 +33,18 @@ function useChatTasks() {
     const t = mainTurn(m, look);
     return m.status === "cancelled" ? "취소" : (TURNS.find(([k]) => k === t.turn)?.[1] ?? t.word);
   };
-  return { mains: file?.mains ?? [], word };
+  return { who, mains: file?.mains ?? [], word };
 }
 
 /** The tasks these ids name, one block each (nothing until they are read). */
 export function TaskBlocks({ ids }: { ids: readonly number[] }) {
-  const { mains, word } = useChatTasks();
+  const { who, mains, word } = useChatTasks();
+  if (!who) return null;
   return (
     <>
       {ids.map((id) => {
         const m = mains.find((x) => x.id === id);
-        return m ? <Block key={id} m={m} word={word(m)} /> : null;
+        return m ? <Block key={id} who={who} m={m} word={word(m)} /> : null;
       })}
     </>
   );
@@ -46,31 +52,51 @@ export function TaskBlocks({ ids }: { ids: readonly number[] }) {
 
 /** The task the safety net opened in this turn (the agent changed files with none open), if any. */
 export function NetTasks({ turnId }: { turnId: string | null }) {
-  const { mains, word } = useChatTasks();
-  if (!turnId) return null;
+  const { who, mains, word } = useChatTasks();
+  if (!who || !turnId) return null;
   return (
     <>
       {mains
         .filter((m) => m.turn === turnId)
         .map((m) => (
-          <Block key={m.id} m={m} word={word(m)} />
+          <Block key={m.id} who={who} m={m} word={word(m)} />
         ))}
     </>
   );
 }
 
-function Block({ m, word }: { m: AgentMain; word: string }) {
-  const meta = [word, subsWord(m), m.issue ? issueRef(m.issue) : ""].filter(Boolean).join(" · ");
+function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
+  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share">("");
+  const setError = useStore.getState().setError;
+  // the board's buttons: the same as the agent's `maestro task <act>` (the block follows on maestro://tasks)
+  const act = (what: "done" | "cancel" | "reopen" | "share") => {
+    setBusy(what);
+    void ipc
+      .agentTaskAct(who.root, who.path, what, String(m.id))
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(""));
+  };
+  const finished = m.status === "done" || m.status === "cancelled";
+  const more = (at: HTMLElement) => {
+    const items: MenuItem[] = [];
+    if (!finished) items.push({ label: "취소", onSelect: () => act("cancel") });
+    items.push({ label: "작업 보드에서 보기", onSelect: () => useStore.getState().openSystem("tasks") });
+    openMenu(at, items, { minWidth: 180 });
+  };
+  const done = m.subs.filter((s) => s.done).length;
   return (
-    <div className="approval choice-card task-block" data-status={m.status}>
+    <div className="approval choice-card task-block" data-status={m.status} data-finished={finished || undefined}>
       <div className="approval-head">
+        <ListChecks size={14} className="task-block-icon" />
         <span className="approval-badge">작업</span>
-        <b className="ellipsis" title={m.title}>{m.title}</b>
-        <span className="task-block-meta">{meta}</span>
-        <button className="icon" title="작업 보드에서 보기" aria-label="작업 보드에서 보기" onClick={() => useStore.getState().openSystem("tasks")}>
-          <ListChecks size={14} />
-        </button>
+        <span className="task-block-state">{word}</span>
+        {m.subs.length > 0 && (
+          <span className="task-block-count" title={subsWord(m)}>
+            {done}/{m.subs.length}
+          </span>
+        )}
       </div>
+      <div className="task-block-title">{m.title}</div>
       {m.subs.length > 0 && (
         <div className="choice-list" role="list">
           {m.subs.map((s) => (
@@ -81,6 +107,30 @@ function Block({ m, word }: { m: AgentMain; word: string }) {
           ))}
         </div>
       )}
+      <div className="approval-actions">
+        {finished ? (
+          <button disabled={!!busy} onClick={() => act("reopen")}>{busy === "reopen" ? "여는 중…" : "다시 열기"}</button>
+        ) : (
+          <button className="primary" disabled={!!busy} onClick={() => act("done")}>
+            <Check size={12} />
+            {busy === "done" ? "완료하는 중…" : "완료"}
+          </button>
+        )}
+        {m.issue ? (
+          <button onClick={() => void ipc.openLink(m.issue).catch((e) => setError(String(e)))}>
+            <ExternalLink size={12} />
+            이슈 {issueRef(m.issue)}
+          </button>
+        ) : (
+          m.status !== "cancelled" && (
+            <button disabled={!!busy} onClick={() => act("share")}>{busy === "share" ? "공유하는 중…" : "이슈로 공유"}</button>
+          )
+        )}
+        <span className="spacer" />
+        <button className="icon" title="더 보기" aria-label="더 보기" onClick={(e) => more(e.currentTarget)}>
+          <Ellipsis size={14} />
+        </button>
+      </div>
     </div>
   );
 }

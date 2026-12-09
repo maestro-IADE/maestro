@@ -1576,21 +1576,26 @@ button.icon:has(> .view-dot) { position: relative; }
 .choice-item > i { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--mae-bg); font: 500 12px/1 var(--mae-mono); font-style: normal; color: var(--mae-muted); }
 .choice-item[data-on] > i { color: var(--mae-accent); }
 .choice-item > span { min-width: 0; overflow-wrap: anywhere; }
-/* the task block (ChatTaskCard.tsx): the choice card's frame, quiet (it waits for nothing); subs as plain lines, a
-   numbered box that ticks when done */
-/* never wider than the chat: a long title (the safety net's is the whole message) is cut with …, not pushing out */
-.approval.choice-card.task-block { border-color: var(--mae-border); background: var(--mae-panel); min-width: 0; max-width: 100%; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); }
+/* the task block (ChatTaskCard.tsx): an agent answers with text or a task, so it stands out like a reply — the chat
+   cards' accent frame (the choice card's), a reply-sized title, subs as numbered lines, the board's buttons. Done or
+   cancelled, it goes quiet (colour only). Never wider than the chat. */
+.approval.choice-card.task-block { min-width: 0; max-width: 100%; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px; }
 .task-block .approval-head { min-width: 0; }
-.task-block .approval-head > b { flex: 1 1 0; min-width: 0; }
-.task-block .approval-badge { color: var(--mae-muted); }
-.task-block[data-status="open"] .approval-badge { color: var(--mae-accent); }
-.task-block[data-status="cancelled"] .approval-head > b { color: var(--mae-muted); text-decoration: line-through; }
-.task-block-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--mae-muted); }
+.task-block-icon { flex: none; color: var(--mae-accent); }
+.task-block-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--mae-text-2); }
+.task-block-count { margin-left: auto; flex: none; font: 500 12px/1 var(--mae-mono); color: var(--mae-muted); }
+.task-block-title { min-width: 0; font-size: 15px; font-weight: 600; line-height: 22px; color: var(--mae-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .task-block-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; font-size: 13px; line-height: 20px; color: var(--mae-text); }
 .task-block-item > i { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--mae-bg); font: 500 12px/1 var(--mae-mono); font-style: normal; color: var(--mae-muted); }
 .task-block-item[data-done] > i { color: var(--mae-accent); }
 .task-block-item[data-done] > span { color: var(--mae-text-2); }
 .task-block-item > span { min-width: 0; overflow-wrap: anywhere; }
+.task-block .approval-actions > button:not(.icon) { display: inline-flex; align-items: center; gap: 4px; }
+.task-block .approval-actions > button.icon { width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 6px; }
+.approval.choice-card.task-block[data-finished] { border-color: var(--mae-border); background: var(--mae-panel); }
+.task-block[data-finished] .task-block-icon, .task-block[data-finished] .approval-badge { color: var(--mae-muted); }
+.task-block[data-finished] .task-block-title { font-weight: 500; color: var(--mae-text-2); }
+.task-block[data-status="cancelled"] .task-block-title { text-decoration: line-through; }
 .choice-own { width: 100%; box-sizing: border-box; resize: vertical; min-height: 48px; padding: 6px 8px; border-radius: 8px; font-size: 13px; line-height: 20px; }
 /* the agent's terminal waits for an answer only the CLI view can give (TuiWaitBand); the composer below is locked */
 .tui-wait-band { display: flex; align-items: center; gap: 8px; margin: 0 8px 6px; padding: 6px 10px; border: 1px solid var(--mae-warn); border-radius: 10px; background: color-mix(in srgb, var(--mae-warn) 6%, var(--mae-panel)); font-size: 12px; cursor: auto; animation: pop-in var(--mae-dur) var(--mae-ease); }
