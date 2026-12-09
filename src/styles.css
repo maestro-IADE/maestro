@@ -1329,6 +1329,18 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .tool { border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); }
 /* the chat's PR card: one line per PR a turn opened, like a tool card; state is the icon's colour only */
 .chat-prs { display: grid; gap: 4px; margin-bottom: 10px; }
+/* the task bundle a turn answered with (ChatTaskCard.tsx): the main on one line, its subs under it */
+.chat-tasks { display: grid; gap: 4px; margin-bottom: 10px; }
+.chat-task { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%; padding: 6px 10px; border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); color: var(--mae-text); font-size: 12px; text-align: left; cursor: pointer; }
+.chat-task:hover { background: var(--mae-hover); }
+.chat-task-head { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; }
+.chat-task-icon { flex: none; color: var(--mae-muted); }
+.chat-task[data-status="open"] .chat-task-icon { color: var(--mae-accent); }
+.chat-task-title { flex: 1; min-width: 0; font-weight: 500; }
+.chat-task-count { flex: none; color: var(--mae-muted); font-family: var(--mae-mono); font-size: 11px; }
+.chat-task-state { flex: none; color: var(--mae-muted); }
+.chat-task[data-status="cancelled"] .chat-task-title { color: var(--mae-muted); text-decoration: line-through; }
+.chat-task .tasks-subs { margin: 0 0 0 22px; }
 .chat-pr { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--mae-border); border-radius: 6px; background: var(--mae-panel); color: var(--mae-text); font-size: 12px; text-align: left; cursor: pointer; }
 .chat-pr:hover { background: var(--mae-hover); }
 .chat-pr-icon { flex: none; color: var(--mae-muted); }
@@ -2617,6 +2629,9 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .tasks-sub > .tasks-num { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; }
 .tasks-sub > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tasks-sub > span + span::before { content: "·"; padding: 0 6px; }
+/* an issue row's linked task (its main): its state and subs, after where the issue stands */
+.tasks-main-link { display: inline-flex; align-items: center; gap: 4px; }
+.tasks-main-link > svg { flex: none; }
 /* 작업: a main's subs, one line each as asked, a small box ticked when done (AgentTasks.tsx) */
 .tasks-subs { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--mae-text-2); }
 .tasks-subs > li { display: flex; align-items: center; gap: 6px; min-width: 0; }

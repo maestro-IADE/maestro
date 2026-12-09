@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, agentFolder, issueRef, mainRows, mainTurn, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, agentFolder, issueRef, mainOfIssue, mainRows, mainTurn, mainWord, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -209,6 +209,15 @@ equal(agentFolder("C:/q|h1"), "C:/q");
 equal(subsWord(main(1, "open", 1, [["a", true], ["b", false]])), "세부 1/2");
 equal(subsWord(main(1, "open", 1)), "");
 equal(issueRef("https://github.com/o/r/issues/87"), "#87");
+// an issue row's linked main: by its URL (case, a trailing slash), the latest not cancelled first
+{
+  const u = "https://github.com/o/r/issues/87";
+  const m = (id: number, status: "open" | "done" | "cancelled", at: number, issue: string) => ({ ...main(id, status, at, [["a", true], ["b", false]]), issue });
+  const files = [{ agent: "C:/p/.wt/a", mains: [m(1, "cancelled", 30, u), m(2, "open", 10, "HTTPS://github.com/o/r/issues/87/"), m(3, "done", 40, "https://github.com/o/r/issues/8")] }];
+  equal(mainOfIssue(files, u)?.id, 2);
+  equal(mainOfIssue(files, "https://github.com/o/r/issues/9"), undefined);
+  equal(mainWord(m(2, "open", 1, u)), "진행 중 · 세부 1/2");
+}
 // mainTurn: done and cancelled, then GitHub, then not started, then by the agent
 const look = (glyph: "waiting" | "running" | "unread" | "idle" | "off" | "none", wait?: string) => ({ glyph, ...(wait ? { wait: { word: wait } } : {}) });
 equal(mainTurn(main(1, "cancelled", 1), look("running")).word, "취소");

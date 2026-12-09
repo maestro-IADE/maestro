@@ -1,0 +1,32 @@
+// Every agent's tasks by project, read once and again on `maestro://tasks` (the chat's task cards share it).
+import { create } from "zustand";
+import { listen } from "@tauri-apps/api/event";
+import { ipc } from "./ipc";
+import type { AgentTaskFile } from "./tasksModel";
+
+const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]> }>(() => ({ byRoot: {} }));
+
+const asked = new Set<string>();
+const read = (root: string) =>
+  void ipc.agentTasks(root).then(
+    (files) => useAgentTaskFiles.setState((s) => ({ byRoot: { ...s.byRoot, [root]: files } })),
+    () => {},
+  );
+
+let listening = false;
+/** Reads a project's tasks the first time something asks (then on every change). */
+export function wantTasks(root: string) {
+  if (!listening) {
+    listening = true;
+    void listen("maestro://tasks", () => asked.forEach(read));
+  }
+  if (asked.has(root)) return;
+  asked.add(root);
+  read(root);
+}
+
+/** One agent's task file in a project, if it has one. */
+export const taskFileOf = (s: { byRoot: Record<string, AgentTaskFile[]> }, root: string, agent: string) =>
+  s.byRoot[root]?.find((f) => keyOf(f.agent) === keyOf(agent));

@@ -356,6 +356,19 @@ export const agentFolder = (agent: string): string => agent.split("|")[0];
 /** "세부 2/3", or nothing without subs. */
 export const subsWord = (m: Pick<AgentMain, "subs">): string => (m.subs.length ? `세부 ${m.subs.filter((s) => s.done).length}/${m.subs.length}` : "");
 
+const issueKey = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+
+/** The main an issue is linked to (shared as, or handed over with): the latest one not cancelled, else the latest. */
+export function mainOfIssue(files: readonly AgentTaskFile[], url: string): MainRow | undefined {
+  const k = issueKey(url);
+  const all = mainRows([{ root: "", files }]).filter((m) => m.issue && issueKey(m.issue) === k);
+  return all.find((m) => m.status !== "cancelled") ?? all[0];
+}
+
+/** An issue row's line for its linked main: where the agent's task stands and how many of its subs are done. */
+export const mainWord = (m: Pick<AgentMain, "status" | "subs">): string =>
+  [({ todo: "할 일", open: "진행 중", done: "완료", cancelled: "취소" } as const)[m.status], subsWord(m)].filter(Boolean).join(" · ");
+
 /** What GitHub says of a main's linked issue and its worktree's PR. */
 export type MainGh = { issueState?: string; pr?: TaskPr; prMergedAt?: number };
 

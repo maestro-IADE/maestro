@@ -21,6 +21,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
+import { AnsweredTasks, ChatAgent } from "./ChatTaskCard";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
 import { XTerm } from "./XTerm";
@@ -450,12 +451,12 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
         ? (peek > 0 || shutIsland) && (
             <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
               {gripEl}
-              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />}
+              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} at={wt} />}
             </div>
           )
         : peek > 0 && (
             <div className="agent-bar-peek" style={{ height: peek }}>
-              <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />
+              <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} at={wt} />
             </div>
           )}
       <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
@@ -1017,7 +1018,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
   if (boot === "ready")
     return (
       <>
-        <Messages chat={chat} running={running} agent={wt?.adapterId} />
+        <Messages chat={chat} running={running} agent={wt?.adapterId} at={wt} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
         <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
@@ -1071,8 +1072,11 @@ function useStickyScroll(chat: ChatState, running: boolean) {
  * drawn again (`Turn` and `Row` are memo'd). Rows are keyed by item, so a tool row stays open when a live text
  * above it goes. Only what `isDrawn` says draws (the look before I1); the other kinds wait for I2's cards.
  */
-function Messages({ chat, running, agent }: { chat: ChatState; running: boolean; agent?: string | null }) {
+function Messages({ chat, running, agent, at }: { chat: ChatState; running: boolean; agent?: string | null; at?: { root: string; path: string } | null }) {
+  // whose chat: a turn's task card reads that agent's tasks
+  const who = useMemo(() => (at ? { root: at.root, path: at.path } : null), [at?.root, at?.path]);
   return (
+    <ChatAgent.Provider value={who}>
     <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
       {/* nothing said yet: the agent's logo and one line under it (Maestro's logo alone when it has no kind) */}
       {!hasDrawn(chat) && (
@@ -1097,6 +1101,7 @@ function Messages({ chat, running, agent }: { chat: ChatState; running: boolean;
         </div>
       )}
     </div>
+    </ChatAgent.Provider>
   );
 }
 
@@ -1116,6 +1121,8 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
       {items.map((it) =>
         isDrawn(it) ? <Row key={it.key} it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow key={it.key} it={it} /> : null,
       )}
+      {/* the task bundle this turn answered with (its own maestro task open): its subs and state, live */}
+      <AnsweredTasks items={items} />
       {/* a PR this turn's own gh pr create opened: its state and CI, live */}
       <OpenedPrs items={items} />
     </>

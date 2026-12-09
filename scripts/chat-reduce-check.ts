@@ -218,3 +218,17 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   deepStrictEqual(prsOpened([bash("gh pr create", `${url}\n`), bash("gh pr create", `a pull request already exists:\n${url}\n`)]).length, 1);
   console.log("ok chat PRs: a turn's own gh pr create, by the URL it printed");
 }
+
+{
+  const { taskVerb, tasksAnswered } = await import("../src/chatTasks.ts");
+  const run = (command: string, result?: string, isError = false) =>
+    ({ kind: "tool", key: command, turnId: "t", id: command, name: "Bash", input: { command }, result, isError }) as any;
+  equal(taskVerb('maestro task open --title "버튼 고치기" --sub a --sub b'), "open");
+  equal(taskVerb("cd x && maestro task start --id 2"), "start");
+  equal(taskVerb('echo "maestro task open"'), null);
+  equal(taskVerb("maestro task done --id 1.2"), null);
+  deepStrictEqual(tasksAnswered([run('maestro task open --title "a"', JSON.stringify({ id: 3, note: "…" }, null, 2)), run("maestro task reopen --id 1", '{ "current": 1 }')]), [3, 1]);
+  // a failed call, one still running, and the same task twice
+  deepStrictEqual(tasksAnswered([run("maestro task open --title x", '{"error":"제목이 비어 있어요"}', true), run("maestro task open --title y"), run("maestro task start --id 2", '{"current": 2}'), run("maestro task reopen --id 2", '{"current": 2}')]), [2]);
+  console.log("ok chat tasks: a turn's own maestro task open, by the id it answered");
+}

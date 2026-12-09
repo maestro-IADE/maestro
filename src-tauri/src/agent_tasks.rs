@@ -247,6 +247,68 @@ pub fn note(f: &mut TaskFile, id: u32, title: &str, now_text: &str, done_when: &
     Ok(())
 }
 
+// ---------- the safety net ----------
+
+/// Whether a tool call writes files: Claude's Edit / Write / MultiEdit / NotebookEdit, Codex's apply_patch, the
+/// edit / write / patch tools of the ACP agents (a title like "Edit src/a.ts" counts by its first word).
+pub fn edits_files(tool: &str) -> bool {
+    let first = tool.trim().split(|c: char| c.is_whitespace() || c == '(' || c == ':').next().unwrap_or("").to_ascii_lowercase();
+    matches!(first.as_str(), "edit" | "write" | "multiedit" | "notebookedit" | "apply_patch" | "applypatch" | "patch" | "str_replace" | "str_replace_editor" | "str_replace_based_edit_tool" | "create_file" | "write_file" | "edit_file" | "replace")
+}
+
+/// A task's title from the message that asked for it: its first line that says something, at most TITLE_MAX.
+pub fn title_from(message: &str) -> String {
+    let line = message.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = if line.is_empty() { "이름 없는 작업" } else { line };
+    if line.chars().count() <= TITLE_MAX {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(TITLE_MAX - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// What the safety net remembers of an agent's turn: the message that started it, and whether it already acted.
+#[derive(Default)]
+pub struct Net {
+    turn: String,
+    message: String,
+    acted: bool,
+}
+
+impl Net {
+    pub fn message(&mut self, turn: &str, text: &str) {
+        if self.turn != turn {
+            *self = Net { turn: turn.into(), ..Default::default() };
+        }
+        if self.message.is_empty() {
+            self.message = text.to_string();
+        }
+    }
+    /// A file-writing tool started in `turn`: the title to open a task with when this is the turn's first such tool
+    /// (the caller opens it only when the agent has no open task).
+    pub fn edit(&mut self, turn: &str) -> Option<String> {
+        if self.turn != turn {
+            *self = Net { turn: turn.into(), ..Default::default() };
+        }
+        if self.acted {
+            return None;
+        }
+        self.acted = true;
+        Some(title_from(&self.message))
+    }
+}
+
+/// The safety net: an agent changing files with no task open gets one, titled from the message that asked. Returns
+/// its id when it opened one.
+pub fn open_if_none(path: &Path, agent: &str, title: &str, now: u64) -> Result<Option<u32>, String> {
+    update(path, agent, |f| {
+        if f.mains.iter().any(|m| m.status == "open") {
+            return Ok(None);
+        }
+        open(f, title, &[], false, "", now).map(Some)
+    })
+}
+
 // ---------- GitHub ----------
 
 /// A main as an issue body, in the repo's issue form: Now, To do (a checkbox per sub, its result at the end), Done when.
@@ -401,6 +463,28 @@ mod tests {
         assert_eq!(tick_body("- [ ] 간격 줄이기 (abc)\r\n- [ ] b", "간격 줄이기").as_deref(), Some("- [x] 간격 줄이기 (abc)\r\n- [ ] b"));
         assert_eq!(tick_body("  * [ ] b", "b").as_deref(), Some("  * [x] b"));
         assert_eq!(tick_body("- [ ] bc", "b"), None);
+    }
+
+    #[test]
+    fn the_safety_net_opens_one_task_a_turn_and_only_with_none_open() {
+        assert!(edits_files("Edit") && edits_files("MultiEdit") && edits_files("apply_patch") && edits_files("Edit src/a.ts") && edits_files("write"));
+        assert!(!edits_files("Bash") && !edits_files("Read") && !edits_files("WebFetch") && !edits_files("editor_view"));
+        assert_eq!(title_from("
+  로그인 버튼 고쳐줘
+자세히는…"), "로그인 버튼 고쳐줘");
+        assert_eq!(title_from(""), "이름 없는 작업");
+        assert_eq!(title_from(&"가".repeat(300)).chars().count(), TITLE_MAX);
+        let mut n = Net::default();
+        n.message("t1", "버튼 고쳐줘");
+        assert_eq!(n.edit("t1").as_deref(), Some("버튼 고쳐줘"));
+        assert_eq!(n.edit("t1"), None);
+        n.message("t2", "다음 일");
+        assert_eq!(n.edit("t2").as_deref(), Some("다음 일"));
+        let dir = crate::util::unique_temp_dir("maestro-net-test");
+        let p = dir.join("agents").join("w.tasks.json");
+        assert_eq!(open_if_none(&p, "C:/w", "버튼 고쳐줘", 1), Ok(Some(1)));
+        assert_eq!(open_if_none(&p, "C:/w", "또", 2), Ok(None));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -6,15 +6,19 @@ import { showUtil } from "./termList";
 import { ipc } from "./ipc";
 import { isImeComposing } from "./ime";
 import { useAttention, useStore, type Worktree } from "./store";
-import { CircleDot, ExternalLink, GitPullRequest, ListFilter, Play, Plus, RefreshIcon, Search, X } from "./icons";
+import { CircleDot, ExternalLink, GitPullRequest, ListChecks, ListFilter, Play, Plus, RefreshIcon, Search, X } from "./icons";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { agentLabel } from "./agents";
 import { useChatAsks } from "./chatAsks";
 import { useAsked } from "./asked";
 import { lookOf } from "./taskLook";
 import { AgentTasks } from "./AgentTasks";
+import { useAgentTaskFiles, wantTasks } from "./agentTaskStore";
 import {
   boardRows,
+  mainOfIssue,
+  mainWord,
+  type MainRow,
   filterChips,
   filterStates,
   mergeLabels,
@@ -231,16 +235,30 @@ export function TasksBoard() {
   const asks = useChatAsks((s) => s.byAgent);
   const asked = useAsked((s) => s.list);
   const select = useStore((s) => s.select);
+  // an issue handed to an agent or shared from a task: its main, shown on the issue's row (the same task, one row)
+  useEffect(() => {
+    if (prefs.kind === "issue") roots.forEach(wantTasks);
+  }, [roots, prefs.kind]);
+  const taskFiles = useAgentTaskFiles((s) => s.byRoot);
+  const linked = useMemo(() => Object.values(taskFiles).flat(), [taskFiles]);
   const groups = useMemo(() => {
     const slugOf = (root: string) => slugs[root];
     const view = (rows ?? []).map((r) => {
       const wt = taskWorktree(r, prefs.kind, worktrees, slugOf);
       const rowPr = taskPr(r, prefs.kind, wt, prs[r.slug] ?? []);
       const look = wt ? lookOf(wt, attention, asks, asked) : null;
-      return { r, wt, pr: rowPr, turn: turnOf(r, !!wt, look, rowPr), at: look?.at };
+      return { r, wt, pr: rowPr, turn: turnOf(r, !!wt, look, rowPr), at: look?.at, main: prefs.kind === "issue" ? mainOfIssue(linked, r.url) : undefined };
     });
     return TURNS.map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) }));
-  }, [rows, prs, slugs, worktrees, attention, asks, asked, prefs.kind]);
+  }, [rows, prs, slugs, worktrees, attention, asks, asked, prefs.kind, linked]);
+  /** the linked main's line on an issue row: its state and subs, the subs listed on hover */
+  const mainPart = (v: { main?: MainRow }) =>
+    v.main && (
+      <span className="tasks-main-link" title={["작업 " + v.main.title, ...v.main.subs.map((s) => `${s.done ? "☑" : "☐"} ${s.line}`)].join("\n")}>
+        <ListChecks size={12} />
+        {mainWord(v.main)}
+      </span>
+    );
   type Item = (typeof groups)[number]["items"][number];
 
   // the row read in full in the 유틸 panel (TaskSide.tsx); while the board is on screen the panel shows that only
@@ -468,7 +486,12 @@ export function TasksBoard() {
                           </div>
                           <div className="tasks-card-title">{v.r.title}</div>
                           {labelsOf(v.r)}
-                          {v.turn.turn !== "todo" && v.turn.turn !== "done" && <div className="tasks-sub">{turnParts(v)}</div>}
+                          {((v.turn.turn !== "todo" && v.turn.turn !== "done") || v.main) && (
+                            <div className="tasks-sub">
+                              {v.turn.turn !== "todo" && v.turn.turn !== "done" && turnParts(v)}
+                              {mainPart(v)}
+                            </div>
+                          )}
                           <div className="tasks-acts">{actsOf(v)}</div>
                         </div>
                       ))}
@@ -506,6 +529,7 @@ export function TasksBoard() {
                           </div>
                           <div className="tasks-sub">
                             {turnParts(v)}
+                            {mainPart(v)}
                             {subParts(v.r, now)
                               .filter((p) => !(v.turn.turn !== "todo" && p.hint === "작성자"))
                               .map((p, i) => (

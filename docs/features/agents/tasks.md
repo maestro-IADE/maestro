@@ -1,8 +1,8 @@
 ---
 title: 작업 (에이전트가 지시에 답하는 작업 묶음, 메인과 세부, 이슈로 공유)
 area: agents
-status: in-progress
-files: [src-tauri/src/agent_tasks.rs, src-tauri/src/control.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/tasks.rs, src/AgentTasks.tsx, src/TasksBoard.tsx, src/taskLook.ts, src/tasksModel.ts, src/ipc.ts, src/styles.css, scripts/tasks-check.ts]
+status: done
+files: [src/chatTasks.ts, src/agentTaskStore.ts, src/nodes/ChatTaskCard.tsx, src/nodes/AgentNode.tsx, src-tauri/src/agent_tasks.rs, src-tauri/src/control.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/tasks.rs, src/AgentTasks.tsx, src/TasksBoard.tsx, src/taskLook.ts, src/tasksModel.ts, src/ipc.ts, src/styles.css, scripts/tasks-check.ts]
 related: [features/ui/tasks-board.md, features/orchestration/maestro-cli.md, features/agents/chat-view.md]
 updated: 2026-12-10
 ---
@@ -35,6 +35,9 @@ updated: 2026-12-10
   - 이슈 → 메인: 이슈에서 온 지시면 에이전트가 `--issue <주소>`로 열고 세부를 그 이슈의 To do 줄로 만들어요.
   - 세부를 끝내면 이어진 이슈의 그 줄 체크박스가 체크돼요(`- [ ] 줄` → `- [x] 줄`, 같은 줄이 없으면 그대로).
   - 이슈가 닫히면 메인은 완료로 보여요. 이슈를 닫는 것은 사람이나 PR 병합(`Closes #N`), 또는 그 권한을 받은 에이전트예요.
+- **안전망**: 에이전트가 작업을 열지 않은 채 파일을 고치기 시작하면(Edit·Write·apply_patch 같은 쓰기 도구), 그 에이전트에게 열린 작업이 없을 때 앱이 하나 열어요. 제목은 그 턴을 시작한 메시지의 첫 줄(120자까지)이에요. 한 턴에 한 번만 봐요. 에이전트는 브리프대로 `task note --title`, `task sub`으로 제목과 세부를 고쳐요. 셸 명령으로 파일을 바꾸면 알지 못해요.
+- **채팅 카드**: 턴에서 에이전트가 `maestro task open`(또는 `start`, `reopen`)을 실행하면 그 턴 끝, PR 카드 위에 작업 카드가 생겨요. 메인 제목, `세부 1/2`, 이어진 이슈 번호, 상태(할 일 / 진행 중 / 완료 / 취소), 그 아래 세부 줄(끝나면 체크)이에요. 작업이 바뀌면 카드도 바로 바뀌어요. 누르면 작업 보드가 열려요. 안전망이 연 작업은 카드가 없어요(보드에만 있어요).
+- **이슈 탭에서도 한 줄**: 이슈와 이어진 메인이 있으면 이슈 줄의 둘째 줄에 `진행 중 · 세부 1/3`처럼 붙어요(마우스를 올리면 세부 목록). 이어진 메인이 여럿이면 취소되지 않은 가장 최근 것이에요.
 - **사람과 에이전트가 같은 일을 해요**: 보드의 버튼은 에이전트의 `maestro task` 명령과 같은 처리(`control::task_route`)를 거쳐요. 오케스트레이션하는 에이전트가 사람이 시키면 이슈 여러 개를 만들고 닫을 수 있어요.
 
 ## 구현
@@ -43,19 +46,24 @@ updated: 2026-12-10
 - 동작(순수 함수, 테스트 있음): `open`(열린 메인은 완료, `later`면 todo), `add_sub`, `done`(`3` 메인, `3.2` 세부), `cancel`, `make_current`(start·reopen), `note`, `issue_body`, `tick_body`. 열린 메인은 에이전트마다 하나뿐이에요.
 - 명령: `control.rs` `task_route`(`task/open|sub|done|start|reopen|cancel|note|list|share`), `--help`의 `ROUTES`에 줄마다 설명. 바뀌면 `maestro://tasks { root }`를 알려요. 세부 완료가 이슈와 이어져 있으면 따로 스레드에서 `tick_issue`(`gh issue view` → `gh issue edit --body-file`). `share`는 `tasks::create`(새 이슈와 같은 길)로 만들고 `note`로 주소를 이어요.
 - CLI: `maestro-cli.rs` `parse()`에서 같은 플래그를 다시 주면 목록이 돼요(`--sub a --sub b` → `["a","b"]`). 서버는 `flag_list`로 둘 다 읽어요.
-- 브리프: `agent.rs` `MAESTRO_HINT`에 "Tasks (작업)" 문단. 질문·지시 구분, 세부의 기준, 후속 수정, 세부 완료 표시, 메인은 닫지 않기, 이슈에서 온 지시, 공유는 시킬 때만.
+- 브리프: `agent.rs` `MAESTRO_HINT`에 "Tasks (작업)" 문단. 질문·지시 구분, 세부의 기준, 후속 수정, 세부 완료 표시, 메인은 닫지 않기, 이슈에서 온 지시, 공유는 시킬 때만, 안전망이 연 작업 고치기.
+- 안전망: `agent.rs` `observer()`가 이벤트마다 `agent_tasks::Net`에 그 턴의 첫 사용자 메시지(`UserMessage` 중 `Prompt`)를 기억하고, `ToolStarted`의 이름이 `edits_files`면 그 턴 처음 한 번 `open_if_none`을 스레드에서 불러요(열린 메인이 있으면 아무것도 안 해요). 열었으면 `maestro://tasks`. 메타 파일을 모르는 에이전트(설정의 설치 터미널)는 건너뛰어요.
+- 채팅 카드: `chatTasks.ts`(순수) `taskVerb(command)`가 따옴표·heredoc·주석을 지운 뒤 명령이 `maestro task open|start|reopen`을 실행하는지 보고, `tasksAnswered(items)`가 결과의 `"id"`/`"current"` 번호를 모아요(실패·아직 결과 없는 호출은 빼요). `nodes/ChatTaskCard.tsx` `AnsweredTasks`가 `AgentNode.tsx` `Turn` 끝에 그려요. 어느 에이전트인지는 `Messages`가 `ChatAgent` 컨텍스트로 내려줘요. 작업은 `agentTaskStore.ts`(프로젝트별, `maestro://tasks`에 다시 읽기)에서 읽어요.
+- 이슈 탭: `TasksBoard.tsx`가 이슈 탭일 때 `wantTasks(root)`로 작업을 읽고 `tasksModel.ts` `mainOfIssue(files, url)`(주소 대소문자·끝 `/` 무시)로 이은 뒤 `mainWord`를 그 줄에 써요.
 - 보드: `main.rs` `agent_tasks(root)`(프로젝트 `agents/`의 `*.tasks.json` 전부), `agent_task_act(root, agent, act, id)`(같은 `task_route`). `AgentTasks.tsx`가 읽고(`maestro://tasks`에 다시 읽기), 열린 메인이 있으면 GitHub(`task_list` 이슈 전체 + PR)을 더 읽어 이슈 상태와 워크트리 PR을 알아요. 줄의 에이전트는 store의 워크트리(`agent` 키 또는 그 폴더), 상태는 `taskLook.ts` `lookOf`(보드와 같은 것), 묶음은 `tasksModel.ts` `mainTurn`. `TURNS` 이름이 바뀌어 이슈·PR 탭도 같은 네 이름을 써요.
 
 ## 제약과 알려진 문제
 
-- 아직 안 한 것(#87의 To do): 작업을 열지 않고 파일을 고치기 시작하면 앱이 대신 여는 안전망, 채팅 답에 묶음 카드. 지금은 에이전트가 브리프 규칙을 따를 때만 작업이 생겨요.
-- 이슈·PR 탭에서 이슈와 이어진 메인을 한 줄로 합쳐 보여 주지는 않아요(작업 탭에서만 이슈 번호가 붙어요).
+- 안전망은 쓰기 도구 이름으로만 알아요. 셸 명령(`sed -i`, `>` 등)으로만 파일을 바꾸면 작업이 생기지 않아요. 제목은 메시지 첫 줄 그대로라 길거나 어색할 수 있어요(에이전트가 고치기를 기대해요).
+- 작업 탭에서는 이슈와 이어진 메인이 이슈 줄과 따로 한 줄 더 있어요(이슈 탭에서는 이슈 줄에 합쳐 보여요). PR 탭에는 붙지 않아요.
+- 채팅 카드는 그 턴의 명령 결과에서 번호를 읽어요. 터미널(CLI) 보기에서 연 작업은 채팅 기록에 도구 결과가 있어야 보여요.
 - PR 병합으로 완료를 정할 때 병합 시각을 모르니, 그 워크트리 브랜치의 병합된 PR이면 언제 것이든 완료로 봐요. 같은 브랜치를 병합 뒤에 다시 쓰면 새 작업도 완료로 보일 수 있어요.
 - 사람이 손으로 쓴 작업(보드에서 미리 적기)은 없어요. 사람이 미리 적는 일은 이슈예요.
 - 화면에서는 아직 확인하지 않았어요.
 
 ## 결정 기록
 
+- 2026-12-10 (사용자: 남은 안전망과 채팅 카드 중 무엇부터 할지 묻자 "둘다해. 뭘 가려 끝까지해"): #87의 남은 것을 모두 만들었어요. 안전망(작업 없이 쓰기 도구를 쓰면 앱이 열기), 채팅의 작업 카드, 이슈 탭에서 이어진 메인을 이슈 줄에 붙이기. 안전망은 셸 명령까지 보지 않았어요. 명령 글로 파일 변경을 가르면 틀리기 쉬워서, 쓰기 도구 이름만 봐요.
 - 2026-12-10 (사용자: "에이전트가 하는 모든 작업을 등록하고 실행하면 어떨까 싶은데??", "그래서 내가 이슈를 제외한 작업이 필요했다고 한거야..", 이어서 규칙을 하나씩 정함): 작업을 GitHub 이슈와 나눴어요.
   - 무엇이 작업인가: "근데 내가 옛날에 질문과 지시를 구분하기로 했었잖아..." → 지시만 작업. 파일 변경 같은 간접 신호를 기준으로 쓰지 않아요(조사처럼 파일을 안 바꾸는 일이 빠져요).
   - 묶음: "응 4가지로 가자" → 이름은 "할 일 / 진행 중 / 확인 필요 / 완료로 가자". 취소는 따로 묶음이 아니라 완료 안의 표시예요. 오래된 작업을 저절로 완료로 보내자는 제 제안은 뺐어요("오랜된걸 마음데로 끝남으로 보낸다는 것은 대체 어디서 온 발상이니??"): 닫는 것은 결정이라 사람 몫이에요. 순서는 보드의 앞선 결정대로 사람 차례(확인 필요)를 맨 위에 뒀어요.
