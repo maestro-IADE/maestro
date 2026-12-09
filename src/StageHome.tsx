@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { ipc } from "./ipc";
 import { LogoLive } from "./LogoLive";
-import { AttentionGroups, MergeDiff } from "./nodes/Attention";
 import { addProject, cloneProject, newProject } from "./Sidebar";
 import { keysOf, type ShortcutId } from "./shortcuts";
-import { useAttention, useStore } from "./store";
+import { useStore } from "./store";
 import { FolderOpen, FolderPlus, Link, StarIcon } from "./icons";
 
-// The stage with nothing chosen (docs/features/ui/stage-home.md): the logo, the 확인할 일 (always there: answered right
-// here as in the top bar's popover, or one quiet line when nothing waits), the three ways to add a project and the keys that get somewhere from here.
+// The stage with nothing chosen (docs/features/ui/stage-home.md): the Star button, the logo, the name and a line, the
+// three ways to add a project and the keys that get somewhere from here. (확인할 일 stays in the top bar.)
 
 const KEYS: { id: ShortcutId; label: string }[] = [
   { id: "quickSwitch", label: "빠른 이동" },
@@ -60,8 +59,6 @@ function StarButton() {
 
 export function StageHome() {
   const hasProjects = useStore((s) => s.repos.length > 0);
-  const items = useAttention();
-  const [diff, setDiff] = useState<number | null>(null);
   return (
     <div className="stage-home">
       <StarButton />
@@ -86,19 +83,6 @@ export function StageHome() {
           </div>
         ))}
       </dl>
-      {/* last: a box a step off the stage, its head line (name, how many), the list under a hairline */}
-      <section className="stage-home-attn" aria-label="확인할 일">
-        <div className="stage-home-head">
-          <span>확인할 일</span>
-          <b data-on={items.length > 0 || undefined}>{items.length || "없음"}</b>
-        </div>
-        {items.length > 0 && (
-          <div className="stage-home-list nowheel">
-            <AttentionGroups items={items} onDiff={setDiff} />
-          </div>
-        )}
-      </section>
-      {diff != null && <MergeDiff id={diff} onClose={() => setDiff(null)} />}
     </div>
   );
 }
