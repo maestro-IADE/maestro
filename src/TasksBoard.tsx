@@ -363,8 +363,8 @@ export function TasksBoard() {
           <button type="button" role="radio" aria-checked={!board} data-on={!board || undefined} onClick={() => setPrefs({ view: "list" })}>목록</button>
           <button type="button" role="radio" aria-checked={board} data-on={board || undefined} onClick={() => setPrefs({ view: "board" })}>칸반</button>
         </span>
-        <button className="sys-btn" disabled={!repos.length} onClick={() => setWriting(true)}>
-          <Plus size={14} />새 이슈
+        <button className="icon" title="새 이슈" aria-label="새 이슈" disabled={!repos.length} onClick={() => setWriting(true)}>
+          <Plus size={14} />
         </button>
         <button className="icon" title="다시 읽기" aria-label="다시 읽기" disabled={loading} onClick={load}>
           <RefreshIcon />

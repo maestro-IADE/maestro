@@ -2476,10 +2476,11 @@ button.bar-button:active:not(:disabled), button.bar-button[data-on]:active:not(:
 .task-handoff .seg, .new-issue .seg { align-self: flex-start; }
 /* 새 이슈 (NewIssue.tsx): the repo beside the title, a big title box, the body with 쓰기 | 미리보기, 라벨 and 담당자 as
    select-like buttons side by side (the labels picked show as their chips) */
+.modal.form-dialog.new-issue { width: 720px; }
 .new-issue-slug { min-width: 0; font: 400 12px/1 var(--mae-mono); color: var(--mae-muted); }
 .form-dialog input.new-issue-title { height: 40px; font-size: 15px; font-weight: 500; color: var(--mae-text); }
 .new-issue-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.new-issue-body textarea, .new-issue-preview { box-sizing: border-box; width: 100%; min-height: 180px; max-height: 360px; font-size: var(--fs-body); line-height: 1.5; color: var(--mae-text); }
+.new-issue-body textarea, .new-issue-preview { box-sizing: border-box; width: 100%; min-height: 240px; max-height: 480px; font-size: var(--fs-body); line-height: 1.5; color: var(--mae-text); }
 .new-issue-body textarea { field-sizing: content; padding: 8px 10px; resize: vertical; }
 .new-issue-preview { overflow-y: auto; padding: 8px 10px; border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
 .new-issue-pick { display: flex; align-items: center; gap: 8px; height: var(--h-control-lg); box-sizing: border-box; padding: 0 8px 0 10px; min-width: 0; text-align: left; font-size: var(--fs-body); color: var(--mae-text); background: var(--mae-field); border: 1px solid var(--mae-border); border-radius: var(--mae-r-input); }
