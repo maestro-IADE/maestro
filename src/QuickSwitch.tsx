@@ -12,10 +12,11 @@ import { panelBase, selectAttention, useAttentionCount, useStore, type Worktree 
 import { Marked, useFileList } from "./FileFinder";
 import { rankPaths } from "./fileFindModel";
 import { FileIcon } from "./fileIcons";
+import { ProjectIcon } from "./ProjectIcon";
 import { splitPath } from "./rightPanelModel";
 import { nextItem } from "./attention";
 import { useSettings } from "./settings";
-import { Bell, BookOpen, ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
+import { Bell, BookOpen, ChevronDown, ChevronRight, FileText, FolderOpen, FolderPlus, Link, ListTodo, MessageCircleQuestion, MessageSquare, PanelLeft, PanelRight, Plus, Search, Settings, SquareTerminal } from "./icons";
 
 // 빠른 이동 (Ctrl+K, docs/features/ui/quick-switch.md): a palette over the agents, the projects and the app's actions,
 // built from the store, in three tabs (전체 / 에이전트 / 동작), with a 파일 list under it (Ctrl+P opens it there). Which
@@ -111,7 +112,8 @@ function useEntries(panels?: PanelToggles): Entry[] {
       // a folder of its agents (with none: the project map, as when found by typing)
       meta: count.get(r.root) ? `${count.get(r.root)}` : undefined,
       keywords: [r.defaultBranch, "프로젝트 지도"],
-      icon: <Folder size={14} />,
+      // the project's tile, as the sidebar draws it
+      icon: <ProjectIcon root={r.root} name={r.name} size={16} />,
       run: () => s().setActive(r.root),
     }));
     // the project on screen first, for 새 에이전트 and Lead 만들기
@@ -141,11 +143,11 @@ function useEntries(panels?: PanelToggles): Entry[] {
         : []),
       // one per project, in a folder each (shown open or closed while nothing is typed; flat once something is)
       { id: "fold:new", kind: "action", label: "새 에이전트", folderOnly: true, icon: <Plus size={14} />, run: NOTHING },
-      ...byActive.map((r) => ({ id: `new:${r.root}`, kind: "action" as const, label: `새 에이전트 · ${r.name}`, short: r.name, parent: "fold:new", keywords: ["new agent"], icon: <Plus size={14} />, run: () => newAgent(r.root, "agent") })),
+      ...byActive.map((r) => ({ id: `new:${r.root}`, kind: "action" as const, label: `새 에이전트 · ${r.name}`, short: r.name, parent: "fold:new", keywords: ["new agent"], icon: <ProjectIcon root={r.root} name={r.name} size={16} />, run: () => newAgent(r.root, "agent") })),
       { id: "fold:maestro", kind: "action", label: "프로젝트 폴더 에이전트 만들기", folderOnly: true, icon: <Plus size={14} />, run: NOTHING },
       ...byActive
         .filter((r) => !worktrees.some((w) => w.root === r.root && w.isMaestro))
-        .map((r) => ({ id: `maestro:${r.root}`, kind: "action" as const, label: `프로젝트 폴더 에이전트 만들기 · ${r.name}`, short: r.name, parent: "fold:maestro", keywords: ["new lead", "maestro", "프로젝트 폴더"], icon: <Plus />, run: () => newAgent(r.root, "maestro") })),
+        .map((r) => ({ id: `maestro:${r.root}`, kind: "action" as const, label: `프로젝트 폴더 에이전트 만들기 · ${r.name}`, short: r.name, parent: "fold:maestro", keywords: ["new lead", "maestro", "프로젝트 폴더"], icon: <ProjectIcon root={r.root} name={r.name} size={16} />, run: () => newAgent(r.root, "maestro") })),
       // 프로젝트 추가's three ways (the sidebar head's menu), in its folder, each found by that name too
       { id: "fold:add", kind: "action", label: "프로젝트 추가", folderOnly: true, keywords: ["add project"], icon: <FolderPlus size={14} />, run: NOTHING },
       { id: "addProject", kind: "action", label: "폴더 열기", parent: "fold:add", keywords: ["프로젝트 추가", "폴더", "add project", "open folder"], icon: <FolderOpen size={14} />, run: () => void addProject() },
@@ -377,12 +379,13 @@ function EntryRow({ e, depth, open }: { e: Entry; depth: 0 | 1; open?: boolean }
   const meta = inside ? e.shortMeta : e.meta;
   return (
     <>
-      {/* a folder row: its chevron in place of the icon */}
-      <span className="quick-lead">{open !== undefined ? open ? <ChevronDown size={14} /> : <ChevronRight size={14} /> : e.w ? <AgentGlyph w={e.w} /> : e.icon}</span>
+      <span className="quick-lead">{e.w ? <AgentGlyph w={e.w} /> : e.icon}</span>
       <span className="quick-label ellipsis">{(inside && e.short) || e.label}</span>
       {meta && <span className="quick-meta ellipsis">{meta}</span>}
       {e.w && <span className="quick-logo"><AgentLogo id={e.w.adapterId} size={12} /></span>}
       {e.keys && <kbd className="keycap">{e.keys}</kbd>}
+      {/* a folder row: its chevron at the right end, so every row's icon stays in one column */}
+      {open !== undefined && <span className="quick-fold">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}
     </>
   );
 }
