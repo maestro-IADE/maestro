@@ -114,6 +114,19 @@ export function visibleRows<R extends { key: string; depth: number }>(rows: R[],
   return out;
 }
 
+/** The rows the agent at `path` hangs under (its worktree's lead, theirs, … up to depth 0): what has to unfold for it to show. */
+export function rowsAbove<R extends { depth: number; agents: { path: string }[] }>(rows: R[], path: string): R[] {
+  const i = rows.findIndex((r) => r.agents.some((a) => samePath(a.path, path)));
+  const out: R[] = [];
+  for (let j = i - 1, d = i < 0 ? 0 : rows[i].depth; j >= 0 && d > 0; j--) {
+    if (rows[j].depth < d) {
+      out.unshift(rows[j]);
+      d = rows[j].depth;
+    }
+  }
+  return out;
+}
+
 /** Whether a project's list shows this agent: one with an agent attached (or every worktree, by the setting), and
  *  not a helper that reported and closed, unless it is the one on screen. */
 export const isListed = (w: { path: string; adapterId?: string; closed?: boolean }, showBare: boolean, selectedPath: string | null) =>

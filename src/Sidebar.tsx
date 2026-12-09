@@ -26,7 +26,7 @@ import { useAgentMenu } from "./agentMenu";
 import { openInItems } from "./openIn";
 import { copyText, folderTarget, openInSplit, openInWindow, showAgentAs } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
-import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, MAX_DEPTH, reasonText, rowMeta, sidebarBlocks, stepPath, subtree, visibleRows, type CardRow } from "./sidebarModel";
+import { agentKey, blockRepos, cardRows, cardStatus, childCount, flatAgentOrder, isListed, MAX_DEPTH, reasonText, rowMeta, rowsAbove, sidebarBlocks, stepPath, subtree, visibleRows, type CardRow } from "./sidebarModel";
 import { folderKey } from "./worktreeModel";
 import { busyNote } from "./discardText";
 import { ciOf, countByRoot, isBlocking, samePath, waitsAt } from "./attention";
@@ -101,6 +101,17 @@ function toggleAgentFold(folder: string) {
   } catch {}
 }
 
+/** Unfolds the worktrees in `keys` (folder keys), so what hangs under them shows; saved like a toggle. */
+function unfoldAgents(keys: string[]) {
+  const cur = useAgentFold.getState().folded;
+  const next = cur.filter((x) => !keys.includes(x));
+  if (next.length === cur.length) return;
+  useAgentFold.setState({ folded: next });
+  try {
+    localStorage.setItem(AGENT_FOLD_KEY, JSON.stringify(next));
+  } catch {}
+}
+
 // A worktree card's agents folded to one row of logos (by folder key), kept across restarts.
 const CARD_FOLD_KEY = "maestro.foldedCards";
 const readCardFold = (): string[] => {
@@ -112,6 +123,16 @@ const readCardFold = (): string[] => {
   }
 };
 const useCardFold = create<{ folded: string[] }>(() => ({ folded: readCardFold() }));
+/** Opens a card folded to logos (by folder key). */
+function unfoldCard(key: string) {
+  const cur = useCardFold.getState().folded;
+  if (!cur.includes(key)) return;
+  const next = cur.filter((x) => x !== key);
+  useCardFold.setState({ folded: next });
+  try {
+    localStorage.setItem(CARD_FOLD_KEY, JSON.stringify(next));
+  } catch {}
+}
 function toggleCardFold(folder: string) {
   const k = folderKey(folder);
   const cur = useCardFold.getState().folded;
@@ -369,6 +390,25 @@ export function Sidebar() {
   const sys = useStore((s) => (s.activeRoot === SYSTEM_ROOT ? s.systemView : undefined));
   const allFolded = repos.length > 0 && repos.every((r) => folded.includes(r.root));
   const toggle = (root: string) => setFolded(folded.includes(root) ? folded.filter((x) => x !== root) : [...folded, root]);
+
+  // the agent whose chat comes on screen (made, started from 작업, a tab, a link) shows on the list: its group, its
+  // project, the worktrees it hangs under and its card unfold, and its row scrolls into view. Only when it comes on
+  // screen: what the user folds afterwards stays folded
+  const chat = useScreen().chat;
+  const showBare = useSettings((s) => s.showBareWorktrees);
+  const known = useStore((s) => !!chat && s.worktrees.some((w) => samePath(w.path, chat)));
+  useEffect(() => {
+    if (!chat || !known) return;
+    const all = useStore.getState().worktrees;
+    const w = all.find((x) => samePath(x.path, chat))!;
+    if (folded.includes(w.root)) setFolded(folded.filter((x) => x !== w.root));
+    const g = blocks.find((b) => b.kind === "group" && b.repos.some((r) => r.root === w.root));
+    if (g?.kind === "group" && shutGroups.includes(g.group.root)) setShutGroups(shutGroups.filter((x) => x !== g.group.root));
+    const rows = cardRows(all.filter((x) => x.root === w.root), (x) => isListed(x, showBare, chat));
+    unfoldAgents(rowsAbove(rows, chat).map((r) => r.key));
+    const card = rows.find((r) => r.agents.some((a) => samePath(a.path, chat)));
+    if (card && card.agents.length > 1) unfoldCard(card.key);
+  }, [chat, known]);
 
   const removeProject = async (r: Repo) => {
     if (await removeFromList(r)) setFolded(folded.filter((x) => x !== r.root));

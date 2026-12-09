@@ -116,6 +116,7 @@ updated: 2026-12-08
   - 접힌 워크트리의 에이전트 중 승인 대기·터미널 질문이 있으면 칩이 경고색(호박)으로 바뀌고, 툴팁이 "에이전트 3 · 승인 대기 1 · 펴기"예요.
   - 행(카드 머리)에 포커스가 있을 때 ←는 접고 →는 펴요.
   - 접힌 상태는 앱을 다시 켜도 남아요(`maestro.foldedAgents`, 폴더 기준. 첫 에이전트의 키가 폴더라서 카드로 묶기 전에 저장한 값도 그대로 읽혀요). Ctrl+Shift+↑/↓는 접힌 워크트리를 건너뛰어요.
+- **화면에 뜬 에이전트까지 펴기**: 어떤 에이전트의 채팅이 화면에 뜨면(새로 만들었을 때, 작업 보드의 `시작`, 탭, 링크, 다른 곳에서 연 것 모두) 사이드바가 그 에이전트가 들어 있는 그룹, 프로젝트, 그 위의 워크트리들(위로 끝까지), 에이전트 줄을 접은 카드를 펴고, 그 줄로 스크롤해요. 뜨는 순간에만 펴요. 그 뒤에 사용자가 다시 접은 것은 그대로 둬요. 숨긴 프로젝트(설정)는 다시 보이게 하지 않아요.
 - 에이전트의 PR 상태: PR은 CI가 실패하면 빨간 "#41 CI 실패", 병합됐으면 "#41 병합됨", 닫힌 PR은 안 보여요(머리의 둘째 줄).
 - 에이전트 줄의 기다리는 이유 우선순위: 도구 승인 "승인 대기 · <도구 이름>" → 터미널 질문 "터미널 질문" → 프로젝트 폴더 에이전트의 병합 요청 "병합 요청 N".
 - 에이전트가 없는 외부 워크트리(다른 도구·세션이 앱 밖에서 만든 것)는 기본으로 목록에 없어요. 설정 → 일반 → "에이전트 없는 워크트리"를 "보이기"로 고르면 보이고, 머리만 있는 카드예요(에이전트 줄이 없어서 "에이전트 연결…"은 행 메뉴에 있어요). 에이전트를 붙인 외부 워크트리는 설정과 상관없이 보여요. 프로젝트의 워크트리가 모두 숨으면 "새 워크트리" 줄이 나와요. → [외부 워크트리](../worktrees/external-worktrees.md)
@@ -193,6 +194,7 @@ updated: 2026-12-08
   - 그룹(화면): 스토어 `repoGroups`(`loadRepos`가 `listGroups`도 읽어요. 못 읽으면 오류 토스트를 띄우고 그룹 없이 보여요), `addRepoGroup(path, picks)`(새로 들어온 프로젝트 수를 돌려주고 그 워크트리를 읽어요), `ungroup(root)`(뒤에 목록과 그룹을 다시 읽어요). `sidebarBlocks(repos, groups)`(sidebarModel.ts)가 그릴 순서를 정하고 `blockRepos`가 그 순서의 프로젝트예요. `RepoGroupBlock`(Sidebar.tsx)이 머리 `.rgroup-head`와 몸 `.rgroup-body`(안쪽 위 2, 왼쪽 12)를 그려요. 머리의 ⋯는 프로젝트 머리의 `.repo-actions` 모양을 그대로 써요. 접기는 `useFoldedGroups`(localStorage `maestro.foldedGroups`, 목록에 없는 그룹은 저장할 때 빠져요). 프로젝트·그룹 사이 8px은 `:is(.repo, .rgroup) + :is(.repo, .rgroup)`. 목록 ↑/↓는 그룹 머리에도 서요(`LIST_ITEMS`).
   - 하위 워크트리 접기: 모듈 스토어 `useAgentFold`(Sidebar.tsx, `{ folded: string[] }`)와 `toggleAgentFold(folder)`. localStorage `maestro.foldedAgents` = 아래를 접은 워크트리 폴더의 키(`folderKey`, worktreeModel.ts: 슬래시 통일, 소문자)의 JSON 배열. 키 이름과 값은 카드로 묶기 전 그대로예요(`folderKey(폴더) === agentKey(첫 에이전트 키)`라 옮기기가 없어요). 저장할 때 목록에 없는 폴더는 빼요. `ProjectGroup`이 그 프로젝트의 에이전트 전부를 `cardRows(mine, w => isListed(w, showBare, selectedPath))`에 넘기고 `visibleRows(rows, folded)`로 그릴 카드를 골라요. 카드마다 `childCount(rows, i)`(칩 숫자)와, 접혔으면 `subtree(rows, i)`의 에이전트 중 확인할 일(`isBlocking`)에 있는 수(`hiddenWaiting`, 칩의 `[data-warn]`)를 넘겨요. 카드 하나는 `div.wt-card`(key = `card.key`, 인라인 `margin-left: shown×20`, 테두리 1px, 반경 12, 안쪽 4, 줄 사이 2) 안의 `SessionRow`(머리) 하나와, 에이전트가 있으면 `button.wt-agents-head`("에이전트 N개")와 에이전트마다 `AgentRow`예요. 접혔으면(`useCardFold`) 머리와 `button.wt-agents-shut` 하나예요.
   - 카드 접기: 모듈 스토어 `useCardFold`(Sidebar.tsx, `{ folded: string[] }`)와 `toggleCardFold(folder)`. localStorage `maestro.foldedCards` = 에이전트 줄을 접은 카드의 폴더 키(`folderKey`)의 JSON 배열(읽기와 쓰기는 try/catch). 위 `maestro.foldedAgents`(아래 워크트리 접기)와 따로예요. 접힌 줄 `.wt-agents-shut`는 `cardStatus(card.agents)`의 `StatusGlyph`와 에이전트마다 `AgentLogo` 14, 오른쪽에 `ChevronRight`, 툴팁 "에이전트 N개"예요.
+  - 화면에 뜬 에이전트까지 펴기: `Sidebar`의 effect가 `useScreen().chat`(포커스된 그룹 화면의 채팅)과 그 에이전트가 목록에 있는지(`known`)가 바뀔 때 돌아요. 프로젝트 접기(`setFolded`), 그룹 접기(`setShutGroups`), `rowsAbove(rows, path)`(sidebarModel.ts: 그 에이전트 행 위로 깊이가 작아지는 행들)의 키를 `unfoldAgents(keys)`로, 에이전트가 둘 이상인 카드는 `unfoldCard(key)`로 펴요. 스크롤은 원래 있던 행의 effect(`selected`가 되면 `scrollIntoView({ block: "nearest" })`)가 행이 그려질 때 해요.
   - 옛 키 이행: 목록을 읽은 뒤 `maestro.projectsShut`이 있으면 지워요. 그 값이 `"1"`이고 `maestro.foldedProjects`가 아직 없으면 그때 있던 모든 프로젝트를 접힌 것으로 저장해요.
   - 접힌 요약: `useProjectSummary(root)`가 확인할 일 목록(`selectAttention`, `src/attention.ts`)에서 에이전트를 멈춰 세우는 것(`isBlocking`: 도구 승인·터미널 질문·병합 요청, PR은 빼요)만 `countByRoot`로 세고, `RUNNING` 에이전트 수를 세요. 상단 막대·창 제목과 같은 목록이에요. → [확인할 일](attention.md)
   - 프로젝트 메뉴: `openMenu(at, items, { owner: 머리 })`(ui/Menu.tsx). 우클릭은 포인터 자리, 메뉴 키처럼 좌표가 없으면 머리 아래, ⋯는 버튼 아래에 떠요.
@@ -204,7 +206,7 @@ updated: 2026-12-08
     - `visible`은 미리 거르는 대신 인자로 받아요. 누가 누구를 이끄는지는 모든 에이전트에서 읽어야 해서예요: 닫힌 도우미가 만든 워크트리는 그 도우미의 카드 아래에 그대로 있어요. 보이는 에이전트가 하나도 없는 폴더는 카드가 없고, 그 아래에 달린 것은 그 자리(깊이)로 올라와요.
     - `isListed(w, showBare, selectedPath)`: 목록에 보이는 에이전트인지(에이전트가 붙었거나 설정이 에이전트 없는 워크트리를 보임, 그리고 닫힌 도우미가 아니거나 지금 화면의 에이전트). 사이드바 목록과 Ctrl+Shift+↑/↓가 같이 써요.
     - `cardStatus(agents)` → `{ status, unread, noAgent }`: 에이전트 여럿인 카드 머리의 레인 값. 에이전트가 붙은 것만 보고, 하나라도 `RUNNING`이면 `RUNNING`, 아니고 하나라도 `IDLE`이면 `IDLE`, 아니면 `TERMINATED`. `unread`는 누구든. 기다림(`waiting`)은 머리가 확인할 일에서 따로 읽어 `glyphState`에 같이 넘겨요.
-    - `subtree(rows, i)`(행 i 아래 더 깊은 행들), `childCount(rows, i)`(한 단계 아래만: 하위 워크트리 수), `visibleRows(rows, folded)`(접힌 카드의 아래를 뺀 행, `key`로 비교). 셋 다 `{ key, depth }`만 있으면 되는 제네릭이에요. `agentKey(path)`.
+    - `subtree(rows, i)`(행 i 아래 더 깊은 행들), `childCount(rows, i)`(한 단계 아래만: 하위 워크트리 수), `rowsAbove(rows, path)`(그 에이전트가 매달린 위 행들, 위에서부터), `visibleRows(rows, folded)`(접힌 카드의 아래를 뺀 행, `key`로 비교). 셋 다 `{ key, depth }`만 있으면 되는 제네릭이에요. `agentKey(path)`.
     - `folderOf` / `folderKey`는 `worktreeModel.ts`의 것을 파일 안에 따로 둬요(아래 `samePath`와 같은 이유). `scripts/worktree-model-check.ts`가 카드의 `key`와 `worktreeModel.folderKey`가 같은지 확인해요.
     - `rowMeta(wt, items)` → `{ line2: "normal" | "approval" | "tui" | "merge" | "noAgent", tool?, mergeCount }`. `items`는 확인할 일 목록(`attentionItems`)이고, 행은 `path`가 같은 항목만 봐요(병합 요청의 `path`는 프로젝트 폴더 에이전트). PR 항목은 둘째 줄을 바꾸지 않아요(이미 PR 번호를 보여요). `adapterId`가 없으면 `noAgent`가 먼저예요. 행은 `useStore(useShallow(s => rowMeta(w, selectAttention(s))))`로 읽어요. `reasonText(meta)`가 둘째 줄 글이에요.
     - `flatAgentOrder(repos, worktrees, folded, foldedAgents = [], visible?)`, `stepPath(order, current, dir)`: Ctrl+Shift+↑/↓의 순서와 한 걸음. 순서는 에이전트예요: 카드 순서대로, 카드 안에서는 `agents` 순서(첫 에이전트 먼저). `stepAgent(dir)`(Sidebar.tsx)가 `readFolded()`(localStorage `maestro.foldedProjects`)와 `useAgentFold`의 목록, 그리고 `isListed`를 `visible`로 넘겨 불러 `select(path)`해요. 빠른 이동(Ctrl+K)은 접힌 것과 상관없이 모두 보여요(`foldedAgents`와 `visible` 없이 불러요). 단축키 동작은 `ui/useShortcuts.ts`의 `prevAgent`/`nextAgent`.
@@ -230,7 +232,6 @@ updated: 2026-12-08
 - 그룹 폴더에 저장소가 새로 생겨도 저절로 들어오지 않아요. 그룹 메뉴의 "새 저장소 찾기"를 눌러야 해요. 그룹 안 프로젝트를 "목록에서 제거"한 뒤 "새 저장소 찾기"를 누르면 다시 들어와요.
 - 다른 창(분리 창)의 사이드바 없이 스토어만 가진 창은 그룹을 다시 읽지 않아요. 사이드바는 메인 창에만 있어요.
 - 빠른 이동(Ctrl+K)의 순서는 그룹으로 모으기 전의 목록 순서예요.
-- 선택한 에이전트가 접힌 에이전트 안에 있으면 사이드바에 그 행이 보이지 않아요. 저절로 펴지 않아요.
 - 도우미가 일하는 동안 그 폴더의 카드에 에이전트 줄이 늘었다가, 닫히면 다시 줄어요. 목록 높이가 그만큼 움직여요(일부러 그래요).
 - 나뉜 메뉴(카드 머리의 워크트리 메뉴, 에이전트 줄의 에이전트 메뉴)는 화면에서 확인하지 않았어요.
 - 촘촘 모드에서도 에이전트 줄은 24px이에요(머리만 28px 한 줄이 돼요).
@@ -241,6 +242,7 @@ updated: 2026-12-08
 
 ## 결정 기록
 
+- 2026-12-09 (사용자: "이렇게 맡기 거나, 혹은 모종의 이유로 그 에이전트를 만들거나 실행시켜서 화면에 떴는데 그런경우 좌측 사이트에 서 토글이 펼쳐져서 해당부분인지 볼수 있었으면 좋겠어... 그쪽으로 갔는데도 토글이 접혀 있으니까 위치가 어딘지 알 방법이 있나..."): 화면에 뜬 에이전트의 채팅이 바뀔 때마다 사이드바가 그 줄까지 펴고 스크롤해요(그룹, 프로젝트, 위 워크트리, 카드). 펴는 것은 뜨는 순간 한 번이라, 사용자가 그 뒤에 접은 것은 다시 펴지 않아요. 숨긴 프로젝트는 설정으로 숨긴 것이라 건드리지 않아요.
 - 2026-12-07 (사용자: "설정에서 프로젝트에서 제거는 있는데 숨김은 없네.. 좌측 사이드 바에서 우클릭으로도 숨길수 있고 그리고 숨긴것은 설정에서 해제 시키면 되잖아"): 프로젝트 메뉴에 "숨기기"를 더했어요. 제거와 달리 목록과 그 설정(병합 방식, 준비, Lead)은 남아요. 다시 보이는 곳은 설정 → 프로젝트 하나로 두었어요(사이드바에 숨긴 것을 보여 주는 줄을 두면 숨긴 뜻이 없어져서). 숨김은 사이드바 순서 키와 레일의 고르기에만 적용하고, 빠른 이동·프로젝트 지도에서는 찾을 수 있게 두었어요.
 - 2026-12-05 (사용자: "이거랑 레일박스에 여는 상자 모두 좀 하이라이팅이 조금 강한 감이 있네?"): 화면에 있는 워크트리 카드의 강조를 한 단계 낮췄어요. 테두리 `--mae-line-strong` → `--mae-line`, 에이전트 상자 `--mae-hover` → 그 55%, 고른 에이전트 줄 `--mae-selected` → 그 65%, 캔버스가 열린 카드 바탕 `--mae-selected` → 그 60%. 사이드바와 레일 카드가 같이 바뀌어요.
 - 2026-12-05 (사용자: "사이드 줄였을 때 얇은 세로 줄로 아이콘만 남겨서 선택 할 수 있게 해주자 대신 사이드에 이는 프로젝트는 지금 활성화된 워크트리만 보이게" → "누르면 오른쪽에 사진처럼 워크트리 네모만"): 사이드바를 숨겨도 아이콘 레일이 남게 했어요. 처음엔 에이전트가 켜진 워크트리를 다 올렸는데, 사용자가 "지금 클릭되어 탭에 나오고 있는 워크트리 하나만", "브랜치 아이콘으로"라고 해서 화면의 워크트리 하나를 브랜치 아이콘으로 두었어요. 누르면 사이드바와 같은 워크트리 카드를 띄워서, 에이전트를 고르는 방법을 새로 배우지 않아도 돼요. 카드 그리기는 사이드바와 같은 컴포넌트(`WorktreeCard`)로 떼어 냈어요.
