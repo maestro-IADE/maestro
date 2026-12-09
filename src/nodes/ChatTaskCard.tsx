@@ -65,8 +65,7 @@ function Block({ m, word }: { m: AgentMain; word: string }) {
     <div className="approval choice-card task-block" data-status={m.status}>
       <div className="approval-head">
         <span className="approval-badge">작업</span>
-        <b className="ellipsis">{m.title}</b>
-        <span className="spacer" />
+        <b className="ellipsis" title={m.title}>{m.title}</b>
         <span className="task-block-meta">{meta}</span>
         <button className="icon" title="작업 보드에서 보기" aria-label="작업 보드에서 보기" onClick={() => useStore.getState().openSystem("tasks")}>
           <ListChecks size={14} />

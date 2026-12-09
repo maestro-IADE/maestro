@@ -1578,11 +1578,14 @@ button.icon:has(> .view-dot) { position: relative; }
 .choice-item > span { min-width: 0; overflow-wrap: anywhere; }
 /* the task block (ChatTaskCard.tsx): the choice card's frame, quiet (it waits for nothing); subs as plain lines, a
    numbered box that ticks when done */
-.approval.choice-card.task-block { border-color: var(--mae-border); background: var(--mae-panel); }
+/* never wider than the chat: a long title (the safety net's is the whole message) is cut with …, not pushing out */
+.approval.choice-card.task-block { border-color: var(--mae-border); background: var(--mae-panel); min-width: 0; max-width: 100%; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); }
+.task-block .approval-head { min-width: 0; }
+.task-block .approval-head > b { flex: 1 1 0; min-width: 0; }
 .task-block .approval-badge { color: var(--mae-muted); }
 .task-block[data-status="open"] .approval-badge { color: var(--mae-accent); }
 .task-block[data-status="cancelled"] .approval-head > b { color: var(--mae-muted); text-decoration: line-through; }
-.task-block-meta { flex: none; font-size: 12px; color: var(--mae-muted); }
+.task-block-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--mae-muted); }
 .task-block-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; font-size: 13px; line-height: 20px; color: var(--mae-text); }
 .task-block-item > i { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--mae-bg); font: 500 12px/1 var(--mae-mono); font-style: normal; color: var(--mae-muted); }
 .task-block-item[data-done] > i { color: var(--mae-accent); }
