@@ -52,7 +52,6 @@ export function StageHome() {
   const hasProjects = useStore((s) => s.repos.length > 0);
   return (
     <div className="stage-home">
-      <StarButton />
       {/* the mark in a rounded tile like the app icon, moving as on the website (LogoLive.tsx) */}
       <div className="stage-home-icon">
         <LogoLive size={138} className="stage-home-logo" />
@@ -71,6 +70,8 @@ export function StageHome() {
         빠른 이동
         {keysOf("quickSwitch").split(/\+(?=.)/).map((c, i) => <kbd key={i} className="keycap">{c}</kbd>)}
       </button>
+      {/* apart from the rest, near the stage's bottom edge (styles.css: absolute in the .empty around it) */}
+      <StarButton />
     </div>
   );
 }
