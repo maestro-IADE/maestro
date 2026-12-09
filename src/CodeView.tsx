@@ -41,6 +41,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   const [dirty, setDirty] = useState(false);
   const [stale, setStale] = useState(false); // changed on disk while there are unsaved edits
   const isMd = /\.(md|markdown|mdx)$/i.test(rel);
+  const isHtml = /\.html?$/i.test(rel); // 편집 | 미리보기 (the page drawn in a sandbox) | 변경 비교
   // a Markdown file's view: 서식 (the rich editor, where it opens), 미리보기 (rendered, read only), or 원문 (Monaco)
   const [mdView, setMdView] = useState<"rich" | "preview" | "edit">(isMd && !diff ? "rich" : "edit");
   const rich = mdView === "rich";
@@ -280,7 +281,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
         <span className="seg">
           {isMd && <button data-on={mode === "rich" || undefined} onClick={() => setMode("rich")}>서식</button>}
           <button data-on={mode === "edit" || undefined} onClick={() => setMode("edit")}>{isMd ? "원문" : "편집"}</button>
-          {isMd && <button data-on={mode === "preview" || undefined} onClick={() => setMode("preview")}>미리보기</button>}
+          {(isMd || isHtml) && <button data-on={mode === "preview" || undefined} onClick={() => setMode("preview")}>미리보기</button>}
           <button data-on={mode === "diff" || undefined} onClick={() => setMode("diff")}>변경 비교</button>
         </span>
         <button className="icon" title="닫기" aria-label="닫기" onClick={close}><X size={14} /></button>
@@ -309,9 +310,13 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
               setDiffEd(d.getModifiedEditor());
             }}
           />
+        ) : preview && isHtml ? (
+          // the page from the unsaved text if there is one, in a sandbox with nothing allowed: no scripts, no forms, no
+          // reach into the app. Files it links by relative path (styles, images) don't load
+          <iframe className="cv-html" title={rel} sandbox="" srcDoc={draft.current ?? doc.text} />
         ) : preview ? (
-          // read only, rendered like agent replies, from the unsaved text if there is one
-          <RichText className="cv-md" text={draft.current ?? doc.text} />
+          // read only, rendered like agent replies (with the file's HTML too), from the unsaved text if there is one
+          <RichText className="cv-md" text={draft.current ?? doc.text} html />
         ) : rich ? (
           // the body in the rich editor, from the unsaved text if there is one; what it writes goes back between the
           // file's own front matter and line ends (mdDoc.ts). Opened again on each read from disk

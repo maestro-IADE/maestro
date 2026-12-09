@@ -1200,6 +1200,8 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .cv-err { padding: 6px 10px; }
 .cv-body { flex: 1; min-height: 0; }
 /* Markdown preview: the chat's .md styles, laid out as a readable page */
+/* an .html file's 미리보기: a page is drawn on white, as a browser would without its own background */
+.cv-html { display: block; width: 100%; height: 100%; border: none; background: #fff; }
 .cv-md { height: 100%; overflow: auto; box-sizing: border-box; padding: 20px 28px 40px; max-width: 860px; margin: 0 auto; font-size: 14px; line-height: 1.65; user-select: text; }
 /* 서식 (CodeView, a Markdown file): the rich editor over the whole body, no box of its own; the toolbar along the
    top, the text in the reading column (like the agents' replies), scrolling under it */

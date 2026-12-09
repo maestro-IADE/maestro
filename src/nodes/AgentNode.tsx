@@ -17,6 +17,8 @@ import { BAR_BLUR_MAX, BAR_LAYOUTS, BAR_PARTS, barEdge, motionMs, useSettings, t
 import { listen } from "@tauri-apps/api/event";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { DRAG_MIME } from "../RightPanel";
@@ -1276,11 +1278,18 @@ const MD_COMPONENTS: Components = {
   a: ({ href, children }) => <span className="md-link" title={href}>{children}</span>,
 };
 
-/** Agent replies are Markdown (GitHub flavor: tables, task lists, strikethrough). The editor's preview uses it too. */
-export function RichText({ text, className = "msg-text" }: { text: string; className?: string }) {
+// HTML inside a Markdown file (<details>, <kbd>, <img>, <br>…) read, then cut to what GitHub would show: no scripts,
+// no styles, no event handlers (rehype-sanitize's default schema is GitHub's)
+const HTML_PLUGINS = [rehypeRaw, rehypeSanitize];
+
+/**
+ * Agent replies are Markdown (GitHub flavor: tables, task lists, strikethrough). The editor's preview uses it too, with
+ * `html` on: the HTML in the file is drawn as well (replies leave it as text).
+ */
+export function RichText({ text, className = "msg-text", html = false }: { text: string; className?: string; html?: boolean }) {
   return (
     <div className={`${className} md`}>
-      <Markdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{text}</Markdown>
+      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={html ? HTML_PLUGINS : undefined} components={MD_COMPONENTS}>{text}</Markdown>
     </div>
   );
 }
