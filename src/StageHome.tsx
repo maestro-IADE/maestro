@@ -30,8 +30,17 @@ export function StageHome() {
         <LogoLive size={112} className="stage-home-logo" />
       </div>
       {hasProjects && <p className="muted">왼쪽에서 프로젝트를 고르세요</p>}
-      <section className="stage-home-attn nowheel" aria-label="확인할 일">
-        {items.length ? <AttentionGroups items={items} onDiff={setDiff} /> : <div className="stage-home-none">확인할 일 없음</div>}
+      {/* a head line like the keys' (name left, how many right), then the list under a hairline: no box */}
+      <section className="stage-home-attn" aria-label="확인할 일">
+        <div className="stage-home-head">
+          <span>확인할 일</span>
+          <span>{items.length || "없음"}</span>
+        </div>
+        {items.length > 0 && (
+          <div className="stage-home-list nowheel">
+            <AttentionGroups items={items} onDiff={setDiff} />
+          </div>
+        )}
       </section>
       <div className="stage-home-acts">
         <button onClick={() => void addProject()}><FolderOpen size={14} />폴더 열기</button>
