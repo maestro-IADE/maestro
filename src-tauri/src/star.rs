@@ -1,4 +1,4 @@
-//! The empty stage's "GitHub에서 별표 주기" (docs/features/ui/stage-home.md): whether the user's gh account has starred
+//! The empty stage's "GitHub에서 Star 주기" (docs/features/ui/stage-home.md): whether the user's gh account has starred
 //! Maestro's repository, and starring it when they press the button. Only the user's own gh, and only on github.com:
 //! `gh auth status` to know there is an account, `gh api user/starred/…` to read, `gh api -X PUT` to star. Nothing is
 //! starred without the press.
