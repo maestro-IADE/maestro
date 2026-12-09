@@ -556,8 +556,8 @@ export function TasksBoard() {
           <button className="sys-btn" disabled={!!starting} onClick={() => void start(pickedRows)}>
             하나씩 시작
           </button>
-          <button className="sys-btn primary" disabled={!!starting} title="프로젝트의 Lead가 에이전트로 나눠 시작해요" onClick={() => void handToLead(pickedRows)}>
-            {starting === "lead" ? "맡기는 중…" : "Lead에게 맡기기"}
+          <button className="sys-btn primary" disabled={!!starting} title="프로젝트 폴더의 에이전트가 이슈마다 에이전트를 만들어 시작해요" onClick={() => void handToLead(pickedRows)}>
+            {starting === "lead" ? "맡기는 중…" : "나눠 맡기기"}
           </button>
           <button className="icon" title="고르기 풀기" aria-label="고르기 풀기" onClick={() => setPicked(new Set())}>
             <X size={14} />
@@ -632,7 +632,7 @@ function lookOf(wt: Worktree, items: AttentionItem[], asks: Record<string, ChatA
 }
 
 /**
- * Lead에게 맡기기: the picked issues, by project, to its Lead (one is made with the default agent where there is none),
+ * 나눠 맡기기: the picked issues, by project, to its project folder's agent (one is made with the default agent where there is none),
  * which reads them and starts a worker for each (`leadPrompt` tells it the branch and description the board finds
  * them by). The last Lead told is opened.
  */
@@ -677,7 +677,7 @@ async function giveToLeads(list: BoardRow[], labels: string[] = []) {
       });
       s.upsert(root, info);
       lead = useStore.getState().worktrees.find((w) => samePath(w.path, info.path));
-      if (!lead) throw new Error("Lead를 만들지 못했어요");
+      if (!lead) throw new Error("프로젝트 폴더의 에이전트를 만들지 못했어요");
     }
     const prompt = leadPrompt(rows[0].slug, rows, labels);
     const path = lead.path;

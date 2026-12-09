@@ -57,7 +57,7 @@ updated: 2026-12-08
 - 2026-12-04 (사용자: "프로젝트의 이미지를 정할 수 있게 해주자. 파비콘 같은 거 말이지. 뭔가 파비콘이 프로젝트 내에 있다면 그걸로 자동 선택이 되도록 해주고. 없다면 커스텀으로 설정 할 수도 있도록 해주고... 없다면 색으로 정할 수 도 있게 해주고 기본으로는 랜덤 색상 들어가게 해줘"): 기본 색은 매번 바뀌지 않게 폴더 경로로 정해요(무작위처럼 보이지만 같은 프로젝트는 늘 같은 색). 이어서 (사용자: Orca의 프로젝트 이미지를 보고 "깃허브 프로필이구나", "올거니제이션이면 깃허브 프로필로 넣자") 조직의 저장소는 파비콘보다 먼저 그 조직의 GitHub 프로필 이미지를 써요. 사람 계정의 프로필은 쓰지 않아요(내 저장소마다 내 얼굴이 되니까요). 이 요청으로 앱이 GitHub에 저장소 주인 이름을 물어봐요(로그인 없이, 7일에 한 번). 그리고 "파비콘은 찾지 않도록 하자"에 프로젝트 폴더의 파비콘·로고 찾기를 뺐어요.
 - **프로젝트 메뉴**(머리 우클릭, 메뉴 키·Shift+F10):
   1. 새 워크트리
-  2. Lead 만들기(Lead가 있으면 "Lead 열기": Lead를 고정 탭으로 열어요)
+  2. 프로젝트 폴더 에이전트 만들기(프로젝트 폴더 에이전트가 있으면 "프로젝트 폴더 에이전트 열기": 프로젝트 폴더 에이전트를 고정 탭으로 열어요)
   3. 분할로 열기: 지금 묶음 오른쪽에 분할로 열어요. 이미 보이고 있으면 그 묶음으로 가요. 예전 "프로젝트 더블클릭"이 여기로 옮겨졌어요. → [워크스페이스](split-and-windows.md)
   4. 터미널 열기: 프로젝트 폴더의 새 셸(터미널 위치 설정을 따라 유틸 패널이나 탭에서 열려요).
   5. 탐색기에서 열기, 그리고 PATH에 있는 편집기마다 "VS Code로 열기" 등. → [메뉴, 확인 창, 토스트](menus-and-dialogs.md) "밖에서 열기"
@@ -66,7 +66,7 @@ updated: 2026-12-08
   8. ─
   9. 숨기기: 사이드바와 레일의 고르기에서 빼요. 목록에는 남아 있어서 설정 → 프로젝트 → 그 카드 머리의 눈 아이콘으로 다시 보여요(`hiddenProjects`, `setProjectHidden`). Ctrl+Shift+↑/↓도 건너뛰어요. 빠른 이동과 프로젝트 지도에는 그대로 있어요. 모든 프로젝트를 숨기면 목록 자리에 "숨긴 프로젝트 N개"와 [설정에서 보이기]가 나와요.
   10. 목록에서 제거…(빨강): 확인 창("'<이름>'을 목록에서 제거할까요?", [목록에서 제거])을 거쳐 사이드바에서만 빼요. 디스크의 파일과 워크트리는 그대로예요.
-- "새 워크트리"와 "Lead 만들기"는 그 프로젝트 지도를 연 뒤 새 에이전트 창을 띄워요.
+- "새 워크트리"와 "프로젝트 폴더 에이전트 만들기"는 그 프로젝트 지도를 연 뒤 새 에이전트 창을 띄워요.
 - 프로젝트 사이는 8px 떨어져 있어요(한 프로젝트 안의 행 사이 2px보다 넓게 해서 묶음이 갈려 보여요).
 
 **그룹**(Git 저장소가 아닌 폴더 안의 저장소들을 한데 묶은 것)
@@ -75,8 +75,8 @@ updated: 2026-12-08
   - 이미 목록에 있는 저장소는 "추가됨", 커밋이 없는 저장소는 "커밋 없음"으로 흐리게 보이고 고를 수 없어요.
   - [취소] [별도로 가져오기] [그룹으로 가져오기]: 별도로는 고른 저장소를 하나씩 프로젝트로 더해요(그룹 없음). 그룹으로는 폴더를 그룹으로 만들고 고른 저장소를 더해요. 이미 목록에 있던 저장소도 그 폴더 안이면 그룹 안으로 자리를 옮겨요. 그래서 새로 고른 게 없어도 그룹은 만들 수 있어요(별도로는 고른 게 있어야 눌려요).
   - 바로 안의 폴더만 봐요(더 깊이는 안 봐요). 숨김 폴더와 `.git`이 파일인 폴더(다른 저장소의 워크트리, 서브모듈)는 빼요.
-  - **에이전트 붙이기**(체크박스, 기본 꺼짐, 고른 저장소가 있을 때만): 켜면 역할 [Lead | 에이전트]과 새 에이전트 창과 같은 에이전트·권한·모델 고르기가 나와요(처음 값은 설정의 기본값). 가져온 뒤 고른 프로젝트마다 같은 설정으로 붙여요.
-    - Lead: 프로젝트 폴더에서 일하는 Lead를 만들어요(에이전트 기준 브랜치는 기본 브랜치, 병합 방식은 로컬).
+  - **에이전트 붙이기**(체크박스, 기본 꺼짐, 고른 저장소가 있을 때만): 켜면 역할 [프로젝트 폴더 에이전트 | 에이전트]과 새 에이전트 창과 같은 에이전트·권한·모델 고르기가 나와요(처음 값은 설정의 기본값). 가져온 뒤 고른 프로젝트마다 같은 설정으로 붙여요.
+    - 프로젝트 폴더 에이전트: 프로젝트 폴더에서 일하는 프로젝트 폴더 에이전트를 만들어요(에이전트 기준 브랜치는 기본 브랜치, 병합 방식은 로컬).
     - 에이전트: 기본 브랜치에서 새 `<에이전트>-N` 브랜치(예: `codex-1`, 비어 있는 가장 작은 N)로 워크트리를 만들어 붙여요.
     - 하나씩 차례로 만들고, 실패한 프로젝트는 토스트 하나에 모아 알려요(나머지는 계속해요). 만든 에이전트는 새 에이전트 창에서 만든 것처럼 바로 켜져요. 그래서 여럿을 한 번에 붙이면 그만큼 CLI가 한꺼번에 떠요.
     - 고른 에이전트를 쓸 수 없으면(설치 안 됨, 꺼 둠) 이유가 빨간 줄로 나오고 가져오기 버튼이 눌리지 않아요.
@@ -93,12 +93,12 @@ updated: 2026-12-08
   5. 목록에서 제거…(빨강): 확인 창("'<이름>' 그룹을 목록에서 제거할까요?", 프로젝트 목록, [목록에서 제거])을 거쳐 그룹과 그 안의 프로젝트를 모두 목록에서 빼요. 디스크의 파일과 워크트리는 그대로예요.
 
 **워크트리 카드와 에이전트 줄**(펼친 프로젝트 아래, 워크트리(폴더) 하나에 카드 하나)
-- 목록의 단위는 워크트리(폴더)예요. 같은 폴더에서 일하는 에이전트(그 폴더의 첫 에이전트, `--here` 도우미, 사용자가 더한 에이전트)는 한 카드에 모여요. Lead가 일하는 프로젝트 폴더도 카드 하나예요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md)
+- 목록의 단위는 워크트리(폴더)예요. 같은 폴더에서 일하는 에이전트(그 폴더의 첫 에이전트, `--here` 도우미, 사용자가 더한 에이전트)는 한 카드에 모여요. 프로젝트 폴더 에이전트가 일하는 프로젝트 폴더도 카드 하나예요. → [같은 폴더 에이전트](../orchestration/same-folder-workers.md)
 - 목록에 보이는 에이전트: 에이전트가 붙은 것(설정에 따라 에이전트 없는 워크트리도), 그리고 보고하고 닫힌 도우미는 지금 화면에 열려 있을 때만이에요.
 - 카드는 평소에 테두리도 면도 없는 상자예요(반경 12, 안쪽 4, 줄 사이 2). 그 워크트리 공간이 화면에 있으면 진한 테두리가 생기고(`.wt-card[data-on]`), 캔버스가 화면일 때는 선택 면도 깔려요(`[data-canvas]`). 머리에 마우스를 올리면 카드 전체(에이전트 줄까지)에 hover 면을 반쯤 섞은 옅은 면이 깔려요(선택 면이 깔린 카드는 빼고). 그림자는 없어요(캔버스 노드와 같은 클래스라 `.sidebar .wt-card`로 hover 그림자를 꺼요). 안에 위에서부터 **머리**(워크트리), "에이전트 N개" 줄, **에이전트 줄**들이 있어요. 에이전트가 하나면 "에이전트 N개" 줄 없이 그 에이전트 줄만 있어요(접을 것이 없어요, 2026-12-04). 에이전트가 없는 워크트리(외부)는 머리만 있어요.
 - **머리**는 워크트리예요(높이는 내용에 맞추고 최소 32px).
   - 레인은 `GitBranch` 16이에요. 상태 글리프는 에이전트 줄에 있어요. 안의 에이전트 중 누가 기다리면 아이콘이 경고색이고 툴팁이 "기다리는 에이전트가 있어요"예요.
-  - 이름은 첫 에이전트의 이름(워크트리 이름 노릇)이에요. 프로젝트 폴더(Lead가 일하는 폴더)면 이름 뒤에 집 아이콘(`Home` 14, "프로젝트 폴더")이 붙어요.
+  - 이름은 첫 에이전트의 이름(워크트리 이름 노릇)이에요. 프로젝트 폴더(프로젝트 폴더 에이전트가 일하는 폴더)면 이름 뒤에 집 아이콘(`Home` 14, "프로젝트 폴더")이 붙어요.
   - 둘째 줄(16px)은 이름이 브랜치와 다를 때만 브랜치를 보여 주고, 그 뒤에 PR이에요. 둘 다 없으면 둘째 줄이 없고 머리는 한 줄이에요. 기다리는 이유는 머리에 쓰지 않아요(에이전트 줄마다 자기 것을 보여요). 폐기 점검·삭제 중에는 "확인 중…" / "지우는 중…"이에요.
   - 머리는 선택된 행이 되지 않아요. 안의 에이전트가 화면에 열려 있으면 이름이 500 진한 글자가 돼요(`data-active`). 새 응답이 하나라도 있어도 같아요. 읽음은 에이전트 줄마다 바꿔요.
   - 누르면 그 워크트리 공간으로 가서 메인 탭인 캔버스가 열려요(더블클릭도 같아요). → [가운데 화면 탭](stage-tabs.md) "두 공간" 끌어 놓으면 그 폴더의 에이전트 중 지금 화면에 열린 것, 없으면 첫 에이전트의 탭이 열려요. 마우스를 올리면 오른쪽 위에 버튼 셋이 나와요: `SquareTerminal` "터미널"(그 워크트리의 터미널 모음: 유틸 패널의 카드, 위치를 가운데로 두면 모음 화면, → [유틸 패널](util-panel.md)), `Plus` "추가"(메뉴: `GitBranch` "하위 워크트리…" = 이 워크트리 아래에 새 워크트리, 새 에이전트 창 · `Bot` "하위 에이전트…" = 이 워크트리에 에이전트를 하나 더, 버튼 아래에 작은 팝업. 에이전트가 없는 카드에는 없어요), ⋯ "워크트리 메뉴". 우클릭도 워크트리 메뉴예요(아래 "행 메뉴").
@@ -108,16 +108,16 @@ updated: 2026-12-08
 - **에이전트 줄**(24px, 카드 안쪽에서 14만 들여써요): 상태 레인(왼쪽) → 에이전트 로고 12 → 이름 12px → 오른쪽 끝에 기다리는 이유("승인 대기 · Bash", 경고색), 없으면 모델(고정폭 11px, 흐린 글자. 모델을 모르면 비어요). 폐기 점검·삭제 중에는 "확인 중…" / "지우는 중…"이에요. 시간은 보이지 않아요(마지막으로 일한 때가 데이터에 없어요). 이름은 `@이름`과 `--to`가 받는 그 이름이고, 종류는 로고와 툴팁(이름, 종류, 모델)으로 보여요. 선택·hover 면과 새 응답의 굵은 이름은 예전 세션 행과 같아요.
   - 줄을 누르면 그 워크트리 공간에서 그 에이전트의 채팅 탭이 열려요(미리보기 탭, 더블클릭은 고정 탭, 끌어 놓기). 레인은 읽음 ↔ 안 읽음(승인 대기·작업 중일 때는 바꿀 것이 없어서 줄을 누른 것처럼 열어요). ⋯(마우스를 올리면)와 우클릭은 그 에이전트의 에이전트 메뉴예요(아래 "행 메뉴").
   - 아래에 달린 워크트리는 그 카드 전체가 한 단계 들여써지고, 워크트리 사이의 종속은 안내선으로 보여요. 선은 단계마다 하나로, 이끄는 카드의 아래쪽(카드 왼쪽에서 8px)에서 나와 달린 카드들의 왼쪽을 지나 마지막 하위 카드에서 끝나요(`.wt-guide`, `CARD_GUIDE`). 카드 안의 행에는 선을 그리지 않아서 에이전트 줄과 겹치지 않아요.
-- 카드가 계층 순서로 나와요. Lead의 폴더가 먼저, 그 에이전트의 워크트리가 들여쓰기돼 아래에 와요. 들여쓰기는 워크트리 사이의 것이에요: 어떤 카드의 에이전트(닫힌 도우미도 포함)가 만든 에이전트가 다른 폴더에 있으면 그 폴더의 카드가 아래에 달려요. 같은 폴더의 에이전트는 달리지 않고 같은 카드에 있어요. 아무도 이끌지 않는 워크트리는 Lead의 트리 다음에 들여쓰기 없이 와요. 따로 제목은 없어요: Lead 이름이 진한 글자이고 에이전트는 안내선에 매달려 있어서, 매달리지 않은 행이 곧 독립 에이전트예요. → [에이전트 계층](../orchestration/worker-hierarchy.md)
+- 카드가 계층 순서로 나와요. 프로젝트 폴더 에이전트의 폴더가 먼저, 그 에이전트의 워크트리가 들여쓰기돼 아래에 와요. 들여쓰기는 워크트리 사이의 것이에요: 어떤 카드의 에이전트(닫힌 도우미도 포함)가 만든 에이전트가 다른 폴더에 있으면 그 폴더의 카드가 아래에 달려요. 같은 폴더의 에이전트는 달리지 않고 같은 카드에 있어요. 아무도 이끌지 않는 워크트리는 프로젝트 폴더 에이전트의 트리 다음에 들여쓰기 없이 와요. 따로 제목은 없어요: 프로젝트 폴더 에이전트 이름이 진한 글자이고 에이전트는 안내선에 매달려 있어서, 매달리지 않은 행이 곧 독립 에이전트예요. → [에이전트 계층](../orchestration/worker-hierarchy.md)
 - 들여쓰기는 3단계까지예요. 더 깊은 에이전트는 3단계 자리에 두고 툴팁에 "N단계 아래 에이전트"를 적어요. 깊이 한 단계는 20px이에요(카드 상자째 들여써요).
-- 머리의 이름 줄: 이름 13px. 새 응답이 있는 에이전트가 안에 있으면 500 진한 글자, 아니면 400 보조 글자예요. Lead는 읽은 뒤에도 이름이 진한 글자색이에요(`.sess-row[data-lead]`).
-- **개수 칩**(이름 바로 오른쪽, 아래에 워크트리가 달린 카드만, Lead든 에이전트든): 쉐브론 12 + 바로 아래 단계의 하위 워크트리 수(고정폭 숫자 10px, 500). 카드 안의 에이전트 수는 세지 않아요. 높이 16, 반경 4. 강조색을 옅게 섞은 글자와 바탕이라 조용한 행에서 하나만 물들어 보여요. 촘촘 모드에서도 보여요.
+- 머리의 이름 줄: 이름 13px. 새 응답이 있는 에이전트가 안에 있으면 500 진한 글자, 아니면 400 보조 글자예요. 프로젝트 폴더 에이전트는 읽은 뒤에도 이름이 진한 글자색이에요(`.sess-row[data-lead]`).
+- **개수 칩**(이름 바로 오른쪽, 아래에 워크트리가 달린 카드만, 프로젝트 폴더 에이전트든 에이전트든): 쉐브론 12 + 바로 아래 단계의 하위 워크트리 수(고정폭 숫자 10px, 500). 카드 안의 에이전트 수는 세지 않아요. 높이 16, 반경 4. 강조색을 옅게 섞은 글자와 바탕이라 조용한 행에서 하나만 물들어 보여요. 촘촘 모드에서도 보여요.
   - 누르면 그 아래 워크트리(그 아래의 아래까지)가 접히고 쉐브론이 ⌄에서 ›로 돌아가요. 숫자는 남아서 몇 개가 숨었는지 보여요. 다시 누르면 펴져요. 접어도 그 카드 자신의 에이전트 줄은 남아요.
   - 접힌 워크트리의 에이전트 중 승인 대기·터미널 질문이 있으면 칩이 경고색(호박)으로 바뀌고, 툴팁이 "에이전트 3 · 승인 대기 1 · 펴기"예요.
   - 행(카드 머리)에 포커스가 있을 때 ←는 접고 →는 펴요.
   - 접힌 상태는 앱을 다시 켜도 남아요(`maestro.foldedAgents`, 폴더 기준. 첫 에이전트의 키가 폴더라서 카드로 묶기 전에 저장한 값도 그대로 읽혀요). Ctrl+Shift+↑/↓는 접힌 워크트리를 건너뛰어요.
 - 에이전트의 PR 상태: PR은 CI가 실패하면 빨간 "#41 CI 실패", 병합됐으면 "#41 병합됨", 닫힌 PR은 안 보여요(머리의 둘째 줄).
-- 에이전트 줄의 기다리는 이유 우선순위: 도구 승인 "승인 대기 · <도구 이름>" → 터미널 질문 "터미널 질문" → Lead의 병합 요청 "병합 요청 N".
+- 에이전트 줄의 기다리는 이유 우선순위: 도구 승인 "승인 대기 · <도구 이름>" → 터미널 질문 "터미널 질문" → 프로젝트 폴더 에이전트의 병합 요청 "병합 요청 N".
 - 에이전트가 없는 외부 워크트리(다른 도구·세션이 앱 밖에서 만든 것)는 기본으로 목록에 없어요. 설정 → 일반 → "에이전트 없는 워크트리"를 "보이기"로 고르면 보이고, 머리만 있는 카드예요(에이전트 줄이 없어서 "에이전트 연결…"은 행 메뉴에 있어요). 에이전트를 붙인 외부 워크트리는 설정과 상관없이 보여요. 프로젝트의 워크트리가 모두 숨으면 "새 워크트리" 줄이 나와요. → [외부 워크트리](../worktrees/external-worktrees.md)
 - 폐기 점검·삭제가 도는 동안 머리의 둘째 줄과 에이전트 줄이 "확인 중…" / "지우는 중…"이에요.
 - **강조는 화면에 있는 것 하나만이에요.** 프로젝트 공간이면 프로젝트 머리(`.repo-head[data-on]`), 워크트리 공간의 캔버스면 그 카드, 에이전트의 채팅이면 그 에이전트 줄과 그 카드의 테두리예요. 프로젝트 머리를 누르면 그 프로젝트 공간의 지도로 가요(`openProjectSpace`). 계산은 `useScreen`(Sidebar.tsx)이 포커스 묶음의 `spaceOf`와 화면의 채팅 탭으로 해요.
@@ -131,7 +131,7 @@ updated: 2026-12-08
   2. ─
   3. 에이전트 설정…(오른쪽에 `F2`, 이름·설명·권한·모델을 바꾸는 창 → [에이전트 설정](../agents/agent-settings.md)) · 에이전트 추가(이 폴더에 에이전트를 하나 더, 그 자리에 작은 팝업 → [에이전트 만들기](../worktrees/create-worktree.md) "에이전트 추가") · 아래에 새 워크트리(새 에이전트 창, 이 에이전트 아래에 달린 새 워크트리로) · 터미널로 보기 / 채팅으로 돌아가기(그 에이전트만 잠시, 지금 보이는 보기의 반대. 에이전트 보기가 터미널이면 "채팅으로 보기" / "터미널로 돌아가기". 그 에이전트를 고정 탭으로 열고 터미널이면 전체 화면 → [채팅 뷰](../agents/chat-view.md)) · (켜져 있으면) 슬립(작업 중이면 먼저 물어요 → [에이전트 끄기](../agents/away-stop.md)) · (프로젝트 폴더가 아니면) 병합·PR 요청(→ [커밋·푸시](../worktrees/commit-push.md)) · 읽음으로 표시 / 안 읽음으로 표시 · 브랜치 이름 복사 · 폴더 경로 복사
   4. ─
-  5. 폐기…(빨강. Lead는 "Lead 없애기…"): 어느 메뉴에서 눌러도 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
+  5. 폐기…(빨강. 프로젝트 폴더 에이전트는 "에이전트 없애기…"): 어느 메뉴에서 눌러도 같은 흐름이에요. → [워크트리 폐기](../worktrees/discard-worktree.md)
   - 에이전트가 없는 행: 열기 · 에이전트 연결…(고정 탭으로 열어 에이전트 붙이기 화면을 보여요) · 터미널 열기 · 탐색기에서 열기 · (찾은 편집기마다) …로 열기 · 폴더 경로 복사.
   - **에이전트가 여럿인 카드**는 메뉴가 둘로 나뉘어요.
     - 카드 머리(워크트리 메뉴): 위 1번 묶음 · ─ · 에이전트 추가 · (프로젝트 폴더가 아니면) 병합·PR 요청 · 브랜치 이름 복사 · 폴더 경로 복사 · ─ · 폐기…(그 폴더의 에이전트를 모두 함께 지워요. 확인 창이 수와 이름을 보여 줘요).
@@ -189,7 +189,7 @@ updated: 2026-12-08
   - 머리 클릭은 `setActive(root)`를 바로 불러요. 쉐브론과 덮개 버튼은 `stopPropagation`해요.
   - 접기: `useFolded(repos, ready)`. localStorage `maestro.foldedProjects` = 접힌 프로젝트 root의 JSON 배열. 저장할 때 목록에 없는 root는 빼요(목록에서 제거하면 그 root도 빠져요).
   - 그룹(백엔드): `~/.maestro/groups.json` = 그룹 폴더 경로의 맨 배열(형식 1, `durable`). 어느 프로젝트가 어느 그룹인지는 저장하지 않고 경로로 정해요: `project::group_of(root, groups)`가 프로젝트를 품은 가장 깊은 그룹 폴더예요(슬래시 통일, Windows·macOS는 대소문자 무시, 그룹 폴더 자신은 안에 들지 않음). `list_repos`·`add_repo`의 `RepoInfo.group`이 그 값이에요. `project::git_children(dir)`가 바로 안의 저장소 폴더(`.git`이 폴더, 숨김 제외, 이름순)예요. 명령: `list_groups`, `scan_folder(path)`(`{ root, name, state: "ready" | "empty" }[]`), `add_group(path, picks)`(그룹을 한 번 더하고, 바로 안의 커밋 있는 저장소 중 `picks`에 든 것을 `repos.json`에 더함. 처음인데 폴더에 커밋 있는 저장소가 하나도 없으면 오류. `{ group, repos }`), `remove_group(root)`(그룹만 뺌). `repos.json`과 같은 잠금(`REPOS`) 아래에서 써요.
-  - 가져오기 창: `pickImport({ name, repos, ways })`(src/ui/ImportDialog.tsx) → `{ as: "group" | "separate", picks } | null`. `ImportHost`가 창마다 하나(`WindowLayers`, 확인 창 옆). 한 번에 하나만 떠요(새 요청이 앞의 것을 취소해요). 모양은 확인 창과 같은 바탕(`.confirm-backdrop`)에 `.modal.import`(폭 440), 목록 `.import-list`(안쪽 4, 반경 8, 최대 248px 스크롤), 줄 `.import-row[data-off]`(28px, 반경 4), "모두" 줄 `.import-all`(아래 1px 선). Sidebar.tsx `importFrom(folder, name, ways)`가 `scanFolder` → `pickImport` → 그룹이면 `addRepoGroup(folder, picks)`, 별도면 `addRepo`를 하나씩 부르고, `attach`가 있으면 `attachAgents(picks, attach)`가 프로젝트마다 `createMaestro`(Lead, `baseBranch`는 `maestroBaseArg(기본, 기본)` = 빈 값) 또는 `listBranches` → `nextAgentBranch(…, 1)` → `createAgent`(에이전트, 이름·설명 비움)를 불러 `upsert`해요. 결과 `{ as, picks, attach: { role: "maestro" | "agent", adapterId, permissionMode, model } | null }`. 창은 `.form-dialog`라 새 에이전트 창의 `.field-row.new-agent-row`와 `.agent-select`를 그대로 써요. 에이전트 붙이기 줄은 `.import-attach[data-off]`, 펼친 부분은 `.import-agent`. "새 저장소 찾기"는 `findNewRepos(g)` = `importFrom(g.root, g.name, ["group"])`.
+  - 가져오기 창: `pickImport({ name, repos, ways })`(src/ui/ImportDialog.tsx) → `{ as: "group" | "separate", picks } | null`. `ImportHost`가 창마다 하나(`WindowLayers`, 확인 창 옆). 한 번에 하나만 떠요(새 요청이 앞의 것을 취소해요). 모양은 확인 창과 같은 바탕(`.confirm-backdrop`)에 `.modal.import`(폭 440), 목록 `.import-list`(안쪽 4, 반경 8, 최대 248px 스크롤), 줄 `.import-row[data-off]`(28px, 반경 4), "모두" 줄 `.import-all`(아래 1px 선). Sidebar.tsx `importFrom(folder, name, ways)`가 `scanFolder` → `pickImport` → 그룹이면 `addRepoGroup(folder, picks)`, 별도면 `addRepo`를 하나씩 부르고, `attach`가 있으면 `attachAgents(picks, attach)`가 프로젝트마다 `createMaestro`(프로젝트 폴더 에이전트, `baseBranch`는 `maestroBaseArg(기본, 기본)` = 빈 값) 또는 `listBranches` → `nextAgentBranch(…, 1)` → `createAgent`(에이전트, 이름·설명 비움)를 불러 `upsert`해요. 결과 `{ as, picks, attach: { role: "maestro" | "agent", adapterId, permissionMode, model } | null }`. 창은 `.form-dialog`라 새 에이전트 창의 `.field-row.new-agent-row`와 `.agent-select`를 그대로 써요. 에이전트 붙이기 줄은 `.import-attach[data-off]`, 펼친 부분은 `.import-agent`. "새 저장소 찾기"는 `findNewRepos(g)` = `importFrom(g.root, g.name, ["group"])`.
   - 그룹(화면): 스토어 `repoGroups`(`loadRepos`가 `listGroups`도 읽어요. 못 읽으면 오류 토스트를 띄우고 그룹 없이 보여요), `addRepoGroup(path, picks)`(새로 들어온 프로젝트 수를 돌려주고 그 워크트리를 읽어요), `ungroup(root)`(뒤에 목록과 그룹을 다시 읽어요). `sidebarBlocks(repos, groups)`(sidebarModel.ts)가 그릴 순서를 정하고 `blockRepos`가 그 순서의 프로젝트예요. `RepoGroupBlock`(Sidebar.tsx)이 머리 `.rgroup-head`와 몸 `.rgroup-body`(안쪽 위 2, 왼쪽 12)를 그려요. 머리의 ⋯는 프로젝트 머리의 `.repo-actions` 모양을 그대로 써요. 접기는 `useFoldedGroups`(localStorage `maestro.foldedGroups`, 목록에 없는 그룹은 저장할 때 빠져요). 프로젝트·그룹 사이 8px은 `:is(.repo, .rgroup) + :is(.repo, .rgroup)`. 목록 ↑/↓는 그룹 머리에도 서요(`LIST_ITEMS`).
   - 하위 워크트리 접기: 모듈 스토어 `useAgentFold`(Sidebar.tsx, `{ folded: string[] }`)와 `toggleAgentFold(folder)`. localStorage `maestro.foldedAgents` = 아래를 접은 워크트리 폴더의 키(`folderKey`, worktreeModel.ts: 슬래시 통일, 소문자)의 JSON 배열. 키 이름과 값은 카드로 묶기 전 그대로예요(`folderKey(폴더) === agentKey(첫 에이전트 키)`라 옮기기가 없어요). 저장할 때 목록에 없는 폴더는 빼요. `ProjectGroup`이 그 프로젝트의 에이전트 전부를 `cardRows(mine, w => isListed(w, showBare, selectedPath))`에 넘기고 `visibleRows(rows, folded)`로 그릴 카드를 골라요. 카드마다 `childCount(rows, i)`(칩 숫자)와, 접혔으면 `subtree(rows, i)`의 에이전트 중 확인할 일(`isBlocking`)에 있는 수(`hiddenWaiting`, 칩의 `[data-warn]`)를 넘겨요. 카드 하나는 `div.wt-card`(key = `card.key`, 인라인 `margin-left: shown×20`, 테두리 1px, 반경 12, 안쪽 4, 줄 사이 2) 안의 `SessionRow`(머리) 하나와, 에이전트가 있으면 `button.wt-agents-head`("에이전트 N개")와 에이전트마다 `AgentRow`예요. 접혔으면(`useCardFold`) 머리와 `button.wt-agents-shut` 하나예요.
   - 카드 접기: 모듈 스토어 `useCardFold`(Sidebar.tsx, `{ folded: string[] }`)와 `toggleCardFold(folder)`. localStorage `maestro.foldedCards` = 에이전트 줄을 접은 카드의 폴더 키(`folderKey`)의 JSON 배열(읽기와 쓰기는 try/catch). 위 `maestro.foldedAgents`(아래 워크트리 접기)와 따로예요. 접힌 줄 `.wt-agents-shut`는 `cardStatus(card.agents)`의 `StatusGlyph`와 에이전트마다 `AgentLogo` 14, 오른쪽에 `ChevronRight`, 툴팁 "에이전트 N개"예요.
@@ -200,13 +200,13 @@ updated: 2026-12-08
   - 에이전트 줄 = `AgentRow({ w, shown, selected, hang })`. 카드 안에서는 `shown`이 0이에요(들여쓰기는 카드 `margin-left`가 해요). `.sess-agent`(높이 `var(--h-row)` 24, 카드 안에서는 안쪽 왼쪽 14, 사이 6, `role="button"`, `data-agent-path`, `data-selected`, `data-unread`). 안에 `.sess-lane`의 `StatusGlyph`(읽음 버튼) · `AgentLogo` 12 · `.sess-name`(12px) · 오른쪽 끝에 기다리는 이유 `.sess-reason[data-warn]`(11px), 없으면 `w.model`의 `.sess-model`(고정폭, 흐린 글자, 모델이 없으면 비어요) · `.sess-more`(⋯ "에이전트 메뉴", `useAgentMenu(w, "agent")`). 툴팁은 이름, 에이전트 종류, 모델이에요. 클릭은 `select(w.path)`로 채팅 탭이에요. 카드 안에서는 안내선이 없어서 `hang`은 쓰이지 않아요.
   - 세션 행: `SessionRow`(Sidebar.tsx). `.sess-list`(세로 flex, `gap: var(--gap-session)` 2, 위 안쪽 2) 안의 `.sess-row`(높이 `var(--h-session)`, 촘촘 `[data-compact]`이면 `var(--h-head)`), 깊이만큼 상자 자체가 들어가요(인라인 `margin-left: shown×20`, `INDENT`). 안쪽은 늘 8. 카드 안에서는 `.wt-card .sess-row`가 높이 `auto`, 최소 32예요. 레인 `.sess-lane`(16×20) 안은 머리에서는 `GitBranch`(에이전트 줄에서는 `StatusGlyph`, `onToggleRead`가 있어 버튼), 글 `.sess-text` = `.sess-line1`(20) + `.sess-line2`(16). 이름 굵기·색은 `[data-selected]`, `[data-unread]`로 바꿔요. 덮개 `.sess-more`는 `position: absolute; top: 2px; right: 4px`(촘촘 행은 `top: 4px`), `background: inherit`(행의 지금 면), `:hover`·`:focus-within`·`[data-menu-open]`일 때 보여요. 안내선 `.sess-guide`는 카드 밖(카드가 없던 때)의 모양이고, 카드 안에서는 `.wt-card .sess-guide { display: none }`으로 그리지 않아요. 그린다면 깊이마다 하나로, 행 상자 왼쪽 바깥이에요(`left: 16 + (k − shown)×20`, `LANE_CENTER` 16 = 안쪽 8 + 레인 절반, `top: -gap`으로 위 틈까지). 칩 `.sess-kids[data-folded|data-warn]`(버튼, `aria-expanded`, 클릭은 `stopPropagation`). 프로젝트가 비었을 때의 `.wt-empty`는 `+`를 레인 칸(8~24)에, 글자를 이름 선(32)에 맞춰요.
   - 순서·깊이·둘째 줄은 순수 모듈 `src/sidebarModel.ts`:
-    - `cardRows(wts, visible?)` → `CardRow[]` = `{ key, folder, primary?, agents, depth, shown, loose }[]`. 에이전트를 폴더(`folderKey`)로 묶은 카드예요. `key`는 폴더 키(접기 목록의 값이자 React key), `folder`는 첫 에이전트가 쓰는 폴더 표기, `primary`는 키가 폴더인 에이전트(목록에 보일 때만), `agents`는 보이는 에이전트(첫 에이전트 먼저, 나머지는 목록 순서, 비지 않아요). Lead의 폴더부터 깊이 우선, 그다음 아무도 이끌지 않는 워크트리(`loose`, Lead가 있을 때만). `shown = min(depth, MAX_DEPTH=3)`. 아래에 달리는 워크트리는 카드의 모든 에이전트의 `workers`가 가리키는 다른 폴더예요.
+    - `cardRows(wts, visible?)` → `CardRow[]` = `{ key, folder, primary?, agents, depth, shown, loose }[]`. 에이전트를 폴더(`folderKey`)로 묶은 카드예요. `key`는 폴더 키(접기 목록의 값이자 React key), `folder`는 첫 에이전트가 쓰는 폴더 표기, `primary`는 키가 폴더인 에이전트(목록에 보일 때만), `agents`는 보이는 에이전트(첫 에이전트 먼저, 나머지는 목록 순서, 비지 않아요). 프로젝트 폴더 에이전트의 폴더부터 깊이 우선, 그다음 아무도 이끌지 않는 워크트리(`loose`, 프로젝트 폴더 에이전트가 있을 때만). `shown = min(depth, MAX_DEPTH=3)`. 아래에 달리는 워크트리는 카드의 모든 에이전트의 `workers`가 가리키는 다른 폴더예요.
     - `visible`은 미리 거르는 대신 인자로 받아요. 누가 누구를 이끄는지는 모든 에이전트에서 읽어야 해서예요: 닫힌 도우미가 만든 워크트리는 그 도우미의 카드 아래에 그대로 있어요. 보이는 에이전트가 하나도 없는 폴더는 카드가 없고, 그 아래에 달린 것은 그 자리(깊이)로 올라와요.
     - `isListed(w, showBare, selectedPath)`: 목록에 보이는 에이전트인지(에이전트가 붙었거나 설정이 에이전트 없는 워크트리를 보임, 그리고 닫힌 도우미가 아니거나 지금 화면의 에이전트). 사이드바 목록과 Ctrl+Shift+↑/↓가 같이 써요.
     - `cardStatus(agents)` → `{ status, unread, noAgent }`: 에이전트 여럿인 카드 머리의 레인 값. 에이전트가 붙은 것만 보고, 하나라도 `RUNNING`이면 `RUNNING`, 아니고 하나라도 `IDLE`이면 `IDLE`, 아니면 `TERMINATED`. `unread`는 누구든. 기다림(`waiting`)은 머리가 확인할 일에서 따로 읽어 `glyphState`에 같이 넘겨요.
     - `subtree(rows, i)`(행 i 아래 더 깊은 행들), `childCount(rows, i)`(한 단계 아래만: 하위 워크트리 수), `visibleRows(rows, folded)`(접힌 카드의 아래를 뺀 행, `key`로 비교). 셋 다 `{ key, depth }`만 있으면 되는 제네릭이에요. `agentKey(path)`.
     - `folderOf` / `folderKey`는 `worktreeModel.ts`의 것을 파일 안에 따로 둬요(아래 `samePath`와 같은 이유). `scripts/worktree-model-check.ts`가 카드의 `key`와 `worktreeModel.folderKey`가 같은지 확인해요.
-    - `rowMeta(wt, items)` → `{ line2: "normal" | "approval" | "tui" | "merge" | "noAgent", tool?, mergeCount }`. `items`는 확인할 일 목록(`attentionItems`)이고, 행은 `path`가 같은 항목만 봐요(병합 요청의 `path`는 Lead). PR 항목은 둘째 줄을 바꾸지 않아요(이미 PR 번호를 보여요). `adapterId`가 없으면 `noAgent`가 먼저예요. 행은 `useStore(useShallow(s => rowMeta(w, selectAttention(s))))`로 읽어요. `reasonText(meta)`가 둘째 줄 글이에요.
+    - `rowMeta(wt, items)` → `{ line2: "normal" | "approval" | "tui" | "merge" | "noAgent", tool?, mergeCount }`. `items`는 확인할 일 목록(`attentionItems`)이고, 행은 `path`가 같은 항목만 봐요(병합 요청의 `path`는 프로젝트 폴더 에이전트). PR 항목은 둘째 줄을 바꾸지 않아요(이미 PR 번호를 보여요). `adapterId`가 없으면 `noAgent`가 먼저예요. 행은 `useStore(useShallow(s => rowMeta(w, selectAttention(s))))`로 읽어요. `reasonText(meta)`가 둘째 줄 글이에요.
     - `flatAgentOrder(repos, worktrees, folded, foldedAgents = [], visible?)`, `stepPath(order, current, dir)`: Ctrl+Shift+↑/↓의 순서와 한 걸음. 순서는 에이전트예요: 카드 순서대로, 카드 안에서는 `agents` 순서(첫 에이전트 먼저). `stepAgent(dir)`(Sidebar.tsx)가 `readFolded()`(localStorage `maestro.foldedProjects`)와 `useAgentFold`의 목록, 그리고 `isListed`를 `visible`로 넘겨 불러 `select(path)`해요. 빠른 이동(Ctrl+K)은 접힌 것과 상관없이 모두 보여요(`foldedAgents`와 `visible` 없이 불러요). 단축키 동작은 `ui/useShortcuts.ts`의 `prevAgent`/`nextAgent`.
     - 경로 비교(대소문자·슬래시 무시)는 `attention.ts`의 `samePath`와 같은 규칙을 파일 안에 따로 둬요. Node가 번들러 없이 시험을 돌려서 순수 모듈끼리 서로 불러올 수 없어서예요. 앱 코드는 `attention.ts`(또는 그것을 다시 내보내는 `store.ts`)의 `samePath`를 써요.
     - 테스트: `scripts/sidebar-check.ts`(`npm test`).

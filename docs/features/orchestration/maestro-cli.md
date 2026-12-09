@@ -37,7 +37,7 @@ updated: 2026-12-04
 
 ## 요약
 
-`maestro`는 Maestro 안에서 실행 중인 에이전트가 쓰는 명령줄 도구예요. 워크트리 목록 보기·만들기, 다른 에이전트에게 지시 보내기, 답변 읽기, 자기 에이전트의 턴 멈추기(`stop`), 참조 문서 연결을 할 수 있어요. Lead는 `merge-request`로 에이전트 브랜치의 병합을 사용자에게 요청해요. CLI는 `maestro <단어…> --플래그 값` 을 `POST /api/<단어/단어>`로 바꿔 Maestro 로컬 서버에 보내고, 서버는 `control::handle`에서 처리해요. 삭제·폐기 명령은 일부러 없어요(`stop`은 중단 버튼처럼 턴만 멈춰요).
+`maestro`는 Maestro 안에서 실행 중인 에이전트가 쓰는 명령줄 도구예요. 워크트리 목록 보기·만들기, 다른 에이전트에게 지시 보내기, 답변 읽기, 자기 에이전트의 턴 멈추기(`stop`), 참조 문서 연결을 할 수 있어요. 프로젝트 폴더 에이전트는 `merge-request`로 에이전트 브랜치의 병합을 사용자에게 요청해요. CLI는 `maestro <단어…> --플래그 값` 을 `POST /api/<단어/단어>`로 바꿔 Maestro 로컬 서버에 보내고, 서버는 `control::handle`에서 처리해요. 삭제·폐기 명령은 일부러 없어요(`stop`은 중단 버튼처럼 턴만 멈춰요).
 
 ## 동작
 
@@ -48,7 +48,7 @@ updated: 2026-12-04
 | `maestro whoami` | 없음 | 프로젝트 경로, 내 워크트리, 상위(`parent`), 내 에이전트들, 같은 폴더의 다른 에이전트(`same_folder`: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, `--here` 에이전트 가운데 나와 닫힌 에이전트를 뺀 카드들, 혼자면 빈 배열), 나에게 연결된 참조 문서(`references`: path, title) |
 | `maestro worktree list` | 없음 | 프로젝트의 모든 에이전트 카드. 각 항목에 `role`(`"maestro"` 또는 `""`)과 `parent` 이름. `folder`가 같으면 한 워크트리의 에이전트들이에요. 그 폴더의 첫 에이전트가 아니면 카드에 `here: true`와 `folder`, 사용자가 더한 에이전트면 `peer: true`도 있어요 |
 | `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code\|antigravity\|codex\|opencode\|pi\|copilot\|grok\|kimi\|mistral-vibe\|droid\|hermes` `--model` `--description` `--branch` `--base` `--checkout` `--here true` `--keep-open true` | 새 워크트리와 에이전트를 만들고 나의 에이전트로 연결. `--here true`면 워크트리 없이 내 폴더에 띄우는 같은 폴더 에이전트예요: 브랜치·준비·병합이 없고 보고하면 닫혀요(`--keep-open true`면 켜 둠) → [같은 폴더 에이전트](same-folder-workers.md). `--here`의 이름이 그 폴더에 사용자가 더한 에이전트의 이름과 겹치면 "이 폴더에 사용자가 더한 '<이름>' 에이전트가 있어요. 다른 --name 을 쓰세요"로 거절해요. 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄: 에이전트가 시작하기 전에 에이전트의 `.notes.json`에 보관하고, 터미널 방식의 Claude는 그것을 명령줄의 첫 메시지로 받아요(Claude가 자기 시작 창을 다 지난 뒤 보내요). 채팅 런타임이나 Antigravity는 입력창이 뜬 뒤 보내요. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 에이전트는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 에이전트의 `.notes.json`에 보관했다가 에이전트의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(에이전트가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
-| `maestro branch list` | 없음 | `base`(Lead 기준 브랜치)와 `branches`(name, remote, inUse) |
+| `maestro branch list` | 없음 | `base`(프로젝트 기준 브랜치)와 `branches`(name, remote, inUse) |
 | `maestro library list` | 없음 | Maestro 문서: 페르소나 폴더와 분류 폴더(`~/.maestro/library/<분류>`)의 마크다운 목록 |
 | `maestro ref list` | `--to` | 그 에이전트(기본은 나)의 참조 문서. 각 항목에 `persona` 여부 |
 | `maestro ref add` | `--path`(필수) `--to` | 마크다운 참조 연결. 그 에이전트 캔버스에 마크다운 블록이 생김 |
@@ -57,7 +57,8 @@ updated: 2026-12-04
 | `maestro read` | `--to` | 그 에이전트(기본은 나)의 상태와 마지막 답변(`lastAnswer`) |
 | `maestro stop` | `--to <에이전트>`(필수) | 내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼(`stop_agent`)과 같은 `Agent::interrupt`라서 에이전트는 켜진 채 남고 워크트리도 그대로예요. 내 에이전트(`whoami`의 `workers`, 나에게 바로 연결된 것)만 돼요: 나 자신, 상위, 형제, 에이전트의 에이전트는 `"'…'은(는) 내 에이전트가 아니에요 …"` 같은 오류예요. 일하는 중(`RUNNING`)이 아니면(쉼, 꺼짐) 오류 없이 `stopped: false`와 `note: "이미 쉬고 있었어요. 멈출 턴이 없어요"`로 답해요(꺼진 에이전트를 켜지 않아요). 멈췄으면 턴이 끝나기를 5초까지 기다린 뒤 `{ worker, stopped: true, before, now, note }`로 답해요. `before`·`now`는 `running`·`idle`·`off`이고 `worker.status`는 지금 상태예요. 그 안에 턴이 안 끝나면 `now: "running"`과 확인하라는 `note`예요. 멈춘 에이전트에게 줄 `[maestro] 상위 에이전트 '…'이(가) 하던 턴을 중단했어요 …` 메모를 보관했다가 내 다음 지시(`maestro send`) 앞에 붙여 한 메시지로 보내요. 보관하지 못하면 `warning`이 붙어요. 지우거나 폐기하는 명령이 아니에요 |
 | `maestro selection` | 없음 | 사용자가 내 캔버스에서 지금 선택한 블록들(`selected`): 에이전트(name, branch, path), 문서(title, path), 프롬프트 블록(name), 구조 블록(kind `block`: title, body, area, to), 영역(kind `area`: title, holds, to), 선(kind `line`: from, to, relation, label, body — "from —관계: 라벨→ to" 명제), 질문 블록(kind `question`: title, body, choices, multi, answer `{picked, text}`, 사용자가 직접 놓은 것은 `by: "user"`). 나 자신의 블록은 빠져요. → [구조 그리기](../canvas/structure-drawing.md) |
-| `maestro merge-request` | `<에이전트>` 또는 `--to <에이전트>`, `--verified "확인한 내용과 결과"` | Lead 전용. 에이전트 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 바로 `{ requested, replaced?, worker, branch, base, commits, files, mode, note, pr? }`로 답해요. 사용자가 카드에서 승인하면, 로컬 모드(`mode: "local"`)는 앱이 `--no-ff`로 합치고 결과가 `[maestro] 병합 …` 메모로 와요. PR 모드(`mode: "pr"`, `note: "… 승인되면 앱이 푸시하고 PR을 만들어요 …"`)는 앱이 브랜치를 푸시하고 PR을 만들고 `[maestro] PR …` 메모가 와요. 그 에이전트에 열린 PR이 있으면 `pr: N`(같은 PR이 갱신돼요). 에이전트가 부르면 오류예요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요(Lead 폴더에 더한 에이전트면 프로젝트 폴더라 거절). `--here` 에이전트를 지정하면 지금처럼 거절해요. → [병합 요청](merge-request.md), [PR 모드](pr-mode.md) |
+| `maestro guide coordinate` | 없음 | 에이전트를 만들어 일을 나누기 전에 한 번 읽는 안내를 `{ guide }`로 줘요: 에이전트에게 지시·중단·읽기, 보고 읽기, 병합 요청, PR 모드면 그 흐름, 기준 브랜치, 런북 목록. 프로젝트 폴더 에이전트가 브리프에서 처음부터 받는 글과 같아요(`agent::coordination`). `maestro guide`만 써도 같아요 |
+| `maestro merge-request` | `<에이전트>` 또는 `--to <에이전트>`, `--verified "확인한 내용과 결과"` | 내가 만든 에이전트에, 프로젝트 폴더 에이전트는 어느 에이전트에든. 에이전트 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 바로 `{ requested, replaced?, worker, branch, base, commits, files, mode, note, pr? }`로 답해요. 사용자가 카드에서 승인하면, 로컬 모드(`mode: "local"`)는 앱이 `--no-ff`로 합치고 결과가 `[maestro] 병합 …` 메모로 와요. PR 모드(`mode: "pr"`, `note: "… 승인되면 앱이 푸시하고 PR을 만들어요 …"`)는 앱이 브랜치를 푸시하고 PR을 만들고 `[maestro] PR …` 메모가 와요. 그 에이전트에 열린 PR이 있으면 `pr: N`(같은 PR이 갱신돼요). 대상을 만들지 않은 에이전트가 부르면 오류예요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요(프로젝트 폴더 에이전트 폴더에 더한 에이전트면 프로젝트 폴더라 거절). `--here` 에이전트를 지정하면 지금처럼 거절해요. → [병합 요청](merge-request.md), [PR 모드](pr-mode.md) |
 | `maestro run start` | `--command 명령 [--name 이름] [--shell 셸] [--dir 하위폴더] [--group 그룹]` 또는 `--name 예약실행 [--group 그룹]` | 내 폴더에 사용자가 보는 Maestro 터미널을 새로 띄우고 명령을 쳐 넣어요. 유틸 패널에 카드로 떠서 사용자가 출력을 보고 끌 수 있어요. dev 서버·watch처럼 오래 도는 명령용이에요. 답 `{started, cwd}`. 그 터미널의 출력은 못 읽어요. → [유틸 패널](../ui/util-panel.md) "예약 실행" |
 | `maestro run list` | 없음 | 이 프로젝트의 예약 실행 `{runs:[{name, command}]}` |
 | `maestro run add` | `--name`(필수, 40자) `--command`(필수, 한 줄) `--shell`(pwsh · powershell · cmd · gitbash · wsl · zsh · bash · fish, 없으면 기본) `--dir`(워크트리 안 하위 폴더) `--group`(카드를 넣을 그룹. 없으면 만들어요, 내 워크트리에만) | 예약 실행을 저장해요(같은 이름이면 명령을 고쳐요). 프로젝트 설정(`project.json` `runs`)에 남아요. 런북에서 자주 쓰는 명령을 등록할 때 써요 |
@@ -90,13 +91,13 @@ updated: 2026-12-04
   - 브랜치, 폴더 이름, 경로로 찾을 때는 예전처럼 목록의 첫 번째예요(한 폴더의 에이전트들은 브랜치가 같고, 그 폴더의 첫 에이전트가 먼저 나와요).
 - `worktree create`의 기본값:
   - `--agent`: 호출한 에이전트와 같은 어댑터, 없으면 `claude-code`
-  - 권한 모드: 호출한 에이전트의 `permission_mode`. 새 에이전트의 에이전트가 그 권한을 받지 않으면 받는 것 중 그보다 느슨하지 않은 가장 가까운 것으로 만들어요(엄격한 순서: `plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`, 예: Claude Lead의 `default` → Antigravity 에이전트의 `plan`). 바뀌면 결과에 `permission` 메모가 붙어요. 그런 권한이 없거나 호출한 에이전트의 설정을 읽지 못하면(없음, 손상, 더 새 형식) 기본값 없이 오류예요
+  - 권한 모드: 호출한 에이전트의 `permission_mode`. 새 에이전트의 에이전트가 그 권한을 받지 않으면 받는 것 중 그보다 느슨하지 않은 가장 가까운 것으로 만들어요(엄격한 순서: `plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`, 예: Claude 프로젝트 폴더 에이전트의 `default` → Antigravity 에이전트의 `plan`). 바뀌면 결과에 `permission` 메모가 붙어요. 그런 권한이 없거나 호출한 에이전트의 설정을 읽지 못하면(없음, 손상, 더 새 형식) 기본값 없이 오류예요
   - `--model`: 영문자·숫자와 `. _ : [ ] / @ -`만, `-`로 시작하지 않음. 다른 글자는 오류예요
   - auto: 호출한 에이전트가 켜 두었으면 켜짐, 아니면 꺼짐. 플래그는 없어요 → [auto](../agents/auto-toggle.md)
   - 정보량: 호출한 에이전트가 쓰는 정보량(`agent::info_of`, 고른 적 없으면 예전 캔버스 추천에서 나온 값). 플래그는 없어요 → [정보량](../agents/info-level.md)
   - 시작 런타임: 앱의 에이전트 보기(설정 → 에이전트)를 따라요. 터미널이면 에이전트도 터미널로 떠요
   - `--branch`: `agent-<워크트리 수 + 1>`
-  - `--base`: `base_branch()`(Lead 기준 브랜치, 없으면 저장소 기본 브랜치)
+  - `--base`: `base_branch()`(프로젝트 기준 브랜치, 없으면 저장소 기본 브랜치)
   - `--checkout`을 주면 새 브랜치 대신 그 기존 브랜치를 체크아웃해요.
 - 만들거나 참조를 바꾸면 `maestro://worktrees` 이벤트로 UI가 그 프로젝트 워크트리를 다시 읽어요(`App.tsx`).
 
@@ -124,27 +125,27 @@ updated: 2026-12-04
   - `send` → `target()` → `take_stop_note(<대상 meta>.stop.json, 호출자 경로)`(호출자 자신이 남긴 멈춤 메모만 꺼냄) → 있으면 `with_stop_note(메모, 글)`로 메모와 지시를 한 글로 → `deliver()`. 보내지 못하면 꺼낸 메모를 다시 보관해요(`keep_stop_note`).
   - `ref/add`·`ref/remove` → `md_path()`(상대 경로는 호출자 워크트리 기준, 추가는 존재하는 `.md`만) → `set_reference()`(캔버스와 같은 함수).
   - `read` → `last_answer()`: `runtime::history()`(채팅 뷰와 같은 공통 이벤트) + `events::last_answer`. 마지막 `agentText`가 있는 단위(Claude: 트랜스크립트 한 줄, Antigravity: 한 단계)의 글 블록을 `\n`으로 이어요. 턴 도중에 부르면 지금까지 쓴 마지막 글이 나와요(빈 글 블록도 포함). 같은 `itemId`로 다시 온 글(ACP의 빈 글 → 전체 글 upsert)은 블록 하나로, 마지막 글만 써요. 에이전트가 실행 중이고 그 런타임이 자기 기록을 가지면(ACP, R4) 그 기록을 읽어요. R3 이전과 결과가 같아요.
-  - `target(…, me)` → `pick_target(all, key, me)`(순수 함수): 이름이 `key`인 에이전트 중 `me.workers`에 있는 것, 없으면 `me.folder`에서 일하는 것, 없으면 예전의 첫 일치(이름, Lead 별칭, 브랜치, 경로, 폴더 이름). `--to`를 받는 모든 명령이 써요. 테스트: `a_name_goes_to_my_worker_then_to_my_folder`.
+  - `target(…, me)` → `pick_target(all, key, me)`(순수 함수): 이름이 `key`인 에이전트 중 `me.workers`에 있는 것, 없으면 `me.folder`에서 일하는 것, 없으면 예전의 첫 일치(이름, 프로젝트 폴더 에이전트 별칭, 브랜치, 경로, 폴더 이름). `--to`를 받는 모든 명령이 써요. 테스트: `a_name_goes_to_my_worker_then_to_my_folder`.
   - `whoami`의 `same_folder`는 `same_folder(all, me)`, 카드의 `peer`는 `card()`가 붙여요. 테스트: `a_card_says_helper_or_peer`.
-  - `merge-request`(`r == "merge-request" || r.starts_with("merge-request/")`): `merge_target()`(경로 뒤 단어 → `--to`) → `target()` → 대상이 `peer`면 그 폴더로 다시 `target()`(폴더 에이전트) → `check_merge_caller()`(호출자가 이 프로젝트의 Lead이고 대상이 프로젝트 폴더가 아님) → `project::merge_mode()` → `pr::plan_opts()`(PR 모드: 원격, 합쳐진 PR 머리, 마지막 squash, 열린 PR) → `worktree::plan_merge_with()` → PR 모드면 `pr::draft()`(카드의 제목·본문 초안) → `Merges::insert()`. 사용자를 기다리지 않고 바로 답해요. `--help`의 설명도 두 방식을 말해요("로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요"). → [병합 요청](merge-request.md)
+  - `merge-request`(`r == "merge-request" || r.starts_with("merge-request/")`): `merge_target()`(경로 뒤 단어 → `--to`) → `target()` → 대상이 `peer`면 그 폴더로 다시 `target()`(폴더 에이전트) → `check_merge_caller()`(대상이 프로젝트 폴더가 아니고, 호출자가 프로젝트 폴더 에이전트이거나 대상이 호출자의 `workers`에 있음) → `project::merge_mode()` → `pr::plan_opts()`(PR 모드: 원격, 합쳐진 PR 머리, 마지막 squash, 열린 PR) → `worktree::plan_merge_with()` → PR 모드면 `pr::draft()`(카드의 제목·본문 초안) → `Merges::insert()`. 사용자를 기다리지 않고 바로 답해요. `--help`의 설명도 두 방식을 말해요("로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요"). → [병합 요청](merge-request.md)
   - `stop` → `target()`(`send`·`read`와 같은 찾기) → `check_stop(me, me.workers, 대상, 이름)`(순수 함수, 경로는 `util::path_key`로 비교. 테스트: `an_agent_stops_only_its_own_workers`) → 대상이 살아 있고 `AgentState::Running`일 때만 `Agent::interrupt()`(중단 버튼의 `stop_agent`와 같은 함수) → `keep_stop_note(<대상 meta>.stop.json, 호출자 경로, stop_note(호출자 이름))` → `settle(agent, STOP_WAIT)`(100ms마다 보며 `Running`을 벗어나기를 5초까지 기다림).
     - `keep_stop_note`는 멈춤 메모를 보관 메모 대기열(`.notes.json`)이 아닌 따로 된 파일(`Files::stops()` = `<meta>.stop.json`, `[키, 메모]` 쌍, `NOTES` 잠금 아래 `util::atomic_write`)에 보관만 해요. 지금 붙여 넣으면 멈춘 직후 새 턴이 시작되기 때문이에요. 키는 `stop:<호출자 경로 소문자>`(`stop_key`)라서 같은 호출자가 다시 멈추면 앞의 메모를 바꿔요. 이 파일은 `send`만 읽어요(`take_stop_note`): 시작, 보기 열기(`agent_ready`), 다시 시작, 신뢰 확인, 에이전트 완료 메모처럼 `.notes.json`을 비우는 때는 멈춤 메모를 붙이지 않아요. 메모 글(`stop_note`)은 늘 지시와 함께 가서 "아래 '…'의 지시를 따르세요"로 끝나요. 테스트: `a_stop_note_waits_for_the_next_instruction`.
     - 메모는 `interrupt`가 된 뒤에만 보관해요. `interrupt`가 실패하면 오류로 답하고 메모를 남기지 않아요.
   - 모르는 경로는 `"모르는 명령: …"` 오류예요.
 - 자동 허용: `Approvals::write_settings()`가 에이전트별 `--settings` 파일(`<meta>.settings.json`)에 `"permissions": { "allow": ["Bash(maestro:*)"] }`를 넣어요. `maestro` 명령마다 승인을 묻지 않게 해요. 같은 파일에는 승인 훅(`PermissionRequest`)과 신호 훅(`Stop`·`SessionStart`)만 있고, `PreToolUse` 훅이나 `permissions.deny`는 없어요(2026-11-27에 명령 가드와 deny 목록을 없앴어요). → [승인](../agents/approvals.md)
-- 에이전트에게 주는 안내: `agent::system_brief()`의 `MAESTRO_HINT`가 Claude에는 `--append-system-prompt-file`(`<meta>.brief.md`)로, Antigravity에는 `--add-dir`로 넘긴 규칙 폴더(`<meta>.brief/AGENTS.md`)로 전달돼요. "`maestro`가 PATH에 있고, `worktree list`/`worktree create`/`send`/`read`로 위임·병렬화하고, `whoami`로 상위·에이전트·참조 문서를 보고 그 문서를 먼저 읽어라"는 내용이에요. Lead에게는 `COORDINATOR_HINT`가 더 붙어요. 캔버스 그리기 사용법(`canvas`로 먼저 읽기, `layout`, `relation list` 다시 쓰기, 새 관계의 `description`, `lint` 고치기)은 `MAESTRO_HINT`에, 에이전트 `workers` 읽기와 에이전트 멈추기(엉뚱한 방향이면 `maestro stop --to <worker>` 뒤 `maestro send`로 바로잡고, 상태를 보려고 멈추지는 않음)는 `COORDINATOR_HINT`에 있어요.
+- 에이전트에게 주는 안내: `agent::system_brief()`의 `MAESTRO_HINT`가 Claude에는 `--append-system-prompt-file`(`<meta>.brief.md`)로, Antigravity에는 `--add-dir`로 넘긴 규칙 폴더(`<meta>.brief/AGENTS.md`)로 전달돼요. "`maestro`가 PATH에 있고, `worktree list`/`worktree create`/`send`/`read`로 위임·병렬화하고, `whoami`로 상위·에이전트·참조 문서를 보고 그 문서를 먼저 읽어라"는 내용이에요. 프로젝트 폴더 에이전트에게는 `COORDINATOR_HINT`가 더 붙어요. 캔버스 그리기 사용법(`canvas`로 먼저 읽기, `layout`, `relation list` 다시 쓰기, 새 관계의 `description`, `lint` 고치기)은 `MAESTRO_HINT`에, 에이전트 `workers` 읽기와 에이전트 멈추기(엉뚱한 방향이면 `maestro stop --to <worker>` 뒤 `maestro send`로 바로잡고, 상태를 보려고 멈추지는 않음)는 `COORDINATOR_HINT`에 있어요.
 - 개발 빌드에서는 시작할 때 `[maestro] MAESTRO_URL=…`을 stderr에 출력해요. 토큰은 워크트리마다 달라서, 아무 터미널에서 시험하려면 그 워크트리에서 Maestro가 띄운 에이전트의 환경에 있는 `MAESTRO_TOKEN`과 `MAESTRO_WORKTREE`를 같이 써야 해요.
 
 - **채팅 런타임(ACP)에서:** `maestro send`는 ACP 큐에 들어가 차례대로 가요. 에이전트가 ACP로 돌아도 `maestro` 명령은 묻지 않고 돌아요(`allowedTools: ["Bash(maestro:*)"]`, 환경 변수는 어댑터를 거쳐 CLI에 그대로 가요). `maestro read`는 같은 트랜스크립트를 읽어서 런타임과 상관없이 같은 답을 줘요.
 
 ## 제약과 알려진 문제
 
-- `maestro stop` 실행 확인(2026-11-24, 개발 빌드, 모델 haiku, 화면은 보지 않음): Lead가 만든 에이전트가 `ping -n 200 127.0.0.1`을 돌리는 동안(`RUNNING`) Lead가 `maestro stop --to stop-test`를 실행하자 `{ before: "running", now: "idle", stopped: true, note: "멈췄어요. …" }`로 답했고 에이전트는 쉼이 됐어요. 이어 Lead의 `maestro send --to stop-test --text …`는 에이전트에게 "[maestro] 상위 에이전트 'Lead'이(가) 하던 턴을 중단했어요. … 아래 'Lead'의 지시를 따르세요." + 빈 줄 + 지시 한 메시지로 갔고, 에이전트는 지시대로 답했어요. Claude Code는 앞에서 도는 `sleep`을 막아서(백그라운드로 돌리고 턴을 끝내요) 멈출 턴을 만들려면 다른 긴 명령이 필요했어요.
+- `maestro stop` 실행 확인(2026-11-24, 개발 빌드, 모델 haiku, 화면은 보지 않음): 프로젝트 폴더 에이전트가 만든 에이전트가 `ping -n 200 127.0.0.1`을 돌리는 동안(`RUNNING`) 프로젝트 폴더 에이전트가 `maestro stop --to stop-test`를 실행하자 `{ before: "running", now: "idle", stopped: true, note: "멈췄어요. …" }`로 답했고 에이전트는 쉼이 됐어요. 이어 프로젝트 폴더 에이전트의 `maestro send --to stop-test --text …`는 에이전트에게 "[maestro] 상위 에이전트 '프로젝트 폴더 에이전트'이(가) 하던 턴을 중단했어요. … 아래 '프로젝트 폴더 에이전트'의 지시를 따르세요." + 빈 줄 + 지시 한 메시지로 갔고, 에이전트는 지시대로 답했어요. Claude Code는 앞에서 도는 `sleep`을 막아서(백그라운드로 돌리고 턴을 끝내요) 멈출 턴을 만들려면 다른 긴 명령이 필요했어요.
 - 삭제·폐기·연결 해제 명령은 없어요(`ref remove`는 있음). 워크트리를 없애는 건 사용자가 UI에서만 해요. `merge-request`도 요청만 하고, 병합(또는 PR 모드의 푸시·PR 생성·PR 병합)은 사용자의 승인 뒤 앱이 해요. PR을 만들거나 합치는 `maestro` 명령은 없어요. 에이전트는 사용자가 부탁하면 `git push`, `gh pr create`, `gh pr merge` 같은 git·gh 명령을 직접 쓸 수 있어요(Orca처럼). Maestro는 어떤 git·gh 명령도 따로 막지 않고(2026-11-27), 다른 명령처럼 권한 모드를 따라 승인 카드를 거치거나 `bypassPermissions`면 바로 실행돼요. 두 병합 방식에서 같아요.
 - 호출자는 같은 프로젝트의 워크트리만 다룰 수 있어요(`target()`이 `root` 안에서만 찾음).
 - `stop`의 멈춤 메모는 멈춘 상위의 다음 `maestro send`하고만 가요. 사용자가 그 사이 에이전트의 입력창에 직접 쓴 글(`send_message`)에는 붙지 않고, 그 뒤 상위의 다음 지시 앞에 그대로 붙어요(멈춘 것은 사실이라 지우지 않아요). 상위가 다시 지시하지 않으면 `.stop.json`에 남아 있다가 에이전트를 폐기할 때 지워져요(`forget_agent`).
 - 멈춘 에이전트에게 다른 보관 메모(`.notes.json`: 그 에이전트의 에이전트 완료 메모, 보내지 못한 첫 지시 등)가 있으면 `deliver()`가 그것을 바로잡는 지시보다 먼저 따로 보내요. ACP에서는 그 메모만의 턴이 하나 더 돌고, 그 턴의 완료 메모가 상위에게 먼저 가요. 멈춤 메모와는 상관없이 원래 있던 `deliver()`의 동작이에요.
-- 여러 단계 아래의 에이전트(에이전트의 에이전트)는 그 바로 위 상위만 멈출 수 있어요. Lead가 손자 에이전트를 멈추려면 그 상위에게 `maestro send`로 시켜야 해요.
+- 여러 단계 아래의 에이전트(에이전트의 에이전트)는 그 바로 위 상위만 멈출 수 있어요. 프로젝트 폴더 에이전트가 손자 에이전트를 멈추려면 그 상위에게 `maestro send`로 시켜야 해요.
 - 토큰은 워크트리마다 달라요(R5). 에이전트가 `MAESTRO_WORKTREE`만 다른 워크트리로 바꾸면 403이에요. 다른 에이전트의 환경 변수(같은 사용자 프로세스)를 읽어 내면 그 에이전트로 행세할 수 있지만, 서버는 `127.0.0.1`에만 열리고 키는 실행마다 바뀌어요.
 - `Bash(maestro:*)` 자동 허용 규칙은 Claude Code에만 있어요. Antigravity는 허용 규칙을 넘기는 방법을 확인하지 못해서, `maestro` 명령을 처음 쓸 때 권한을 물을 수 있어요("항상 허용"하면 그 뒤로는 안 물어요). 안내 문구(브리프)는 Antigravity도 받아요.
 - 릴리스 빌드에서 `maestro-cli`가 앱 옆에 함께 번들되는지는 확인 안 됨이에요(`beforeBuildCommand`는 `npm run build`뿐이에요).
@@ -154,6 +155,7 @@ updated: 2026-12-04
 
 ## 결정 기록
 
+- 2026-12-09 (사용자: "LEAD 라는 개념을 명세하여 쓸 필요가 있을까???? 그냥 런북 이런데에서만 개념적으로 가지고 있으면 되는 거 안야?", Orca의 오케스트레이션 비교를 들은 뒤 "이슈로 남기고 바로 작업을 시작해 … 잘못 정한 거 있으면 다시 첨삭하면 되니까"): `guide coordinate`를 더하고 `merge-request`를 대상을 만든 에이전트에게도 열었어요(#84). 지휘하는 법이 프로젝트 폴더 에이전트의 브리프에만 있어서, 다른 에이전트가 에이전트를 만들면 이끄는 법을 몰랐어요. 브리프에 늘 싣지 않고 필요할 때 읽게 한 것은 Orca가 조율하는 법을 필요할 때 불러 읽는 스킬로 두는 것과 같아요: 그냥 쓰는 에이전트의 브리프가 길어지지 않아요.
 - 2026-12-08 (사용자: "좋아 이제 에이전트가 웹 페이지 조작하게 해보자"): `web open`·`read`·`click`·`type`·`key`·`shot`·`eval`을 더했어요(#54). 에이전트는 사용자가 보는 웹의 에이전트 탭을 쓰고, 브리프 `MAESTRO_HINT`에 한 문장을 더했어요. → [웹](../ui/web-panel.md)
 - 2026-12-08 (사용자: "런북이나 이런 곳에 새 예약 실행을 만들어 줄 수 있는 기능도 추가해줘야해. cli 명령어를 만들긴 해야겠구나", "에이전트가 실행한 cmd 들도 여기에 있어야 목록에 떠야 하는 거야", 고른 것 "둘 다"): `run start`·`run list`·`run add`·`run remove`를 더했어요. 에이전트가 오래 도는 명령을 제 셸 대신 `run start`로 돌리면 사용자가 유틸 패널에서 보고 끌 수 있어요(브리프 `MAESTRO_HINT`에 한 문장). 그래도 제 셸로 돌린 명령은 앱이 프로세스 목록에서 찾아 읽기 전용 카드로 보여줘요.
 - 2026-12-04 (워크트리 그릇): 한 워크트리에 에이전트를 여럿 둘 수 있게 되면서 명령 넷이 바뀌었어요. 새로 막은 명령은 없어요.

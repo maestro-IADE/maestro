@@ -108,15 +108,15 @@ export const externalText = (name: string, others: string[]): DiscardText => ({
 });
 
 /**
- * The Lead: the project folder and its branch stay, its agent and worker links go, and the agents added to the project
+ * The project folder's agent: the folder and its branch stay, its agent and worker links go, and the agents added to the project
  * folder with it. `prs`: PRs it asked for are still on show (their cards move to their workers' blocks).
  */
 export const leadText = (name: string, prs: boolean, others: string[]): DiscardText => ({
-  title: `Lead 없애기 · ${name}`,
+  title: `에이전트 없애기 · ${name}`,
   body:
-    "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요." +
+    "프로젝트 폴더와 브랜치는 그대로 두고, 이 에이전트와 그 아래 에이전트의 연결만 지워요." +
     (others.length ? `\n이 폴더의 다른 에이전트 ${others.length}개도 함께 지워요.` : "") +
-    (prs ? "\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요." : ""),
+    (prs ? "\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 이 에이전트에게 전하지 않아요." : ""),
   ...listOf(others),
-  confirm: "Lead 없애기",
+  confirm: "에이전트 없애기",
 });

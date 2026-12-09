@@ -15,7 +15,7 @@ import { copyFilesChanged, copyFilesText, parseCopyFiles } from "./prepText";
 
 /**
  * 프로젝트: one card per project in the list, in the sidebar's order, folded to its name: opened, its merge mode (R6),
- * 워크트리 준비 and its Maestro (a summary and Lead 설정…, or Lead 만들기). On the head's right, folded or not: an eye
+ * 워크트리 준비 and its Maestro (the project folder's agent: a summary and 설정…, or 만들기). On the head's right, folded or not: an eye
  * (shown in the sidebar and the rail; struck through = hidden, and the card fades) and 목록에서 제거… (a trash icon).
  * `target.root` marks that
  * project's card for the deep link, and opens it.
@@ -83,7 +83,7 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
           </Row>
           <MergeModeRow repo={repo} label="병합 방식" />
           <PrepRows root={repo.root} />
-          <Row label="Lead" desc={summary}>
+          <Row label="프로젝트 폴더 에이전트" desc={summary}>
             {maestro ? (
               <button
                 onClick={() => {
@@ -91,7 +91,7 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
                   s().openAgentSettings({ path: maestro.path });
                 }}
               >
-                Lead 설정…
+                설정…
               </button>
             ) : (
               <button
@@ -100,7 +100,7 @@ function ProjectCard({ repo, target }: { repo: Repo; target: boolean }) {
                   s().openNewAgent({ root: repo.root, mode: "maestro" });
                 }}
               >
-                Lead 만들기
+                만들기
               </button>
             )}
           </Row>

@@ -52,16 +52,16 @@ deepStrictEqual(externalText("legacy", NONE), {
   body: "폴더는 그대로 두고 에이전트만 떼어 내요. 앱 밖에서 만든 워크트리라 브랜치도 남아요.",
   confirm: "폐기",
 });
-// the Lead, with and without PRs it asked for
-deepStrictEqual(leadText("Lead", false, NONE), {
-  title: "Lead 없애기 · Lead",
-  body: "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.",
-  confirm: "Lead 없애기",
+// the project folder's agent, with and without PRs it asked for
+deepStrictEqual(leadText("shop", false, NONE), {
+  title: "에이전트 없애기 · shop",
+  body: "프로젝트 폴더와 브랜치는 그대로 두고, 이 에이전트와 그 아래 에이전트의 연결만 지워요.",
+  confirm: "에이전트 없애기",
 });
-deepStrictEqual(leadText("Lead", true, NONE), {
-  title: "Lead 없애기 · Lead",
-  body: "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요.",
-  confirm: "Lead 없애기",
+deepStrictEqual(leadText("shop", true, NONE), {
+  title: "에이전트 없애기 · shop",
+  body: "프로젝트 폴더와 브랜치는 그대로 두고, 이 에이전트와 그 아래 에이전트의 연결만 지워요.\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 이 에이전트에게 전하지 않아요.",
+  confirm: "에이전트 없애기",
 });
 equal(mergeMethod("github"), "GitHub에서 합침");
 equal(mergeMethod("rebase"), "rebase");
@@ -114,16 +114,16 @@ deepStrictEqual(externalText("legacy", two), {
   list: two,
   confirm: "폐기",
 });
-// the Lead: the others of the project folder are counted without it, and the PR sentence stays last
-deepStrictEqual(leadText("Lead", false, two), {
-  title: "Lead 없애기 · Lead",
-  body: "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.",
+// the project folder's agent: the others of the project folder are counted without it, and the PR sentence stays last
+deepStrictEqual(leadText("shop", false, two), {
+  title: "에이전트 없애기 · shop",
+  body: "프로젝트 폴더와 브랜치는 그대로 두고, 이 에이전트와 그 아래 에이전트의 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.",
   list: two,
-  confirm: "Lead 없애기",
+  confirm: "에이전트 없애기",
 });
-const leadPr = leadText("Lead", true, two);
-equal(leadPr.body, "프로젝트 폴더와 브랜치는 그대로 두고, Lead와 그 아래 에이전트의 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 어느 Lead에게도 전하지 않아요.");
-ok(leadPr.body.endsWith(leadText("Lead", true, NONE).body.split("\n")[1]));
+const leadPr = leadText("shop", true, two);
+equal(leadPr.body, "프로젝트 폴더와 브랜치는 그대로 두고, 이 에이전트와 그 아래 에이전트의 연결만 지워요.\n이 폴더의 다른 에이전트 2개도 함께 지워요.\n에이전트들의 PR 카드는 각 에이전트 블록으로 옮겨 가요. 그 PR의 CI·병합 소식은 더 이상 이 에이전트에게 전하지 않아요.");
+ok(leadPr.body.endsWith(leadText("shop", true, NONE).body.split("\n")[1]));
 deepStrictEqual(leadPr.list, two);
 
 // ---------- 에이전트 버리기: any agent beside the folder's first ----------

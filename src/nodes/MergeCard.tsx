@@ -37,7 +37,7 @@ export async function answerMergeRequest(id: number, approve: boolean, reason?: 
  */
 export function MergeCard({ m }: { m: MergeRequest }) {
   const isPr = m.mode === "pr";
-  // asked by the user from the agent's own menu or 변경 panel, not by a Lead (merge.rs `by_user`)
+  // asked by the user from the agent's own menu or 변경 panel, not by an agent that started it (merge.rs `by_user`)
   const byUser = samePath(m.maestroPath, m.workerPath);
   const open = usePr(m.workerPath);
   const draft = m.prDraft ?? { title: "", body: "", draft: true };
@@ -110,7 +110,7 @@ export function MergeCard({ m }: { m: MergeRequest }) {
             {longVerified && <button className="link muted small" onClick={() => setAllVerified(!allVerified)}>{allVerified ? "접기" : "더 보기"}</button>}
           </>
         ) : (
-          <div className="muted small">{byUser ? "직접 요청했어요" : "Lead가 검증 내용을 적지 않았어요"}</div>
+          <div className="muted small">{byUser ? "직접 요청했어요" : "검증 내용을 적지 않았어요"}</div>
         )}
       </div>
 
@@ -205,7 +205,7 @@ export function MergeCard({ m }: { m: MergeRequest }) {
             autoFocus
             value={reason}
             disabled={!!busy}
-            placeholder={byUser ? "거부 사유 (선택, 에이전트에게 전해요)" : "거부 사유 (선택, Lead에게 전해요)"}
+            placeholder={byUser ? "거부 사유 (선택, 에이전트에게 전해요)" : "거부 사유 (선택, 요청한 에이전트에게 전해요)"}
             onChange={(e) => setReason(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !isImeComposing(e)) answer(false);

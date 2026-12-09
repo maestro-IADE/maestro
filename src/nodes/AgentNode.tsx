@@ -284,13 +284,13 @@ export function openBarMenu(e: React.MouseEvent, path?: string) {
 
 /**
  * The button under the canvas that opens / closes the chat box (AgentBar). Closed, a 32px pill that says to whom:
- * the agent's logo and "<이름>에게 지시" ("Lead에게 지시" on the Maestro's canvas). Open, a round button with that
+ * the agent's logo and "<이름>에게 지시" (its name on its own canvas too). Open, a round button with that
  * agent's mark alone (no tile) that closes it, with a faint chrome sheen on hover.
  */
 export function BarButton({ path, open, onClick }: { path: string; open: boolean; onClick: () => void }) {
   const wt = useWorktree(path);
   if (!open) {
-    const label = `${wt?.isMaestro ? "Lead" : (wt?.name ?? "에이전트")}에게 지시`;
+    const label = `${wt?.name ?? "에이전트"}에게 지시`;
     return (
       <button className="bar-pill" title={`${label} · 입력창 열기`} aria-expanded={false} onClick={onClick} onContextMenu={(e) => openBarMenu(e, path)}>
         <AgentLogo id={wt?.adapterId} size={16} />

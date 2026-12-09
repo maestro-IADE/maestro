@@ -68,7 +68,7 @@ function useEntries(panels?: PanelToggles): Entry[] {
         id: `agent:${w.path}`,
         kind: "agent" as const,
         label: w.name,
-        keywords: [project, w.branch, agentLabel(w.adapterId), ...(home ? [home.name] : []), ...(w.isMaestro ? ["Lead"] : [])],
+        keywords: [project, w.branch, agentLabel(w.adapterId), ...(home ? [home.name] : []), ...(w.isMaestro ? ["프로젝트 폴더", "lead"] : [])],
         meta: home ? `${home.name} · ${project}` : project,
         w,
         // as a sidebar row's click: a preview tab, its own first screen
@@ -111,7 +111,7 @@ function useEntries(panels?: PanelToggles): Entry[] {
       ...byActive.map((r) => ({ id: `new:${r.root}`, kind: "action" as const, label: `새 에이전트 · ${r.name}`, keywords: ["new agent"], icon: <Plus size={14} />, run: () => newAgent(r.root, "agent") })),
       ...byActive
         .filter((r) => !worktrees.some((w) => w.root === r.root && w.isMaestro))
-        .map((r) => ({ id: `maestro:${r.root}`, kind: "action" as const, label: `Lead 만들기 · ${r.name}`, keywords: ["new lead", "maestro"], icon: <Plus />, run: () => newAgent(r.root, "maestro") })),
+        .map((r) => ({ id: `maestro:${r.root}`, kind: "action" as const, label: `프로젝트 폴더 에이전트 만들기 · ${r.name}`, keywords: ["new lead", "maestro", "프로젝트 폴더"], icon: <Plus />, run: () => newAgent(r.root, "maestro") })),
       // 프로젝트 추가's three ways (the sidebar head's menu), each found by that name too
       { id: "addProject", kind: "action", label: "폴더 열기", keywords: ["프로젝트 추가", "폴더", "add project", "open folder"], icon: <FolderOpen size={14} />, run: () => void addProject() },
       { id: "cloneProject", kind: "action", label: "저장소 클론", keywords: ["프로젝트 추가", "add project", "git clone", "복제"], icon: <Link size={14} />, run: () => void cloneProject() },

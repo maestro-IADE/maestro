@@ -1183,7 +1183,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     if (links.length) {
       // (the worker the line names: on a shared card that isn't the card's own agent)
       const names = links.map((e) => (byKey(e.data?.child) ?? cardOf(e.target))?.name).filter(Boolean) as string[];
-      const ok = await ask({ title: links.length > 1 ? `에이전트 연결 ${links.length}개 끊기` : `에이전트 연결 끊기 · ${names[0] ?? ""}`, body: "에이전트는 그대로 남고 Lead와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요.", list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
+      const ok = await ask({ title: links.length > 1 ? `에이전트 연결 ${links.length}개 끊기` : `에이전트 연결 끊기 · ${names[0] ?? ""}`, body: "에이전트는 그대로 남고 상위 에이전트와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요.", list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
       if (!ok) return false;
     }
     const kept = new Set(del.filter((n) => !n.selected && n.parentId).map((n) => n.id));
@@ -2813,7 +2813,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
             에이전트 or 런북 (no name here: the tab above already says which canvas this is) */}
         <ToolStrip>
           {hub && (
-            <button className="ct-icon" title="새 에이전트 · 이 Lead 아래에 만들어요" aria-label="새 에이전트" onClick={() => onNewAgent({ parentPath: scope })}>
+            <button className="ct-icon" title="새 에이전트 · 이 에이전트 아래에 만들어요" aria-label="새 에이전트" onClick={() => onNewAgent({ parentPath: scope })}>
               <Bot size={16} />
             </button>
           )}
@@ -2845,7 +2845,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
           {hub && (
             <button
               className="ct-icon"
-              title={`런북 · Lead가 따를 것 (고르지 않으면 스스로 골라요)${book ? ` · 지금: ${book.title}` : ""}`}
+              title={`런북 · 이 에이전트가 일을 나눌 때 따를 것 (고르지 않으면 스스로 골라요)${book ? ` · 지금: ${book.title}` : ""}`}
               aria-label="런북"
               data-on={panel === "books" || undefined}
               onClick={() => toggle("books")}
@@ -2859,7 +2859,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
             key={canvasKey}
             lines={[
               "블록의 점을 다른 블록으로 끌어 이어요 · 선택한 선의 끝을 끌면 연결점을 옮겨요",
-              hub ? "Lead → 에이전트, 마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트" : "마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트",
+              hub ? "상위 에이전트 → 에이전트, 마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트" : "마크다운 → 에이전트(참조), 프롬프트 ↔ 에이전트",
               "에이전트에서 끈 선을 빈 곳에 놓으면 새 에이전트를 만들어요",
               "선을 누르고 ×나 Delete로 끊어요",
               "에이전트 블록은 오른쪽 아래 모서리, 구조 블록과 영역은 선택한 뒤 테두리를 끌어 크기를 바꿔요",
@@ -2875,7 +2875,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
               "이 에이전트의 머리를 더블클릭하면 전체 화면 · 접힌 블록을 누르면 아래 입력창이 열려요",
               ...(hub ? ["에이전트 카드를 더블클릭하면 그 에이전트로 들어가요 · 빈 곳 우클릭 → 트리로 다시 배치"] : []),
               ...(hub ? ["카드 안의 에이전트 줄을 누르면 그 에이전트가 열려요"] : []),
-              ...(hub ? ["Lead와 에이전트는 '에이전트' 영역에 들어 있어요: 영역을 접으면 팀이 칩 하나로 줄고, 대화와 승인은 아래 입력창에서 해요"] : []),
+              ...(hub ? ["이 에이전트와 그 에이전트들은 '에이전트' 영역에 들어 있어요: 영역을 접으면 팀이 칩 하나로 줄고, 대화와 승인은 아래 입력창에서 해요"] : []),
               "빈 곳을 우클릭하면 그 자리에 블록을 더하고, 블록이나 선을 우클릭하면 편집·지우기 메뉴가 나와요",
               "에이전트가 묻는 질문은 노란 테두리의 질문 블록으로 와요: 보기를 고르거나 답을 적어 보내요 · 답하기 전에는 더블클릭으로 고쳐요",
               ...MENU_LINES,

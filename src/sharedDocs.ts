@@ -13,7 +13,7 @@ export function sharedKind(path: string): SharedKind | null {
 }
 
 const WHAT: Record<SharedKind, { title: string; body: string }> = {
-  runbook: { title: "모든 프로젝트의 Lead가 따르는 런북이에요", body: "고친 절차는 Lead가 다음에 이 런북을 읽을 때부터 따라요" },
+  runbook: { title: "모든 프로젝트의 에이전트가 일을 나눌 때 따르는 런북이에요", body: "고친 절차는 다음에 이 런북을 읽을 때부터 따라요" },
   persona: { title: "모든 프로젝트가 같이 쓰는 페르소나예요", body: "이 역할을 맡은 에이전트는 다음 시작부터 고친 내용을 따라요" },
   doc: { title: "모든 프로젝트가 같이 쓰는 문서예요", body: "이 문서를 참조하는 에이전트는 모두 고친 내용을 읽어요" },
 };

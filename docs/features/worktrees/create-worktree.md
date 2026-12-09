@@ -53,7 +53,7 @@ updated: 2026-12-05
 
 ## 요약
 
-새 에이전트 창(`NewAgentDialog`)에서 할 일, 에이전트, 권한, 정보량, auto, 모델을 고르고 **만들고 열기**(Ctrl+Enter)를 누르면 Maestro가 `~/.maestro/projects/<저장소이름>_<해시>/worktrees/<브랜치>`에 git 워크트리를 만들고 에이전트를 실행한 뒤, 그 에이전트를 고정 탭으로 열어요. 할 일은 **보내지 않고** 열린 채팅 입력창에 넣어 두기만 해요(Enter 한 번이면 가요). 창은 하나이고, 무엇을 만드는지(에이전트 / 에이전트 / Lead)는 여는 곳이 정해요. 백엔드는 `create_agent` 명령 → `create_worktree()` → `worktree::create()` 순서이고, 에이전트 설정은 `<project_dir>/agents/<폴더이름>.json`에 저장돼요. 원본 폴더에는 파일이 생기지 않아요. 새 워크트리에는 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)가 따라와요 → [워크트리 준비](worktree-setup.md).
+새 에이전트 창(`NewAgentDialog`)에서 할 일, 에이전트, 권한, 정보량, auto, 모델을 고르고 **만들고 열기**(Ctrl+Enter)를 누르면 Maestro가 `~/.maestro/projects/<저장소이름>_<해시>/worktrees/<브랜치>`에 git 워크트리를 만들고 에이전트를 실행한 뒤, 그 에이전트를 고정 탭으로 열어요. 할 일은 **보내지 않고** 열린 채팅 입력창에 넣어 두기만 해요(Enter 한 번이면 가요). 창은 하나이고, 무엇을 만드는지(에이전트 / 에이전트 / 프로젝트 폴더 에이전트)는 여는 곳이 정해요. 백엔드는 `create_agent` 명령 → `create_worktree()` → `worktree::create()` 순서이고, 에이전트 설정은 `<project_dir>/agents/<폴더이름>.json`에 저장돼요. 원본 폴더에는 파일이 생기지 않아요. 새 워크트리에는 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)가 따라와요 → [워크트리 준비](worktree-setup.md).
 
 ## 동작
 
@@ -62,14 +62,14 @@ updated: 2026-12-05
   | 모드 | 제목 | 여는 곳 |
   | --- | --- | --- |
   | agent | `Plus` + "새 에이전트 · <프로젝트>" | 프로젝트 머리 hover `+`, 프로젝트 메뉴 "새 에이전트", 에이전트 없는 프로젝트의 "새 에이전트" 줄, 프로젝트 지도 도구 막대와 빈 상태의 "새 에이전트" |
-  | worker | `Plus` + "새 에이전트 · <부모 이름>" | 사이드바 행 메뉴·에이전트 헤더 ⋯의 "에이전트 추가", Lead 캔버스 도구 막대의 "에이전트", 카드나 에이전트 블록에서 빈 곳으로 선 끌기 |
-  | maestro | `Plus` + "Lead 만들기 · <프로젝트>" | 프로젝트 메뉴 "Lead 만들기", 프로젝트 지도 도구 막대와 빈 상태, 설정 → 프로젝트 → [Lead 문서](../orchestration/maestro-agent.md) |
+  | worker | `Plus` + "새 에이전트 · <부모 이름>" | 사이드바 행 메뉴·에이전트 헤더 ⋯의 "에이전트 추가", 프로젝트 폴더 에이전트 캔버스 도구 막대의 "에이전트", 카드나 에이전트 블록에서 빈 곳으로 선 끌기 |
+  | maestro | `Plus` + "프로젝트 폴더 에이전트 만들기 · <프로젝트>" | 프로젝트 메뉴 "프로젝트 폴더 에이전트 만들기", 프로젝트 지도 도구 막대와 빈 상태, 설정 → 프로젝트 → [프로젝트 폴더 에이전트 문서](../orchestration/maestro-agent.md) |
 
 - **필드 순서**(창 폭 480, 안쪽 24, 필드 사이 16):
   1. `할 일 선택`: 3줄 입력칸, 처음 포커스. 아래에 "열린 입력창에 넣어 둬요. Enter로 보내요".
   2. 한 줄에 `에이전트` · `권한` · `정보량` · `auto` · `모델`:
      - 에이전트: 로고 + 선택 상자. 모든 에이전트가 목록에 남고, 못 쓰는 것은 이유가 붙어요(" · 꺼 둠", " · 설치 필요", " · 버전 낮음", " · 준비 중"). 로그인이 안 된 것 같으면 " · 로그인 필요"를 붙이지만 고를 수 있어요. 못 쓰는 것을 고르면 바닥 위 오류 상자에 이유와 "설정에서 설치"(꺼 둔 것은 "설정에서 켜기") 글 버튼이 나오고 주 버튼이 꺼져요. 그 버튼은 설정을 에이전트 섹션으로 열고, 설정 창은 새 에이전트 창 **위에** 떠서 닫으면 쓰던 창으로 돌아와요.
-     - 권한: 그 에이전트가 받는 모드만(`permissionsFor`, 카탈로그 `permissionModes` 순서). Antigravity에는 "매번 묻기"가 없어요. 처음 값은 설정의 "새 에이전트의 권한"이고, 그 기본은 "모두 허용 (주의)"예요(2026-11-30, Orca와 같아요). Lead 모드에서 모두 허용이면 "Lead가 만드는 에이전트도 이 권한을 물려받아요"가 경고색으로 보여요. 아래 12px 설명은 [용어](../ui/terms.md) 표 그대로. 에이전트를 바꾸면 고른 권한이 그 에이전트에 없을 때 "파일 수정 자동 허용"(없으면 첫 항목)으로 바뀌어요.
+     - 권한: 그 에이전트가 받는 모드만(`permissionsFor`, 카탈로그 `permissionModes` 순서). Antigravity에는 "매번 묻기"가 없어요. 처음 값은 설정의 "새 에이전트의 권한"이고, 그 기본은 "모두 허용 (주의)"예요(2026-11-30, Orca와 같아요). 프로젝트 폴더 에이전트 모드에서 모두 허용이면 "이 에이전트가 만드는 에이전트도 이 권한을 물려받아요"가 경고색으로 보여요. 아래 12px 설명은 [용어](../ui/terms.md) 표 그대로. 에이전트를 바꾸면 고른 권한이 그 에이전트에 없을 때 "파일 수정 자동 허용"(없으면 첫 항목)으로 바뀌어요.
      - 정보량: 텍스트 · 시각 · 텍스트+시각 · 시각 max. 처음 값은 시각이고, 에이전트 모드는 부모의 정보량이에요. `create_agent` / `create_maestro`의 `infoLevel`로 가요. → [정보량](../agents/info-level.md)
      - auto: 켜기/끄기 스위치. 툴팁은 "Maestro 방식을 묻지 않고 바로 써요"예요. 처음 값은 꺼짐이고, 에이전트 모드는 부모의 값이에요. 켜면 `create_agent` / `create_maestro`의 `suggest`에 `"auto"`가 가요. → [auto](../agents/auto-toggle.md)
      - 모델: `ipc.agentModels(id)` 목록(`ModelSelect`). 처음엔 설정의 에이전트별 모델(`agentModels[agent]`), 그것도 비면 CLI가 돌리는 모델이 골라져 있어요. "기본" 항목은 없어요.
@@ -91,15 +91,15 @@ updated: 2026-12-05
 ## 구현
 
 - 프런트:
-  - `NewAgentDialog.tsx`: 창 하나. 모드는 `mode`, 에이전트의 부모는 `parentPath`. Lead 모드 세부(기준 브랜치, 병합 방식, 이미 있을 때)는 [Lead 문서](../orchestration/maestro-agent.md).
+  - `NewAgentDialog.tsx`: 창 하나. 모드는 `mode`, 에이전트의 부모는 `parentPath`. 프로젝트 폴더 에이전트 모드 세부(기준 브랜치, 병합 방식, 이미 있을 때)는 [프로젝트 폴더 에이전트 문서](../orchestration/maestro-agent.md).
   - `AddAgentPopup.tsx`: 에이전트 추가 팝업. 스토어 `openAddAgent({ root, folder, at, adapterId? })` → `WindowLayers`의 `AddAgentHost`(Workspace.tsx)가 `key={folder}`로 포털에 그려요. 종류 목록은 `AGENTS.filter((a) => sharesFolder(a.id) && agentUsable(a.id, cli, disabledAgents))`. 처음 종류는 `target.adapterId` → `defaultAgentOf(…)`(목록에 있을 때) → 첫 줄. 권한은 `permissionFor(agent, defaultPermission)`, 모델은 `useModels(agent)`. 제출은 `addAgentNow(root, folder, adapterId, { name, model, permissionMode })`(agentActions.ts: `ipc.addAgent`(백엔드 `add_agent`) → `upsert` → `select(…, true)`. 빈 이름과 빈 모델은 기본값, auto와 정보량은 그 폴더 첫 에이전트의 것). 오류는 다시 던져져서 팝업이 `setError`로 보여 주고 열린 채 남아요.
   - `agents.tsx`: `AGENTS`(카탈로그), `defaultAgentOf(defaultAgent, cli, disabled)`(설정의 기본, 못 쓰면 쓸 수 있는 첫 에이전트), `agentBlocker(id, cli, disabled)`("" / "준비 중" / "꺼 둠" / "설치 필요" / "버전 낮음"), `permissionsFor(id)`, `permissionFor(id, wanted)`(받지 않으면 acceptEdits, 그것도 없으면 첫 모드), `useModels(id)`(설정 창과 같이 씀), `BranchSelect`.
   - `agentForm.ts`(순수, `scripts/agent-form-check.ts`가 시험): `branchPrefix(agentName)`(에이전트 이름의 첫 단어, 소문자), `nextAgentBranch(branches, prefix)`(아직 없는 다음 `<prefix>-N`, 로컬·원격 모두 피함), `branchTaken(branches, name)`, `nameFromTask(task)`.
-  - 기본 브랜치 이름은 `agent-<이 프로젝트의 Lead 아닌 에이전트 수 + 1>`부터 비어 있는 첫 번호. 사용자가 브랜치 이름을 고치면 그 값을 써요.
+  - 기본 브랜치 이름은 `agent-<이 프로젝트 폴더 에이전트 아닌 에이전트 수 + 1>`부터 비어 있는 첫 번호. 사용자가 브랜치 이름을 고치면 그 값을 써요.
   - `ipc.createAgent({ projectRoot, adapterId, permissionMode, branchName, baseBranch, existingBranch, name, description, model })`. `baseBranch`가 비면 `"HEAD"`.
   - 할 일은 `ipc.send` 계열로 보내지 않아요. 스토어 `composerSeed`(경로를 대소문자·슬래시 무시 키로)에만 넣어요.
 - 백엔드(`main.rs`):
-  - `create_agent(req: CreateAgentReq)` → `create_worktree(app, state, req)`. `create_worktree`는 먼저 `check_new_agent`(카탈로그에 있음, 실행할 수 있음, `catalog::validate_permission`으로 그 에이전트가 받는 권한, `agent::check_model`로 모델 이름)를 거쳐요. 확인은 워크트리를 만들기 **전**이라, 받지 않는 권한(예: Antigravity의 `default`)은 아무것도 만들지 않고 "Antigravity에서는 쓸 수 없는 권한이에요: default"로 거절돼요. 모델 이름은 영문자·숫자와 `. _ : [ ] / @ -`만 되고 `-`로 시작할 수 없어요("모델 이름에 쓸 수 없는 글자가 있어요: …"). `maestro worktree create`도 `create_worktree`를 거쳐 같은 확인을 받아요. 그 전에 Lead의 권한을 새 에이전트의 에이전트가 받는, 그보다 느슨하지 않은 권한으로 맞춰요(`catalog::not_looser`, `control.rs`). CLI 쪽은 워크트리를 만든 뒤 `--prompt` 첫 지시를 보내지 못해도 카드를 돌려줘요(`warning`, 지시는 보관). → [maestro CLI](../orchestration/maestro-cli.md)
+  - `create_agent(req: CreateAgentReq)` → `create_worktree(app, state, req)`. `create_worktree`는 먼저 `check_new_agent`(카탈로그에 있음, 실행할 수 있음, `catalog::validate_permission`으로 그 에이전트가 받는 권한, `agent::check_model`로 모델 이름)를 거쳐요. 확인은 워크트리를 만들기 **전**이라, 받지 않는 권한(예: Antigravity의 `default`)은 아무것도 만들지 않고 "Antigravity에서는 쓸 수 없는 권한이에요: default"로 거절돼요. 모델 이름은 영문자·숫자와 `. _ : [ ] / @ -`만 되고 `-`로 시작할 수 없어요("모델 이름에 쓸 수 없는 글자가 있어요: …"). `maestro worktree create`도 `create_worktree`를 거쳐 같은 확인을 받아요. 그 전에 프로젝트 폴더 에이전트의 권한을 새 에이전트의 에이전트가 받는, 그보다 느슨하지 않은 권한으로 맞춰요(`catalog::not_looser`, `control.rs`). CLI 쪽은 워크트리를 만든 뒤 `--prompt` 첫 지시를 보내지 못해도 카드를 돌려줘요(`warning`, 지시는 보관). → [maestro CLI](../orchestration/maestro-cli.md)
   - `worktree::project_dir(home, root)` = `~/.maestro/projects/<sanitize(폴더이름)>_<fnv1a(root) 8자리 16진수>`. FNV-1a는 Rust 버전이 바뀌어도 값이 같아서 썼어요.
   - `worktree::create(root, project_dir, branch, base, existing)`: 경로는 `<project_dir>/worktrees/<sanitize(브랜치)>`(영숫자·`-` 외는 `_`). 새 브랜치일 때 이름이나 폴더가 이미 있으면 `-2`, `-3` … 을 붙여 99까지 시도해요. `git worktree add -b <branch> <path> <base>`.
   - 워크트리 준비: `worktree::create` 바로 다음, 에이전트를 띄우기 전에 `project::prep`으로 설정을 읽어 `prep::copy_local`(복사할 파일 패턴과 `.worktreeinclude`의 경로 중 git이 추적하지 않고 새 워크트리에서 무시되는 것을 같은 자리에 복사, 있는 파일은 덮어쓰지 않음), `prep::choose_setup`(설정의 준비 명령, 없으면 신뢰한 프로젝트의 `orca.yaml` `scripts.setup`)과 `prep::begin`(첫 브리프에 들어갈 복사 실패와 준비 기록)을 해요. 에이전트가 뜨면 준비가 있을 때 `start_setup`이 "준비" 터미널 탭에서 돌리고, 끝나면 그 에이전트에게 `[maestro] 준비 명령 …` 메모를 보내요. 둘 다 실패해도 만들기는 성공이에요. 시작이 실패하면 `prep::forget`으로 기록을 지우고 워크트리를 지워요(복사본은 모두 무시되는 파일이라 워크트리가 깨끗해서 `Clean` 지우기가 그대로 돼요). → [워크트리 준비](worktree-setup.md)

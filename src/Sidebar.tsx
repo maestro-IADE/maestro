@@ -383,8 +383,8 @@ export function Sidebar() {
       [
         { label: "새 워크트리", icon: <Plus size={14} />, onSelect: () => newAgent(r.root) },
         maestro
-          ? { label: "Lead 열기", onSelect: () => useStore.getState().select(maestro.path, true) }
-          : { label: "Lead 만들기", onSelect: () => newAgent(r.root, "maestro") },
+          ? { label: "프로젝트 폴더 에이전트 열기", onSelect: () => useStore.getState().select(maestro.path, true) }
+          : { label: "프로젝트 폴더 에이전트 만들기", onSelect: () => newAgent(r.root, "maestro") },
         { label: "분할로 열기", icon: <Columns2 size={14} />, onSelect: () => useStore.getState().openProject(r.root) },
         { label: "터미널 열기", icon: <SquareTerminal size={14} />, onSelect: () => useStore.getState().openTerminal(r.root) },
         ...openInItems(r.root),
@@ -431,7 +431,7 @@ export function Sidebar() {
       <nav className="sb-top">
         {navRow("tasks", "작업", <ListTodo />, "프로젝트들의 GitHub 이슈와 PR")}
         {navRow("docs", "문서", <FileText />, "모든 프로젝트가 같이 쓰는 문서 (페르소나, 지침, PRD, 디자인, RAG)")}
-        {navRow("playbooks", "런북", <BookOpen />, "Lead가 에이전트들을 부리는 절차")}
+        {navRow("playbooks", "런북", <BookOpen />, "에이전트에게 일을 나누는 절차")}
       </nav>
       <div className="sb-head">
         <span className="sb-title">프로젝트</span>

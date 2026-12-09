@@ -209,7 +209,7 @@ function BarPreview() {
           <div className="agent-bar-head">
             <span className="agent-bar-who">
               <span className="bar-preview-dot" />
-              <b>Lead</b>
+              <b>shop</b>
               <span className="agent-tag muted small"><AgentLogo id="claude-code" size={14} />Claude Code</span>
             </span>
             <span className="spacer" />

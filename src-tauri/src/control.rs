@@ -17,7 +17,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("whoami", "내 워크트리, 상위 블록, 내 에이전트들, 같은 폴더의 다른 에이전트(same_folder: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, 닫히지 않은 --here 에이전트 가운데 나를 뺀 것), 나에게 연결된 참조 문서"),
     ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
     ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex|opencode|pi|copilot|grok|kimi|mistral-vibe|droid|hermes] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
-    ("branch list", "브랜치 목록 (사용 중 여부)과 Lead 기준 브랜치"),
+    ("branch list", "브랜치 목록 (사용 중 여부)과 프로젝트 기준 브랜치"),
+    ("guide coordinate", "에이전트를 만들어 일을 나누기 전에 한 번 읽는 안내: 에이전트에게 지시·중단·읽기, 보고 읽기, 병합 요청, 일을 나누는 런북 목록"),
     ("library list", "Maestro 문서 (페르소나, 지침, 문서 등 분류별 마크다운): 참조로 걸 수 있는 문서"),
     ("ref list", "[--to 워크트리]  (그 에이전트가 참조하는 문서, 기본은 나)"),
     ("ref add", "--path 파일.md [--to 워크트리]  (참조 연결: 그 에이전트 캔버스에 마크다운 블록이 생겨요)"),
@@ -51,7 +52,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
-    ("merge-request", "에이전트 | --to 에이전트 [--verified \"확인한 내용과 결과\"]  (Lead 전용: 에이전트 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요)"),
+    ("merge-request", "에이전트 | --to 에이전트 [--verified \"확인한 내용과 결과\"]  (내가 만든 에이전트(whoami의 workers)에, 프로젝트 폴더의 에이전트는 이 프로젝트의 어느 에이전트에든: 에이전트 브랜치를 기준 브랜치에 합쳐 달라고 사용자에게 요청해요. 사용자가 승인 카드에서 승인하면, 로컬 모드면 Maestro가 --no-ff로 합치고, PR 모드면 앱이 브랜치를 푸시하고 PR을 만들어요. 결과는 [maestro] 병합·PR 메모로 와요. 사용자가 워크트리에 더한 에이전트를 지정하면 그 워크트리를 요청해요)"),
 ];
 
 /// Where a question goes (`maestro ask --in …`): on the canvas (nothing, or `canvas`), or in the chat as a choice
@@ -233,6 +234,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(out)
         }
         "branch/list" => Ok(json!({ "base": base_branch(app, &root), "branches": worktree::branches(&root)? })),
+        // how to coordinate workers: what the project folder's agent hears up front, for whoever starts workers
+        "guide" | "guide/coordinate" => Ok(json!({ "guide": crate::agent::coordination(&home(app)?, &root, Some(&base_branch(app, &root))) })),
         "library/list" => Ok(json!(library_folders(app)?)),
         "ref/list" => {
             let to = match arg("to").as_str() {
@@ -520,9 +523,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let key = merge_target(r, &arg("to"))?;
             let w = target(app, &state, &root, &key, &me)?;
             // an agent the user added to a worktree stands for that worktree (a path names its folder's own agent):
-            // the folder has one branch. Beside the Lead that is the project folder, refused below
+            // the folder has one branch. Beside the project folder's agent that is the project folder, refused below
             let w = if w.peer { target(app, &state, &root, &w.folder, &me)? } else { w };
-            check_merge_caller(me.is_maestro && crate::is_root(&root, &me.path), crate::is_root(&root, &w.path))?;
+            let mine = me.workers.iter().any(|p| crate::util::path_key(p) == crate::util::path_key(&w.path));
+            check_merge_caller(me.is_maestro && crate::is_root(&root, &me.path), mine, crate::is_root(&root, &w.path))?;
             let req = new_merge_request(app, &root, &me.path, &w, &arg("verified"))?;
             let mode = req.plan.mode;
             let (branch, base, commits, files, open_pr) = (req.plan.branch.clone(), req.plan.base.clone(), req.plan.commit_count, req.plan.file_count, req.plan.existing_pr);
@@ -776,7 +780,7 @@ fn merge_target(route: &str, to: &str) -> Result<String, String> {
 
 /// A merge request for worker `w` of project `root`, planned now in the project's merge mode (and, in PR mode,
 /// with the title and body the card starts from). `requester`'s panel shows the card and gets the result note: the
-/// Lead that asked, or the worker itself when the user asked from its own menu (`request_merge`).
+/// agent that asked, or the worker itself when the user asked from its own menu (`request_merge`).
 pub(crate) fn new_merge_request(app: &AppHandle, root: &str, requester: &str, w: &WorktreeInfo, verified: &str) -> Result<crate::merge::MergeRequest, String> {
     new_merge_request_in(app, root, requester, w, verified, None)
 }
@@ -811,13 +815,14 @@ pub(crate) fn new_merge_request_in(app: &AppHandle, root: &str, requester: &str,
     Ok(req)
 }
 
-/// Only the project's Maestro asks for merges, and never for the project folder itself.
-fn check_merge_caller(me_is_maestro: bool, target_is_root: bool) -> Result<(), String> {
-    if !me_is_maestro {
-        return Err("merge-request는 이 프로젝트의 Lead만 쓸 수 있어요. 에이전트는 작업이 끝났다고 답하세요".into());
-    }
+/// Who asks for a merge: the agent that started the worker (`mine`: it is in its `workers`), or the project folder's
+/// agent for any worktree of the project; never for the project folder itself.
+fn check_merge_caller(project_agent: bool, mine: bool, target_is_root: bool) -> Result<(), String> {
     if target_is_root {
         return Err("프로젝트 폴더는 합칠 대상이 아니에요".into());
+    }
+    if !project_agent && !mine {
+        return Err("merge-request는 내가 만든 에이전트(whoami의 workers)에만 쓸 수 있어요. 내 작업이 끝났으면 끝났다고 답하세요".into());
     }
     Ok(())
 }
@@ -2025,13 +2030,16 @@ mod tests {
     }
 
     #[test]
-    fn check_merge_caller_only_maestro() {
-        assert!(check_merge_caller(true, false).is_ok());
-        assert!(check_merge_caller(false, false).unwrap_err().contains("Lead만"));
-        // merge-request is the Lead's API; a worker isn't told it may never push or merge (it may, when the user asks)
-        let worker = check_merge_caller(false, false).unwrap_err();
-        assert!(!worker.contains("푸시") && !worker.contains("직접 합치지") && worker.contains("작업이 끝났다고 답하세요"));
-        assert!(check_merge_caller(true, true).unwrap_err().contains("프로젝트 폴더"));
+    fn check_merge_caller_starter_or_project_agent() {
+        // the project folder's agent asks for any worktree; any agent for the workers it started
+        assert!(check_merge_caller(true, false, false).is_ok());
+        assert!(check_merge_caller(false, true, false).is_ok());
+        assert!(check_merge_caller(false, false, false).unwrap_err().contains("내가 만든 에이전트"));
+        // a worker isn't told it may never push or merge (it may, when the user asks)
+        let worker = check_merge_caller(false, false, false).unwrap_err();
+        assert!(!worker.contains("푸시") && !worker.contains("직접 합치지") && worker.contains("끝났다고 답하세요"));
+        assert!(check_merge_caller(true, false, true).unwrap_err().contains("프로젝트 폴더"));
+        assert!(check_merge_caller(false, true, true).unwrap_err().contains("프로젝트 폴더"));
     }
 
     #[test]

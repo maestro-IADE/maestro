@@ -128,7 +128,7 @@ export function DocsList({ kind = "docs", folded = false }: { kind?: "docs" | "p
     <div className="docs-list">
       <div className="docs-tools">
         <span className="muted small">
-          {books ? "Lead가 에이전트를 부리는 절차 · Lead가 시작할 때 목록을 받아요" : "모든 프로젝트가 같이 쓰는 문서 · 캔버스로 끌면 참조돼요"}
+          {books ? "에이전트에게 일을 나누는 절차 · 일을 나누는 에이전트가 읽어요" : "모든 프로젝트가 같이 쓰는 문서 · 캔버스로 끌면 참조돼요"}
         </span>
         <span className="spacer" />
         <button className="icon" title="다시 읽기" aria-label="다시 읽기" onClick={load}><Glyph d={G.refresh} /></button>
@@ -361,7 +361,7 @@ export function PlaybookPanel({ value, onPick, onClose }: { value: DocFile | nul
         <button className="icon" title="닫기" aria-label="닫기" onClick={onClose}><Glyph d={G.x} /></button>
       </div>
       <div className="library-body book-list" role="listbox" aria-label="따를 런북">
-        {item(!value, "자동", "Lead가 요청에 맞는 런북을 골라요", () => onPick(null), undefined, true)}
+        {item(!value, "자동", "에이전트가 요청에 맞는 런북을 골라요", () => onPick(null), undefined, true)}
         <div className="book-sep" />
         {books?.map(({ folder, file }) =>
           item(value?.path === file.path, file.title, file.summary, () => onPick(file), (

@@ -27,7 +27,7 @@ export type RelFile = { relations: Relation[]; builtin: Record<string, RelColor>
 export type Behavior = "orchestrates" | "command_pipe" | "reference";
 export const BUILTIN: (Relation & { builtin: true })[] = [
   { id: "plain", name: "기본 관계", pattern: "solid", head: "one", description: "구조 블록·영역 사이에 그냥 그은 선", builtin: true },
-  { id: "orchestrates", name: "지휘", pattern: "solid", head: "one", description: "Lead → 에이전트: 그 에이전트를 이끌어요", builtin: true },
+  { id: "orchestrates", name: "지휘", pattern: "solid", head: "one", description: "상위 에이전트 → 에이전트: 그 에이전트를 이끌어요", builtin: true },
   { id: "command_pipe", name: "지시", pattern: "solid", head: "one", description: "프롬프트 블록 → 에이전트: 그 프롬프트를 보내요", builtin: true },
   { id: "reference", name: "참조", pattern: "dashed", head: "one", description: "문서 → 에이전트: 그 문서를 읽혀요", builtin: true },
 ];
