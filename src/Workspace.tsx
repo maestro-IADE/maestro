@@ -191,7 +191,13 @@ export function dragWindow(e: React.MouseEvent) {
   else void win.startDragging().catch(() => {});
 }
 
+/** Minimize, maximize and close at the bar's right end. Not on macOS, whose own buttons sit at the bar's left end. */
 export function WindowControls() {
+  if (document.documentElement.dataset.os === "mac") return null;
+  return <WinButtons />;
+}
+
+function WinButtons() {
   // maximized: the middle button restores, and shows two stacked squares (as Windows' own does)
   const [max, setMax] = useState(false);
   useEffect(() => {

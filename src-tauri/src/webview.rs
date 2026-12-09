@@ -469,8 +469,38 @@ pub fn own_page(w: &tauri::WebviewWindow) {
         }
         keep_size::attach(&controller);
     });
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let _ = w.with_webview(|pv| unsafe { round_corners(pv.ns_window()) });
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = w;
+}
+
+/// macOS draws the window with round corners, but the page's view stays square over them (tauri#14165), so the
+/// window's square ground showed at each corner: the window's content view (the page inside it) is clipped to a
+/// round rectangle of the window's corner radius
+#[cfg(target_os = "macos")]
+unsafe fn round_corners(ns_window: *mut std::ffi::c_void) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    /// macOS 26's corner for a window with a title bar and no toolbar
+    const RADIUS: f64 = 16.0;
+    unsafe {
+        let window = ns_window as *mut AnyObject;
+        if window.is_null() {
+            return;
+        }
+        let content: *mut AnyObject = msg_send![window, contentView];
+        if content.is_null() {
+            return;
+        }
+        let _: () = msg_send![content, setWantsLayer: true];
+        let layer: *mut AnyObject = msg_send![content, layer];
+        if layer.is_null() {
+            return;
+        }
+        let _: () = msg_send![layer, setCornerRadius: RADIUS];
+        let _: () = msg_send![layer, setMasksToBounds: true];
+    }
 }
 
 /// the app's page follows its window (what wry's parent subclass does, see `own_page`)

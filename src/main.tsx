@@ -9,6 +9,7 @@ import { blockPageMenu } from "./ui/nativeMenu";
 import { installTooltips } from "./ui/tooltip";
 import { blockBrowserKeys } from "./ui/browserKeys";
 import { hideDragImages } from "./ui/dragImage";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 // bundled, so the app looks the same offline: Geist for Latin, Geist Mono for figures and code, Pretendard for Korean
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
@@ -17,6 +18,20 @@ import "./styles.css";
 
 // only the app's own right-click menus, in every window (ui/nativeMenu.ts)
 blockPageMenu();
+// macOS draws its own three window buttons over the top bar's left end; the bar leaves room and draws no buttons of
+// its own (docs/features/ui/window-frame.md). In full screen those buttons are gone, and so is the room
+if (/Mac/i.test(navigator.platform)) {
+  const root = document.documentElement;
+  root.dataset.os = "mac";
+  const win = getCurrentWindow();
+  const full = () =>
+    void win
+      .isFullscreen()
+      .then((on) => (on ? (root.dataset.fullscreen = "") : delete root.dataset.fullscreen))
+      .catch(() => {});
+  full();
+  void win.onResized(full).catch(() => {});
+}
 // every `title` shows in the app's own tooltip box (ui/tooltip.ts)
 installTooltips();
 // none of the WebView's browser keys that leave or bend the page (ui/browserKeys.ts)

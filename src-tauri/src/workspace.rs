@@ -217,14 +217,23 @@ impl Workspace {
     }
 
     fn build(app: &AppHandle, label: &str) -> Result<(), String> {
-        tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html?ws=1".into()))
+        let b = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html?ws=1".into()))
             .title("Maestro")
             .inner_size(1100.0, 760.0)
             .min_inner_size(480.0, 320.0)
-            .decorations(false)
             .visible(false)
-            .disable_drag_drop_handler() // HTML5 drag and drop (tabs, file attachments), as in the main window
-            .build()
+            .disable_drag_drop_handler(); // HTML5 drag and drop (tabs, file attachments), as in the main window
+        // the window's frame as the main window's (tauri.conf.json, on macOS tauri.macos.conf.json): our own top bar
+        // and buttons, except macOS's own three buttons over the bar's left end (docs/features/ui/window-frame.md)
+        #[cfg(target_os = "macos")]
+        let b = b
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
+        #[cfg(not(target_os = "macos"))]
+        let b = b.decorations(false);
+        b.build()
             .map_err(|e| e.to_string())
             .map(|w| crate::webview::own_page(&w))?;
         Ok(())
