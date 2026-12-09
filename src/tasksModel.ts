@@ -199,7 +199,7 @@ export function leadPrompt(slug: string, rows: ReadonlyArray<Pick<TaskRow, "numb
     `GitHub 이슈 ${rows.length}개를 맡아 주세요 (${slug}${tag}):`,
     ...list,
     "",
-    `본문은 \`gh issue view <번호> -R ${slug}\`로 읽어 주세요. 이슈마다 워커를 하나씩 만들되(maestro worktree create), 브랜치는 \`issue-<번호>\`, --description 은 그 이슈의 주소로 해 주세요. 같은 파일을 건드릴 이슈는 한 워커에 묶거나 순서를 정해 주세요.`,
+    `본문은 \`gh issue view <번호> -R ${slug}\`로 읽어 주세요. 이슈마다 에이전트를 하나씩 만들되(maestro worktree create), 브랜치는 \`issue-<번호>\`, --description 은 그 이슈의 주소로 해 주세요. 같은 파일을 건드릴 이슈는 한 에이전트에 묶거나 순서를 정해 주세요.`,
   ].join("\n");
 }
 

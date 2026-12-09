@@ -556,7 +556,7 @@ export function TasksBoard() {
           <button className="sys-btn" disabled={!!starting} onClick={() => void start(pickedRows)}>
             하나씩 시작
           </button>
-          <button className="sys-btn primary" disabled={!!starting} title="프로젝트의 Lead가 워커로 나눠 시작해요" onClick={() => void handToLead(pickedRows)}>
+          <button className="sys-btn primary" disabled={!!starting} title="프로젝트의 Lead가 에이전트로 나눠 시작해요" onClick={() => void handToLead(pickedRows)}>
             {starting === "lead" ? "맡기는 중…" : "Lead에게 맡기기"}
           </button>
           <button className="icon" title="고르기 풀기" aria-label="고르기 풀기" onClick={() => setPicked(new Set())}>
