@@ -1211,9 +1211,9 @@ impl Agent {
                     RuntimeEvent::UserMessage { turn_id, kind: events::UserKind::Prompt, text, .. } => net.lock().unwrap().message(turn_id, text),
                     RuntimeEvent::ToolStarted { turn_id, name, .. } if crate::agent_tasks::edits_files(name) => {
                         if let Some(title) = net.lock().unwrap().edit(turn_id) {
-                            let (a, tasks, key) = (a.clone(), tasks.clone(), p.clone());
+                            let (a, tasks, key, turn) = (a.clone(), tasks.clone(), p.clone(), turn_id.clone());
                             // off the stream: a file read and write
-                            thread::spawn(move || match crate::agent_tasks::open_if_none(&tasks, &key, &title, now_ms()) {
+                            thread::spawn(move || match crate::agent_tasks::open_if_none(&tasks, &key, &title, &turn, now_ms()) {
                                 Ok(Some(_)) => {
                                     let _ = a.emit("maestro://tasks", serde_json::json!({ "root": "" }));
                                 }

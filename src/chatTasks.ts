@@ -1,8 +1,9 @@
 import type { ChatItem } from "./chatFold";
 
-// The chat's task card (docs/features/agents/tasks.md): the tasks a turn's own `maestro task open` (or `start`,
-// `reopen`) answered the instruction with. A command counts when it runs `maestro task …` itself, not text it carries;
-// the task is the number its JSON answer printed. Pure: `npm test` runs it.
+// The chat's task block (docs/features/agents/tasks.md): the tasks a turn's own `maestro task open` (or `start`,
+// `reopen`) answered the instruction with, drawn where it ran. A command counts when it runs `maestro task …` itself,
+// not text it carries; the task is the number its JSON answer printed. A call that only runs `maestro task …` is
+// drawn as the block, not as a tool row. Pure: `npm test` runs it.
 
 // where a shell starts a command, then `maestro task open|start|reopen`
 const TASK = /(?:^|[;&|({`\n]|\b(?:do|then|else)\s)\s*(?:(?:\w+=\S*|env)\s+)*maestro(?:\.exe)?\s+task\s+(open|start|reopen)(?=$|[\s;&|)])/u;
@@ -17,15 +18,53 @@ export function taskVerb(command: string): "open" | "start" | "reopen" | null {
   return m ? (m[1] as "open" | "start" | "reopen") : null;
 }
 
-/** The tasks this turn's finished commands opened or took up, in order, each once. */
-export function tasksAnswered(items: readonly ChatItem[]): number[] {
-  const out: number[] = [];
+// one command of a line: split at && || ; | and newlines (in what's left once quotes and heredocs are out)
+const SEP = /&&|\|\||[;|\n]/u;
+const TASK_CMD = /^(?:(?:\w+=\S*|env)\s+)*maestro(?:\.exe)?\s+task(?:\s|$)/u;
+
+/** Whether every command a shell line runs is `maestro task …` (then the line is the task block, not a tool row). */
+export function taskOnly(command: string): boolean {
+  const parts = command
+    .replace(HEREDOC, "<<")
+    .replace(CARRIED, "''")
+    .split(SEP)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((p) => TASK_CMD.test(p));
+}
+
+/** Whether a tool call writes files (agent_tasks.rs `edits_files`: the safety net opens a task on the first one). */
+export function editsFiles(tool: string): boolean {
+  const first = tool.trim().split(/[\s(:]/u)[0].toLowerCase();
+  return ["edit", "write", "multiedit", "notebookedit", "apply_patch", "applypatch", "patch", "str_replace", "str_replace_editor", "str_replace_based_edit_tool", "create_file", "write_file", "edit_file", "replace"].includes(first);
+}
+
+const commandOf = (it: Extract<ChatItem, { kind: "tool" }>): string =>
+  typeof it.input?.command === "string" ? it.input.command : Array.isArray(it.input?.command) ? it.input.command.join(" ") : "";
+
+/**
+ * Where a turn's task blocks go: `at` — after which item, the tasks its command opened or took up (each once);
+ * `hide` — the calls that only run `maestro task …` (a failed one stays, so its error shows); `edit` — the turn's
+ * first file-writing call, where a task the safety net opened in that turn goes.
+ */
+export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]>; hide: Set<string>; edit: ChatItem | null } {
+  const at = new Map<string, number[]>();
+  const hide = new Set<string>();
+  const seen = new Set<number>();
+  let edit: ChatItem | null = null;
   for (const it of items) {
-    if (it.kind !== "tool" || it.result === undefined || it.isError) continue;
-    const command = typeof it.input?.command === "string" ? it.input.command : Array.isArray(it.input?.command) ? it.input.command.join(" ") : "";
-    if (!command || !taskVerb(command)) continue;
+    if (it.kind !== "tool") continue;
+    if (!edit && editsFiles(it.name)) edit = it;
+    const command = commandOf(it);
+    if (!command) continue;
+    if (!it.isError && taskOnly(command)) hide.add(it.key);
+    if (it.result === undefined || it.isError || !taskVerb(command)) continue;
     const m = ID.exec(it.result);
-    if (m && !out.includes(Number(m[1]))) out.push(Number(m[1]));
+    const id = m ? Number(m[1]) : NaN;
+    if (Number.isFinite(id) && !seen.has(id)) {
+      seen.add(id);
+      at.set(it.key, [id]);
+    }
   }
-  return out;
+  return { at, hide, edit };
 }

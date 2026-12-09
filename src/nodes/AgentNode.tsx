@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
 import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
@@ -21,7 +21,8 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
-import { AnsweredTasks } from "./ChatTaskCard";
+import { NetTasks, TaskBlocks } from "./ChatTaskCard";
+import { taskPlan } from "../chatTasks";
 import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
@@ -1117,13 +1118,18 @@ const lastSaid = (items: readonly ChatItem[]) => {
 
 /** `last`: the key of the chat's last message, when it is among these (the latest turn, at rest). */
 const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; last?: string }) {
+  // the task blocks: where the agent's maestro task open ran (in place of a call that only runs maestro task), and a
+  // task the safety net opened at the turn's first file edit
+  const tasks = useMemo(() => taskPlan(items), [items]);
   return (
     <>
-      {items.map((it) =>
-        isDrawn(it) ? <Row key={it.key} it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow key={it.key} it={it} /> : null,
-      )}
-      {/* the task bundle this turn answered with (its own maestro task open): its subs and state, live */}
-      <AnsweredTasks items={items} />
+      {items.map((it) => (
+        <Fragment key={it.key}>
+          {tasks.hide.has(it.key) ? null : isDrawn(it) ? <Row it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow it={it} /> : null}
+          {tasks.at.has(it.key) && <TaskBlocks ids={tasks.at.get(it.key)!} />}
+          {tasks.edit === it && <NetTasks turnId={it.turnId} />}
+        </Fragment>
+      ))}
       {/* a PR this turn's own gh pr create opened: its state and CI, live */}
       <OpenedPrs items={items} />
     </>

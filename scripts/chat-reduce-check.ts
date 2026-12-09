@@ -220,15 +220,32 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
 }
 
 {
-  const { taskVerb, tasksAnswered } = await import("../src/chatTasks.ts");
-  const run = (command: string, result?: string, isError = false) =>
-    ({ kind: "tool", key: command, turnId: "t", id: command, name: "Bash", input: { command }, result, isError }) as any;
+  const { editsFiles, taskOnly, taskPlan, taskVerb } = await import("../src/chatTasks.ts");
+  const run = (command: string, result?: string, isError = false, name = "Bash") =>
+    ({ kind: "tool", key: command, turnId: "t", id: command, name, input: { command }, result, isError }) as any;
   equal(taskVerb('maestro task open --title "버튼 고치기" --sub a --sub b'), "open");
   equal(taskVerb("cd x && maestro task start --id 2"), "start");
   equal(taskVerb('echo "maestro task open"'), null);
   equal(taskVerb("maestro task done --id 1.2"), null);
-  deepStrictEqual(tasksAnswered([run('maestro task open --title "a"', JSON.stringify({ id: 3, note: "…" }, null, 2)), run("maestro task reopen --id 1", '{ "current": 1 }')]), [3, 1]);
-  // a failed call, one still running, and the same task twice
-  deepStrictEqual(tasksAnswered([run("maestro task open --title x", '{"error":"제목이 비어 있어요"}', true), run("maestro task open --title y"), run("maestro task start --id 2", '{"current": 2}'), run("maestro task reopen --id 2", '{"current": 2}')]), [2]);
-  console.log("ok chat tasks: a turn's own maestro task open, by the id it answered");
+  // a line that only runs maestro task is the block; one that also does other work stays a tool row
+  ok(taskOnly('maestro task open --title "a; b" --sub "c && d"'));
+  ok(taskOnly("maestro task done --id 1.1 && maestro task done --id 1.2"));
+  ok(!taskOnly("maestro task open --title x; git status --short"));
+  ok(!taskOnly('echo "maestro task open"'));
+  ok(editsFiles("Edit") && editsFiles("apply_patch") && !editsFiles("Bash") && !editsFiles("Read"));
+  const open = run('maestro task open --title "a"', JSON.stringify({ id: 3, note: "…" }, null, 2));
+  const mixed = run("maestro task reopen --id 1; git status", '{ "current": 1 }');
+  const done = run("maestro task done --id 3.1", '{"done": "3.1"}');
+  const failed = run("maestro task open --title x", '{"error":"제목이 비어 있어요"}', true);
+  const again = run("maestro task start --id 3", '{"current": 3}');
+  const write = run("x", "ok", false, "Edit");
+  const plan = taskPlan([open, mixed, write, done, failed, again, run("ls", "a")]);
+  deepStrictEqual([...plan.at.entries()], [[open.key, [3]], [mixed.key, [1]]]);
+  deepStrictEqual([...plan.hide], [open.key, done.key, again.key]);
+  equal(plan.edit, write);
+  // a still-running open hides its row but has no block yet
+  const running = taskPlan([run("maestro task open --title y")]);
+  equal(running.at.size, 0);
+  equal(running.hide.size, 1);
+  console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }

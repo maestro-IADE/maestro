@@ -1,6 +1,4 @@
-import { useContext, useEffect, useMemo } from "react";
-import type { ChatItem } from "../chatFold";
-import { tasksAnswered } from "../chatTasks";
+import { useContext, useEffect } from "react";
 import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
 import { issueRef, mainTurn, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
@@ -9,20 +7,18 @@ import { useAsked } from "../asked";
 import { Check, ListChecks } from "../icons";
 import { useAttention, useStore } from "../store";
 
-// The chat's task card (docs/features/agents/tasks.md): under a turn whose own `maestro task open` answered the
-// instruction, the task bundle it opened — the main, its subs ticked as they finish, where it stands — kept current.
-// A press opens the 작업 board.
+// The chat's task block (docs/features/agents/tasks.md): where a turn's own `maestro task open` (or `start`, `reopen`)
+// ran — in place of that call — the task bundle it answered the instruction with: the main, its subs ticked as they
+// finish, its group on the board, kept current. A task the safety net opened shows at the turn's first file edit.
+// Drawn as the chat's own cards (the choice card's frame), quiet: it waits for nothing.
 
-
-/** The tasks this turn answered with, one card each (nothing when it opened none). */
-export function AnsweredTasks({ items }: { items: readonly ChatItem[] }) {
+/** This chat's agent's tasks, and the board's group word for one (the same rule: the agent's state decides). */
+function useChatTasks() {
   const who = useContext(ChatAgent);
-  const ids = useMemo(() => tasksAnswered(items), [items]);
   useEffect(() => {
-    if (who && ids.length) wantTasks(who.root);
-  }, [who?.root, ids.length]);
+    if (who) wantTasks(who.root);
+  }, [who?.root]);
   const file = useAgentTaskFiles((s) => (who ? taskFileOf(s, who.root, who.path) : undefined));
-  // the board's group, by the same rule (the agent's state decides an open task's group)
   const wt = useStore((s) => (who ? s.worktrees.find((w) => w.path === who.path) : undefined));
   const attention = useAttention();
   const asks = useChatAsks((s) => s.byAgent);
@@ -32,32 +28,60 @@ export function AnsweredTasks({ items }: { items: readonly ChatItem[] }) {
     const t = mainTurn(m, look);
     return m.status === "cancelled" ? "취소" : (TURNS.find(([k]) => k === t.turn)?.[1] ?? t.word);
   };
-  if (!who || !ids.length) return null;
-  const mains = ids.map((id) => file?.mains.find((m) => m.id === id)).filter((m): m is AgentMain => !!m);
-  if (!mains.length) return null;
+  return { mains: file?.mains ?? [], word };
+}
+
+/** The tasks these ids name, one block each (nothing until they are read). */
+export function TaskBlocks({ ids }: { ids: readonly number[] }) {
+  const { mains, word } = useChatTasks();
   return (
-    <div className="chat-tasks">
-      {mains.map((m) => (
-        <button key={m.id} className="chat-task" data-status={m.status} title="작업 보드에서 보기" onClick={() => useStore.getState().openSystem("tasks")}>
-          <div className="chat-task-head">
-            <ListChecks size={14} className="chat-task-icon" />
-            <span className="chat-task-title ellipsis">{m.title}</span>
-            {subsWord(m) && <span className="chat-task-count">{subsWord(m)}</span>}
-            {m.issue && <span className="chat-task-count">{issueRef(m.issue)}</span>}
-            <span className="chat-task-state">{word(m)}</span>
-          </div>
-          {m.subs.length > 0 && (
-            <ul className="tasks-subs">
-              {m.subs.map((s) => (
-                <li key={s.id} data-done={s.done || undefined}>
-                  <span className="tasks-subs-box">{s.done && <Check size={10} />}</span>
-                  <span className="ellipsis">{s.line}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+    <>
+      {ids.map((id) => {
+        const m = mains.find((x) => x.id === id);
+        return m ? <Block key={id} m={m} word={word(m)} /> : null;
+      })}
+    </>
+  );
+}
+
+/** The task the safety net opened in this turn (the agent changed files with none open), if any. */
+export function NetTasks({ turnId }: { turnId: string | null }) {
+  const { mains, word } = useChatTasks();
+  if (!turnId) return null;
+  return (
+    <>
+      {mains
+        .filter((m) => m.turn === turnId)
+        .map((m) => (
+          <Block key={m.id} m={m} word={word(m)} />
+        ))}
+    </>
+  );
+}
+
+function Block({ m, word }: { m: AgentMain; word: string }) {
+  const meta = [word, subsWord(m), m.issue ? issueRef(m.issue) : ""].filter(Boolean).join(" · ");
+  return (
+    <div className="approval choice-card task-block" data-status={m.status}>
+      <div className="approval-head">
+        <span className="approval-badge">작업</span>
+        <b className="ellipsis">{m.title}</b>
+        <span className="spacer" />
+        <span className="task-block-meta">{meta}</span>
+        <button className="icon" title="작업 보드에서 보기" aria-label="작업 보드에서 보기" onClick={() => useStore.getState().openSystem("tasks")}>
+          <ListChecks size={14} />
         </button>
-      ))}
+      </div>
+      {m.subs.length > 0 && (
+        <div className="choice-list" role="list">
+          {m.subs.map((s) => (
+            <div key={s.id} className="task-block-item" role="listitem" data-done={s.done || undefined}>
+              <i>{s.done ? <Check size={12} /> : s.id}</i>
+              <span>{s.line}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -335,6 +335,8 @@ export type AgentMain = {
   doneWhen: string;
   issue: string;
   results: string[];
+  /** the chat turn the safety net opened it in (none when the agent opened it) */
+  turn?: string;
   created: number;
   updated: number;
 };

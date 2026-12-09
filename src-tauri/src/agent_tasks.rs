@@ -50,6 +50,9 @@ pub struct Main {
     /// what it left: commits, PRs (URLs or hashes)
     #[serde(default)]
     pub results: Vec<String>,
+    /// the chat turn the safety net opened it in (the chat draws its block there); empty when the agent opened it
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub turn: String,
     pub created: u64,
     pub updated: u64,
 }
@@ -300,12 +303,16 @@ impl Net {
 
 /// The safety net: an agent changing files with no task open gets one, titled from the message that asked. Returns
 /// its id when it opened one.
-pub fn open_if_none(path: &Path, agent: &str, title: &str, now: u64) -> Result<Option<u32>, String> {
+pub fn open_if_none(path: &Path, agent: &str, title: &str, turn: &str, now: u64) -> Result<Option<u32>, String> {
     update(path, agent, |f| {
         if f.mains.iter().any(|m| m.status == "open") {
             return Ok(None);
         }
-        open(f, title, &[], false, "", now).map(Some)
+        let id = open(f, title, &[], false, "", now)?;
+        if let Some(m) = f.mains.iter_mut().find(|m| m.id == id) {
+            m.turn = turn.to_string();
+        }
+        Ok(Some(id))
     })
 }
 
@@ -482,8 +489,9 @@ mod tests {
         assert_eq!(n.edit("t2").as_deref(), Some("다음 일"));
         let dir = crate::util::unique_temp_dir("maestro-net-test");
         let p = dir.join("agents").join("w.tasks.json");
-        assert_eq!(open_if_none(&p, "C:/w", "버튼 고쳐줘", 1), Ok(Some(1)));
-        assert_eq!(open_if_none(&p, "C:/w", "또", 2), Ok(None));
+        assert_eq!(open_if_none(&p, "C:/w", "버튼 고쳐줘", "t1", 1), Ok(Some(1)));
+        assert_eq!(open_if_none(&p, "C:/w", "또", "t2", 2), Ok(None));
+        assert_eq!(read(&p).mains[0].turn, "t1");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
