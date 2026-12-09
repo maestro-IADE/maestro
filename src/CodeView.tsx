@@ -7,6 +7,7 @@ import { fileKey, samePath, useStore } from "./store";
 import { SendComments, useDiffCommenting } from "./DiffCommenting";
 import { commentAgent } from "./worktreeModel";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { RichText } from "./nodes/AgentNode";
 import { richBody, withBody } from "./mdDoc";
 import { X } from "./icons";
 import { ask, askDiscardEdits } from "./ui/Confirm";
@@ -18,7 +19,7 @@ type Doc ={ text: string; mtime: number; head: string; missing: boolean };
 /**
  * A worktree file in Monaco over the stage: edit and save, or compare with HEAD. Follows the agent's edits on disk.
  * A Markdown file opens in 서식, the rich editor (MarkdownEditor.tsx: its body only, the front matter kept as is), with
- * 원문 (Monaco) beside it. One per file tab; the ones not on screen stay mounted (hidden) so switching tabs keeps
+ * 원문 (Monaco) and 미리보기 (read only, as agent replies are drawn) beside it. One per file tab; the ones not on screen stay mounted (hidden) so switching tabs keeps
  * unsaved edits.
  */
 export default function CodeView({ groupId, base, rel, diff, against, active }: { groupId: string; base: string; rel: string; diff: boolean; against?: string; active: boolean }) {
@@ -40,7 +41,10 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   const [dirty, setDirty] = useState(false);
   const [stale, setStale] = useState(false); // changed on disk while there are unsaved edits
   const isMd = /\.(md|markdown|mdx)$/i.test(rel);
-  const [rich, setRich] = useState(isMd && !diff); // Markdown opens in 서식 (the rich editor); 원문 is the source
+  // a Markdown file's view: 서식 (the rich editor, where it opens), 미리보기 (rendered, read only), or 원문 (Monaco)
+  const [mdView, setMdView] = useState<"rich" | "preview" | "edit">(isMd && !diff ? "rich" : "edit");
+  const rich = mdView === "rich";
+  const preview = mdView === "preview";
   const ed = useRef<monaco.editor.ICodeEditor | null>(null); // the editable one (the right side of a diff)
   const [edReady, setEdReady] = useState(0); // bumped when an editor mounts (a place to show may be waiting)
   // a place to show in this file (검색's hit): shown once the editor is up, then forgotten
@@ -48,7 +52,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   useEffect(() => {
     if (!reveal) return;
     // Markdown opens in 서식: the source, to show the line
-    if (rich) return setRich(false);
+    if (rich || preview) return setMdView("edit");
     const e = ed.current;
     if (!e || !doc) return;
     const range = { startLineNumber: reveal.line, startColumn: reveal.col, endLineNumber: reveal.line, endColumn: reveal.end };
@@ -56,7 +60,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
     e.revealRangeInCenter(range);
     e.focus();
     useStore.setState((s) => (s.reveal?.n === reveal.n ? { reveal: null } : {}));
-  }, [reveal?.n, edReady, rich, !!doc]);
+  }, [reveal?.n, edReady, mdView, !!doc]);
   // line comments on the diff's right side, when this is an agent's folder (DiffCommenting.tsx)
   const [diffEd, setDiffEd] = useState<monaco.editor.ICodeEditor | null>(null);
   const owner = useStore((s) => s.worktrees.find((w) => samePath(w.path, base))?.root ?? s.repos.find((r) => samePath(r.root, base))?.root ?? null);
@@ -239,11 +243,11 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
   // per group: the same file open in two split groups gets two models (a shared one would be disposed by
   // whichever editor unmounts first)
   const uri = `file:///${groupId}/${base.replace(/\\/g, "/")}/${rel}`;
-  const mode = diff ? "diff" : rich ? "rich" : "edit";
+  const mode = diff ? "diff" : mdView;
   const setMode = async (m: typeof mode) => {
-    if (m !== "rich" && shared && !(await okToEdit(full, shared, builtin !== "none"))) return;
-    if (m !== "rich" && shared) setMayEdit(true);
-    setRich(m === "rich");
+    if ((m === "edit" || m === "diff") && shared && !(await okToEdit(full, shared, builtin !== "none"))) return;
+    if ((m === "edit" || m === "diff") && shared) setMayEdit(true);
+    if (m !== "diff") setMdView(m);
     openEditor({ base, rel, diff: m === "diff", ...(against ? { against } : {}) });
   };
   // a built-in file back to what Maestro ships; unsaved edits go too
@@ -276,6 +280,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
         <span className="seg">
           {isMd && <button data-on={mode === "rich" || undefined} onClick={() => setMode("rich")}>서식</button>}
           <button data-on={mode === "edit" || undefined} onClick={() => setMode("edit")}>{isMd ? "원문" : "편집"}</button>
+          {isMd && <button data-on={mode === "preview" || undefined} onClick={() => setMode("preview")}>미리보기</button>}
           <button data-on={mode === "diff" || undefined} onClick={() => setMode("diff")}>변경 비교</button>
         </span>
         <button className="icon" title="닫기" aria-label="닫기" onClick={close}><X size={14} /></button>
@@ -304,6 +309,9 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
               setDiffEd(d.getModifiedEditor());
             }}
           />
+        ) : preview ? (
+          // read only, rendered like agent replies, from the unsaved text if there is one
+          <RichText className="cv-md" text={draft.current ?? doc.text} />
         ) : rich ? (
           // the body in the rich editor, from the unsaved text if there is one; what it writes goes back between the
           // file's own front matter and line ends (mdDoc.ts). Opened again on each read from disk
