@@ -6,6 +6,7 @@ import { autoOn, infoOf, permissionFor } from "./agents";
 import { folderKey, isPrimaryKey, primaryOf } from "./worktreeModel";
 import type { AgentView } from "./types";
 import { ask } from "./ui/Confirm";
+import { nextAgentBranch } from "./agentForm";
 
 /** An agent's 슬립: asks first while it works. Its process goes; the conversation stays for its next start. */
 export async function turnOffAgent(w: Worktree) {
@@ -142,5 +143,21 @@ export async function requestMerge(p: Worktree, show = p.path) {
     useStore.getState().select(show, true);
   } catch (e) {
     useStore.getState().setError(String(e));
+  }
+}
+
+/**
+ * 대화 포크 (docs/features/agents/fork.md): agent `w`'s conversation copied into a new worktree made from its branch,
+ * on `<its branch>-fork-N`, and that agent brought on screen. `w` goes on as it was.
+ */
+export async function forkAgent(w: Worktree) {
+  const s = useStore.getState();
+  try {
+    const branches = await ipc.listBranches(w.root).catch(() => null);
+    const info = await ipc.forkAgent(w.root, w.path, nextAgentBranch(branches, `${w.branch || "agent"}-fork`));
+    s.upsert(w.root, info);
+    s.select(info.path, true);
+  } catch (e) {
+    s.setError(String(e));
   }
 }

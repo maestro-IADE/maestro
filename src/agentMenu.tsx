@@ -3,7 +3,7 @@ import { openMenu, type MenuAt, type MenuItem } from "./ui/Menu";
 import { samePath, useStore, type Worktree } from "./store";
 import { useSettings } from "./settings";
 import { discardWorktree, dropAgent, useDiscardBusy, useDiscardState } from "./discard";
-import { copyText, folderTarget, openInSplit, openInWindow, requestMerge, showAgentAs, turnOffAgent } from "./agentActions";
+import { copyText, folderTarget, forkAgent, openInSplit, openInWindow, requestMerge, showAgentAs, turnOffAgent } from "./agentActions";
 import { effectiveView, viewSwitch } from "./settingsMigrate";
 import { keysOf } from "./shortcuts";
 import { chatOnly } from "./agents";
@@ -39,6 +39,7 @@ function factsOf(w: Worktree): MenuFacts {
     primary: isPrimaryKey(w.path),
     projectFolder: samePath(w.folder, w.root),
     agents: visibleIn(useStore.getState().worktrees, w.folder).length,
+    fork: w.adapterId === "claude-code",
   };
 }
 
@@ -75,6 +76,7 @@ function itemsOf(ids: MenuId[], p: Worktree, w: Worktree, at: Point, show: () =>
     // one more agent in this folder (AddAgentPopup.tsx), where the menu was opened
     addAgent: () => [{ label: "에이전트 추가", icon: <Plus size={14} />, onSelect: () => s.openAddAgent({ root: p.root, folder, at }) }],
     addWorker: () => [{ label: "아래에 새 워크트리", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) }],
+    fork: () => [{ label: "대화 포크", icon: <GitBranch size={14} />, onSelect: () => void forkAgent(w) }],
     view: () => [
       {
         label: flip.menu,

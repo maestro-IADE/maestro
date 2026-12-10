@@ -55,6 +55,28 @@ pub fn session_file(home: &Path, cwd: &str, session_id: &str) -> PathBuf {
     session_file_in(&dir, cwd, session_id)
 }
 
+/// Fork (docs/features/agents/fork.md): the conversation in `src` copied as a new session of `cwd`, so Claude started
+/// there with `--resume <new id>` goes on from it while `src` goes on apart. The id inside its lines is the new one.
+pub fn fork_session(src: &Path, home: &Path, cwd: &str) -> Result<String, String> {
+    let old = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let text = std::fs::read_to_string(src).map_err(|e| format!("대화를 읽지 못했어요: {e}"))?;
+    let id = new_session_id();
+    let dst = session_file(home, cwd, &id);
+    if let Some(dir) = dst.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&dst, fork_text(&text, &old, &id)).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+/// `text` with session `old`'s id in its lines turned into `new`.
+fn fork_text(text: &str, old: &str, new: &str) -> String {
+    if old.is_empty() {
+        return text.to_string();
+    }
+    text.replace(&format!("\"sessionId\":\"{old}\""), &format!("\"sessionId\":\"{new}\""))
+}
+
 /// Random v4 UUID without a crate: std's RandomState is seeded randomly per instance.
 fn new_session_id() -> String {
     use std::collections::hash_map::RandomState;
@@ -533,6 +555,29 @@ mod tests {
         assert!(!slug_hashed(&at(SLUG_MAX)));
         assert!(slug_hashed(&at(SLUG_MAX + 1)));
         assert!(slug_hashed(&format!("C:/{}", "작".repeat(SLUG_MAX - 2))));
+    }
+
+    #[test]
+    fn fork_text_takes_the_new_id() {
+        let t = "{\"sessionId\":\"a\",\"x\":\"a\"}
+";
+        assert_eq!(fork_text(t, "a", "b"), "{\"sessionId\":\"b\",\"x\":\"a\"}
+");
+    }
+
+    #[test]
+    fn fork_session_copies_into_the_new_folder() {
+        let tmp = std::env::temp_dir().join(format!("maestro-fork-{}", new_session_id()));
+        let src = tmp.join("old.jsonl");
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(&src, "{\"sessionId\":\"old\"}
+").unwrap();
+        std::env::remove_var("CLAUDE_CONFIG_DIR");
+        let id = fork_session(&src, &tmp, "C:/w/fork").unwrap();
+        let dst = session_file(&tmp, "C:/w/fork", &id);
+        assert_eq!(std::fs::read_to_string(dst).unwrap(), format!("{{\"sessionId\":\"{id}\"}}
+"));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
