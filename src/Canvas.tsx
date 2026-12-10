@@ -45,7 +45,7 @@ import { CONNECTION_LINE, edgePath, useEdgeShape } from "./edgePath";
 import { commonParent, flowOfLayout, sidesFor, type Flow } from "./lineSides";
 import { boundsOf, changed, inView, planFor, toward, viewFor, worthMoving, type Rect as FocusRect } from "./canvasFocus";
 import { holdMs, stepsOf } from "./canvasGuide";
-import { closeOpen, closesPlay, flowsForSave, flowsFrom, hasPlayItem, phaseStep, playPlan, record, retitle, syncFlows, untitled, autoTitled, without, withoutTitle, type Flow as Shown } from "./canvasFlows";
+import { closeOpen, closesPlay, flowsFrom, hasPlayItem, phaseStep, playPlan, record, retitle, syncFlows, untitled, autoTitled, without, withoutTitle, type Flow as Shown } from "./canvasFlows";
 import { gate, useGate, type Queued, type Signal, type Visual } from "./canvasGate";
 import { noteAsks } from "./asked";
 import { asksIn } from "./osNotify";
@@ -586,7 +586,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         viewport: getViewport(),
         tree: 1,
         team: teamMade.current ? 1 : undefined,
-        flows: flows.length ? flowsForSave(flows) : undefined,
+        flows: flows.length ? flows : undefined,
         nodes: nodes.map(({ id, type, position, width, height, data, parentId }) => ({ id, type, position, width, height, data, parentId }) as CanvasStateSchema["nodes"][number]),
         // every line, the Lead's too: who leads whom comes from the backend, but the connection points each line
         // was given (drawn, moved by its end, or 연결점 자동 정리) are this canvas's own and come back on open

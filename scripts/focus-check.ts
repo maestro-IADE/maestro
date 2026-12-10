@@ -4,7 +4,7 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { boundsOf, changed, focusPlan, inView, planFor, shows, structure, toward, viewFor, worthMoving, type FEdge, type Sheet } from "../src/canvasFocus.ts";
 import { holdMs, stepsOf } from "../src/canvasGuide.ts";
 import { fitText, miniOf } from "../src/canvasMini.ts";
-import { arrowOrder, autoTitled, closeOpen, closesPlay, dedupeNear, FLOW_GAP, FLOWS_MAX, flowsForSave, flowsFrom, hasPlayItem, isBoundaryItem, isNearDuplicate, normTitle, phaseStep, playPlan, playSteps, record, retitle, revealedBy, syncFlows, untitled, without, withoutTitle } from "../src/canvasFlows.ts";
+import { arrowOrder, autoTitled, closeOpen, closesPlay, dedupeNear, FLOW_GAP, FLOWS_MAX, flowsFrom, hasPlayItem, isBoundaryItem, isNearDuplicate, normTitle, phaseStep, playPlan, playSteps, record, retitle, revealedBy, syncFlows, untitled, without, withoutTitle } from "../src/canvasFlows.ts";
 import { applyNote, edits, revertEdits, snapshot, targetsOf } from "../src/playEdits.ts";
 import { brings, chatView, namesOf, visualOf, type Gate, type Queued } from "../src/visualSteps.ts";
 import type { ZNode } from "../src/zones.ts";
@@ -235,9 +235,16 @@ equal(holdMs({}, 4), 0);
   deepStrictEqual([legacy[0].title, untitled(legacy).length], ["랜딩 페이지 구성", 0]);
   equal(untitled(retitle(legacy, "a", "내 이름")).length, 0);
   equal(untitled(retitle(retitle(legacy, "a", "내 이름"), "a", "")).length, 1);
-  // `flowsForSave` and `flowsFrom` strip runtime-only `open` so loaded plays always start closed
-  equal(flowsForSave(fl)[0].open, undefined);
-  equal(flowsFrom(JSON.parse(JSON.stringify(fl)))[0].open, undefined);
+  // `open` persists in saved JSON and survives reload/split sync while within FLOW_GAP of `end`, so follow-up `--say`
+  // steps still join the open play across tab switches or split edits; past FLOW_GAP (or closed plays) load closed
+  const rawOpen = JSON.parse(JSON.stringify(fl));
+  const reloadedLive = flowsFrom(rawOpen, fl[0].end + FLOW_GAP - 1);
+  equal(reloadedLive[0].open, true);
+  deepStrictEqual(record(reloadedLive, st("이어서"), fl[0].end + FLOW_GAP - 1, "x")[0].steps.map((s) => s.say), ["하나", "둘", "이어서"]);
+  const reloadedStale = flowsFrom(rawOpen, fl[0].end + FLOW_GAP);
+  equal(reloadedStale[0].open, undefined);
+  equal(record(reloadedStale, st("안 붙음"), fl[0].end + FLOW_GAP, "x"), reloadedStale);
+  equal(flowsFrom(JSON.parse(JSON.stringify(ended)), ended[0].end + 1)[0].open, undefined);
   // what a play explains (`--source`) is kept with it, and read back from the file
   const src = record([], st("첫 화면"), 0, "s", "로그인 흐름", ["src/auth.ts"]);
   deepStrictEqual(record(src, st("다음"), 1, "t", undefined, ["docs/login.md", "src/auth.ts"])[0].source, ["src/auth.ts", "docs/login.md"]);

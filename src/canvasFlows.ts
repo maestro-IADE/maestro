@@ -9,7 +9,8 @@ export type FlowStep = { say: string; ids: string[]; names: string[]; at?: Recor
 /**
  * `named`: its title was given (the agent's `--play`, or the user renamed it), so nothing names it again. `titled`:
  * how many steps it had when the assistant model last named it from its lines (named again once it has more).
- * `open`: still accepting follow-up `--say` steps from the current walk-through (runtime only; stripped on save/load).
+ * `open`: still accepting follow-up `--say` steps from the current walk-through (saved so tab switches and split
+ * saves don't drop it; restored on load while within `FLOW_GAP` of `end`).
  */
 export type Flow = {
   id: string;
@@ -24,7 +25,7 @@ export type Flow = {
   /** its steps went the way the arrows between what they show go, when that was first seen (`syncFlows`): then a
    *  change of the arrows' order changes its order too */
   follows?: boolean;
-  /** true while a `--play` walk-through is still open for follow-up `--say` steps; stripped once closed or saved */
+  /** true while a `--play` walk-through is still open for follow-up `--say` steps; stripped once closed */
   open?: true;
 };
 
@@ -142,14 +143,6 @@ export function closeOpen(flows: readonly Flow[]): Flow[] {
   for (const id of openIds) out = dedupeNear(out, id);
   return out;
 }
-
-/** Strips runtime-only `open` flags before persisting plays to the canvas file. */
-export const flowsForSave = (flows: readonly Flow[]): Flow[] =>
-  flows.map((f) => {
-    if (!f.open) return f;
-    const { open: _o, ...rest } = f;
-    return rest;
-  });
 
 /**
  * A step just shown, recorded into the playlist according to the playlist criteria (canvas-flows.md):
@@ -421,8 +414,11 @@ export const withoutTitle = (flows: readonly Flow[], title: string): Flow[] => {
   return out.length === flows.length ? (flows as Flow[]) : out;
 };
 
-/** What was read from a canvas file as its flows, with anything that isn't one left out. */
-export function flowsFrom(saved: unknown): Flow[] {
+/**
+ * What was read from a canvas file as its flows, with anything that isn't one left out.
+ * An `open` play stays open across reloads and split saves while `now - end < FLOW_GAP`; older ones load closed.
+ */
+export function flowsFrom(saved: unknown, now = Date.now()): Flow[] {
   if (!Array.isArray(saved)) return [];
   const text = (v: unknown) => (typeof v === "string" ? v : "");
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -435,8 +431,10 @@ export function flowsFrom(saved: unknown): Flow[] {
       const steps = Array.isArray(f?.steps) ? (f.steps as any[]).filter((s) => text(s?.say).trim()).map((s) => ({ say: text(s.say), ids: list(s.ids), names: list(s.names), ...atOf(s.at) })) : [];
       if (!text(f?.id) || !steps.length) return [];
       const at = Number(f.at) || 0;
+      const end = Number(f.end) || at;
       const source = list(f.source);
-      return [{ id: f.id, title: text(f.title) || titleOf(steps[0].say), ...(text(f.summary) ? { summary: f.summary } : {}), at, end: Number(f.end) || at, steps, ...(source.length ? { source } : {}), ...(f.named === true ? { named: true as const } : {}), ...(typeof f.titled === "number" ? { titled: f.titled } : {}), ...(typeof f.follows === "boolean" ? { follows: f.follows } : {}) }];
+      const open = f.open === true && now - end < FLOW_GAP;
+      return [{ id: f.id, title: text(f.title) || titleOf(steps[0].say), ...(text(f.summary) ? { summary: f.summary } : {}), at, end, steps, ...(source.length ? { source } : {}), ...(f.named === true ? { named: true as const } : {}), ...(typeof f.titled === "number" ? { titled: f.titled } : {}), ...(typeof f.follows === "boolean" ? { follows: f.follows } : {}), ...(open ? { open: true as const } : {}) }];
     })
     .slice(-FLOWS_MAX);
 }
