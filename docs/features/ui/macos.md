@@ -3,7 +3,7 @@ title: macOS에서
 area: ui
 status: partial
 files: [src/shortcuts.ts, src/platform.ts, src/settings/AgentsSection.tsx, src/settings/AboutSection.tsx, src/Canvas.tsx, src-tauri/src/openin.rs, src-tauri/src/catalog.rs, src-tauri/src/main.rs, src-tauri/src/fileops.rs, scripts/mac-check.ts]
-related: [features/ui/shortcuts.md, features/ui/menus-and-dialogs.md, features/ui/window-frame.md]
+related: [features/ui/macos-system.md, features/ui/shortcuts.md, features/ui/menus-and-dialogs.md, features/ui/window-frame.md]
 updated: 2026-12-11
 ---
 
@@ -19,8 +19,8 @@ updated: 2026-12-11
 | --- | --- | --- |
 | 단축키 | Ctrl 대신 ⌘도 받아요(Ctrl도 돼요). 툴팁·설정 → 단축키·빠른 이동은 ⌘⇧F처럼 기호로 보여요 | `shortcuts.ts` `keysFor` |
 | 캔버스 확대 | ⌘+휠도 확대해요(트랙패드 핀치는 원래 Ctrl+휠로 와요) | `Canvas.tsx` |
-| PATH | Finder·Dock에서 연 앱은 PATH가 짧아서, 시작할 때 로그인 셸(`$SHELL -ilc`)의 PATH를 읽어 써요(10초 넘으면 그대로) | `main.rs` `use_shell_path` |
-| 휴지통 | Finder 휴지통으로 옮겨요(되돌리기 가능) | `fileops.rs` |
+| PATH | Finder·Dock에서 연 앱도 셸과 같은 PATH를 써요 → [macOS 시스템 연동](macos-system.md) | `main.rs` `use_shell_path` |
+| 휴지통 | Finder 휴지통으로 옮겨요 → [macOS 시스템 연동](macos-system.md) | `fileops.rs` |
 | 폴더 열기 | "Finder에서 열기" | `openIn.tsx`, `openin.rs` |
 | 편집기로 열기 | PATH에 셸 명령이 없어도 /Applications, ~/Applications의 앱 번들 안 실행 파일을 찾아요(VS Code, Cursor, Windsurf, Zed의 `cli`) | `openin.rs` `mac_bundle` |
 | 설치 안내 | Node.js는 `brew install node`(Linux는 nodejs.org). Grok·Hermes는 OS별 설치 명령(`Install::Script`, #95)을 써요: Hermes는 macOS에서도 앱 안에서 `install.sh`로 설치하고 안내 페이지도 macOS용 문서로 가요. Grok은 macOS 명령이 없어 안내만 보여요 | `platform.ts`, `catalog.rs` |
@@ -28,7 +28,7 @@ updated: 2026-12-11
 
 ## 제약
 
-- 실제 Mac에서 돌려 보지 않았어요. 창 버튼·메뉴 막대, 글꼴, 스크롤 느낌은 아직 손대지 않았어요(남은 일).
+- 실제 Mac에서 돌려 보지 않았어요. 글꼴과 스크롤 느낌은 아직 손대지 않았어요(남은 일). 메뉴 막대는 [macOS 시스템 연동](macos-system.md)에 있어요.
 - 앱 문구에 직접 쓴 "Ctrl+…"는 툴팁 위주로 바꿨어요. 문서·에이전트 안내 글 속 키는 그대로예요.
 - Grok은 macOS 설치 명령을 확신할 수 없어 안내 페이지(docs.grok.com)로 보내요.
 
