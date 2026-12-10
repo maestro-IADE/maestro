@@ -258,6 +258,11 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   deepStrictEqual([...ap.hide], ["g"]);
   // Claude cutting the answer down with grep: still its block
   deepStrictEqual([...taskPlan([run(`maestro task open --title "c" | grep -m1 '"id"'`, '  "id": 3,\n')]).at.values()], [[3]]);
+  // a task proposed, then started in a later turn: drawn once, at the start
+  const { lastTaskPlaces } = await import("../src/chatTasks.ts");
+  const prop = { ...run(`maestro task open --ask true --title "p"`, '{ "id": 2, "note": "n" }'), key: "p1" };
+  const go = { ...run(`maestro task start --id 2`, '{ "current": 2 }'), key: "p2" };
+  deepStrictEqual([...lastTaskPlaces([prop, go])], [[2, "p2"]]);
   console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }
 

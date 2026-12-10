@@ -85,3 +85,17 @@ export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]
   }
   return { at, hide, edit };
 }
+
+/**
+ * Where each task's block goes in the whole chat: the last call that opened or took it up (a proposal later started,
+ * a task reopened by a follow-up). A task is drawn once, there; its earlier places draw nothing.
+ */
+export function lastTaskPlaces(items: readonly ChatItem[]): Map<number, string> {
+  const last = new Map<number, string>();
+  // taskPlan per call: each call's own ids, none skipped as seen before
+  for (const it of items) {
+    if (it.kind !== "tool") continue;
+    for (const id of taskPlan([it]).at.get(it.key) ?? []) last.set(id, it.key);
+  }
+  return last;
+}
