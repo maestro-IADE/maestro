@@ -130,6 +130,10 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
   const lookAt = useMainLook();
   const select = useStore((s) => s.select);
   const close = () => useMainOpen.setState({ open: null });
+  // taken off the list (등록 취소) while open: back to where it was opened from
+  useEffect(() => {
+    if (loaded && !m) close();
+  }, [loaded, !m]);
   if (!m)
     return (
       <div className="tasks-side">
@@ -181,7 +185,7 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
       </header>
       <div className="tasks-side-meta">
         <div className="tasks-sub">
-          {turn.word && <span className="tasks-turn" data-tone={turn.tone}>{turn.word}</span>}
+          <span className="tasks-turn" data-tone={turn.tone}>{turn.word || TURNS.find(([k]) => k === turn.turn)?.[1]}</span>
           <span>{wt ? wt.name || agentLabel(wt.adapterId) : "에이전트 없음"}</span>
           {m.issue && <span title={m.issue}>{issueRef(m.issue)}</span>}
           <span title={new Date(m.updated).toISOString()}>{ago(new Date(m.updated).toISOString(), Date.now())}</span>
