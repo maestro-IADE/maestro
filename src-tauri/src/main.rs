@@ -3668,7 +3668,7 @@ fn main() {
     let mut builder = tauri::Builder::default();
     // macOS's menu bar (macmenu.rs): ⌘C / ⌘V / ⌘Q … as on any Mac, its 종료 through the main window's close
     if cfg!(target_os = "macos") {
-        builder = builder.menu(|app| macmenu::build(app)).on_menu_event(|app, e| macmenu::on_event(app, e.id().as_ref()));
+        builder = builder.menu(macmenu::build).on_menu_event(|app, e| macmenu::on_event(app, e.id().as_ref()));
     }
     // first of all plugins (its docs): a second process exits here, before any setup below runs
     if single_instance() {

@@ -1619,7 +1619,7 @@ fn in_own_area(mut spec: Value, name: &str, by: &str, nodes: &[crate::canvas::No
     let layout = spec["layout"].clone();
     let mut areas = spec["areas"].as_array().cloned().unwrap_or_default();
     let mine = |a: &Value| a["title"].as_str().map(str::trim) == Some(own.as_str());
-    for a in areas.iter_mut().filter(|a| !mine(a) && a["in"].as_str().map_or(true, |v| v.trim().is_empty())) {
+    for a in areas.iter_mut().filter(|a| !mine(a) && a["in"].as_str().is_none_or(|v| v.trim().is_empty())) {
         a["in"] = json!(own);
     }
     if !areas.iter().any(mine) {
@@ -1630,7 +1630,7 @@ fn in_own_area(mut spec: Value, name: &str, by: &str, nodes: &[crate::canvas::No
         areas.insert(0, area);
     }
     let mut blocks = spec["blocks"].as_array().cloned().unwrap_or_default();
-    for b in blocks.iter_mut().filter(|b| b["area"].as_str().map_or(true, |v| v.trim().is_empty())) {
+    for b in blocks.iter_mut().filter(|b| b["area"].as_str().is_none_or(|v| v.trim().is_empty())) {
         b["area"] = json!(own);
     }
     spec["areas"] = json!(areas);
