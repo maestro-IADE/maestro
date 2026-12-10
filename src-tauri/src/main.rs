@@ -1741,6 +1741,9 @@ pub(crate) struct CreateAgentReq {
     /// a fork: the Claude transcript the new agent's conversation is copied from (`fork_agent`)
     #[serde(skip)]
     pub(crate) fork_from: Option<PathBuf>,
+    /// a fork's 답변 형식 (the new-worktree dialog leaves it unset)
+    #[serde(skip)]
+    pub(crate) answer_format: Option<String>,
 }
 
 /// New worktree + its agent, started right away.
@@ -1781,6 +1784,7 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
         info_level,
         keep_branch,
         effort: req.effort,
+        answer_format: req.answer_format,
         ..Default::default()
     };
     // a `maestro send` to the new path can't start a second agent while this one starts
@@ -1846,6 +1850,7 @@ async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: St
         suggest: src.suggest.unwrap_or_default(),
         info_level: src.info_level.unwrap_or_default(),
         fork_from: Some(transcript),
+        answer_format: src.answer_format,
         ..Default::default()
     };
     create_worktree(&app, &state, req)
