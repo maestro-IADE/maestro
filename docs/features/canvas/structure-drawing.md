@@ -4,7 +4,7 @@ area: canvas
 status: in-progress
 files: [src/nodes/StructNodes.tsx, src/drawing.ts, src/drawLayout.ts, scripts/draw-layout-check.ts, src-tauri/src/canvas.rs, src/Canvas.tsx, src/types.ts, src/nodes/AgentNode.tsx, src/styles.css, src-tauri/src/agent.rs, src-tauri/src/control.rs]
 related: [features/canvas/zones.md, features/canvas/canvas-reading.md, features/canvas/two-level-canvas.md, features/canvas/markdown-blocks.md, features/canvas/canvas-controls.md, features/orchestration/maestro-cli.md]
-updated: 2026-11-18
+updated: 2026-12-11
 ---
 
 # 구조 그리기
@@ -62,6 +62,7 @@ updated: 2026-11-18
   - **맨 바깥**: 그린 것(영역, 구조 블록, 질문, 보기 블록, 문서 블록)을 읽는 순서대로 첫 빈 자리에 다시 놓아요(위 "새로 놓는 자리"와 같은 규칙, 4칸 간격, 폭 한도 96칸). 에이전트 블록, 에이전트 카드, 프롬프트 블록, 에이전트 영역은 제자리에 두고 피해서 놓아요.
   - 손대지 않는 것: 묶음(스스로 줄을 세워요), 단계·상태가 있는 영역의 안(같은 자리에 겹쳐 둔 것일 수 있어요), 접힌 영역의 안, 에이전트 영역의 안(트리로 다시 배치가 따로 있어요).
   - 정리한 뒤 선의 연결점도 새 자리에 맞게 다시 골라요(연결점 자동 정리와 같아요). 되돌리기(Ctrl+Z)로 돌아가요.
+- **부분 작업**: 같은 폴더 도우미(`--here`로 만든 워커, 사용자가 더한 에이전트는 아님)가 그리면, 맨 바깥에 놓일 영역·블록이 모두 그 도우미 이름의 영역 하나에 들어가요. 영역은 처음 그릴 때 한 번 생기고(그림의 `layout`을 받아요), 다음 그림부터는 그 안에 더해져요. 이미 놓인 것의 자리는 그대로예요. 도우미가 `in`·`area`를 직접 준 것은 손대지 않아요. 캔버스에 같은 이름의 블록이나 남의 영역이 이미 있으면 영역 이름은 "<이름> 작업"(그것도 있으면 "<이름> 작업 2", …)이에요. 도우미의 영역은 `data.by`(도우미의 키)로 알아봐요.
 - "아키텍처 먼저" 런북이 이걸 써요: 프롬프트 하나("○○ 만들어 줘")로 프로젝트 폴더 에이전트가 설계 → 캔버스에 그리기 → 블록마다 에이전트 → 합치기까지 해요. 그리는 방법 자체(읽고 그리기, `layout`, 관계, 묻고 치우기)는 기본 지휘 런북의 공통 규칙 "캔버스에 그리고 묻기"에 있고, 그리기 기능이 바뀌면 그 글도 같이 고쳐요. → [문서와 페르소나](../orchestration/library-and-personas.md)
 
 ## 구현
@@ -74,10 +75,12 @@ updated: 2026-11-18
 - 화살표: edge `type: "arrow"`, `data.kind: "arrow"`, `data.relation`(관계 id, 없으면 기본 관계), `data.label`, `data.body`. `ArrowEdge`는 공용 `LineLabel`(relationsUi.tsx)로 라벨 단계를 그려요. 더블클릭은 `LineEditor`(Canvas `lineEditing`). 예전 `data.editing`은 무시해요. 꺼내기·합치기는 Canvas.tsx `extract`/`mergeable`/`merge`. 연결 규칙은 `isArrow`(한쪽이 `struct_block`/`zone`, 자기 자신 제외).
 - 저장: 캔버스 JSON의 노드에 `parentId`, 엣지에 `sourceHandle`/`targetHandle`이 새로 들어가요.
 - 배치(src/drawLayout.ts, 순수 함수): `layers(ids, edges)`는 입력 순서대로 깊이 우선으로 돌며 고리를 닫는 화살표를 빼고, 가장 긴 선행 경로로 단계를 정하고, 단계 안은 선행들의 평균 자리 순(교차 줄이기)이에요. `arrange(ids, sizes, edges, layout, gap, rankGap, wrap)`가 `grid`·`row`·`flow`·`tree`의 자리와 전체 크기를 줘요. `wrap`이 폭 한도예요(없으면 줄을 바꾸지 않아요): 줄·격자는 다음 줄로, `flow`는 단계 열을 띠로 나눠 홀수째 띠를 오른쪽 → 왼쪽으로 놓고(띠는 앞 띠의 마지막 열 아래에서 시작), `tree`는 넓은 단을 여러 줄로 나눠요. `wrapWidth(base, sizes, gap)`가 한도를 줘요(기본값, 또는 가장 넓은 둘이 나란히 놓일 폭). `freeSpot(taken, box, gap, wrap, grid)`가 새 것의 자리를 찾아요: 후보는 있는 상자들의 오른쪽·아래 모서리(+ 간격)와 캔버스의 왼쪽·위 모서리이고, 위 → 아래, 왼쪽 → 오른쪽 순으로 처음 겹치지 않는 곳이에요(왼쪽 모서리가 아니면 `왼쪽 + wrap`을 넘지 않아야 해요). drawing.ts의 `plan(container)`가 영역마다 한 번 계산해 크기(`measure`)와 자리(`place`)에 같이 써요. 배치 정리: zones.ts `rowsOf(boxes)`(줄 읽기)와 `tidyArea(nodes, id, m, gap, sizable)`(한 영역), drawLayout.ts `repack(boxes, order, fixed, gap, wrap, grid)`(맨 바깥을 `freeSpot`으로 차례로 다시 놓기, 캔버스의 왼쪽 위 모서리부터), drawing.ts `tidyCanvas(nodes, area?)`가 둘을 이어요. Canvas.tsx `straighten(area?)`가 부르고 80ms 뒤 `tidy()`(연결점)를 불러요. 에이전트의 `maestro tidy`는 대기열의 `{ tidy }`로 와서 그 걸음 차례에 적용돼요. drawing.ts의 상수: `AREA_WRAP` 50칸, `PAGE_WRAP` 96칸, `APART` 4칸. `taken(nodes)`가 맨 바깥 노드의 상자(접힌 영역은 펼친 크기, 크기를 모르는 블록은 어림)를 주고, `newPlace(nodes, box)`가 `freeSpot`을 불러요(`applyDrawing`, `applyAsk`, `applyAskSet`, `applyShow`가 써요). 단계 사이 `RANK_GAP` = 3칸(화살표와 라벨 자리). 테스트: `scripts/draw-layout-check.ts`(고리, 가장 긴 경로, 교차, 다섯 배치 모두 겹침 없음, 폭 한도에서 줄 바꿈·ㄹ자 흐름·나뉜 단, 빈 자리 찾기).
-- 에이전트 그리기: CLI `draw` → `control::drawing()`이 JSON을 읽고 이름과 `layout` 값(`canvas::check_layouts`)을 검사하고, `canvas::lint_drawing`으로 검사 결과를 만들어 → `AppState.drawings`(워크트리별 대기열)에 넣고 `maestro://draw` 이벤트. 그 워크트리의 캔버스가 `take_canvas_drawings`로 꺼내 `applyDrawing()`(src/drawing.ts)으로 노드·엣지를 만들어요. 화살표 방향(변)은 영역 위치를 더한 절대 좌표로 골라요. 테스트: `drawing_checks_names`.
+- 에이전트 그리기: CLI `draw` → `control::drawing()`이 JSON을 읽고 이름과 `layout` 값(`canvas::check_layouts`)을 검사하고, `canvas::lint_drawing`으로 검사 결과를 만들어 → `AppState.drawings`(워크트리별 대기열)에 넣고 `maestro://draw` 이벤트. 그 워크트리의 캔버스가 `take_canvas_drawings`로 꺼내 `applyDrawing()`(src/drawing.ts)으로 노드·엣지를 만들어요. 화살표 방향(변)은 영역 위치를 더한 절대 좌표로 골라요. 테스트: `drawing_checks_names`. 같은 폴더 도우미의 그림은 대기열에 넣기 전에 `control::in_own_area`가 도우미 이름의 영역으로 감싸요(테스트 `a_helpers_drawing_goes_in_its_own_area`). 그 영역에는 `by`가 붙고 `applyDrawing`이 영역 data에 남겨요. 이름을 고를 때 저장된 캔버스의 블록·영역과 견줘요(`applyDrawing`은 블록과 영역을 같은 이름표로 찾아서, 같은 이름의 블록이 있으면 그 블록 안에 그려지거나 주인 영역에 섞여요).
 - 선택: `Picked`에 `block`(`title, body, area, to`)과 `area`(`title, holds, to`). `pickedLine`이 입력창 앞머리 글로 바꿔요. 백엔드는 그대로 JSON으로 저장·전달(`set_canvas_selection` → `maestro selection`).
 
 ## 결정 기록
+
+- 2026-12-11 (이슈 #35 "프로젝트 일부만 다루는 작업의 그림을 에이전트 블록 안으로"): '부분'의 규칙을 가장 단순하게 "같은 폴더 도우미가 그린 것"으로 정했어요. 다른 워크트리의 워커는 이미 자기 캔버스에 그려서 섞이지 않고, 섞이는 건 부모 폴더의 캔버스를 같이 쓰는 도우미뿐이라서요. 사용자가 더한 에이전트(`peer`)는 폴더의 주인과 같은 자격이라 빼요. "에이전트 블록 안"은 에이전트 블록(터미널 노드)에 자식을 넣는 대신 도우미 이름의 영역으로 했어요: 영역은 접기·옮기기·지우기가 이미 있고, 에이전트 블록 안에 그림을 넣으면 채팅을 가려요. 되돌리려면 `in_own_area` 호출 한 줄을 빼면 돼요. 같은 날 리뷰에서 같은 이름의 블록·영역과 부딪히는 문제가 나와서, 거절하는 대신 이름을 바꾸기로 했어요: 도우미는 자기 이름을 고칠 수 없어서 거절하면 그릴 길이 없어요. 열린 질문(영역 대신 진짜 에이전트 블록 안으로, 다른 워크트리 워커의 그림을 부모 캔버스에도 보일지)은 남겨 둬요.
 
 - 2026-11-18 (사용자 요청 "지금 배치 좀 중구난방인데 배치를 한 번 잘 맞춰주는 것도 만들어줘. 약간 css flex처럼 혹은 가로 세로 길이 맞추기", "계속 생성되던 중에는 조금 틀어질 수 있으니까 배치를 마지막에 한 번 맞추는 기능"): 배치 정리를 만들었어요. 영역 안은 "지금 놓인 모양을 줄로 읽어 반듯하게"로 했어요(에이전트가 준 `layout`으로 처음부터 다시 놓지 않아요: 그 뒤 사람이 옮긴 자리와 나중에 더한 블록이 흩어져요). 맨 바깥은 읽는 순서대로 다시 채워 놓아요. 저절로 돌리지 않고 명령(`maestro tidy`, 메뉴, 버튼)으로만 해요: 사용자가 손본 배치를 말없이 바꾸지 않으려고요. 런북이 에이전트에게 "다 그린 뒤 한 번"이라고 알려요. 크기는 구조 블록만 맞춰요(질문·문서는 내용이 크기를 정해요).
 - 2026-11-18 (사용자 요청 "배치에 대한 규칙도 좀 필요하지 않을까? 너무 옆으로만 생기는 거는 좀 그래서", "영역 안에서도 너무 옆으로만 생성되거나 배치되지 않도록"): 배치 규칙을 넣었어요. 원인은 둘이었어요: 새 그림·질문·보기 블록을 늘 "있는 것 전부의 오른쪽"에 놓았고, 맨 위 기본 배치와 `flow`가 개수와 상관없이 한 줄이었어요. 규칙은 "폭 한도에서 아래로 이어진다" 하나로 모았어요(배치마다 따로 규칙을 두지 않으려고요). 한도 값(영역 50칸, 캔버스 96칸, 캔버스는 높이의 1.6배까지), 긴 `flow`를 ㄹ자로 꺾는 것, 새 것을 "위부터·왼쪽부터 첫 빈 자리"에 놓는 것은 제 판단이에요. `flow`를 글처럼 왼쪽에서 다시 시작하지 않고 되돌아오게 한 것은, 다시 시작하면 줄 끝에서 다음 줄 처음으로 가는 화살표가 그림 전체를 가로질러서예요. 이미 놓인 것은 옮기지 않아요(사용자가 손본 자리를 흩뜨리지 않으려고요). 손으로 놓는 블록의 자리는 사용자가 정하므로 이 규칙 밖이에요.
