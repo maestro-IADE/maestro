@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { codeFont } from "../platform";
 import { listen } from "@tauri-apps/api/event";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -46,7 +47,7 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
 
   useEffect(() => {
     const term = new Terminal({
-      fontFamily: "Cascadia Mono, Consolas, monospace",
+      fontFamily: codeFont(navigator.platform),
       fontSize: 13,
       theme: { background: css("--mae-bg"), foreground: css("--mae-text"), cursor: css("--mae-text") },
       scrollback: 5000,

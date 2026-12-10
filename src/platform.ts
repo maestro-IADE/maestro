@@ -10,3 +10,12 @@ export function nodeInstallHint(platform: string): string {
   if (/^win/i.test(platform.trim())) return "winget install OpenJS.NodeJS.LTS";
   return "nodejs.org에서 설치";
 }
+
+/**
+ * The code font (the editor, terminals) on the OS of `platform`: macOS's own monospace (SF Mono through
+ * `ui-monospace`, else Menlo), elsewhere Cascadia Mono / Consolas as before. A Mac has neither of those, and WebKit's
+ * plain `monospace` is Courier.
+ */
+export function codeFont(platform: string): string {
+  return isMacPlatform(platform) ? 'ui-monospace, "SF Mono", Menlo, Monaco, monospace' : "Cascadia Mono, Consolas, monospace";
+}

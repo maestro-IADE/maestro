@@ -1,4 +1,5 @@
 import * as monaco from "monaco-editor";
+import { codeFont } from "./platform";
 import { loader } from "@monaco-editor/react";
 import { useMemo } from "react";
 import { useSettings } from "./settings";
@@ -29,7 +30,7 @@ for (const [name, base] of [["maestro-dark", "vs-dark"], ["maestro-light", "vs"]
 export { monaco };
 
 export const OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
-  fontFamily: "Cascadia Mono, Consolas, monospace",
+  fontFamily: codeFont(navigator.platform),
   fontSize: 13,
   scrollBeyondLastLine: false,
   automaticLayout: true,
