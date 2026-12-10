@@ -256,6 +256,8 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   const ap = taskPlan([agy]);
   deepStrictEqual([...ap.at.values()], [[7]]);
   deepStrictEqual([...ap.hide], ["g"]);
+  // Claude cutting the answer down with grep: still its block
+  deepStrictEqual([...taskPlan([run(`maestro task open --title "c" | grep -m1 '"id"'`, '  "id": 3,\n')]).at.values()], [[3]]);
   console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }
 

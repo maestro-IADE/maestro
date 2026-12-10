@@ -73,7 +73,13 @@ export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]
     if (!it.isError && taskOnly(command)) hide.add(it.key);
     if (it.result === undefined || it.isError || !taskVerb(command)) continue;
     // one line may open several (a message's second task, opened for later)
-    const ids = [...it.result.matchAll(ID)].map((m) => Number(m[1] ?? m[2])).filter((id) => !seen.has(id));
+    let ids = [...it.result.matchAll(ID)].map((m) => Number(m[1] ?? m[2])).filter((id) => !seen.has(id));
+    // an open whose answer was cut down (`… | grep '"id"'` keeps only `"id": 3,`): its first id, when the line lists
+    // nothing else that has ids
+    if (!ids.length && taskVerb(command) === "open" && !/\btask\s+list\b/u.test(command)) {
+      const one = /"id"\s*:\s*(\d+)/u.exec(it.result);
+      if (one && !seen.has(Number(one[1]))) ids = [Number(one[1])];
+    }
     for (const id of ids) seen.add(id);
     if (ids.length) at.set(it.key, [...new Set(ids)]);
   }
