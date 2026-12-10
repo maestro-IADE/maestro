@@ -285,9 +285,14 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   // auto answered it in the call's own output: no note waited for
   const auto = { ...run(`maestro ask --in chat --title "구분 방식?" --choices "쉼표|공백"`, '{ "asked": "q_2", "in": "chat", "auto": true, "answer": "쉼표" }'), key: "a3" };
   deepStrictEqual([...chatAskPlaces([auto]).at.values()], [{ title: "구분 방식?", answer: "쉼표 · 자동" }]);
+  // handed back at the turn's end (the output was thrown away): hidden, the question's line says it
+  const back = { kind: "user", key: "a4", turnId: "u2", text: "[maestro] 질문 '구분 방식?'에 auto가 답했어요.\n고른 것: 쉼표\n\n사용자를 기다리지 말고 이대로 진행하세요.", via: "prompt", files: [] } as any;
+  deepStrictEqual([...chatAskPlaces([auto, back]).hide].sort(), ["a3", "a4"]);
   // what the user didn't type: quiet lines
   deepStrictEqual(quietUser("[maestro] 질문 'DB?'에 사용자가 답했어요.\n고른 것: SQLite\n덧붙인 말: 빨리"), { word: "답", target: "DB? → SQLite · 빨리" });
   deepStrictEqual(quietUser("작업 2 시작해 주세요."), { word: "작업", target: "2 시작" });
+  // with the task under it (the 시작 message, tasksModel.ts startPrompt)
+  deepStrictEqual(quietUser("작업 2 시작해 주세요.\n\nREADME 다듬기\n세부:\n- 표 정리"), { word: "작업", target: "2 시작" });
   equal(quietUser("작업 2 시작해 주세요. 그리고 커밋도"), null);
   // a command's target: its work, not Maestro's bookkeeping
   equal(mainCommand("maestro task start --id 2 >/dev/null\ncat >> README.md <<'EOF'"), "cat >> README.md <<'EOF'");

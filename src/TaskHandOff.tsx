@@ -8,7 +8,7 @@ import { Play, X } from "./icons";
 import { AGENTS, AgentLogo, BranchSelect, ModelSelect, STATUS_LABEL, agentBlocker, defaultAgentOf, infoOf, permissionFor, permissionOf, permissionsFor } from "./agents";
 import { branchTaken, maestroBaseArg } from "./agentForm";
 import { samePath } from "./attention";
-import { bundlePrompt, handOffStart, issueBranch, leadPrompt, mainBranch, mainPrompt, taskName, type BoardRow, type HandOff, type MainRow, type TaskDetail, type TaskKind } from "./tasksModel";
+import { bundlePrompt, handOffStart, issueBranch, leadPrompt, mainBranch, mainPrompt, startPrompt, taskName, type BoardRow, type HandOff, type MainRow, type TaskDetail, type TaskKind } from "./tasksModel";
 import type { Branch, WorktreeInfo } from "./types";
 
 /** The agent picker's choice for a project folder agent that isn't there yet: made with the default agent first. */
@@ -165,7 +165,7 @@ export function TaskHandOff({ kind, rows, labels, main, onClose, onDone }: {
     };
     if (plan.to === "here" || (plan.to === "agent" && samePath(plan.agent, m.agent))) {
       await ipc.agentTaskAct(root, m.agent, "reopen", String(m.id));
-      return say(m.agent, `작업 ${m.id} 시작해 주세요.`);
+      return say(m.agent, startPrompt(m));
     }
     if (plan.to === "agent") {
       const to = plan.agent === ROOT_NEW ? await makeRootAgent() : plan.agent;

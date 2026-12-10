@@ -475,6 +475,9 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             // auto: nobody is waited for; each question takes its first choice (the recommendation)
             if auto_on(app, &root, &me.path) {
                 let answers: Vec<Value> = set["questions"].as_array().into_iter().flatten().map(|q| json!({ "title": q["title"], "answer": auto_answer(q) })).collect();
+                for a in &answers {
+                    auto_asked(&me.path, a["title"].as_str().unwrap_or(""), a["answer"].as_str().unwrap_or(""));
+                }
                 return Ok(json!({ "auto": true, "answers": answers, "note": AUTO_ANSWERED }));
             }
             let out = json!({ "asked": ids, "set": set["id"], "kind": "묶음", "note": format!("캔버스에 질문 {}개를 한 묶음으로 놓았어요. 사용자가 하나씩 답하고 마지막에 보내면 [maestro] 질문 {}개에 … 답 메모 하나로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <set의 id>`로 묶음을 치우세요", ids.len(), ids.len()) });
@@ -490,6 +493,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             // costs (`--suggest true`) still waits for the user
             if !flag("suggest") && auto_on(app, &root, &me.path) {
                 let answer = auto_answer(&q);
+                auto_asked(&me.path, q["title"].as_str().unwrap_or(""), &answer);
                 return Ok(json!({ "asked": id, "kind": kind, "in": if ask_in_chat(&arg("in"))? { "chat" } else { "canvas" }, "auto": true, "answer": answer, "note": AUTO_ANSWERED }));
             }
             // in the chat, as a choice (`--in chat`): for a fork in the conversation (how to go on), where the user
@@ -1139,17 +1143,34 @@ fn auto_answer(q: &Value) -> String {
 const AUTO_NOTE_ON: &str = "auto가 켜졌어요. 이제 Maestro가 질문(maestro ask)에 첫 보기로 바로 답하고, 턴이 끝나면 세부가 다 된 작업을 닫고 다음 할 일을 시작해요. 사용자를 기다리지 말고, 정할 것은 스스로 정해 한 줄로 말하세요";
 const AUTO_NOTE_OFF: &str = "auto가 꺼졌어요. 이제 질문은 사용자가 답하고, 작업의 시작과 닫기도 사용자가 해요";
 
+/// What auto answered an agent this turn (`auto_turn` hands it back if the turn ends short: an agent that threw the
+/// command's output away still gets it), by agent key.
+static AUTO_ASKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Vec<(String, String)>>>> = std::sync::LazyLock::new(Default::default);
+
+fn auto_asked(key: &str, title: &str, answer: &str) {
+    AUTO_ASKED.lock().unwrap().entry(key.to_lowercase()).or_default().push((title.to_string(), answer.to_string()));
+}
+
+/// The note auto's answers go back in when the turn ended short of them (chatSteps.ts reads its first line as 답).
+fn auto_answers_note(asked: &[(String, String)]) -> String {
+    let mut out: Vec<String> = asked.iter().map(|(t, a)| format!("[maestro] 질문 '{t}'에 auto가 답했어요.\n고른 것: {a}")).collect();
+    out.push("사용자를 기다리지 말고 이대로 진행하세요.".into());
+    out.join("\n\n")
+}
+
 const AUTO_ANSWERED: &str = "auto가 켜져 있어 사용자를 기다리지 않았어요. 보기가 있으면 첫 보기(추천)로 답했고, 없으면 스스로 정하세요. 그대로 진행하고, 무엇으로 정했는지 한 줄만 말하세요";
 
 /// auto, once an agent's turn ended well: what the user would click (`agent_tasks::auto_next`): its finished task
 /// closed for 결과 확인, its next 할 일 started with the 시작 button's own message. A turn that failed or was stopped,
 /// or an agent closed meanwhile, waits for the user.
 pub fn auto_turn(app: &AppHandle, path: &str, outcome: &events::TurnOutcome) {
+    let state = app.state::<AppState>();
+    let Ok((root, me)) = locate(app, &state, path) else { return };
+    // what auto answered in this turn: handed back below if the turn ended short of it
+    let asked = AUTO_ASKED.lock().unwrap().remove(&me.path.to_lowercase()).unwrap_or_default();
     if !matches!(outcome, events::TurnOutcome::Done { .. }) {
         return;
     }
-    let state = app.state::<AppState>();
-    let Ok((root, me)) = locate(app, &state, path) else { return };
     let Ok(f) = files(app, &root, &me.path) else { return };
     if !f.read_meta().is_some_and(|m| m.suggest.as_deref() == Some("auto") && !m.closed) {
         return;
@@ -1164,10 +1185,14 @@ pub fn auto_turn(app: &AppHandle, path: &str, outcome: &events::TurnOutcome) {
     if crate::agent_tasks::read(&tasks) != before {
         let _ = app.emit("maestro://tasks", json!({ "root": root }));
     }
-    if let Some(n) = next {
-        if let Err(e) = deliver(app, &state, &root, &me.path, &format!("작업 {n} 시작해 주세요.")) {
-            eprintln!("[maestro] auto: 작업 {n} 시작: {e}");
-        }
+    let say = match next.and_then(|n| crate::agent_tasks::read(&tasks).mains.into_iter().find(|m| m.id == n)) {
+        Some(m) => crate::agent_tasks::start_prompt(&m),
+        // stopped short after auto answered it (its output thrown away, or asked again in text): the answer, as a note
+        None if !asked.is_empty() => auto_answers_note(&asked),
+        None => return,
+    };
+    if let Err(e) = deliver(app, &state, &root, &me.path, &say) {
+        eprintln!("[maestro] auto: {e}");
     }
 }
 

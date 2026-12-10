@@ -383,6 +383,15 @@ export function mainPrompt(m: Pick<AgentMain, "title" | "now" | "subs" | "doneWh
   return parts.join("\n\n");
 }
 
+/**
+ * The 시작 button's message to the agent that has the 작업 (and auto's, agent_tasks.rs `start_prompt`): its first line
+ * the chat draws as a quiet line, the rest what the task is, so the agent doesn't take it for another it talked about.
+ */
+export function startPrompt(m: Pick<AgentMain, "id" | "title" | "subs">): string {
+  const left = m.subs.filter((s) => !s.done);
+  return [`작업 ${m.id} 시작해 주세요.`, "", m.title.trim(), ...(left.length ? ["세부:", ...left.map((s) => `- ${s.line}`)] : [])].join("\n");
+}
+
 /** A started 작업's branch: `task-N`, else `task-N-2`, `-3`… */
 export function mainBranch(branches: Branch[] | null, n: number): string {
   const base = `task-${n}`;

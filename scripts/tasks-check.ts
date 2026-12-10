@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, agentFolder, issueRef, mainBranch, mainPrompt, movedTo, mainOfIssue, mainRows, mainTurn, mainWord, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, agentFolder, issueRef, mainBranch, mainPrompt, startPrompt, movedTo, mainOfIssue, mainRows, mainTurn, mainWord, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -245,6 +245,8 @@ deepStrictEqual(movedTo(moved), { agent: "C:/w/a|b", id: 7 });
 equal(mainTurn({ ...main(4, "done", 1), check: true }, null).word, "결과 확인");
 equal(mainTurn({ ...main(4, "done", 1), check: true }, null).turn, "mine");
 equal(mainTurn(main(4, "done", 1), null).turn, "done");
+// the 시작 message: the task under its first line, only the subs left
+equal(startPrompt({ id: 3, title: "README 다듬기", subs: [{ id: 1, line: "표 정리", done: true }, { id: 2, line: "예시 추가", done: false }] } as any), "작업 3 시작해 주세요.\n\nREADME 다듬기\n세부:\n- 예시 추가");
 equal(movedTo(main(1, "open", 1)), null);
 equal(mainTurn(moved, null).word, "넘김");
 // handed over: its title, what and why, the subs left, and "it's already your task N"

@@ -78,7 +78,7 @@ export function answerOf(note: string): string {
   return [picked, said].filter(Boolean).join(" · ");
 }
 
-const ANSWER = /^\[maestro\] (?:질문 '([\s\S]+?)'에 사용자가 답했어요\.|사용자가 질문을 고쳐서 답했어요\. 고친 질문: '([\s\S]+?)')/u;
+const ANSWER = /^\[maestro\] (?:질문 '([\s\S]+?)'에 (?:사용자|auto)가 답했어요\.|사용자가 질문을 고쳐서 답했어요\. 고친 질문: '([\s\S]+?)')/u;
 
 /**
  * A message the user didn't type, drawn as one quiet line instead of a bubble: a question's answer Maestro passed on
@@ -88,7 +88,8 @@ export function quietUser(text: string): { word: string; target: string } | null
   const t = text.trim();
   const a = ANSWER.exec(t);
   if (a) return { word: "답", target: `${a[1] ?? a[2]} → ${answerOf(t)}` };
-  const go = /^작업 (\d+) 시작해 주세요\.$/u.exec(t);
+  // the 시작 message: its first line alone, or with the task's title and subs under a blank line
+  const go = /^작업 (\d+) 시작해 주세요\.(?:\n\n[\s\S]*)?$/u.exec(t);
   if (go) return { word: "작업", target: `${go[1]} 시작` };
   return null;
 }
@@ -127,6 +128,8 @@ export function chatAskPlaces(items: readonly ChatItem[]): { at: Map<string, { t
       if (!a) continue;
       const title = (a[1] ?? a[2]).trim();
       const i = waiting.findIndex((k) => at.get(k)!.title === title);
+      // auto's answer handed back (control.rs `auto_answers_note`): the question's line already says it
+      if (i < 0 && [...at.values()].some((v) => v.title === title && v.answer?.endsWith(" · 자동"))) hide.add(it.key);
       if (i < 0) continue;
       at.get(waiting[i])!.answer = answerOf(it.text);
       waiting.splice(i, 1);

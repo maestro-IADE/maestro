@@ -323,6 +323,20 @@ pub fn make_current(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// The 시작 button's message (and auto's): its first line is what the chat draws as a quiet line, the rest what the
+/// task is, so the agent doesn't take it for another it talked about (tasksModel.ts `startPrompt`).
+pub fn start_prompt(m: &Main) -> String {
+    let mut out = format!("작업 {} 시작해 주세요.\n\n{}", m.id, m.title);
+    let left: Vec<&Sub> = m.subs.iter().filter(|s| !s.done).collect();
+    if !left.is_empty() {
+        out.push_str("\n세부:");
+        for s in left {
+            out.push_str(&format!("\n- {}", s.line));
+        }
+    }
+    out
+}
+
 /// The user looked at what auto closed (opened its view): it leaves 확인 필요.
 pub fn seen(f: &mut TaskFile, id: u32) -> Result<(), String> {
     main_mut(f, id)?.check = false;
@@ -671,6 +685,12 @@ mod tests {
         assert!(f.mains[1].check);
         make_current(&mut f, later, 11).unwrap();
         assert!(!f.mains[1].check);
+        // the 시작 message carries the task (only the subs left)
+        assert_eq!(start_prompt(&f.mains[0]), "작업 1 시작해 주세요.\n\na");
+        let mut g = TaskFile::default();
+        let x = open(&mut g, "README 다듬기", &["표 정리".into(), "예시 추가".into()], true, "", 1).unwrap();
+        done(&mut g, (x, Some(1)), "", 2).unwrap();
+        assert_eq!(start_prompt(&g.mains[0]), "작업 1 시작해 주세요.\n\nREADME 다듬기\n세부:\n- 예시 추가");
     }
 
     #[test]

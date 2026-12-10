@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
-import { issueRef, mainTurn, movedTo, subsWord, TURNS, type AgentMain } from "../tasksModel";
+import { issueRef, mainTurn, movedTo, startPrompt, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
 import { useChatAsks } from "../chatAsks";
 import { useAsked } from "../asked";
@@ -103,7 +103,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
     setBusy("go");
     void ipc
       .agentTaskAct(who.root, who.path, "reopen", String(m.id))
-      .then(() => ipc.send(who.root, who.path, `작업 ${m.id} 시작해 주세요.`))
+      .then(() => ipc.send(who.root, who.path, startPrompt(m)))
       .catch((e) => setError(String(e)))
       .finally(() => setBusy(""));
   };
