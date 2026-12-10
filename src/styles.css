@@ -303,6 +303,17 @@
 /* thin, theme-colored scrollbars everywhere (the CLI's xterm viewport included) instead of the OS default */
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--mae-scrollbar) transparent; }
 html, body, #root { height: 100%; margin: 0; }
+/* macOS (docs/features/ui/macos.md "글꼴", "스크롤"): the system's own text (SF, Korean in Apple SD Gothic Neo) and
+   code (SF Mono, Menlo) first; WebKit's overlay scrollbars and momentum left alone (a scrollbar color or width makes
+   WebKit draw classic, always-there bars); no rubber band of the whole page */
+:root[data-os="mac"] {
+  --mae-font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", "Pretendard", sans-serif;
+  --mae-mono: ui-monospace, "SF Mono", Menlo, Monaco, "Apple SD Gothic Neo", monospace;
+  overscroll-behavior: none;
+}
+:root[data-os="mac"] body { overscroll-behavior: none; }
+:root[data-os="mac"] * { scrollbar-width: auto; scrollbar-color: auto; }
+:root[data-os="mac"] .stage-tab-list { scrollbar-width: none; }
 /* a bare <b> would draw a true 700 in the variable fonts; the app uses 400, 500 and (titles) 600 */
 b, strong { font-weight: 500; }
 body { background: var(--mae-bg); color: var(--mae-text); font: 13px/1.5 var(--mae-font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow: hidden; }

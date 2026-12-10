@@ -55,6 +55,7 @@ import { applyNote, edits as editsOf, revertEdits, snapshot, targetsOf, type Edi
 import { visualOf } from "./visualSteps";
 import { named, pictureOf } from "./chatVisuals";
 import type { Mini } from "./canvasMini";
+import { gestureFactor, wheelFactor, zoomAt } from "./canvasZoom";
 import type { CanvasEdge, CanvasNode, CanvasStateSchema, LineNote, Picked, QuestionNode, StructNode, ZoneNode } from "./types";
 
 const nodeTypes = { prompt_input_primitive: PromptNode, pty_terminal_node: AgentNode, worktree_card: WorktreeCard, markdown_block: MarkdownBlock, struct_block: StructBlock, zone: ZoneFrame, question_block: QuestionBlock, view_block: ViewBlock };
@@ -783,7 +784,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     };
   }, []);
 
-  // Ctrl+wheel (and trackpad pinch, which arrives as ctrl+wheel) zooms anywhere, even over a block's
+  // Ctrl+wheel (⌘+wheel too; a trackpad pinch: ctrl+wheel in WebView2, gesture events in macOS's WebKit) zooms anywhere, even over a block's
   // scrolling chat; plain wheel scrolls blocks / pans the canvas. Capture phase beats the block and
   // React Flow's own handler, and preventDefault stops WebView2's page zoom.
   const flowRef = useRef<HTMLDivElement>(null);
@@ -834,20 +835,46 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   useEffect(() => {
     const el = flowRef.current;
     if (!el) return;
+    const at = (factor: number, clientX: number, clientY: number) => {
+      const r = el.getBoundingClientRect();
+      // keep the point under the cursor fixed
+      setViewport(zoomAt(getViewport(), factor, clientX - r.left, clientY - r.top, MIN_ZOOM, MAX_ZOOM));
+    };
+    // macOS (WebKit): a trackpad pinch comes as gesture events, not ctrl+wheel (canvasZoom.ts); while one runs, a
+    // ctrl+wheel that WebKit may also send is left alone so the pinch doesn't zoom twice
+    let pinch = 0;
+    type Gesture = UIEvent & { scale: number; clientX: number; clientY: number };
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       e.stopPropagation();
-      const { x, y, zoom } = getViewport();
-      const delta = e.deltaY * (e.deltaMode === 1 ? 20 : 1);
-      const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * Math.pow(2, -delta * 0.002)));
-      const r = el.getBoundingClientRect();
-      const px = e.clientX - r.left, py = e.clientY - r.top;
-      // keep the point under the cursor fixed
-      setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next });
+      if (pinch) return;
+      at(wheelFactor(e.deltaY, e.deltaMode), e.clientX, e.clientY);
+    };
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      pinch = 1;
+    };
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+      const g = e as Gesture;
+      at(gestureFactor(g.scale, pinch), g.clientX, g.clientY);
+      pinch = g.scale;
+    };
+    const onGestureEnd = (e: Event) => {
+      e.preventDefault();
+      pinch = 0;
     };
     el.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    return () => el.removeEventListener("wheel", onWheel, { capture: true });
+    el.addEventListener("gesturestart", onGestureStart, { capture: true, passive: false } as AddEventListenerOptions);
+    el.addEventListener("gesturechange", onGesture, { capture: true, passive: false } as AddEventListenerOptions);
+    el.addEventListener("gestureend", onGestureEnd, { capture: true, passive: false } as AddEventListenerOptions);
+    return () => {
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      el.removeEventListener("gesturestart", onGestureStart, { capture: true });
+      el.removeEventListener("gesturechange", onGesture, { capture: true });
+      el.removeEventListener("gestureend", onGestureEnd, { capture: true });
+    };
   }, []);
 
   const barKey = `${root}|${scope}`;

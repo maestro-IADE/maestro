@@ -118,7 +118,7 @@ export function barEdge(edge: number): Record<string, string | number> {
 // 채팅 (설정 → 채팅): how a conversation reads, everywhere it shows. Each a few steps, no free values.
 export const CHAT_FONTS = {
   default: { label: "기본", stack: "var(--mae-font)" },
-  system: { label: "시스템", stack: '"Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif' },
+  system: { label: "시스템", stack: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif' },
   serif: { label: "명조", stack: '"Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", Batang, Georgia, serif' },
   mono: { label: "고정폭", stack: "var(--mae-mono)" },
 } as const;
