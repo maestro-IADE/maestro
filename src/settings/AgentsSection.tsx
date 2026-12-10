@@ -341,7 +341,7 @@ function ChatConnectionRow({ id, acp }: { id: string; acp: AcpStatus }) {
  * process's only screen: when it goes (another section, 관리 folded, the dialog closed) the process is stopped too,
  * like 닫기, so no install or login runs on with nothing to show it or to notice its end.
  */
-function SetupTerminal({ id, installed }: { id: string; installed: boolean }) {
+export function SetupTerminal({ id, installed }: { id: string; installed: boolean }) {
   const loadCli = useStore((s) => s.loadCli);
   const [open, setOpen] = useState(false);
   // the exit code while it's still open (not 0), and whether it closed itself after a 0
@@ -408,7 +408,7 @@ function SetupTerminal({ id, installed }: { id: string; installed: boolean }) {
   );
 }
 
-function InstallHelp({ id, st, npm }: { id: string; st: CliAgent; npm: boolean }) {
+export function InstallHelp({ id, st, npm }: { id: string; st: CliAgent; npm: boolean }) {
   const install = agentDef(id)?.install;
   if (!st.installCmd) return <div className="set-desc">{install?.kind === "guide" ? install.text : "설치 방법을 확인해 주세요"}</div>;
   return (
