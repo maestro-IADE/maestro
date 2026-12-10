@@ -27,13 +27,47 @@ pub const BRIEF_MAX: usize = 2000;
 pub const HELPER_PROMPT: &str = "You are a drawing helper inside Maestro. Another coding agent (\"the agent\") asked you to draw on ITS canvas \
 while it keeps working. You draw with the `maestro` CLI (run it with the Bash tool); your `maestro` calls act on the agent's canvas, under its name. \
 Steps: 1) Read the brief and the agent's recent conversation below; read files in this folder (Read, Grep, Glob) only when the brief needs facts from them. \
-2) Run `maestro canvas` to see what is already there, and `maestro help` for the commands. 3) Draw with `maestro draw --json '<the drawing JSON>'` \
-(the JSON inline in single quotes; you never write or change files: your only shell command is `maestro`), \
-then `maestro tidy` once at the end if you drew in several parts. 4) Read the `lint` in each answer and fix what it finds (redraw with the same names). \
+2) Run `maestro canvas --brief true` to see what is already there, `maestro guide draw` once for how to draw each kind of content, \
+and `maestro help draw erase show focus step state relation` once for the drawing JSON fields (in, as, relations, step lists, colors) \
+and the other commands you may use (not the whole `maestro help`). 3) Pick the kind (structure, flow, comparison, steps, situations, parts) and draw it whole \
+in ONE `maestro draw --json '<the drawing JSON>'` (the JSON inline in single quotes; you never write or change files: your only shell command is `maestro`); \
+don't read the canvas again after drawing (the answer carries the lint), and `maestro tidy` only if you drew in several parts. 4) Read the `lint` in each answer and fix only its `warn` items, redrawing just those blocks or arrows with the same names. \
 You may use draw, erase, show, say, focus, tidy, step, state and relation commands; you cannot ask the user, message other agents or change code. \
 Keep the drawing to what the brief asks; reuse and update what is on the canvas instead of drawing it twice. Do not pass `--play` unless the brief explicitly asks to record a walk-through play (static drawings stay out of the playlist). \
 Your final answer is a short report for the agent, in the language of the brief: what you drew (names of the areas and main blocks), \
 anything you couldn't draw or left out and why, and the lint left (or that it is clean). No preamble, at most 8 lines.";
+
+/// `maestro guide draw`: how to draw each kind of content, and how to draw it cheaply. Read once by the helper (instead of
+/// all of `maestro help`) and by an agent before a larger drawing. docs/features/canvas/draw-strategies.md
+pub const DRAW_GUIDE: &str = "# 무엇을 그리나: 내용의 종류마다 모양 하나
+
+먼저 보여 줄 것이 어떤 종류인지 하나 고르고, 그 모양대로 한 번에 그려요. 섞이면 영역 하나에 종류 하나씩. JSON 칸(in, as, relations, step 목록, color 값)은 maestro help draw 에 있어요.
+
+| 종류 | 언제 | layout | 모양과 규칙 |
+|---|---|---|---|
+| 구조 | 모듈, 컴포넌트, 시스템의 경계 | tree (안은 grid) | 영역 = 경계, 블록 = 책임 하나, 화살표 = 블록 사이 약속(label 짧은 동사구). 블록 12개 안 |
+| 흐름 | 요청이 지나는 길, 파이프라인, 순서 | flow | 블록 = 한 걸음, 화살표가 순서(앞→뒤만, 되돌아가는 선은 하나까지). 갈림은 label로 |
+| 비교 | 방법 둘 이상, 선택지, 전후 | grid, 보기마다 stack 영역 | 보기마다 영역 하나(stack: true), 같은 순서의 같은 항목 블록(장점, 단점, 비용). 추천 보기만 color. 화살표 없음 |
+| 차례 | 시간이 지나며 바뀌는 그림, 단계별 설명 | 영역에 steps | 같은 그림을 여러 번 그리지 말고 영역 하나에 steps. 블록·화살표에 step 번호. 넘기는 건 maestro step |
+| 상황 | 정상/장애처럼 경우마다 다른 그림 | 영역에 states | 영역 하나에 states, 경우마다 다른 것만 state. 바꾸는 건 maestro state |
+| 묶음 | 점검표, 한 문서의 장, 목록 | 영역 stack: true | 블록이 준 순서로 세로 한 줄. 화살표 없음 |
+| 결과 | 차트, 화면, 만든 페이지 | (그리지 않음) | maestro show --file 로 보기 블록 |
+
+뼈대 (흐름):
+{\"layout\":\"flow\",\"blocks\":[{\"title\":\"화면\"},{\"title\":\"API\"},{\"title\":\"DB\"}],\"arrows\":[{\"from\":\"화면\",\"to\":\"API\",\"label\":\"로그인 요청\"},{\"from\":\"API\",\"to\":\"DB\",\"label\":\"사용자 조회\"}]}
+뼈대 (비교):
+{\"layout\":\"grid\",\"areas\":[{\"title\":\"A안\",\"stack\":true,\"color\":\"green\"},{\"title\":\"B안\",\"stack\":true}],\"blocks\":[{\"title\":\"A 장점\",\"area\":\"A안\"},{\"title\":\"A 단점\",\"area\":\"A안\"},{\"title\":\"B 장점\",\"area\":\"B안\"},{\"title\":\"B 단점\",\"area\":\"B안\"}]}
+
+# 싸게 그리기
+- 읽기는 한 번: maestro canvas --brief true (본문 첫 줄만). 그린 뒤 다시 읽지 않아요: draw의 답에 lint가 와요
+- 한 그림은 draw 한 번에 다 (--json 으로, 파일을 쓰지 않고). 사용자에게 한 걸음씩 보여 줄 때만 걸음마다 나눠요
+- 좌표, 크기, 빈 body는 주지 않아요. body는 제목으로 모자랄 때만 한두 줄
+- 고칠 때는 바뀐 블록·화살표만 같은 이름으로 다시 줘요(같은 이름은 고쳐 써져요). 전체를 다시 그리지 않아요
+- lint는 warn만 고쳐요. tidy는 여러 번 나눠 그렸을 때만 마지막에 한 번
+
+# 직접 그릴까, 도우미에게 맡길까 (maestro draw-helper)
+- 직접: 블록 8개 안의 작은 그림, 한 걸음씩 보여 주는 설명(--play), 질문과 함께 놓는 그림, 이미 있는 그림 고치기
+- 도우미: 여러 파일을 읽어야 나오는 큰 구조, 블록 8개 넘는 그림, 하던 일을 멈추지 않고 그려 둘 그림. brief에 종류(구조/흐름/비교…)와 범위를 적어요";
 
 /// The agents (path keys) whose helper is drawing now.
 static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -159,6 +193,22 @@ mod tests {
         assert!(report_in("not json").is_err());
         assert!(done_note(Ok("영역 '로그인' 그림".into())).starts_with("[maestro] 그리기 도우미가 끝났어요"));
         assert!(done_note(Err("멈췄어요".into())).contains("그리지 못했어요: 멈췄어요"));
+    }
+
+    #[test]
+    fn the_guide_names_a_shape_for_each_kind() {
+        for kind in ["구조", "흐름", "비교", "차례", "상황", "묶음", "결과", "싸게", "draw-helper"] {
+            assert!(DRAW_GUIDE.contains(kind), "{kind}");
+        }
+        assert!(HELPER_PROMPT.contains("maestro guide draw"));
+        // the guide gives shapes, not fields: the helper also reads the help of the commands it may use
+        assert!(HELPER_PROMPT.contains("maestro help draw erase show focus step state relation"));
+        assert!(crate::control::helper_may("guide/draw"));
+        // the skeletons are drawings the app takes
+        for line in DRAW_GUIDE.lines().filter(|l| l.starts_with('{')) {
+            let v: Value = serde_json::from_str(line).expect(line);
+            assert!(v["blocks"].as_array().is_some_and(|b| !b.is_empty()));
+        }
     }
 
     #[test]

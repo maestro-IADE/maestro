@@ -40,6 +40,8 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("library/RAG", "glossary.md", include_str!("../seed/library/RAG/glossary.md")),
     ("library/RAG", "rag-doc-format.md", include_str!("../seed/library/RAG/rag-doc-format.md")),
     ("library/RAG", "troubleshooting.md", include_str!("../seed/library/RAG/troubleshooting.md")),
+    ("library/답변 형식", "short-report.md", include_str!("../seed/library/답변 형식/short-report.md")),
+    ("library/답변 형식", "question-or-instruction.md", include_str!("../seed/library/답변 형식/question-or-instruction.md")),
     ("playbooks", "default.md", include_str!("../seed/playbooks/default.md")),
     ("playbooks", "architecture-first.md", include_str!("../seed/playbooks/architecture-first.md")),
     ("playbooks", "bug-hunt.md", include_str!("../seed/playbooks/bug-hunt.md")),
