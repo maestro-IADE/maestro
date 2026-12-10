@@ -266,6 +266,12 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   equal(stepKind(tool("Edit", { file_path: "a.ts" })), "edit");
   equal(stepKind(tool("mcp__x__y", { command: "go" })), "run");
   equal(stepKind(tool("mcp__x__y", {})), "other");
+  // agy's names and JSON-encoded arguments; Codex's file change
+  equal(stepKind(tool("run_command", { CommandLine: '"ls"' })), "run");
+  const { stepTarget } = await import("../src/chatSteps.ts");
+  equal(stepTarget(tool("run_command", { CommandLine: '"git status"', toolSummary: '"x"' })), "git status");
+  equal(stepTarget(tool("read_file", { Path: '"C:/a/README.md"' })), "C:/a/README.md");
+  equal(stepTarget(tool("Edit", { changes: { "C:/w/src/app.ts": { type: "update" } }, file_path: "" })), "C:/w/src/app.ts");
   // done: counted, a file edited twice once, thinking first; failures apart
   const s = stepsSummary([think(), tool("Bash", { command: "ls" }), tool("Edit", { file_path: "a.ts" }), tool("Edit", { file_path: "a.ts" }), tool("Read", { file_path: "b.ts" }), tool("Bash", { command: "x" }, "no", true)]);
   deepStrictEqual(s, { text: "생각 · 명령 2개 실행 · 파일 1개 수정 · 파일 1개 읽음", target: "", live: false, failed: 1 });

@@ -10,9 +10,9 @@ export type StepKind = "think" | "run" | "edit" | "read" | "search" | "web" | "a
 // chatTasks.ts `editsFiles`'s list (no value import here: Node runs these tests without a bundler; the check keeps
 // the two equal)
 export const EDIT = ["edit", "write", "multiedit", "notebookedit", "apply_patch", "applypatch", "patch", "str_replace", "str_replace_editor", "str_replace_based_edit_tool", "create_file", "write_file", "edit_file", "replace"];
-const RUN = ["bash", "powershell", "shell", "exec", "exec_command", "local_shell", "commandexecution", "command", "terminal", "run_terminal_cmd", "run_shell_command"];
-const READ = ["read", "read_file", "readfile", "view", "notebookread", "read_many_files"];
-const SEARCH = ["grep", "glob", "ls", "list", "list_dir", "list_directory", "find", "search", "codebase_search", "file_search", "grep_search", "search_file_content"];
+const RUN = ["run_command", "bash", "powershell", "shell", "exec", "exec_command", "local_shell", "commandexecution", "command", "terminal", "run_terminal_cmd", "run_shell_command"];
+const READ = ["view_file", "read", "read_file", "readfile", "view", "notebookread", "read_many_files"];
+const SEARCH = ["find_by_name", "grep", "glob", "ls", "list", "list_dir", "list_directory", "find", "search", "codebase_search", "file_search", "grep_search", "search_file_content"];
 const WEB = ["webfetch", "websearch", "web_search", "web_fetch", "fetch", "google_web_search"];
 const AGENT = ["task", "agent"];
 
@@ -33,12 +33,26 @@ export function stepKind(it: Step): StepKind {
 /** One step's word in its line. */
 export const STEP_WORD: Record<StepKind, string> = { think: "생각", run: "명령", edit: "수정", read: "읽기", search: "검색", web: "웹", agent: "에이전트", other: "도구" };
 
-/** What a step is about: its file, command, pattern, address. */
+// agy sends each argument JSON-encoded ("\"src/a.ts\""): read back
+const unquote = (v: unknown): unknown => {
+  if (typeof v !== "string" || !v.startsWith('"') || !v.endsWith('"')) return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+};
+
+/** What a step is about: its file, command, pattern, address (Claude's, Codex's and agy's argument names). */
 export function stepTarget(it: Step): string {
   if (it.kind === "thinking") return it.text.trim().split("\n")[0] ?? "";
   const i = it.input ?? {};
-  const v = i.file_path ?? i.path ?? (Array.isArray(i.command) ? i.command.join(" ") : i.command) ?? i.pattern ?? i.url ?? i.query ?? i.description ?? i.prompt ?? "";
-  return typeof v === "string" ? v.split("\n")[0] : String(v);
+  // Codex: a file change carries its files in `changes`, `file_path` empty
+  const changed = i.changes && typeof i.changes === "object" ? Object.keys(i.changes)[0] : undefined;
+  const pick = [i.file_path, changed, i.path, Array.isArray(i.command) ? i.command.join(" ") : i.command, i.pattern, i.url, i.query, i.TargetFile, i.AbsolutePath, i.Path, i.CommandLine, i.SearchPath, i.Query, i.description, i.prompt, i.toolSummary]
+    .map(unquote)
+    .find((v) => typeof v === "string" && v.trim());
+  return typeof pick === "string" ? pick.split("\n")[0] : "";
 }
 
 /** Still going: a call with no result yet, thinking still streaming. */

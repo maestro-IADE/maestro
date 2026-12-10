@@ -284,6 +284,12 @@ pub fn edits_files(tool: &str) -> bool {
 pub fn title_from(message: &str) -> String {
     let line = message.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let line = if line.is_empty() { "이름 없는 작업" } else { line };
+    // a long ask's head: up to its first ":" or sentence end ("README를 다시 써줘: 무엇인지, …" → "README를 다시 써줘")
+    let line = match line.char_indices().find(|&(i, c)| i >= 8 && (c == ':' || ((c == '.' || c == '?' || c == '!') && line[i + c.len_utf8()..].starts_with(' ')))) {
+        Some((i, c)) if line.chars().count() > 40 => if c == ':' { &line[..i] } else { &line[..i + c.len_utf8()] },
+        _ => line,
+    }
+    .trim_end();
     if line.chars().count() <= TITLE_MAX {
         return line.to_string();
     }
@@ -533,6 +539,9 @@ mod tests {
   로그인 버튼 고쳐줘
 자세히는…"), "로그인 버튼 고쳐줘");
         assert_eq!(title_from(""), "이름 없는 작업");
+        assert_eq!(title_from("README.md를 이 저장소 설명으로 다시 써줘: 무엇인지, 파일 구성(src 안의 각 파일이 뭘 하는지), 실행 방법."), "README.md를 이 저장소 설명으로 다시 써줘");
+        assert_eq!(title_from("src/util.ts에 clamp를 추가해줘. min이 max보다 크면 에러를 던지게 하고, 실제로 실행해서 확인해줘."), "src/util.ts에 clamp를 추가해줘.");
+        assert_eq!(title_from("짧은 것: 그대로"), "짧은 것: 그대로");
         assert_eq!(title_from(&"가".repeat(300)).chars().count(), TITLE_MAX);
         let mut n = Net::default();
         n.message("t1", "버튼 고쳐줘", 10);
