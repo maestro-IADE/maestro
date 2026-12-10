@@ -2,7 +2,7 @@
 title: 작업 (에이전트가 지시에 답하는 작업 묶음, 메인과 세부, 이슈로 공유)
 area: agents
 status: done
-files: [src/chatTasks.ts, src/agentTaskStore.ts, src/nodes/ChatTaskCard.tsx, src/nodes/AgentNode.tsx, scripts/chat-reduce-check.ts, src-tauri/src/agent_tasks.rs, src-tauri/src/control.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/tasks.rs, src/AgentTasks.tsx, src/TasksBoard.tsx, src/taskLook.ts, src/tasksModel.ts, src/ipc.ts, src/styles.css, scripts/tasks-check.ts]
+files: [src/chatTasks.ts, src/agentTaskStore.ts, src/nodes/ChatTaskCard.tsx, src/nodes/AgentNode.tsx, src/chatSteps.ts, scripts/chat-reduce-check.ts, src-tauri/src/agent_tasks.rs, src-tauri/src/control.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/agent.rs, src-tauri/src/main.rs, src-tauri/src/tasks.rs, src/AgentTasks.tsx, src/TasksBoard.tsx, src/taskLook.ts, src/tasksModel.ts, src/ipc.ts, src/styles.css, scripts/tasks-check.ts]
 related: [features/ui/tasks-board.md, features/orchestration/maestro-cli.md, features/agents/chat-view.md]
 updated: 2026-12-10
 ---
@@ -39,7 +39,7 @@ updated: 2026-12-10
   - 세부를 끝내면 이어진 이슈의 그 줄 체크박스가 체크돼요(`- [ ] 줄` → `- [x] 줄`, 같은 줄이 없으면 그대로).
   - 이슈가 닫히면 메인은 완료로 보여요. 이슈를 닫는 것은 사람이나 PR 병합(`Closes #N`), 또는 그 권한을 받은 에이전트예요.
 - **안전망**: 에이전트가 작업을 열지 않은 채 파일을 고치기 시작하면(Edit·Write·apply_patch 같은 쓰기 도구), 그 에이전트에게 열린 작업이 없을 때 앱이 하나 열어요. 제목은 그 턴을 시작한 메시지의 첫 줄(120자까지)이에요. 한 턴에 한 번만 봐요. 그 턴에 작업이 열리거나 시작되거나 닫힌 적이 있으면 열지 않아요(에이전트가 이미 작업을 열었거나, 사람이 일부러 닫은 것). 선택지 답처럼 Maestro가 넣은 글(`[maestro] …`)로 시작한 턴은 그 글이 아니라 사람이 마지막으로 쓴 메시지에서 제목을 따요. 에이전트는 브리프대로 `task note --title`, `task sub`으로 제목과 세부를 고쳐요. 셸 명령으로 파일을 바꾸면 알지 못해요.
-- **채팅의 작업 블록**: 에이전트가 `maestro task open`(또는 `start`, `reopen`)을 실행한 자리에 작업 블록이 생겨요. 에이전트의 답은 글 아니면 작업이라, 블록도 답만큼 눈에 띄어요. 채팅 카드의 강조색 테두리·옅은 바탕(선택지 카드와 같은 틀)에, 머리 줄은 아이콘 · `작업` · 보드와 같은 묶음 이름(확인 필요 / 진행 중 / 할 일 / 완료 / 취소) · 오른쪽 끝 `1/2`. 그 아래 답 크기의 제목(15px, 굵게, 세 줄까지), 세부 줄마다 번호 칸(끝나면 체크), 맨 아래 버튼이에요. 완료·취소되면 색만 조용해져요(테두리·바탕 기본, 제목 흐리게, 취소는 줄 그음). 블록은 채팅 폭을 넘지 않아요. 작업이 바뀌면 블록도 바로 바뀌어요.
+- **채팅의 작업 블록**: 에이전트가 `maestro task open`(또는 `start`, `reopen`)을 실행한 자리에 작업 블록이 생겨요. 에이전트의 답은 글 아니면 작업이라, 블록도 답만큼 눈에 띄어요. 채팅 카드의 강조색 테두리·옅은 바탕(선택지 카드와 같은 틀)에, 머리 줄은 아이콘 · `작업` · 보드와 같은 묶음 이름(확인 필요 / 진행 중 / 할 일 / 완료 / 취소) · 오른쪽 끝 `1/2`. 그 아래 답 크기의 제목(15px, 굵게, 세 줄까지), 세부 줄마다 번호 칸(끝나면 체크), 맨 아래 버튼이에요. 완료·취소되면 테두리 없는 흐린 한 줄이 돼요: 아이콘 · `작업 완료`(취소면 `작업 취소`, 제목 줄 그음) · 제목 · `1/2` · ⋯(다시 열기, 이슈로 공유·이슈 열기, 보드에서 보기). 할 일 블록의 첫 버튼은 `시작`이에요. 블록은 채팅 폭을 넘지 않아요. 작업이 바뀌면 블록도 바로 바뀌어요.
   - 버튼(보드와 같은 처리, `agent_task_act`): 끝나지 않았으면 `완료`(강조), 끝났으면 `다시 열기`. 이슈가 있으면 `이슈 #N`(브라우저), 없으면 `이슈로 공유`(취소된 작업은 없음). `…`에 `취소`(끝나지 않았을 때), `작업 보드에서 보기`(그 채팅의 프로젝트를 고른 채 작업 탭으로 열어요. `agentTaskStore`의 `show`를 보드가 한 번 받아 써요).
   - `maestro task …`만 실행한 도구 줄(열기, 세부 끝내기 등)은 채팅에 그리지 않아요. 블록이 그 자리를 대신해요. 다른 명령과 섞인 줄(`maestro task open …; git status`)은 도구 줄로 남고 블록은 그 아래에 와요. 실패한 호출도 오류가 보이게 남아요.
   - 안전망이 연 작업은 그 턴에서 처음 파일을 고친 도구 줄 아래에 블록으로 와요(작업에 그 턴을 적어 둬요).
@@ -71,6 +71,8 @@ updated: 2026-12-10
 - 화면에서는 아직 확인하지 않았어요.
 
 ## 결정 기록
+
+- 2026-12-10 (사용자: "위는 클로드 코드랑 orca영상이야 뭔가 우리는 생각하는 단계가 안보이고,, 그리고 실행명령을 너무 대놓고 보여주고 있고... 강조도 강해서 확인 완료된 작업과 똑같아"): 끝난 작업 블록이 진행 중인 것과 같은 큰 틀·큰 제목·버튼 둘로 나와서, 한 줄로 줄이고 버튼은 ⋯ 안으로 옮겼어요. 진행 중·확인 필요·할 일·제안 블록은 그대로 눈에 띄어요.
 
 - 2026-12-10 ("나중에 이거 색깔정해야 할 거 같아…"에 나온 `작업 제안 · 시작 대기` + `시작`·`아니요` 블록을 보고 "작업 제안 여기 시작이면 헷갈릴 거 같은데?", "작업 등록이 되어야 하는 흐름 아니야?"): 제안은 등록할지를 묻는 것으로 바꿨어요. 버튼은 `등록`·`아니요`이고 머리의 `시작 대기`는 뺐어요. 등록하면 할 일로 남고, 시작은 할 일 블록의 `시작`으로 따로 해요(할 일 블록의 첫 버튼이 `완료`이던 것도 `시작`으로 바꿨어요). 에이전트 명령 `maestro task keep`을 더했어요.
 

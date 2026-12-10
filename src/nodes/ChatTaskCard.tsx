@@ -11,7 +11,7 @@ import { useAttention, useStore } from "../store";
 // ran — in place of that call — the task bundle it answered the instruction with: the main, its subs ticked as they
 // finish, its group on the board, kept current, and the board's buttons for it. A task the safety net opened shows at
 // the turn's first file edit. An agent answers with text or with a task, so the block stands out as much as a reply:
-// the accent frame of the chat's cards and a reply-sized title; done or cancelled, it goes quiet.
+// the accent frame of the chat's cards and a reply-sized title; done or cancelled, it is one quiet line.
 
 type Who = { root: string; path: string };
 
@@ -90,6 +90,11 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
   const more = (at: HTMLElement) => {
     const items: MenuItem[] = [];
     if (!finished) items.push({ label: "취소", onSelect: () => act("cancel") });
+    else {
+      items.push({ label: "다시 열기", onSelect: () => act("reopen") });
+      if (m.issue) items.push({ label: `이슈 ${issueRef(m.issue)} 열기`, onSelect: () => void ipc.openLink(m.issue).catch((e) => setError(String(e))) });
+      else if (m.status !== "cancelled") items.push({ label: "이슈로 공유", onSelect: () => act("share") });
+    }
     // the board opens on this chat's project, in its 작업 tab
     items.push({
       label: "작업 보드에서 보기",
@@ -101,6 +106,23 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
     openMenu(at, items, { minWidth: 180 });
   };
   const done = m.subs.filter((s) => s.done).length;
+  // done or cancelled: one quiet line (what it was, how far), its buttons in ⋯
+  if (finished)
+    return (
+      <div className="task-line" data-status={m.status}>
+        <ListChecks size={14} className="task-line-icon" />
+        <span className="task-line-word">{m.status === "cancelled" ? "작업 취소" : "작업 완료"}</span>
+        <span className="task-line-title">{m.title}</span>
+        {m.subs.length > 0 && (
+          <span className="task-block-count" title={subsWord(m)}>
+            {done}/{m.subs.length}
+          </span>
+        )}
+        <button className="icon" title="더 보기" aria-label="더 보기" disabled={!!busy} onClick={(e) => more(e.currentTarget)}>
+          <Ellipsis size={14} />
+        </button>
+      </div>
+    );
   return (
     <div className="approval choice-card task-block" data-status={m.status} data-finished={finished || undefined} data-ask={asking || undefined}>
       <div className="approval-head">

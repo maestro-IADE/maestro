@@ -1,0 +1,77 @@
+import type { ChatItem } from "./chatFold";
+
+// The chat's work steps (docs/features/agents/chat-view.md): an agent's thinking and tool calls between two things it
+// says are one quiet line — what it did, counted ("생각 · 명령 3개 실행 · 파일 1개 수정"), or what it is doing now
+// ("명령 실행 중 · npm test") — open, one line per step. Pure: `npm test` runs it.
+
+export type Step = Extract<ChatItem, { kind: "tool" | "thinking" }>;
+export type StepKind = "think" | "run" | "edit" | "read" | "search" | "web" | "agent" | "other";
+
+// chatTasks.ts `editsFiles`'s list (no value import here: Node runs these tests without a bundler; the check keeps
+// the two equal)
+export const EDIT = ["edit", "write", "multiedit", "notebookedit", "apply_patch", "applypatch", "patch", "str_replace", "str_replace_editor", "str_replace_based_edit_tool", "create_file", "write_file", "edit_file", "replace"];
+const RUN = ["bash", "powershell", "shell", "exec", "exec_command", "local_shell", "commandexecution", "command", "terminal", "run_terminal_cmd", "run_shell_command"];
+const READ = ["read", "read_file", "readfile", "view", "notebookread", "read_many_files"];
+const SEARCH = ["grep", "glob", "ls", "list", "list_dir", "list_directory", "find", "search", "codebase_search", "file_search", "grep_search", "search_file_content"];
+const WEB = ["webfetch", "websearch", "web_search", "web_fetch", "fetch", "google_web_search"];
+const AGENT = ["task", "agent"];
+
+export const isStep = (it: ChatItem): it is Step => it.kind === "tool" || it.kind === "thinking";
+
+export function stepKind(it: Step): StepKind {
+  if (it.kind === "thinking") return "think";
+  const n = it.name.trim().split(/[\s(:]/u)[0].toLowerCase();
+  if (EDIT.includes(n)) return "edit";
+  if (RUN.includes(n)) return "run";
+  if (READ.includes(n)) return "read";
+  if (SEARCH.includes(n)) return "search";
+  if (WEB.includes(n)) return "web";
+  if (AGENT.includes(n)) return "agent";
+  return typeof it.input?.command === "string" || Array.isArray(it.input?.command) ? "run" : "other";
+}
+
+/** One step's word in its line. */
+export const STEP_WORD: Record<StepKind, string> = { think: "생각", run: "명령", edit: "수정", read: "읽기", search: "검색", web: "웹", agent: "에이전트", other: "도구" };
+
+/** What a step is about: its file, command, pattern, address. */
+export function stepTarget(it: Step): string {
+  if (it.kind === "thinking") return it.text.trim().split("\n")[0] ?? "";
+  const i = it.input ?? {};
+  const v = i.file_path ?? i.path ?? (Array.isArray(i.command) ? i.command.join(" ") : i.command) ?? i.pattern ?? i.url ?? i.query ?? i.description ?? i.prompt ?? "";
+  return typeof v === "string" ? v.split("\n")[0] : String(v);
+}
+
+/** Still going: a call with no result yet, thinking still streaming. */
+export const stepLive = (it: Step): boolean => (it.kind === "tool" ? it.result === undefined : !!it.live);
+
+const DOING: Record<StepKind, string> = { think: "생각 중", run: "명령 실행 중", edit: "파일 수정 중", read: "파일 읽는 중", search: "찾는 중", web: "웹 보는 중", agent: "에이전트 실행 중", other: "도구 실행 중" };
+
+/**
+ * The line a run of steps folds to: its live step's doing word and target while it goes, else what was done, counted
+ * (files counted once each), with the failures.
+ */
+export function stepsSummary(steps: readonly Step[]): { text: string; target: string; live: boolean; failed: number } {
+  const failed = steps.filter((s) => s.kind === "tool" && s.isError).length;
+  const last = steps[steps.length - 1];
+  if (last && stepLive(last)) return { text: DOING[stepKind(last)], target: last.kind === "tool" ? stepTarget(last) : "", live: true, failed };
+  const n = { run: 0, search: 0, web: 0, agent: 0, other: 0 };
+  const files = { edit: new Set<string>(), read: new Set<string>() };
+  let thought = false;
+  steps.forEach((s, i) => {
+    const k = stepKind(s);
+    if (k === "think") thought = true;
+    else if (k === "edit" || k === "read") files[k].add(stepTarget(s) || `#${i}`);
+    else n[k]++;
+  });
+  const parts = [
+    thought && "생각",
+    n.run && `명령 ${n.run}개 실행`,
+    files.edit.size && `파일 ${files.edit.size}개 수정`,
+    files.read.size && `파일 ${files.read.size}개 읽음`,
+    n.search && `검색 ${n.search}번`,
+    n.web && `웹 ${n.web}번`,
+    n.agent && `에이전트 ${n.agent}개`,
+    n.other && `도구 ${n.other}개`,
+  ].filter(Boolean) as string[];
+  return { text: parts.join(" · ") || "생각", target: "", live: false, failed };
+}

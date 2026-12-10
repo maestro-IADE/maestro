@@ -2,9 +2,9 @@
 title: 채팅 뷰
 area: agents
 status: done
-files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts, src/refEnvelope.ts]
+files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, src/chatSteps.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts, src/refEnvelope.ts]
 related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md, features/agents/chat-pr-card.md]
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 
 # 채팅 뷰
@@ -36,7 +36,8 @@ updated: 2026-12-08
 - 전체 화면 ↔ 캔버스 버튼은 없어요(2026-12-05에 뺐어요). 에이전트의 탭이 이 전체 화면 채팅이고, 캔버스는 워크트리의 탭이에요. 캔버스 아래 입력창의 ⤢는 그 입력창이 말하는 에이전트의 채팅을 탭으로 열어요. → [가운데 화면 탭](../ui/stage-tabs.md)
 
 - **준비 전:** CLI가 입력을 받을 수 있을 때까지 "Claude Code 준비 중…" 로딩이 보여요. 처음 여는 프로젝트면 "이 프로젝트를 신뢰할까요?" 카드가 떠요. 아래 회색 줄은 "<에이전트>이(가) 이 프로젝트를 처음 열어서, 안의 파일과 설정을 믿어도 되는지 물어요."이고 버튼은 [신뢰하고 시작] [터미널에서 보기]예요. 한 번의 "예"는 프로젝트 전체의 것이라, 같은 프로젝트의 다른 에이전트는 다시 묻지 않아요. 확인할 일의 [신뢰]나 같은 프로젝트의 다른 에이전트에서 먼저 답하면 이 카드는 준비를 다시 보고 입력창으로 넘어가요. 캔버스 아래 입력창과 에이전트 카드에는 "처음 여는 프로젝트라 신뢰 확인이 필요해요"와 [신뢰하고 시작]이 떠요(에이전트 카드는 아래 확인할 일 줄에 [신뢰]가 있는 동안 자기 버튼을 숨겨요). → [채팅 런타임](chat-runtime.md)
-- **메시지:** 사용자 입력, 답변, 도구 호출(접을 수 있는 줄)로 보여요.
+- **메시지:** 사용자 입력, 답변, 일한 단계(생각과 도구 호출)로 보여요.
+- **일한 단계:** 에이전트가 두 번 말하는 사이의 생각과 도구 호출은 테두리 없는 흐린 한 줄로 접혀요(Claude Code와 Orca처럼). 끝난 줄은 한 일을 세어 보여요: `생각 · 명령 3개 실행 · 파일 1개 수정 · 파일 2개 읽음`(같은 파일은 한 번, 실패가 있으면 빨간 `실패 N`). 일하는 중에는 지금 하는 일과 대상이 보여요: `명령 실행 중 npm test`, `파일 수정 중 src/a.ts`, `생각 중`. 누르면 단계마다 한 줄(`명령` · `수정` · `읽기` · `검색` · `웹` · `에이전트` · `생각`, 모르는 도구는 그 이름, 옆에 대상)로 펼쳐지고, 그 줄을 누르면 전처럼 diff나 입력·결과가 보여요. 단계가 하나면 접지 않고 그 줄만 보여요. 작업 블록은 그 명령이 돈 자리에서 줄을 끊고 들어가요. 안전망이 연 작업은 첫 파일 수정이 든 줄 뒤에 와요.
   - **시간과 복사**: 내 메시지와 답 글 블록마다 아래에 작은 줄이 있어요: 말한 시각(오늘이면 "오후 3:04", 다른 날이면 "11월 17일 오후 3:04". 올려 두면 전체 날짜와 시각)과 복사 버튼(누르면 그 메시지의 글을 클립보드에 넣고 잠깐 ✓로 바뀌어요). 평소에는 안 보이고 메시지에 마우스를 올리면 나타나요. 대화의 마지막 메시지 아래에는 늘 보여요(에이전트가 일하는 중에는 빼고). 내 메시지의 줄은 오른쪽, 답의 줄은 왼쪽에 붙어요.
   - 시각은 대화 기록(트랜스크립트)의 줄에 적힌 시간이에요. 방금 화면에서 본 메시지는 도착한 시각이에요. 기록에 시간이 없는 메시지(Antigravity, 아주 예전 기록)는 시각 없이 복사 버튼만 나와요.
   - **아래 여백**: 답 글 블록 아래에는 다른 것 사이의 간격보다 10px 더 여백이 있어요. 마지막 메시지 아래에는 더 큰 여백이 있어요(블록 40px, 전체 화면 64px). 마지막 줄이 입력창에 붙지 않게 하려는 거예요.
@@ -68,7 +69,7 @@ updated: 2026-12-08
 - **긴 메시지 접기:** 내 말풍선이 6줄이나 400자를 넘으면 거기까지만 글로 잘라 보이고, 말풍선 안 다음 줄에 `… 펼치기`가 붙어요(글 사이에 이어지는 밑줄 글자, 말풍선 글과 같은 크기). 누르면 다 보이고, 글 끝 다음 줄에 "접기"가 붙어요. 화면에서 글을 가리거나 흐리게 하지 않아요.
 - **웹 요소 칩:** 유틸 패널 웹에서 고른 요소가 칩(점선 네모·화살표 아이콘과 요소 이름)으로 붙어요. 보내면 주소·선택자·글자·HTML 조각이 메시지 앞에 글로 들어가요. → [웹](../ui/web-panel.md)
 - **이미지 붙여넣기:** 글 없이 이미지만 있는 클립보드(스크린샷)를 붙여 넣으면 임시 폴더에 저장하고 첨부 칩으로 붙여요(`save_paste_image`). 보낼 때 다른 첨부처럼 `@경로`로 가요.
-- **생각:** 에이전트의 생각(thinking)이 흐린 한 줄 "생각"(도는 중이면 "생각 중")과 첫 줄로 보여요. 누르면 펼쳐서 전체를 봐요. 빈 생각은 그리지 않아요.
+- **생각:** 에이전트의 생각(thinking)은 일한 단계의 한 줄 "생각"(도는 중이면 "생각 중")이에요. 글이 있으면 첫 줄이 옆에 보이고 누르면 전체를 봐요. Claude는 생각 글을 기록에 남기지 않아서(빈 생각) "생각"만 보여요. 예전에는 빈 생각을 그리지 않아서 생각한 단계가 아예 안 보였어요.
 - **터미널이 답을 기다릴 때:** 에이전트의 터미널이 자기 선택지(권한 질문 등)를 띄우고 있으면 입력창 위에 "…이(가) 터미널에서 답을 기다려요" 띠와 "터미널에서 답하기" 버튼이 떠요(누르면 터미널 보기로 바뀌어요). 입력창은 잠겨요: Enter와 보내기가 안 되고 안내가 "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요"로 바뀌어요. 쓰던 글은 남아요. 중단 버튼은 그대로예요(Esc가 "아니요"로 답해요). → [승인](approvals.md)
 - **다시 시작·대화 전환:** 에이전트가 다시 시작되거나, 트랜스크립트가 짧아지거나, 다른 대화를 읽게 되면(새 Antigravity 대화를 가져올 때. `/clear`·더 최근 agy 대화 따라가기는 R3에서 꺼져 있어요) 목록을 새로 받아 그려요. 보이는 모습은 같아요.
 **보기(채팅 / 터미널).** 보기를 정하는 값은 둘뿐이에요.
@@ -154,6 +155,8 @@ updated: 2026-12-08
 - 승인 항목은 실시간으로 본 것만 있고, 턴 소요 시간은 시작과 끝을 둘 다 실시간으로 받은 턴에만 있어요(이벤트에 시각이 없어요). 둘 다 I2 전에는 그리지 않아요.
 
 ## 결정 기록
+
+- 2026-12-10 (사용자: Claude Code와 Orca 채팅 영상을 보여 주며 "위는 클로드 코드랑 orca영상이야 뭔가 우리는 생각하는 단계가 안보이고,, 그리고 실행명령을 너무 대놓고 보여주고 있고... 강조도 강해서 확인 완료된 작업과 똑같아"): 도구 줄 하나하나가 테두리 상자로 나오던 것을, 말 사이의 생각·도구를 흐린 한 줄로 접는 것으로 바꿨어요(Claude Code의 `실행됨 명령 5개, 생성됨 look.py`, Orca의 `파일 1개 수정 중`·`1s 동안 생각함`을 따랐어요). 빈 생각(Claude)도 "생각"으로 보여요. 끝난 작업 블록은 한 줄로 줄였어요([작업](tasks.md)). Orca의 턴 전체 접기(`13s 작업 완료 >`)와 걸린 시간은 아직 안 했어요: 단계마다 시간이 없어서예요. 화면에서는 확인하지 않았어요(타입 검사와 시험만).
 
 - 2026-12-08 (사용자: "줄 바꿔서 ... 펼치기가 좋겠다"): `… 펼치기`를 잘린 글 끝에 잇지 않고 다음 줄로 내렸어요.
 - 2026-12-08 (사용자: "아 알았다. 지금 글자를 잘라ㅓ려서 개 구려 보이는 거야. … 긴글 ... 펼치기 / 긴글끝. 접기 이런식으로 가야 할 거 같은데"): 말풍선 높이를 CSS로 잘라 글이 줄 중간에서 끊겨 보이던 것을, 글을 6줄·400자에서 잘라 그 뒤에 `… 펼치기`를 말풍선 안에 잇고, 펼치면 끝에 "접기"를 두는 방식으로 바꿨어요. 말풍선 아래의 "펼치기" 글자는 없앴어요.

@@ -23,6 +23,7 @@ import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { NetTasks, TaskBlocks } from "./ChatTaskCard";
 import { taskPlan } from "../chatTasks";
+import { isStep, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
 import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
@@ -950,9 +951,6 @@ export function useChat(root: string, path: string): ChatState {
   return chat;
 }
 
-const toolTarget = (input: any) =>
-  input?.file_path ?? input?.command ?? input?.pattern ?? input?.path ?? input?.url ?? input?.description ?? "";
-
 // ---------- views ----------
 
 /** error: why it couldn't start (a missing executable, a login, an exit, a timeout), as the backend words it */
@@ -1121,30 +1119,81 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
   // the task blocks: where the agent's maestro task open ran (in place of a call that only runs maestro task), and a
   // task the safety net opened at the turn's first file edit
   const tasks = useMemo(() => taskPlan(items), [items]);
+  // thinking and tool calls between two things said are one run (Steps); a task block breaks a run where its command
+  // ran; the safety net's task goes after the run holding the turn's first file edit
+  const out: React.ReactNode[] = [];
+  let run: Step[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const net = tasks.edit && run.includes(tasks.edit as Step) ? tasks.edit : null;
+    out.push(
+      <Fragment key={run[0].key}>
+        <Steps steps={run} />
+        {net && <NetTasks turnId={net.turnId} />}
+      </Fragment>,
+    );
+    run = [];
+  };
+  for (const it of items) {
+    if (!tasks.hide.has(it.key)) {
+      if (isStep(it)) run.push(it);
+      else if (isDrawn(it)) {
+        flush();
+        out.push(<Row key={it.key} it={it} last={it.key === last} />);
+      }
+    }
+    if (tasks.at.has(it.key)) {
+      flush();
+      out.push(<TaskBlocks key={`task:${it.key}`} ids={tasks.at.get(it.key)!} />);
+    }
+  }
+  flush();
   return (
     <>
-      {items.map((it) => (
-        <Fragment key={it.key}>
-          {tasks.hide.has(it.key) ? null : isDrawn(it) ? <Row it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow it={it} /> : null}
-          {tasks.at.has(it.key) && <TaskBlocks ids={tasks.at.get(it.key)!} />}
-          {tasks.edit === it && <NetTasks turnId={it.turnId} />}
-        </Fragment>
-      ))}
+      {out}
       {/* a PR this turn's own gh pr create opened: its state and CI, live */}
       <OpenedPrs items={items} />
     </>
   );
 });
 
-/** The agent's thinking, folded to one muted line (as Orca's reasoning row); open, its text. */
+/** A run of steps: one quiet line, what was done counted or what is being done now; open, a line per step. One step
+ *  is just its line. */
+function Steps({ steps }: { steps: Step[] }) {
+  const [open, setOpen] = useState(false);
+  if (steps.length === 1) return <StepRow it={steps[0]} />;
+  const s = stepsSummary(steps);
+  return (
+    <div className="steps">
+      <div className="step-head" onClick={() => setOpen(!open)}>
+        <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
+        <span className="step-word">{s.text}</span>
+        {s.target && <span className="step-target ellipsis">{s.target}</span>}
+        {s.failed > 0 && <span className="step-failed">실패 {s.failed}</span>}
+        {s.live && <Spinner />}
+      </div>
+      {open && (
+        <div className="steps-list">
+          {steps.map((it) => <StepRow key={it.key} it={it} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const StepRow = ({ it }: { it: Step }) => (it.kind === "tool" ? <ToolRow it={it} /> : <ThinkingRow it={it} />);
+
+/** The agent's thinking, one quiet line; open, its text. Claude's thinking comes without text: then just 생각. */
 function ThinkingRow({ it }: { it: Extract<ChatItem, { kind: "thinking" }> }) {
   const [open, setOpen] = useState(false);
+  const said = !!it.text.trim();
   return (
     <div className="thinking-row">
-      <div className="thinking-head muted small" onClick={() => setOpen(!open)}>
-        <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
-        {it.live ? "생각 중" : "생각"}
-        {!open && <span className="ellipsis">{it.text.trim().split("\n")[0]}</span>}
+      <div className="step-head" data-plain={!said || undefined} onClick={() => said && setOpen(!open)}>
+        <span className="tool-caret caret" data-open={open || undefined}>{said && <CaretIcon />}</span>
+        <span className="step-word">{it.live ? "생각 중" : "생각"}</span>
+        {!open && said && <span className="step-target ellipsis">{stepTarget(it)}</span>}
+        {it.live && <Spinner />}
       </div>
       {open && <RichText text={it.text} className="msg-text thinking-text" />}
     </div>
@@ -1254,8 +1303,6 @@ const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
           <MsgMeta at={it.at} text={it.text} shown={last} />
         </div>
       );
-    case "tool":
-      return <ToolRow it={it} />;
     case "notice":
       return <div className={`msg-note small${it.noticeKind === "failed" ? " err" : " muted"}`}>{it.text}</div>;
     default:
@@ -1270,11 +1317,11 @@ function ToolRow({ it }: { it: Extract<ChatItem, { kind: "tool" }> }) {
   const raw = open && !preview ? JSON.stringify(it.input, null, 2) : "";
   return (
     <div className="tool" data-error={it.isError || undefined}>
-      <div className="tool-head" onClick={() => setOpen(!open)}>
+      <div className="step-head" title={it.name} onClick={() => setOpen(!open)}>
         <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
-        <b>{it.name}</b>
-        <span className="muted ellipsis">{String(toolTarget(it.input))}</span>
-        {it.result === undefined && <Spinner />}
+        <span className="step-word">{stepKind(it) === "other" ? it.name : STEP_WORD[stepKind(it)]}</span>
+        <span className="step-target ellipsis">{stepTarget(it)}</span>
+        {stepLive(it) && <Spinner />}
       </div>
       {open && preview && <ToolPreviewView p={preview} rows={40} hidePath />}
       {open && (!preview || it.result !== undefined) && (

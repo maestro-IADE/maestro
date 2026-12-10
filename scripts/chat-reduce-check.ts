@@ -253,3 +253,24 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   equal(running.hide.size, 1);
   console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }
+
+{
+  const { stepsSummary, stepKind, EDIT } = await import("../src/chatSteps.ts");
+  const { editsFiles } = await import("../src/chatTasks.ts");
+  for (const n of EDIT) equal(editsFiles(n), true);
+  equal(editsFiles("bash"), false);
+  const tool = (name: string, input: any, result: string | undefined = "ok", isError = false) =>
+    ({ kind: "tool", key: name + JSON.stringify(input), turnId: "t", id: "x", name, input, result, isError }) as any;
+  const think = (text = "", live?: true) => ({ kind: "thinking", key: "th" + text, turnId: "t", id: "th", text, live }) as any;
+  equal(stepKind(tool("PowerShell", { command: "ls" })), "run");
+  equal(stepKind(tool("Edit", { file_path: "a.ts" })), "edit");
+  equal(stepKind(tool("mcp__x__y", { command: "go" })), "run");
+  equal(stepKind(tool("mcp__x__y", {})), "other");
+  // done: counted, a file edited twice once, thinking first; failures apart
+  const s = stepsSummary([think(), tool("Bash", { command: "ls" }), tool("Edit", { file_path: "a.ts" }), tool("Edit", { file_path: "a.ts" }), tool("Read", { file_path: "b.ts" }), tool("Bash", { command: "x" }, "no", true)]);
+  deepStrictEqual(s, { text: "생각 · 명령 2개 실행 · 파일 1개 수정 · 파일 1개 읽음", target: "", live: false, failed: 1 });
+  // live: what it is doing now and on what
+  deepStrictEqual(stepsSummary([think(), { ...tool("Bash", { command: "npm test" + String.fromCharCode(10) + "more" }), result: undefined }]), { text: "명령 실행 중", target: "npm test", live: true, failed: 0 });
+  equal(stepsSummary([tool("Bash", { command: "ls" }), think("", true)]).text, "생각 중");
+  console.log("ok chat steps: a run of thinking and tool calls folds to one line");
+}
