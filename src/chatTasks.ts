@@ -113,12 +113,20 @@ export function taskPlan(items: readonly ChatItem[]): { at: Map<string, TaskRef[
  * Where each task's block goes in the whole chat: the last call that opened or took it up (a proposal later started,
  * a task reopened by a follow-up). A task is drawn once, there; its earlier places draw nothing.
  */
-export function lastTaskPlaces(items: readonly ChatItem[]): Map<TaskRef, string> {
-  const last = new Map<TaskRef, string>();
-  // taskPlan per call: each call's own ids, none skipped as seen before
-  for (const it of items) {
-    if (it.kind !== "tool") continue;
-    for (const id of taskPlan([it]).at.get(it.key) ?? []) last.set(id, it.key);
-  }
+export function lastTaskPlaces(items: readonly ChatItem[]): Map<TaskRef, { key: string; n: number }> {
+  const last = new Map<TaskRef, { key: string; n: number }>();
+  // taskPlan per call: each call's own ids, none skipped as seen before; `n` orders the places
+  items.forEach((it, n) => {
+    if (it.kind !== "tool") return;
+    for (const id of taskPlan([it]).at.get(it.key) ?? []) last.set(id, { key: it.key, n });
+  });
   return last;
+}
+
+/** Whether task `id` titled `title` is drawn at call `key`: its last place, by number or by title (a call named it
+ * either way). */
+export function drawnHere(last: ReadonlyMap<TaskRef, { key: string; n: number }>, id: number, title: string, key: string): boolean {
+  const places = [last.get(id), last.get(title)].filter((p) => p !== undefined);
+  if (!places.length) return true;
+  return places.reduce((a, b) => (b.n > a.n ? b : a)).key === key;
 }

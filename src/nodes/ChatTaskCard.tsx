@@ -1,7 +1,8 @@
-import { useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
 import { issueRef, mainTurn, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
+import { drawnHere, type lastTaskPlaces } from "../chatTasks";
 import { ipc } from "../ipc";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { Check, Ellipsis, ExternalLink, ListChecks } from "../icons";
@@ -35,15 +36,20 @@ function useChatTasks() {
 }
 
 /** The tasks these ids name, one block each (nothing until they are read). */
-export function TaskBlocks({ ids }: { ids: readonly (number | string)[] }) {
+/** Where in the whole chat each task was last named (chatTasks.ts `lastTaskPlaces`): its block is drawn there only. */
+export const TaskLast = createContext<ReturnType<typeof lastTaskPlaces>>(new Map());
+
+/** `at`: the call these were named at. */
+export function TaskBlocks({ ids, at }: { ids: readonly (number | string)[]; at: string }) {
   const { who, mains, word } = useChatTasks();
+  const last = useContext(TaskLast);
   if (!who) return null;
   return (
     <>
       {ids.map((id) => {
         // a title: the agent threw away the open's answer; the latest task with that title
         const m = typeof id === "number" ? mains.find((x) => x.id === id) : mains.filter((x) => x.title === id).pop();
-        return m ? <Block key={id} who={who} m={m} word={word(m)} /> : null;
+        return m && drawnHere(last, m.id, m.title, at) ? <Block key={id} who={who} m={m} word={word(m)} /> : null;
       })}
     </>
   );

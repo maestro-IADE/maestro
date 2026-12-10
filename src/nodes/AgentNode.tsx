@@ -21,7 +21,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
-import { NetTasks, TaskBlocks } from "./ChatTaskCard";
+import { NetTasks, TaskBlocks, TaskLast } from "./ChatTaskCard";
 import { lastTaskPlaces, taskPlan } from "../chatTasks";
 import { isStep, modelSwitches, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
 import { ChatAgent } from "../agentTaskStore";
@@ -1113,7 +1113,6 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
   );
 }
 
-const TaskLast = createContext<Map<number | string, string>>(new Map());
 const Switches = createContext<ReturnType<typeof modelSwitches>>({ quiet: new Map(), hide: new Set() });
 
 /** A /model command: the quiet line of its run, or nothing (an earlier switch of the run); any other message as said. */
@@ -1152,7 +1151,6 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
   // the task blocks: where the agent's maestro task open ran (in place of a call that only runs maestro task), and a
   // task the safety net opened at the turn's first file edit
   const tasks = useMemo(() => taskPlan(items), [items]);
-  const taskLast = useContext(TaskLast);
   // thinking and tool calls between two things said are one run (Steps); a task block breaks a run where its command
   // ran; the safety net's task goes after the run holding the turn's first file edit
   const out: React.ReactNode[] = [];
@@ -1176,10 +1174,9 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
         out.push(<Row key={it.key} it={it} last={it.key === last} />);
       }
     }
-    const ids = tasks.at.get(it.key)?.filter((id) => (taskLast.get(id) ?? it.key) === it.key);
-    if (ids?.length) {
+    if (tasks.at.has(it.key)) {
       flush();
-      out.push(<TaskBlocks key={`task:${it.key}`} ids={ids} />);
+      out.push(<TaskBlocks key={`task:${it.key}`} ids={tasks.at.get(it.key)!} at={it.key} />);
     }
   }
   flush();

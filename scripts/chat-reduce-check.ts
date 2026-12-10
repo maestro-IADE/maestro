@@ -262,7 +262,14 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   const { lastTaskPlaces } = await import("../src/chatTasks.ts");
   const prop = { ...run(`maestro task open --ask true --title "p"`, '{ "id": 2, "note": "n" }'), key: "p1" };
   const go = { ...run(`maestro task start --id 2`, '{ "current": 2 }'), key: "p2" };
-  deepStrictEqual([...lastTaskPlaces([prop, go])], [[2, "p2"]]);
+  deepStrictEqual([...lastTaskPlaces([prop, go])].map(([id, p]) => [id, p.key]), [[2, "p2"]]);
+  // opened by title (answer thrown away), later reopened by number: drawn once, at the reopen
+  const { drawnHere } = await import("../src/chatTasks.ts");
+  const byTitle = { ...run(`maestro task open --title "t" >/dev/null`, ""), key: "q1" };
+  const byId = { ...run(`maestro task reopen --id 1 >/dev/null`, ""), key: "q2" };
+  const last = lastTaskPlaces([byTitle, byId]);
+  equal(drawnHere(last, 1, "t", "q1"), false);
+  equal(drawnHere(last, 1, "t", "q2"), true);
   // the answer thrown away: the command's own --id, or the title it opened
   deepStrictEqual([...taskPlan([run(`maestro task open --ask true --title "README 정리" >/dev/null; cat R`, "3 lines")]).at.values()], [["README 정리"]]);
   deepStrictEqual([...taskPlan([run(`grep x a; maestro task reopen --id 1 >/dev/null`, "")]).at.values()], [[1]]);
