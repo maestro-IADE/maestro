@@ -11,7 +11,7 @@ updated: 2026-11-13
 
 ## 요약
 
-카탈로그의 에이전트마다 실행 파일 경로를 찾고, 버전과 로그인 상태를 확인해서 미설치 / 버전 낮음 / 로그인 필요 / 준비됨 중 하나로 알려 줘요(`cli_status`). 네트워크를 쓰지 않고 사용자 설정도 바꾸지 않아요. 설정 → 에이전트 섹션에서 설치되지 않았거나 오래된 CLI를 앱 안의 터미널로 설치·업데이트하고 로그인까지 마칠 수 있어요. 에이전트 CLI가 하나도 없으면 앱을 켤 때 설정 창이 자동으로 열려요.
+카탈로그의 에이전트마다 실행 파일 경로를 찾고, 버전과 로그인 상태를 확인해서 미설치 / 버전 낮음 / 로그인 필요 / 준비됨 중 하나로 알려 줘요(`cli_status`). 네트워크를 쓰지 않고 사용자 설정도 바꾸지 않아요. 설정 → 에이전트 섹션에서 설치되지 않았거나 오래된 CLI를 앱 안의 터미널로 설치·업데이트하고 로그인까지 마칠 수 있어요. 처음 켤 때는 [첫 실행 안내](../ui/first-run.md)가 같은 설치 터미널로 고르기·설치·로그인을 안내해요.
 
 ## 동작
 
@@ -77,7 +77,7 @@ updated: 2026-11-13
 - `settings/AgentsSection.tsx`: `AgentRow`(상태 글자는 `settings/agentState.ts` `agentRowState`), `SetupTerminal`(`XTerm`을 그 키로 붙이고 `pty://exit`를 들음, 열린 채 언마운트되면 `setupStop` + `loadCli`), `InstalledDetails`(설치된 에이전트의 관리), `InstallHelp`(npm 명령 또는 카탈로그 `install.text`). 버전이 낮으면 관리가 `InstallHelp`를 보여요.
 - 종료 코드: pty.rs의 프로세스 감시 스레드가 끝날 때 `pty://exit { worktreePath, code }`를 보내요(`agent://state` TERMINATED보다 먼저). → [이벤트](../../reference/events.md)
 - 상태 글자 색: `.agent-state[data-tone=…]`(styles.css). "설치 필요", "버전 낮음", "로그인 필요", "채팅 런타임 필요"는 경고색, "사용 중"은 초록이에요.
-- App.tsx: 시작할 때 `loadCli()` 결과에 설치된 게 하나도 없으면 설정 창을 열어요.
+- App.tsx: 시작할 때 `loadCli()`를 읽고, 남은 단계가 있으면 첫 실행 안내를 열어요(`FirstRun.tsx`). 예전에는 설치된 게 없으면 설정 창을 열었어요(2026-12-11 #67에서 바꿈).
 
 ## 제약과 알려진 문제
 

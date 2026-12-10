@@ -180,6 +180,9 @@ type Store = {
   dropToast: (id: number) => void;
   /** the settings dialog of this window: open (at that section) or not */
   settings: SettingsTarget | null;
+  /** the first-run guide (FirstRun.tsx): open or not */
+  firstRun: boolean;
+  setFirstRun: (on: boolean) => void;
   openSettings: (target?: SettingsTarget) => void;
   closeSettings: () => void;
   /** the new agent dialog of this window: open (for that project and mode) or not */
@@ -825,6 +828,8 @@ export const useStore = create<Store>((set, get) => ({
   pushToast: (text) => set((s) => ({ toasts: withToast(s.toasts, text, ++toastSeq, Date.now()) })),
   dropToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   settings: null,
+  firstRun: false,
+  setFirstRun: (on) => set({ firstRun: on }),
   openSettings: (target = {}) => set({ settings: target }),
   closeSettings: () => set({ settings: null }),
   newAgent: null,

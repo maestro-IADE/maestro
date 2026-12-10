@@ -16,6 +16,7 @@ import { dragWindow, NavButtons, BarSpace, useAgentEvents, useAwayReport, useWin
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
 import { FIND_IN_FILES } from "./fileFindModel";
+import { FirstRunHost, useFirstRunAtLaunch } from "./FirstRun";
 
 // Per-viewer panel visibility; storage may be unavailable, so default to shown.
 function usePanelPref(key: string, def = true) {
@@ -138,6 +139,7 @@ export default function App() {
   // closing while agents work asks first (the backend holds the close)
   useQuitAsk();
   useSetupTabs();
+  useFirstRunAtLaunch();
   // new versions; the button sits at the sidebar's or the rail's foot, here in the top bar only while both are hidden
   useUpdateCheck();
   // until the repo list is read, "add a repo" would be wrong
@@ -150,8 +152,8 @@ export default function App() {
   useEffect(() => {
     // the shared workspace first: it decides which group shows what
     useStore.getState().connect().then(loadRepos).catch(setError);
-    // no agent CLI at all → nothing works yet; open settings, where they can be installed
-    useStore.getState().loadCli().then((c) => !c.agents.some((a) => a.installed) && useStore.getState().openSettings({ section: "agents" })).catch(() => {});
+    // what's installed: the first-run guide opens on it when something is left to do (FirstRun.tsx)
+    useStore.getState().loadCli().catch(() => {});
   }, []);
 
   return (
@@ -230,6 +232,7 @@ export default function App() {
         <Resizer side="right" width={rightW} set={setRightW} def={rightDef} onDrag={setResizing} />
         <RightPanel visible={showRight} />
       </div>
+      <FirstRunHost />
       <WindowLayers panels={{ left: showLeft, right: showRight, setLeft: setShowLeft, setRight: setShowRight }} />
     </div>
   );
