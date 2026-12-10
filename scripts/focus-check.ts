@@ -4,7 +4,7 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { boundsOf, changed, focusPlan, inView, planFor, shows, structure, toward, viewFor, worthMoving, type FEdge, type Sheet } from "../src/canvasFocus.ts";
 import { holdMs, stepsOf } from "../src/canvasGuide.ts";
 import { fitText, miniOf } from "../src/canvasMini.ts";
-import { arrowOrder, autoTitled, closeOpen, closesPlay, dedupeNear, FLOW_GAP, FLOWS_MAX, flowsFrom, hasPlayItem, isBoundaryItem, isNearDuplicate, normTitle, phaseStep, playPlan, playSteps, record, retitle, revealedBy, syncFlows, untitled, without, withoutTitle } from "../src/canvasFlows.ts";
+import { arrowOrder, autoTitled, boundarySenders, closeOpen, closesPlay, dedupeNear, FLOW_GAP, FLOWS_MAX, flowsFrom, hasPlayItem, isBoundaryItem, isNearDuplicate, normBy, normTitle, phaseStep, playPlan, playSteps, record, retitle, revealedBy, sameSender, syncFlows, untitled, without, withoutTitle } from "../src/canvasFlows.ts";
 import { applyNote, edits, revertEdits, snapshot, targetsOf } from "../src/playEdits.ts";
 import { brings, chatView, namesOf, visualOf, type Gate, type Queued } from "../src/visualSteps.ts";
 import type { ZNode } from "../src/zones.ts";
@@ -261,6 +261,31 @@ equal(holdMs({}, 4), 0);
   ok(isBoundaryItem({ tidy: {} }) && isBoundaryItem({ ask: {} }) && isBoundaryItem({ erase: {} }) && !isBoundaryItem({ focus: { title: "A" } }));
   ok(!hasPlayItem([{ ask: {} }]) && !hasPlayItem([{ tidy: {} }]) && hasPlayItem([{ focus: { title: "A" } }, { tidy: {} }]));
   ok(closesPlay([{ focus: { title: "A" } }, { tidy: {} }]) && closesPlay([{ focus: { title: "A" }, playEnd: true }]) && !closesPlay([{ focus: { title: "A" } }]));
+  // sender isolation (`by`): a drawing helper or same-folder peer cannot append to or close another agent's open play
+  const A = "C:\\w\\wt\\", B = "C:/w/wt|리뷰", H = "helper:c:/w/wt";
+  equal(normBy(A), "c:/w/wt");
+  ok(sameSender(A, "c:/w/wt") && !sameSender(A, H) && !sameSender(A, B) && !sameSender(A, undefined));
+  let owned = record([], st("1단계", "a"), 1000, "pA", "로그인 흐름", [], { by: A });
+  // helper's plain `--say` and peer's plain `--say` do NOT join A's open play
+  equal(record(owned, st("도우미 그림", "h"), 1010, "x", undefined, [], { by: H }), owned);
+  equal(record(owned, st("리뷰어 말", "r"), 1020, "x", undefined, [], { by: B }), owned);
+  // helper's trailing `tidy` in a scene does NOT close A's open play, nor does peer's `closeOpen`
+  ok(!closesPlay([{ focus: { title: "a" }, by: A }, { tidy: {}, by: H }], A));
+  deepStrictEqual(boundarySenders([{ focus: { title: "a" }, by: A }, { tidy: {}, by: H }]), [H]);
+  equal(closeOpen(owned, H), owned);
+  equal(closeOpen(owned, B), owned);
+  equal(closeOpen(owned, null), owned);
+  // A's own follow-up `--say` still attaches cleanly; peer B can open and close its own play independently
+  owned = record(owned, st("2단계", "b"), 1030, "x", undefined, [], { by: "c:/w/wt" });
+  owned = record(owned, st("리뷰1", "r1"), 1040, "pB", "리뷰 요약", [], { by: B });
+  deepStrictEqual(owned.map((f) => [f.id, f.open, f.by, f.steps.length]), [["pA", true, "c:/w/wt", 2], ["pB", true, "c:/w/wt|리뷰", 1]]);
+  // closing B's play (e.g. B's turn ends) closes ONLY B, leaving A open; `by` survives reload while open
+  const afterB = closeOpen(owned, B);
+  deepStrictEqual(afterB.map((f) => [f.id, f.open, f.by]), [["pA", true, "c:/w/wt"], ["pB", undefined, undefined]]);
+  const reloadedOwned = flowsFrom(JSON.parse(JSON.stringify(afterB)), 1030 + FLOW_GAP - 1);
+  deepStrictEqual(reloadedOwned.map((f) => [f.id, f.open, f.by]), [["pA", true, "c:/w/wt"], ["pB", undefined, undefined]]);
+  equal(record(reloadedOwned, st("도우미 끼어들기", "h"), 1050, "x", undefined, [], { by: H }), reloadedOwned);
+  equal(record(reloadedOwned, st("3단계", "c"), 1060, "x", undefined, [], { by: A })[0].steps.length, 3);
   // near-duplicate detection on close: same targets in same order under a slightly different title replaces the old play
   let dup = record([], st("화면", "a"), 1, "old", "로그인 흐름");
   dup = record(dup, st("API", "b"), 2, "x");

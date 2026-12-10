@@ -27,12 +27,25 @@ export type Flow = {
   follows?: boolean;
   /** true while a `--play` walk-through is still open for follow-up `--say` steps; stripped once closed */
   open?: true;
+  /** normalized sender key of the agent/helper that opened this play (control.rs `sender_key`), kept while `open` */
+  by?: string;
 };
 
 export type RecordOpts = {
   /** Explicitly close this play right after recording this step (`--play-end true` or a trailing boundary item). */
   end?: boolean;
+  /** Sender key (`control.rs` `sender_key`: agent key, or `helper:<key>` for a drawing helper). */
+  by?: string;
 };
+
+/** Normalizes a sender key to match Rust `util::path_key` / `control::sender_key`. */
+export const normBy = (by?: string): string | undefined => {
+  const s = by?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return s || undefined;
+};
+
+/** Whether two sender keys identify the same agent/helper (both undefined also match, e.g. dev-tools/tests). */
+export const sameSender = (a?: string, b?: string): boolean => normBy(a) === normBy(b);
 
 /** Steps within this long of an open play's last step join it; after a longer quiet the open play closes. */
 export const FLOW_GAP = 3 * 60_000;
@@ -60,12 +73,20 @@ export const autoTitled = (flows: readonly Flow[], id: string, title: string, st
   flows.map((f) => (f.id === id && !f.named ? { ...f, title: title.trim().slice(0, TITLE_MAX) || f.title, titled: steps } : f));
 
 /** Whether a queued canvas item ends a play rather than being a walk-through step (questions, layout tidy, erases). */
-type StepItemLike = { ask?: unknown; ask_set?: unknown; tidy?: unknown; erase?: unknown; playEnd?: unknown };
+type StepItemLike = { ask?: unknown; ask_set?: unknown; tidy?: unknown; erase?: unknown; playEnd?: unknown; by?: string };
 export const isBoundaryItem = (d: StepItemLike): boolean => !!(d.ask || d.ask_set || d.tidy || d.erase);
-/** Whether a scene holds at least one walk-through item (drawing, focus, view, step/state, or standalone say). */
-export const hasPlayItem = (items: readonly StepItemLike[]): boolean => items.some((d) => !isBoundaryItem(d));
-/** Whether a scene closes an open play (explicit `--play-end true`, or a boundary command such as tidy/ask/erase). */
-export const closesPlay = (items: readonly StepItemLike[]): boolean => items.some((d) => d.playEnd === true || isBoundaryItem(d));
+/** Whether a scene holds at least one walk-through item from `by` (when given, else any sender). */
+export const hasPlayItem = (items: readonly StepItemLike[], by?: string): boolean =>
+  items.some((d) => !isBoundaryItem(d) && (by === undefined || sameSender(d.by, by)));
+/** Whether a scene closes an open play belonging to `by` (explicit `--play-end true`, or tidy/ask/erase from `by`). */
+export const closesPlay = (items: readonly StepItemLike[], by?: string): boolean =>
+  items.some((d) => (d.playEnd === true || isBoundaryItem(d)) && (by === undefined || sameSender(d.by, by)));
+/** Distinct senders (`normBy` or `null` when untagged) that emitted a closing item (`--play-end`, tidy, ask, erase). */
+export function boundarySenders(items: readonly StepItemLike[]): Array<string | null> {
+  const seen = new Set<string | null>();
+  for (const d of items) if (d.playEnd === true || isBoundaryItem(d)) seen.add(normBy(d.by) ?? null);
+  return [...seen];
+}
 
 // Target tokens of one step: shown node ids plus any area@phase moves so different states stay distinct.
 function stepTokens(st: FlowStep): { ids: Set<string>; phases: Set<string>; all: Set<string> } {
@@ -131,13 +152,18 @@ export function dedupeNear(flows: readonly Flow[], keepId: string): Flow[] {
   return changed ? out : (flows as Flow[]);
 }
 
-/** Closes any open play(s) and replaces older near-duplicates once closed. Same array back when nothing was open. */
-export function closeOpen(flows: readonly Flow[]): Flow[] {
-  const openIds = flows.filter((f) => f.open).map((f) => f.id);
+/**
+ * Closes open play(s) and replaces older near-duplicates once closed. Same array back when nothing matched.
+ * - `by` omitted (`undefined`): closes every open play.
+ * - `by` given (a sender key, or `null` for untagged plays): closes only open plays owned by that sender.
+ */
+export function closeOpen(flows: readonly Flow[], by?: string | null): Flow[] {
+  const matches = (f: Flow) => !!f.open && (by === undefined ? true : by === null ? !f.by : sameSender(f.by, by));
+  const openIds = flows.filter(matches).map((f) => f.id);
   if (!openIds.length) return flows as Flow[];
   let out: Flow[] = flows.map((f) => {
-    if (!f.open) return f;
-    const { open: _o, ...rest } = f;
+    if (!matches(f)) return f;
+    const { open: _o, by: _b, ...rest } = f;
     return rest;
   });
   for (const id of openIds) out = dedupeNear(out, id);
@@ -146,12 +172,12 @@ export function closeOpen(flows: readonly Flow[]): Flow[] {
 
 /**
  * A step just shown, recorded into the playlist according to the playlist criteria (canvas-flows.md):
- * - A step with `--play "<title>"` closes any open play, replaces any existing play with the same normalized title,
- *   and opens a new play under that title.
- * - A plain `--say` step (without `--play`) attaches to the newest play only while it is `open` and within
- *   `FLOW_GAP`; otherwise it is shown once on the canvas and not saved to the playlist.
- * - `opts.end` (`--play-end true` or a trailing boundary item) closes the play right after recording this step and
- *   prunes any older near-duplicate play.
+ * - A step with `--play "<title>"` closes any open play of the same sender (`opts.by`), replaces any existing play
+ *   with the same normalized title, and opens a new play under that title (tagged with `by`).
+ * - A plain `--say` step (without `--play`) attaches only to an `open` play of the same sender within `FLOW_GAP`;
+ *   another agent's or drawing helper's `--say` is shown once and never attaches to or closes someone else's play.
+ * - `opts.end` (`--play-end true` or a trailing boundary item from the same sender) closes the play right after
+ *   recording this step and prunes any older near-duplicate play.
  */
 export function record(
   flows: readonly Flow[],
@@ -167,26 +193,43 @@ export function record(
   const one: FlowStep = { say, ids: [...step.ids], names: [...step.names], ...(step.at && Object.keys(step.at).length ? { at: { ...step.at } } : {}) };
   const name = play?.trim();
   const end = opts?.end === true;
+  const sender = normBy(opts?.by);
   // (`source`: what the play explains, `--source`; added to what it already had)
   const withSource = (f: Flow): Flow => (source.length ? { ...f, source: [...new Set([...(f.source ?? []), ...source])] } : f);
   if (name) {
-    const settled = closeOpen(flows);
+    const settled = closeOpen(flows, sender ?? null);
     const title = titleOf(name);
     // (a play started under a title one already has replaces that one: shown again after it changed)
     const rest = settled.filter((f) => normTitle(f.title) !== normTitle(title));
-    const fresh: Flow = withSource({ id, title, at: now, end: now, steps: [one], named: true as const, ...(end ? {} : { open: true as const }) });
+    const fresh: Flow = withSource({
+      id,
+      title,
+      at: now,
+      end: now,
+      steps: [one],
+      named: true as const,
+      ...(end ? {} : { open: true as const, ...(sender ? { by: sender } : {}) }),
+    });
     const next = [...rest, fresh].slice(-FLOWS_MAX);
     return end ? dedupeNear(next, id) : next;
   }
-  const last = flows[flows.length - 1];
-  if (!last?.open) return flows as Flow[];
-  if (now - last.end >= FLOW_GAP) return closeOpen(flows);
-  const nextStep: Flow = withSource({ ...last, end: now, steps: [...last.steps, one] });
-  if (end) {
-    const { open: _o, ...closed } = nextStep;
-    return dedupeNear([...flows.slice(0, -1), closed], closed.id);
+  let idx = -1;
+  for (let i = flows.length - 1; i >= 0; i--) {
+    if (flows[i].open && sameSender(flows[i].by, sender)) {
+      idx = i;
+      break;
+    }
   }
-  return [...flows.slice(0, -1), nextStep];
+  if (idx < 0) return flows as Flow[];
+  const target = flows[idx];
+  if (now - target.end >= FLOW_GAP) return closeOpen(flows, sender ?? null);
+  const nextStep: Flow = withSource({ ...target, end: now, steps: [...target.steps, one] });
+  if (end) {
+    const { open: _o, by: _b, ...closed } = nextStep;
+    const replaced = [...flows.slice(0, idx), closed, ...flows.slice(idx + 1)];
+    return dedupeNear(replaced, closed.id);
+  }
+  return [...flows.slice(0, idx), nextStep, ...flows.slice(idx + 1)];
 }
 
 type SN = { id: string; parentId?: string; data: Record<string, unknown> };
@@ -434,7 +477,8 @@ export function flowsFrom(saved: unknown, now = Date.now()): Flow[] {
       const end = Number(f.end) || at;
       const source = list(f.source);
       const open = f.open === true && now - end < FLOW_GAP;
-      return [{ id: f.id, title: text(f.title) || titleOf(steps[0].say), ...(text(f.summary) ? { summary: f.summary } : {}), at, end, steps, ...(source.length ? { source } : {}), ...(f.named === true ? { named: true as const } : {}), ...(typeof f.titled === "number" ? { titled: f.titled } : {}), ...(typeof f.follows === "boolean" ? { follows: f.follows } : {}), ...(open ? { open: true as const } : {}) }];
+      const by = open ? normBy(text(f.by)) : undefined;
+      return [{ id: f.id, title: text(f.title) || titleOf(steps[0].say), ...(text(f.summary) ? { summary: f.summary } : {}), at, end, steps, ...(source.length ? { source } : {}), ...(f.named === true ? { named: true as const } : {}), ...(typeof f.titled === "number" ? { titled: f.titled } : {}), ...(typeof f.follows === "boolean" ? { follows: f.follows } : {}), ...(open ? { open: true as const, ...(by ? { by } : {}) } : {}) }];
     })
     .slice(-FLOWS_MAX);
 }

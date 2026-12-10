@@ -45,7 +45,7 @@ import { CONNECTION_LINE, edgePath, useEdgeShape } from "./edgePath";
 import { commonParent, flowOfLayout, sidesFor, type Flow } from "./lineSides";
 import { boundsOf, changed, inView, planFor, toward, viewFor, worthMoving, type Rect as FocusRect } from "./canvasFocus";
 import { holdMs, stepsOf } from "./canvasGuide";
-import { closeOpen, closesPlay, flowsFrom, hasPlayItem, phaseStep, playPlan, record, retitle, syncFlows, untitled, autoTitled, without, withoutTitle, type Flow as Shown } from "./canvasFlows";
+import { boundarySenders, closeOpen, closesPlay, flowsFrom, hasPlayItem, normBy, phaseStep, playPlan, record, retitle, sameSender, syncFlows, untitled, autoTitled, without, withoutTitle, type Flow as Shown } from "./canvasFlows";
 import { gate, useGate, type Queued, type Signal, type Visual } from "./canvasGate";
 import { noteAsks } from "./asked";
 import { asksIn } from "./osNotify";
@@ -1461,11 +1461,14 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         { fresh: false, whole: !moved.length && !sc.again, marks: !sc.later.some((d) => d.tidy), keep, asked },
       );
     // Playlist criteria (canvas-flows.md): only walk-through steps (`hasPlayItem`) record into a play, and only
-    // when started with `--play` or continuing an open play within FLOW_GAP (using the command's queued timestamp so
-    // manual stepping doesn't break a play). Boundary commands (`tidy`, `ask`, `erase`) and `--play-end` close it.
+    // when started with `--play` or continuing an open play of the SAME sender (`by`) within FLOW_GAP (using the
+    // command's queued timestamp so manual stepping doesn't break a play). Boundary commands (`tidy`, `ask`, `erase`)
+    // and `--play-end` close only their own sender's open play.
     if (!sc.again) {
-      const end = closesPlay(sc.items);
-      if (sc.say && hasPlayItem(sc.items)) {
+      const saidItem = sc.items.find((d) => typeof d.say === "string" && !!d.say.trim()) ?? sc.items[0];
+      const by = saidItem?.by;
+      const closers = boundarySenders(sc.items);
+      if (sc.say && hasPlayItem(sc.items, by)) {
         const ns = live.current.nodes;
         // (a step that moved an area's step or state: kept as where it put it and what that brought into sight, so
         // going again shows that, not the whole area at its last step: canvasFlows.ts `phaseStep`)
@@ -1479,12 +1482,19 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         });
         const say = sc.say;
         // (`--play`: the agent starts a play here and names it; `at`: when the command ran, not when the user clicked)
-        const play = sc.items.map((d) => d.play).find((p): p is string => typeof p === "string" && !!p.trim());
-        const source = sc.items.flatMap((d) => (Array.isArray(d.source) ? d.source.filter((x): x is string => typeof x === "string") : []));
-        const at = sc.items.map((d) => d.at).find((t): t is number => typeof t === "number" && t > 0) ?? Date.now();
-        setFlows((fs) => record(fs, { say, ids, names: names.length ? names : pointed, ...(phased ? { at: phased.at } : {}) }, at, `flow_${Date.now().toString(36)}`, play, source, { end }));
-      } else if (end) {
-        setFlows((fs) => closeOpen(fs));
+        const mine = sc.items.filter((d) => sameSender(d.by, by));
+        const play = mine.map((d) => d.play).find((p): p is string => typeof p === "string" && !!p.trim());
+        const source = mine.flatMap((d) => (Array.isArray(d.source) ? d.source.filter((x): x is string => typeof x === "string") : []));
+        const at = mine.map((d) => d.at).find((t): t is number => typeof t === "number" && t > 0) ?? Date.now();
+        const end = closesPlay(sc.items, by);
+        const otherClosers = closers.filter((b) => !sameSender(b ?? undefined, by));
+        setFlows((fs) => {
+          let next = record(fs, { say, ids, names: names.length ? names : pointed, ...(phased ? { at: phased.at } : {}) }, at, `flow_${Date.now().toString(36)}`, play, source, { end, by });
+          for (const b of otherClosers) next = closeOpen(next, b);
+          return next;
+        });
+      } else if (closers.length) {
+        setFlows((fs) => closers.reduce((acc, b) => closeOpen(acc, b), fs));
       }
     }
     if (!sc.say) {
@@ -1882,26 +1892,27 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   // the plays keep up with the canvas (canvasFlows.ts `syncFlows`): what they show by its name now, what is gone left
   // out, and the order the arrows give when a play went that way. A play is looked at again by pointing at what is
   // there (`replay`), never by drawing it again
-  // Close an open play once the folder's agent finishes its turn and all queued scenes have been shown, so a later
-  // unrelated turn's `--say` never bleeds into an earlier walk-through.
-  const folderBusy = worktrees.some((w) => gate.key(w.path) === gate.key(scope) && w.status === "RUNNING");
-  const wasBusy = useRef(false);
-  const closeAfterDrain = useRef(false);
+  // Close an agent's own open play once THAT agent finishes its turn and all queued scenes have been shown,
+  // independent of other agents running in the same folder.
+  const busySendersKey = worktrees
+    .filter((w) => gate.key(w.path) === gate.key(scope) && w.status === "RUNNING")
+    .map((w) => normBy(w.path))
+    .filter((k): k is string => !!k)
+    .sort()
+    .join("\n");
+  const wasBusy = useRef<Set<string>>(new Set());
+  const closeAfterDrain = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (folderBusy) {
-      wasBusy.current = true;
-      closeAfterDrain.current = false;
-      return;
+    const nowBusy = new Set(busySendersKey ? busySendersKey.split("\n") : []);
+    for (const k of wasBusy.current) if (!nowBusy.has(k)) closeAfterDrain.current.add(k);
+    for (const k of nowBusy) closeAfterDrain.current.delete(k);
+    wasBusy.current = nowBusy;
+    if (closeAfterDrain.current.size && left === 0) {
+      const done = [...closeAfterDrain.current];
+      closeAfterDrain.current.clear();
+      setFlows((fs) => done.reduce((acc, k) => closeOpen(acc, k), fs));
     }
-    if (wasBusy.current) {
-      wasBusy.current = false;
-      closeAfterDrain.current = true;
-    }
-    if (closeAfterDrain.current && left === 0) {
-      closeAfterDrain.current = false;
-      setFlows((fs) => closeOpen(fs));
-    }
-  }, [folderBusy, left]);
+  }, [busySendersKey, left]);
   useEffect(() => {
     if (!loaded || nodes.some((n) => n.dragging || n.resizing)) return;
     const t = window.setTimeout(() => setFlows((fs) => syncFlows(fs, live.current.nodes, live.current.edges)), 400);

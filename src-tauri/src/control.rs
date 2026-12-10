@@ -88,12 +88,15 @@ fn enqueue(app: &AppHandle, state: &AppState, path: &str, say: &Option<String>, 
     if let Some(s) = say {
         item["say"] = json!(s);
     }
-    // (`--play`: this step starts a play by that name; `--play-end`: closes it; `--source`: what it explains. canvas-flows.md)
+    // (`--play`: this step starts a play by that name; `--play-end`: closes it; `--source`: what it explains; `by`: who sent it. canvas-flows.md)
     if let Some(p) = tag["play"].as_str() {
         item["play"] = json!(p);
     }
     if tag["playEnd"] == true {
         item["playEnd"] = json!(true);
+    }
+    if let Some(b) = tag["by"].as_str().filter(|s| !s.is_empty()) {
+        item["by"] = json!(b);
     }
     if tag["source"].as_array().is_some_and(|a| !a.is_empty()) {
         item["source"] = tag["source"].clone();
@@ -146,7 +149,15 @@ pub(crate) fn helper_may(route: &str) -> bool {
     matches!(route, "help" | "whoami" | "guide/draw" | "canvas" | "draw" | "show" | "erase" | "say" | "focus" | "tidy" | "step" | "state" | "relation/list" | "relation/define")
 }
 
-pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Result<Value, String> {
+/// Who queued a canvas item (`by`, canvas-flows.md): the calling agent's normalized key (`path_key`), or
+/// `helper:<key>` when it came through a drawing helper's token, so another agent of the same folder or a
+/// background drawing helper never appends to or closes someone else's open play.
+pub(crate) fn sender_key(agent_path: &str, is_helper: bool) -> String {
+    let k = crate::util::path_key(agent_path);
+    if is_helper { format!("helper:{k}") } else { k }
+}
+
+pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input: &Value) -> Result<Value, String> {
     if route == "help" {
         return Ok(json!(ROUTES.iter().map(|(r, d)| json!({ "command": r, "usage": d })).collect::<Vec<_>>()));
     }
@@ -165,7 +176,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
     }
     let play_end = flag_on(&arg("play-end"));
     // and what it explains (`--source`: code, documents, memory), to carry the user's edits back to
-    let tag = json!({ "play": play, "playEnd": play_end, "source": crate::canvas::check_sources(&arg("source"))? });
+    let tag = json!({ "play": play, "playEnd": play_end, "by": sender_key(&me.path, is_helper), "source": crate::canvas::check_sources(&arg("source"))? });
     match route {
         "whoami" => {
             let all = worktree_infos(app, &state, &root)?;
@@ -2070,6 +2081,11 @@ mod tests {
         assert!(ROUTES.iter().any(|(r, d)| *r == "canvas" && d.contains("flows") && d.contains("erase --play")));
         assert!(ROUTES.iter().any(|(r, d)| *r == "say" && d.contains("--play-end") && d.contains("플레이리스트")));
         assert!(ROUTES.iter().any(|(r, d)| *r == "erase" && d.contains("--play")));
+        // sender keys keep an agent, its drawing helper, and same-folder peers distinct
+        assert_eq!(sender_key("C:\\w\\wt\\", false), "c:/w/wt");
+        assert_eq!(sender_key("C:/w/wt", true), "helper:c:/w/wt");
+        assert_ne!(sender_key("C:/w/wt", false), sender_key("C:/w/wt", true));
+        assert_ne!(sender_key("C:/w/wt", false), sender_key("C:/w/wt|리뷰", false));
     }
 
     #[test]
