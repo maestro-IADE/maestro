@@ -275,9 +275,9 @@ pub fn applied(alive: bool, before: &AgentMeta, after: &AgentMeta) -> Applied {
 
 /// What of a saved change the running chat runtime can take without a restart (`Runtime::apply_live`): only the
 /// permission mode, the model and the reasoning level; None when nothing of those changed or something in the brief
-/// did too (auto, 정보량, the Maestro's base branch: the system prompt is fixed for a session).
+/// did too (auto, 정보량, 답변 형식, the Maestro's base branch: the system prompt is fixed for a session).
 pub fn live_change(before: &AgentMeta, after: &AgentMeta) -> Option<crate::runtime::LiveChange> {
-    let brief = |m: &AgentMeta| (m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone());
+    let brief = |m: &AgentMeta| (m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone(), m.answer_format.clone());
     if brief(before) != brief(after) {
         return None;
     }
@@ -2619,6 +2619,11 @@ mod tests {
             n.suggest = Some("auto".into());
         })), None);
         assert_eq!(live_change(&m, &with(&|n| n.info_level = Some("max".into()))), None);
+        // a 답변 형식 is in the brief too: with the model changed, it still waits for a restart
+        assert_eq!(live_change(&m, &with(&|n| {
+            n.model = Some("other".into());
+            n.answer_format = Some("/l/답변 형식/short-report.md".into());
+        })), None);
     }
 
     #[test]
