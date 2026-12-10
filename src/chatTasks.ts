@@ -60,10 +60,27 @@ const commandOf = (it: Extract<ChatItem, { kind: "tool" }>): string => {
  * `hide` — the calls that only run `maestro task …` (a failed one stays, so its error shows); `edit` — the turn's
  * first file-writing call, where a task the safety net opened in that turn goes.
  */
-export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]>; hide: Set<string>; edit: ChatItem | null } {
-  const at = new Map<string, number[]>();
+/** A task a call named: its number, or — when the agent threw the answer away — the title it opened it with. */
+export type TaskRef = number | string;
+
+// what the command itself says, for when its answer is gone (`>/dev/null`, `| grep …`): start/reopen's `--id N`,
+// open's `--title "…"`
+const ARG_ID = /--id[\s=]+(\d+)(?![.\d])/u;
+const ARG_TITLE = /--title[\s=]+(?:"((?:\\[\s\S]|[^"\\])*)"|'([^']*)')/u;
+function fromCommand(command: string, verb: "open" | "start" | "reopen"): TaskRef | null {
+  if (verb !== "open") {
+    const m = ARG_ID.exec(command);
+    return m ? Number(m[1]) : null;
+  }
+  const m = ARG_TITLE.exec(command);
+  const t = m ? (m[1] !== undefined ? m[1].replace(/\\([\s\S])/gu, "$1") : m[2]).trim() : "";
+  return t || null;
+}
+
+export function taskPlan(items: readonly ChatItem[]): { at: Map<string, TaskRef[]>; hide: Set<string>; edit: ChatItem | null } {
+  const at = new Map<string, TaskRef[]>();
   const hide = new Set<string>();
-  const seen = new Set<number>();
+  const seen = new Set<TaskRef>();
   let edit: ChatItem | null = null;
   for (const it of items) {
     if (it.kind !== "tool") continue;
@@ -73,12 +90,18 @@ export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]
     if (!it.isError && taskOnly(command)) hide.add(it.key);
     if (it.result === undefined || it.isError || !taskVerb(command)) continue;
     // one line may open several (a message's second task, opened for later)
-    let ids = [...it.result.matchAll(ID)].map((m) => Number(m[1] ?? m[2])).filter((id) => !seen.has(id));
+    const verb = taskVerb(command)!;
+    let ids: TaskRef[] = [...it.result.matchAll(ID)].map((m) => Number(m[1] ?? m[2])).filter((id) => !seen.has(id));
     // an open whose answer was cut down (`… | grep '"id"'` keeps only `"id": 3,`): its first id, when the line lists
     // nothing else that has ids
-    if (!ids.length && taskVerb(command) === "open" && !/\btask\s+list\b/u.test(command)) {
+    if (!ids.length && verb === "open" && !/\btask\s+list\b/u.test(command)) {
       const one = /"id"\s*:\s*(\d+)/u.exec(it.result);
       if (one && !seen.has(Number(one[1]))) ids = [Number(one[1])];
+    }
+    // the answer thrown away: what the command names
+    if (!ids.length) {
+      const ref = fromCommand(command, verb);
+      if (ref !== null && !seen.has(ref)) ids = [ref];
     }
     for (const id of ids) seen.add(id);
     if (ids.length) at.set(it.key, [...new Set(ids)]);
@@ -90,8 +113,8 @@ export function taskPlan(items: readonly ChatItem[]): { at: Map<string, number[]
  * Where each task's block goes in the whole chat: the last call that opened or took it up (a proposal later started,
  * a task reopened by a follow-up). A task is drawn once, there; its earlier places draw nothing.
  */
-export function lastTaskPlaces(items: readonly ChatItem[]): Map<number, string> {
-  const last = new Map<number, string>();
+export function lastTaskPlaces(items: readonly ChatItem[]): Map<TaskRef, string> {
+  const last = new Map<TaskRef, string>();
   // taskPlan per call: each call's own ids, none skipped as seen before
   for (const it of items) {
     if (it.kind !== "tool") continue;

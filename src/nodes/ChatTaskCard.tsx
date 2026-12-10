@@ -35,13 +35,14 @@ function useChatTasks() {
 }
 
 /** The tasks these ids name, one block each (nothing until they are read). */
-export function TaskBlocks({ ids }: { ids: readonly number[] }) {
+export function TaskBlocks({ ids }: { ids: readonly (number | string)[] }) {
   const { who, mains, word } = useChatTasks();
   if (!who) return null;
   return (
     <>
       {ids.map((id) => {
-        const m = mains.find((x) => x.id === id);
+        // a title: the agent threw away the open's answer; the latest task with that title
+        const m = typeof id === "number" ? mains.find((x) => x.id === id) : mains.filter((x) => x.title === id).pop();
         return m ? <Block key={id} who={who} m={m} word={word(m)} /> : null;
       })}
     </>

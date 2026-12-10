@@ -263,6 +263,10 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   const prop = { ...run(`maestro task open --ask true --title "p"`, '{ "id": 2, "note": "n" }'), key: "p1" };
   const go = { ...run(`maestro task start --id 2`, '{ "current": 2 }'), key: "p2" };
   deepStrictEqual([...lastTaskPlaces([prop, go])], [[2, "p2"]]);
+  // the answer thrown away: the command's own --id, or the title it opened
+  deepStrictEqual([...taskPlan([run(`maestro task open --ask true --title "README 정리" >/dev/null; cat R`, "3 lines")]).at.values()], [["README 정리"]]);
+  deepStrictEqual([...taskPlan([run(`grep x a; maestro task reopen --id 1 >/dev/null`, "")]).at.values()], [[1]]);
+  deepStrictEqual([...taskPlan([run(`maestro task start --id 2.1 >/dev/null`, "")]).at.values()], []);
   console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }
 

@@ -1113,7 +1113,7 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
   );
 }
 
-const TaskLast = createContext<Map<number, string>>(new Map());
+const TaskLast = createContext<Map<number | string, string>>(new Map());
 const Switches = createContext<ReturnType<typeof modelSwitches>>({ quiet: new Map(), hide: new Set() });
 
 /** A /model command: the quiet line of its run, or nothing (an earlier switch of the run); any other message as said. */
