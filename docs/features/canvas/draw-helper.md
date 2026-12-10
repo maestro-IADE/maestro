@@ -4,7 +4,7 @@ area: canvas
 status: in-progress
 files: [src-tauri/src/helper.rs, src-tauri/src/control.rs, src-tauri/src/approval.rs, src-tauri/src/agent.rs]
 related: [features/canvas/structure-drawing.md, features/canvas/canvas-reading.md, features/agents/worker-done-notes.md]
-updated: 2026-11-24
+updated: 2026-12-11
 ---
 
 # 그리기 도우미
@@ -20,7 +20,7 @@ updated: 2026-11-24
   - 한 에이전트에 도우미는 한 번에 하나예요. 그리는 중에 또 부르면 "아직 그리고 있어요"로 거절돼요.
 - **도우미가 하는 일:**
   - 받는 것: brief, 그 에이전트의 최근 대화(최근 턴의 글 6000자까지).
-  - 할 수 있는 것: 그 에이전트 폴더의 파일 읽기(Read, Grep, Glob), `maestro` 명령만(`canvas`, `draw`, `erase`, `show`, `say`, `focus`, `tidy`, `step`, `state`, `relation list`·`define`, `whoami`, `help`).
+  - 할 수 있는 것: 그 에이전트 폴더의 파일 읽기(Read, Grep, Glob), `maestro` 명령만(`canvas`, `draw`, `erase`, `show`, `say`, `focus`, `tidy`, `step`, `state`, `relation list`·`define`, `whoami`, `help`, `guide draw`). 처음에 `maestro guide draw`를 한 번 읽고 종류를 골라 `draw` 한 번에 그려요([그리기 전략](draw-strategies.md)).
   - 그림은 파일 없이 `maestro draw --json '…'`로 그려요.
   - 할 수 없는 것: 파일 쓰기·고치기, `maestro` 말고 다른 셸 명령, 사용자에게 묻기(`ask`), 다른 에이전트에게 보내기·멈추기, 병합 요청, 도우미 또 띄우기.
   - 10분 안에 끝나지 않으면 멈춰요. 그때까지 그린 것은 남아요.
@@ -51,3 +51,4 @@ updated: 2026-11-24
 ## 결정 기록
 
 - 2026-11-24 (사용자가 11-24에 백로그에 넣은 생각 "일을 시키고 확인하고 하는 구조… 맥락도 이어주고", 그리고 "4를 해봐"): 첫 판을 만들었어요. 숨은 도우미는 워크트리 없이 그 에이전트의 폴더에서 읽기만 하고, 그 에이전트 이름으로 그려요. 보고는 에이전트 메모와 같은 길(`tell`)로 가요. 파일을 쓸 수 없게 하려고 그림을 JSON 글로 주는 `draw --json`을 더했어요. 토큰을 따로 둔 것은 도우미가 에이전트 이름으로 `send`·`stop`·병합 요청 같은 일을 하지 못하게 하려는 것이에요.
+- 2026-12-11 (이슈 #73): 도우미가 전체 `maestro help`(약 20KB) 대신 `maestro guide draw`(약 3.2KB)를 읽고, 그린 뒤 캔버스를 다시 읽지 않게 했어요. 호출과 토큰을 줄이려는 것이에요.
