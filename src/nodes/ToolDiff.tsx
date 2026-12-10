@@ -50,12 +50,21 @@ export const isScreenInput = (i: any): boolean => (i?.action === "click" || i?.a
 
 /** The click's place (a picture with a mark in the middle of the point) or the text to type */
 function ScreenPreview({ input }: { input: any }) {
-  if (input.action === "type")
-    return <pre className="approval-body nowheel">{input.text}{input.enter ? " ⏎" : ""}</pre>;
   const src = typeof input.preview === "string" && input.preview.startsWith("data:image/png;base64,") ? input.preview : null;
+  // the program, not only the title (a window names itself)
+  const app = <div className="muted small">프로그램: {String(input.app ?? "").split(/[\\/]/).pop() || "알 수 없음"} · 창: {input.window || "제목 없음"}</div>;
+  if (input.action === "type")
+    return (
+      <div className="approval-body nowheel">
+        {app}
+        <pre>{input.text}{input.enter ? " ⏎" : ""}</pre>
+        {src && <img src={src} alt="쓸 창" style={{ display: "block", maxWidth: "100%", marginTop: 4 }} />}
+      </div>
+    );
   const [mx, my, mw, mh] = Array.isArray(input.mark) ? input.mark : [0, 0, 0, 0];
   return (
     <div className="approval-body nowheel">
+      {app}
       <div className="muted small">({input.x}, {input.y}) · {input.button}</div>
       {src && (
         <div style={{ position: "relative", marginTop: 4, maxWidth: "100%", width: mw || undefined }}>

@@ -60,9 +60,11 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
     if !cfg!(windows) {
         return Err("화면 사용(maestro screen)은 아직 Windows에서만 돼요".into());
     }
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // held while capturing and sending, never while a card waits (other agents' shots go on meanwhile)
+    let one = || ONE.lock().unwrap_or_else(|e| e.into_inner());
     match what {
         "shot" => {
+            let _one = one();
             let desk = sys::desk()?;
             let png = sys::capture(desk)?;
             let path = shot_path(app, folder, &arg("file"))?;
@@ -80,28 +82,41 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
         "click" => {
             let (x, y) = point(&arg("x"), &arg("y"))?;
             let button = button(&arg("button"))?;
-            let desk = sys::desk()?;
-            let at = to_desk((x, y), desk)?;
-            let target = sys::window_at(at)?;
-            let r = peek_rect(at, desk);
-            let peek = sys::capture(r).ok().map(data_url);
+            let (desk, at, target, r, before, peek) = {
+                let _one = one();
+                let desk = sys::desk()?;
+                let at = to_desk((x, y), desk)?;
+                let target = sys::window_at(at)?;
+                refuse_shell(&target)?;
+                let r = peek_rect(at, desk);
+                let before = sys::grab(r)?;
+                let peek = data_url(encode(r.width as u32, r.height as u32, &before)?);
+                (desk, at, target, r, before, peek)
+            };
             let card = json!({
                 "action": "click",
                 "x": x,
                 "y": y,
                 "button": button_name(button),
                 "window": target.title,
+                "app": target.exe,
                 "preview": peek,
                 // where the point is in the picture: x, y, its width, height
                 "mark": [at.0 - r.left, at.1 - r.top, r.width, r.height],
-                "description": format!("화면 ({x}, {y})를 {} 해요 · {}", button_label(button), window_label(&target.title)),
+                "description": format!("화면 ({x}, {y})를 {} 해요 · {}", button_label(button), window_label(&target)),
             });
             ask(app, agent, "화면 클릭", card)?;
+            let _one = one();
             // answering the card brought Maestro to the front: the window shown on the card goes back first, then
-            // the place must still be that window (not another one over it)
+            // the place must still be that window (not another one over it), looking as the card showed it
             sys::focus(&target)?;
             if sys::window_at(at)?.id != target.id {
                 return Err("승인하는 사이에 그 자리의 창이 바뀌어서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
+            }
+            std::thread::sleep(Duration::from_millis(150));
+            let c = near(at, r);
+            if !same_look(&crop(&before, r, c), &crop(&sys::grab(r)?, r, c)) {
+                return Err("승인하는 사이에 그 자리의 화면이 카드의 그림과 달라져서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
             }
             sys::send_mouse(normalize(at, desk), button)?;
             Ok(json!({ "x": x, "y": y, "note": "클릭했어요. 화면이 바뀌었을 수 있으니 다시 shot 해요" }))
@@ -112,15 +127,29 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
             if text.is_empty() && !enter {
                 return Err("--text 로 쓸 글을 주세요 (--enter true 면 다 쓰고 Enter)".into());
             }
-            let target = sys::foreground()?;
+            let (target, peek) = {
+                let _one = one();
+                let target = sys::foreground()?;
+                refuse_shell(&target)?;
+                // the window's top-left part (its title bar and what is under it), kept inside the desktop
+                let peek = sys::window_rect(&target)
+                    .and_then(|w| clip(w, sys::desk()?, WINDOW_PEEK).ok_or_else(|| "창이 화면 밖이에요".to_string()))
+                    .and_then(sys::capture)
+                    .ok()
+                    .map(data_url);
+                (target, peek)
+            };
             let card = json!({
                 "action": "type",
                 "text": text,
                 "enter": enter,
                 "window": target.title,
-                "description": format!("{}에 글을 써요{}", window_label(&target.title), if enter { " (끝에 Enter)" } else { "" }),
+                "app": target.exe,
+                "preview": peek,
+                "description": format!("{}에 글을 써요{}", window_label(&target), if enter { " (끝에 Enter)" } else { "" }),
             });
             ask(app, agent, "화면 입력", card)?;
+            let _one = one();
             // answering the card brought Maestro to the front: the window shown on the card goes back first
             sys::focus(&target)?;
             sys::send_keys(&keys(&text, enter))?;
@@ -196,8 +225,71 @@ fn button_label(b: Button) -> &'static str {
     }
 }
 
-fn window_label(title: &str) -> String {
-    if title.is_empty() { "제목 없는 창".into() } else { format!("'{title}' 창") }
+/// the window as the card says it: its title (the window's own to choose) and its program (not)
+fn window_label(w: &Win) -> String {
+    let exe = w.exe.rsplit(['\\', '/']).next().unwrap_or("");
+    if w.title.is_empty() { format!("제목 없는 창({exe})") } else { format!("'{}' 창({exe})", w.title) }
+}
+
+/// Programs whose window runs what is typed or pasted into it (a right click pastes in a console): never driven,
+/// whatever its title says (a title is the window's own to choose).
+const SHELLS: &[&str] = &[
+    "cmd.exe", "powershell.exe", "pwsh.exe", "powershell_ise.exe", "windowsterminal.exe", "wt.exe", "openconsole.exe",
+    "conhost.exe", "bash.exe", "sh.exe", "wsl.exe", "wslhost.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe",
+    "kitty.exe", "hyper.exe", "tabby.exe", "conemu.exe", "conemu64.exe", "cmder.exe", "putty.exe", "ubuntu.exe",
+];
+
+/// A shell or terminal by its program file (a full path or a name); unknown (no access to read it) counts as one.
+pub fn is_shell(exe: &str) -> bool {
+    let name = exe.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    name.is_empty() || SHELLS.contains(&name.as_str())
+}
+
+fn refuse_shell(w: &Win) -> Result<(), String> {
+    if is_shell(&w.exe) {
+        let what = if w.exe.is_empty() { "어떤 프로그램인지 알 수 없는 창".to_string() } else { format!("터미널·셸 창({})", w.exe) };
+        return Err(format!("{what}에는 클릭하거나 쓸 수 없어요 (명령이 실행될 수 있어서). 셸 명령은 에이전트의 셸로 돌려요"));
+    }
+    Ok(())
+}
+
+/// the type card's picture of the window: at most this much of its top-left
+const WINDOW_PEEK: (i32, i32) = (640, 400);
+
+/// `r`'s top-left `max` part inside the desktop; None when nothing of it is on the desktop
+pub fn clip(r: Desk, d: Desk, max: (i32, i32)) -> Option<Desk> {
+    let left = r.left.max(d.left);
+    let top = r.top.max(d.top);
+    let right = (r.left + r.width).min(d.left + d.width).min(left + max.0);
+    let bottom = (r.top + r.height).min(d.top + d.height).min(top + max.1);
+    (right > left && bottom > top).then_some(Desk { left, top, width: right - left, height: bottom - top })
+}
+
+/// the part of the card's picture compared again after 허용: the point's surroundings, inside the picture
+const NEAR: (i32, i32) = (120, 80);
+
+pub fn near(at: (i32, i32), r: Desk) -> Desk {
+    let (w, h) = (NEAR.0.min(r.width), NEAR.1.min(r.height));
+    Desk { left: (at.0 - w / 2).clamp(r.left, r.left + r.width - w), top: (at.1 - h / 2).clamp(r.top, r.top + r.height - h), width: w, height: h }
+}
+
+/// `c`'s pixels out of the RGBA picture of `r` (both in desktop points, `c` inside `r`)
+pub fn crop(px: &[u8], r: Desk, c: Desk) -> Vec<u8> {
+    let mut out = Vec::with_capacity((c.width * c.height * 4) as usize);
+    for y in c.top - r.top..c.top - r.top + c.height {
+        let i = ((y * r.width + (c.left - r.left)) * 4) as usize;
+        out.extend_from_slice(&px[i..i + (c.width * 4) as usize]);
+    }
+    out
+}
+
+/// Two RGBA pictures of one place look the same: at most 3% of pixels differ noticeably (a caret, a hover tint).
+pub fn same_look(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() || a.is_empty() {
+        return false;
+    }
+    let differ = a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| (0..3).any(|i| p[i].abs_diff(q[i]) > 24)).count();
+    differ * 100 <= (a.len() / 4) * 3
 }
 
 /// A shot pixel to a desktop point; outside the shot is an error.
@@ -264,6 +356,8 @@ pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
 pub struct Win {
     pub id: isize,
     pub title: String,
+    /// the program's file (full path); empty when it can't be read
+    pub exe: String,
 }
 
 #[cfg(windows)]
@@ -291,6 +385,11 @@ mod sys {
 
     /// That part of the desktop as PNG
     pub fn capture(r: Desk) -> Result<Vec<u8>, String> {
+        encode(r.width as u32, r.height as u32, &grab(r)?)
+    }
+
+    /// That part of the desktop as RGBA pixels
+    pub fn grab(r: Desk) -> Result<Vec<u8>, String> {
         unsafe {
             let screen = GetDC(std::ptr::null_mut());
             if screen.is_null() {
@@ -322,7 +421,7 @@ mod sys {
                 p.swap(0, 2);
                 p[3] = 255;
             }
-            encode(r.width as u32, r.height as u32, &px)
+            Ok(px)
         }
     }
 
@@ -337,7 +436,32 @@ mod sys {
         }
         let mut buf = [0u16; 256];
         let n = unsafe { GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32) };
-        Ok(Win { id: h as isize, title: String::from_utf16_lossy(&buf[..n.max(0) as usize]) })
+        Ok(Win { id: h as isize, title: String::from_utf16_lossy(&buf[..n.max(0) as usize]), exe: exe(pid) })
+    }
+
+    /// the program file of a process; empty when it can't be read (elevated, another user's)
+    fn exe(pid: u32) -> String {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+        unsafe {
+            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if p.is_null() {
+                return String::new();
+            }
+            let mut buf = [0u16; 1024];
+            let mut n = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut n) != 0;
+            CloseHandle(p);
+            if ok { String::from_utf16_lossy(&buf[..n as usize]) } else { String::new() }
+        }
+    }
+
+    pub fn window_rect(w: &Win) -> Result<Desk, String> {
+        let mut r: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
+        if unsafe { GetWindowRect(w.id as HWND, &mut r) } == 0 {
+            return Err("창 자리를 알 수 없어요".into());
+        }
+        Ok(Desk { left: r.left, top: r.top, width: r.right - r.left, height: r.bottom - r.top })
     }
 
     /// the top-level window at a desktop point
@@ -416,6 +540,8 @@ mod sys {
     const NO: &str = "화면 사용(maestro screen)은 아직 Windows에서만 돼요";
     pub fn desk() -> Result<Desk, String> { Err(NO.into()) }
     pub fn capture(_: Desk) -> Result<Vec<u8>, String> { Err(NO.into()) }
+    pub fn grab(_: Desk) -> Result<Vec<u8>, String> { Err(NO.into()) }
+    pub fn window_rect(_: &Win) -> Result<Desk, String> { Err(NO.into()) }
     pub fn window_at(_: (i32, i32)) -> Result<Win, String> { Err(NO.into()) }
     pub fn foreground() -> Result<Win, String> { Err(NO.into()) }
     pub fn focus(_: &Win) -> Result<(), String> { Err(NO.into()) }
@@ -518,6 +644,64 @@ mod tests {
         assert_eq!(enters, 4);
         assert_eq!(k.last(), Some(&Key::Vk { vk: VK_RETURN, up: true }));
         assert!(keys("", false).is_empty());
+    }
+
+    #[test]
+    fn shells_are_known_by_their_program_not_title() {
+        assert!(is_shell(r"C:\Windows\System32\cmd.exe"));
+        assert!(is_shell(r"C:\Program Files\PowerShell\7\PWSH.EXE"));
+        assert!(is_shell("C:/Program Files/WindowsApps/Microsoft.WindowsTerminal/WindowsTerminal.exe"));
+        assert!(is_shell("wsl.exe"));
+        // unreadable: refused too
+        assert!(is_shell(""));
+        assert!(!is_shell(r"C:\Windows\System32\notepad.exe"));
+        let w = Win { id: 1, title: "메모장 - 제목 없음".into(), exe: r"C:\Windows\System32\cmd.exe".into() };
+        assert!(refuse_shell(&w).unwrap_err().contains("cmd.exe"));
+        let n = Win { exe: r"C:\Windows\notepad.exe".into(), ..w };
+        assert!(refuse_shell(&n).is_ok());
+        assert_eq!(window_label(&n), "'메모장 - 제목 없음' 창(notepad.exe)");
+    }
+
+    #[test]
+    fn a_changed_place_is_noticed() {
+        let r = Desk { left: 10, top: 10, width: 4, height: 3 };
+        let px: Vec<u8> = (0..12u8).flat_map(|i| [i * 20, 0, 0, 255]).collect();
+        // the middle 2×1 of a 4×3 picture: pixels 5 and 6
+        let c = Desk { left: 11, top: 11, width: 2, height: 1 };
+        assert_eq!(crop(&px, r, c), vec![100, 0, 0, 255, 120, 0, 0, 255]);
+        let n = near((11, 11), Desk { left: 0, top: 0, width: 1000, height: 1000 });
+        assert_eq!((n.left, n.top, n.width, n.height), (0, 0, 120, 80));
+        let n = near((500, 500), Desk { left: 0, top: 0, width: 60, height: 1000 });
+        assert_eq!((n.left, n.width), (0, 60));
+
+        let a = vec![50u8; 100 * 4];
+        let mut b = a.clone();
+        assert!(same_look(&a, &b));
+        // 3 pixels of 100: a caret
+        for i in 0..3 {
+            b[i * 4] = 250;
+        }
+        assert!(same_look(&a, &b));
+        // another page
+        for i in 0..20 {
+            b[i * 4 + 1] = 250;
+        }
+        assert!(!same_look(&a, &b));
+        // small tints don't count
+        assert!(same_look(&a, &vec![60u8; 100 * 4]));
+        assert!(!same_look(&a, &a[..8]));
+        assert!(!same_look(&[], &[]));
+    }
+
+    #[test]
+    fn the_window_picture_is_its_top_left_on_the_desktop() {
+        let d = Desk { left: 0, top: 0, width: 1920, height: 1080 };
+        // a maximized window sticks out a few pixels
+        let c = clip(Desk { left: -8, top: -8, width: 1936, height: 1096 }, d, WINDOW_PEEK).unwrap();
+        assert_eq!((c.left, c.top, c.width, c.height), (0, 0, 640, 400));
+        let c = clip(Desk { left: 1800, top: 1000, width: 400, height: 300 }, d, WINDOW_PEEK).unwrap();
+        assert_eq!((c.width, c.height), (120, 80));
+        assert!(clip(Desk { left: 3000, top: 0, width: 10, height: 10 }, d, WINDOW_PEEK).is_none());
     }
 
     #[test]
