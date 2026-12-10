@@ -19,7 +19,7 @@ export type MenuFacts = {
   off: boolean;
   /** the folder's first agent: its key is the folder */
   primary: boolean;
-  /** the folder is the project's own (the Lead's): no 병합·PR 요청, and discarding reads "Lead 없애기…" */
+  /** the folder is the project's own (the project-folder agent's): no 병합·PR 요청, and discarding reads "에이전트 없애기…" */
   projectFolder: boolean;
   /** the folder's agents, without the helpers that reported and closed */
   agents: number;

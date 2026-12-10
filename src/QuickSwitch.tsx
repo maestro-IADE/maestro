@@ -116,7 +116,7 @@ function useEntries(panels?: PanelToggles): Entry[] {
       icon: <ProjectIcon root={r.root} name={r.name} size={16} />,
       run: () => s().setActive(r.root),
     }));
-    // the project on screen first, for 새 에이전트 and Lead 만들기
+    // the project on screen first, for 새 에이전트 and 프로젝트 폴더 에이전트 만들기
     const byActive = [...repos].sort((a, b) => Number(b.root === activeRoot) - Number(a.root === activeRoot));
     const newAgent = (root: string, mode: "agent" | "maestro") => {
       s().setActive(root);
