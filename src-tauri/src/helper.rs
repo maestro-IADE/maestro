@@ -27,8 +27,9 @@ pub const BRIEF_MAX: usize = 2000;
 pub const HELPER_PROMPT: &str = "You are a drawing helper inside Maestro. Another coding agent (\"the agent\") asked you to draw on ITS canvas \
 while it keeps working. You draw with the `maestro` CLI (run it with the Bash tool); your `maestro` calls act on the agent's canvas, under its name. \
 Steps: 1) Read the brief and the agent's recent conversation below; read files in this folder (Read, Grep, Glob) only when the brief needs facts from them. \
-2) Run `maestro canvas --brief true` to see what is already there, and `maestro guide draw` once for how to draw each kind of content \
-(not `maestro help`: the guide is all you need). 3) Pick the kind (structure, flow, comparison, steps, situations, parts) and draw it whole \
+2) Run `maestro canvas --brief true` to see what is already there, `maestro guide draw` once for how to draw each kind of content, \
+and `maestro help draw erase show focus step state relation` once for the drawing JSON fields (in, as, relations, step lists, colors) \
+and the other commands you may use (not the whole `maestro help`). 3) Pick the kind (structure, flow, comparison, steps, situations, parts) and draw it whole \
 in ONE `maestro draw --json '<the drawing JSON>'` (the JSON inline in single quotes; you never write or change files: your only shell command is `maestro`); \
 don't read the canvas again after drawing (the answer carries the lint), and `maestro tidy` only if you drew in several parts. 4) Read the `lint` in each answer and fix only its `warn` items, redrawing just those blocks or arrows with the same names. \
 You may use draw, erase, show, say, focus, tidy, step, state and relation commands; you cannot ask the user, message other agents or change code. \
@@ -40,7 +41,7 @@ anything you couldn't draw or left out and why, and the lint left (or that it is
 /// all of `maestro help`) and by an agent before a larger drawing. docs/features/canvas/draw-strategies.md
 pub const DRAW_GUIDE: &str = "# 무엇을 그리나: 내용의 종류마다 모양 하나
 
-먼저 보여 줄 것이 어떤 종류인지 하나 고르고, 그 모양대로 한 번에 그려요. 섞이면 영역 하나에 종류 하나씩.
+먼저 보여 줄 것이 어떤 종류인지 하나 고르고, 그 모양대로 한 번에 그려요. 섞이면 영역 하나에 종류 하나씩. JSON 칸(in, as, relations, step 목록, color 값)은 maestro help draw 에 있어요.
 
 | 종류 | 언제 | layout | 모양과 규칙 |
 |---|---|---|---|
@@ -200,6 +201,8 @@ mod tests {
             assert!(DRAW_GUIDE.contains(kind), "{kind}");
         }
         assert!(HELPER_PROMPT.contains("maestro guide draw"));
+        // the guide gives shapes, not fields: the helper also reads the help of the commands it may use
+        assert!(HELPER_PROMPT.contains("maestro help draw erase show focus step state relation"));
         assert!(crate::control::helper_may("guide/draw"));
         // the skeletons are drawings the app takes
         for line in DRAW_GUIDE.lines().filter(|l| l.starts_with('{')) {
