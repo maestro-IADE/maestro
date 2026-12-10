@@ -436,6 +436,10 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             crate::canvas::check_stacks_hold(&raw, &nodes)?;
             let lint = crate::canvas::lint_drawing(&raw, &nodes, &crate::canvas::arrows_of(&nodes, &saved), &crate::relations::load(&home(app)?, &root));
             declare_drawn_relations(app, &root, &mut spec)?;
+            // a helper's part of the work goes in its own area (structure-drawing.md "부분 작업")
+            if me.here && !me.peer {
+                spec = in_own_area(spec, &me.name.clone().unwrap_or(me.branch.clone()));
+            }
             let counts = json!({ "areas": spec["areas"].as_array().map_or(0, |a| a.len()), "blocks": spec["blocks"].as_array().map_or(0, |a| a.len()), "arrows": spec["arrows"].as_array().map_or(0, |a| a.len()) });
             // (the line said with it: `--say`, or "say" in the file)
             let said = if say.is_some() { say } else { crate::canvas::check_say(raw["say"].as_str().unwrap_or(""))? };
@@ -1465,6 +1469,36 @@ fn drawing_text(text: &str) -> Result<(Value, Value), String> {
     Ok((out, spec))
 }
 
+/// A drawing by a helper (`--here`, working on part of its parent's work in the same folder), with everything it
+/// puts at the top level moved into one area named after the helper: its pictures stay apart from the folder's own.
+/// The area is made once (same name) and kept where it is on later drawings.
+fn in_own_area(mut spec: Value, name: &str) -> Value {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return spec;
+    }
+    let layout = spec["layout"].clone();
+    let mut areas = spec["areas"].as_array().cloned().unwrap_or_default();
+    let mine = |a: &Value| a["title"].as_str().map(str::trim) == Some(name.as_str());
+    for a in areas.iter_mut().filter(|a| !mine(a) && a["in"].as_str().map_or(true, |v| v.trim().is_empty())) {
+        a["in"] = json!(name);
+    }
+    if !areas.iter().any(mine) {
+        let mut own = json!({ "title": name });
+        if !layout.is_null() {
+            own["layout"] = layout;
+        }
+        areas.insert(0, own);
+    }
+    let mut blocks = spec["blocks"].as_array().cloned().unwrap_or_default();
+    for b in blocks.iter_mut().filter(|b| b["area"].as_str().map_or(true, |v| v.trim().is_empty())) {
+        b["area"] = json!(name);
+    }
+    spec["areas"] = json!(areas);
+    spec["blocks"] = json!(blocks);
+    spec
+}
+
 /// The caller's own canvas as last saved (`{}` when it was never saved or can't be read).
 fn saved_canvas(app: &AppHandle, root: &str, me: &WorktreeInfo) -> Value {
     crate::canvas_path(app, root, &canvas_key(me, root)).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
@@ -2254,6 +2288,20 @@ mod tests {
         assert_eq!(paths(&all[1]), ["C:/p/wt", "C:/p/wt|리뷰"]);
         assert!(paths(&all[4]).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_helpers_drawing_goes_in_its_own_area() {
+        let spec = json!({ "layout": "flow", "areas": [{ "title": "A" }, { "title": "B", "in": "A" }], "blocks": [{ "title": "x" }, { "title": "y", "area": "B" }] });
+        let out = in_own_area(spec, "리뷰");
+        assert_eq!(out["areas"][0], json!({ "title": "리뷰", "layout": "flow" }));
+        assert_eq!(out["areas"][1]["in"], json!("리뷰"));
+        assert_eq!(out["areas"][2]["in"], json!("A"));
+        assert_eq!(out["blocks"][0]["area"], json!("리뷰"));
+        assert_eq!(out["blocks"][1]["area"], json!("B"));
+        // drawn again into its area: not made twice
+        let again = in_own_area(json!({ "areas": [{ "title": "리뷰" }], "blocks": [] }), "리뷰");
+        assert_eq!(again["areas"].as_array().unwrap().len(), 1);
     }
 
     #[test]
