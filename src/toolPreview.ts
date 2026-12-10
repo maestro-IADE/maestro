@@ -168,3 +168,9 @@ export function relPath(p: string, root?: string): string {
   const hit = fold ? q.toLowerCase().startsWith(r.toLowerCase()) : q.startsWith(r);
   return hit && q.length > r.length ? q.slice(r.length) : p;
 }
+
+/** The first `max` lines of a text, and how many lines are left out (the screen type card: "…(N줄 더)") */
+export function clipLines(text: string, max: number): { shown: string; more: number } {
+  const lines = text.split("\n");
+  return lines.length <= max ? { shown: text, more: 0 } : { shown: lines.slice(0, max).join("\n"), more: lines.length - max };
+}

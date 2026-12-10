@@ -64,6 +64,9 @@ export type AttentionSource = {
 /** What a tool wants to do, in one line: its command, file, address or pattern (else its input as JSON). */
 export function approvalSummary(a: Pick<Approval, "toolInput">): string {
   const i = a.toolInput ?? {};
+  // maestro screen (screen.rs): never the picture
+  if (i.action === "click" && "window" in i) return `(${i.x}, ${i.y}) ${i.button}`;
+  if (i.action === "type" && "window" in i) return i.text + (i.enter ? " ⏎" : "");
   return i.command ?? i.file_path ?? i.url ?? i.pattern ?? i.path ?? JSON.stringify(i);
 }
 

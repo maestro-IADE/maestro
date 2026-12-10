@@ -43,6 +43,7 @@ mod project;
 mod pty;
 mod relations;
 mod runtime;
+mod screen;
 mod stream;
 mod term;
 mod termio;

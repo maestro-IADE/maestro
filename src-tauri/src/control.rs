@@ -52,6 +52,9 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("web type", "[--ref e번호] --text 글 [--clear true] [--enter true]  (그 요소를 눌러 커서를 두고 글을 써요. --clear true: 있던 글을 지우고, --enter true: 다 쓰고 Enter. --ref 없으면 지금 커서가 있는 곳에 써요. select면 --text 의 보기를 골라요)"),
     ("web key", "--key 키  (키 하나를 눌러요: Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, 또는 글자 하나)"),
     ("web shot", "[--file 경로.png]  (에이전트 탭의 화면을 PNG로 저장해요. 경로가 없으면 ~/.maestro/shots/ 아래. 답의 file을 읽어서 화면을 봐요)"),
+    ("screen shot", "[--file 경로.png]  (데스크톱 화면 전체(모든 모니터)를 PNG로 저장해요. 경로가 없으면 ~/.maestro/shots/ 아래. 답: file, width, height. 그 파일을 읽어서 봐요. Windows만)"),
+    ("screen click", "--x 픽셀 --y 픽셀 [--button left|right|double]  (shot 그림의 그 자리를 클릭해요. 매번 사용자의 승인 카드를 거쳐요(승인 건너뛰기여도). 거부·시간 초과면 아무것도 안 하고 오류예요. Maestro 창은 못 눌러요)"),
+    ("screen type", "--text 글 [--enter true]  (지금 앞에 있는 창에 글을 써요. 먼저 click으로 그 창의 입력칸을 눌러 두어요. 매번 승인 카드를 거쳐요)"),
     ("web eval", "--js 식  (에이전트 탭의 페이지에서 JavaScript 식을 돌려 값을 받아요(Promise면 기다려요). read로 안 보이는 것을 찾거나 스크롤할 때 써요)"),
     ("relation list", "이 프로젝트의 관계(선의 종류): 내장(지휘·지시·참조·기본 관계)과 선언된 것, 각자의 뜻과 모양. 새로 선언하기 전에 먼저 보고 다시 써요"),
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
@@ -697,6 +700,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input
         r if r == "task" || r.starts_with("task/") => task_route(app, &root, &me.path, r.strip_prefix("task/").unwrap_or("list"), input),
         // 웹: the worktree's agent page (webagent.rs), the one the user sees in the 유틸 panel
         r if r.starts_with("web/") => crate::webagent::handle(app, &me.folder, &r[4..], input),
+        // 화면: desktop apps (screen.rs); click and type always ask the user on a card, whatever the agent's mode
+        r if r.starts_with("screen/") => crate::screen::handle(app, &me.path, &me.folder, &r[7..], input),
         _ => Err(format!("모르는 명령: {}. `maestro --help`를 보세요.", route.replace('/', " "))),
     }
 }

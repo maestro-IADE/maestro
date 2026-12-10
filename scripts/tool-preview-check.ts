@@ -1,7 +1,7 @@
 // The file-change preview of approval cards and tool rows (src/toolPreview.ts): line diff, folded context, caps,
 // shape dispatch. Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { MAX_LINE_CHARS, MAX_LINES, lineDiff, relPath, toolPreview, type DiffLine } from "../src/toolPreview.ts";
+import { MAX_LINE_CHARS, MAX_LINES, clipLines, lineDiff, relPath, toolPreview, type DiffLine } from "../src/toolPreview.ts";
 
 const flat = (ls: DiffLine[]) => ls.map((l) => (l.op === "@" ? `@ ${l.text}` : l.op + l.text));
 const lines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag}${i}`).join("\n");
@@ -104,3 +104,11 @@ equal(relPath("/home/u/wt/a.ts", "/home/u/wt"), "a.ts");
 equal(relPath("a.ts"), "a.ts");
 
 console.log("ok tool preview");
+
+// the screen type card: a long text is cut with how many lines are left out, never silently
+{
+  deepStrictEqual(clipLines("a\nb", 12), { shown: "a\nb", more: 0 });
+  // blank lines first can't hide the rest unsaid
+  deepStrictEqual(clipLines("\n".repeat(20) + "rm -rf", 12), { shown: "\n".repeat(11), more: 9 });
+  deepStrictEqual(clipLines("x", Infinity), { shown: "x", more: 0 });
+}
