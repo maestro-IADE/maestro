@@ -241,6 +241,11 @@ function InstalledDetails({ id, st, acp, inst }: { id: string; st: CliAgent; acp
         <div className="set-desc">{st.message || "준비됐어요"}{st.version ? ` · v${st.version}` : ""}</div>
         <SetupTerminal id={id} installed />
       </Sub>
+      {KEY_AGENTS[id] && (
+        <Sub title="공급자와 API 키">
+          <ProviderKeyRow id={id} />
+        </Sub>
+      )}
       {acp && (
         <Sub title="채팅 런타임">
           <ChatRuntimeRow acp={acp} inst={inst} />
@@ -410,11 +415,69 @@ function SetupTerminal({ id, installed }: { id: string; installed: boolean }) {
 
 function InstallHelp({ id, st, npm }: { id: string; st: CliAgent; npm: boolean }) {
   const install = agentDef(id)?.install;
-  if (!st.installCmd) return <div className="set-desc">{install?.kind === "guide" ? install.text : "설치 방법을 확인해 주세요"}</div>;
+  const guide = install && install.kind !== "npm" ? install.text : "설치 방법을 확인해 주세요";
+  if (!st.installCmd) return <div className="set-desc">{guide}</div>;
+  // npm needs Node; an agent's own installer (install script, uv) runs as it is
+  const needsNpm = install?.kind === "npm";
   return (
     <>
       <code className="set-cmd">{st.installCmd}</code>
-      {npm ? <SetupTerminal id={id} installed={false} /> : <div className="err small">npm이 없어요. Node.js(nodejs.org)를 먼저 설치해 주세요</div>}
+      {install?.kind === "script" && <div className="set-desc">{install.text}</div>}
+      {!needsNpm || npm ? <SetupTerminal id={id} installed={false} /> : <div className="err small">npm이 없어요. Node.js(nodejs.org)를 먼저 설치해 주세요</div>}
+    </>
+  );
+}
+
+/** Agents whose provider and key are set here (`provider_key.rs`), and what they start with before any key. */
+export const KEY_AGENTS: Record<string, { free?: string }> = {
+  opencode: { free: "키 없이도 OpenCode의 무료 모델로 시작해요" },
+  pi: {},
+};
+
+/** Same ids as provider_key.rs `PROVIDERS`. */
+export const PROVIDERS: [string, string][] = [
+  ["anthropic", "Anthropic"],
+  ["openai", "OpenAI"],
+  ["google", "Google Gemini"],
+  ["openrouter", "OpenRouter"],
+  ["xai", "xAI"],
+  ["groq", "Groq"],
+  ["mistral", "Mistral"],
+  ["deepseek", "DeepSeek"],
+];
+
+/** 공급자와 API 키: one provider + key saved into the agent's own auth.json; the saved ones are listed by name. */
+function ProviderKeyRow({ id }: { id: string }) {
+  const loadCli = useStore((s) => s.loadCli);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [provider, setProvider] = useState(PROVIDERS[0][0]);
+  const [key, setKey] = useState("");
+  const [err, setErr] = useState("");
+  const refresh = () => ipc.providerKeys(id).then(setSaved).catch((e) => setErr(String(e)));
+  useEffect(() => void refresh(), [id]);
+  const save = (k: string) => {
+    setErr("");
+    ipc.setProviderKey(id, provider, k)
+      .then(() => {
+        setKey("");
+        refresh();
+        loadCli().catch(() => {});
+      })
+      .catch((e) => setErr(String(e)));
+  };
+  const name = (p: string) => PROVIDERS.find(([i]) => i === p)?.[1] ?? p;
+  return (
+    <>
+      <div className="set-desc">{saved.length ? `저장됨: ${saved.map(name).join(", ")}` : KEY_AGENTS[id]?.free ?? "저장된 키가 없어요"}</div>
+      <div className="set-inline">
+        <select aria-label="공급자" value={provider} onChange={(e) => setProvider(e.target.value)}>
+          {PROVIDERS.map(([i, n]) => <option key={i} value={i}>{n}</option>)}
+        </select>
+        <input type="password" aria-label="API 키" placeholder="API 키" value={key} onChange={(e) => setKey(e.target.value)} />
+        <button className="primary" disabled={!key.trim()} onClick={() => save(key)}>저장</button>
+        {saved.includes(provider) && <button onClick={() => save("")}>지우기</button>}
+      </div>
+      {err && <div className="err small wrap">{err}</div>}
     </>
   );
 }

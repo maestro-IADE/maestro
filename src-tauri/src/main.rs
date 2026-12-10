@@ -5,6 +5,7 @@ mod acp_agent;
 mod acp_log;
 mod acp_runtime;
 mod acp_setup;
+mod provider_key;
 mod agent;
 mod antigravity;
 mod approval;
@@ -2399,6 +2400,20 @@ async fn cli_status(recheck: Option<bool>) -> Result<cli::CliStatus, String> {
     tauri::async_runtime::spawn_blocking(move || cli::status(recheck)).await.map_err(|e| e.to_string())
 }
 
+/// OpenCode's and pi's providers with a key saved (ids only), for Settings.
+#[tauri::command]
+fn provider_keys(agent: String) -> Result<Vec<String>, String> {
+    Ok(provider_key::saved(&provider_key::file_for(&agent)?))
+}
+
+/// Saves one provider's API key into OpenCode's or pi's own auth.json ("" removes it).
+#[tauri::command]
+fn set_provider_key(agent: String, provider: String, key: String) -> Result<(), String> {
+    provider_key::save(&agent, &provider_key::file_for(&agent)?, &provider, &key)?;
+    acp_setup::invalidate_probe();
+    Ok(())
+}
+
 /// 사용량: the Claude and Codex rate-limit windows (usage.rs), read when the sidebar's usage button opens.
 #[tauri::command]
 async fn usage_report(app: AppHandle) -> Result<usage::Report, String> {
@@ -3667,6 +3682,8 @@ fn main() {
             unlink_worktrees,
             set_ref,
             cli_status,
+            provider_keys,
+            set_provider_key,
             usage_report,
             setup_start,
             setup_stop,
