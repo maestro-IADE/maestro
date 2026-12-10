@@ -552,8 +552,11 @@ const STRIP: [&str; 9] = [
 
 /// (vars to remove, vars to set after the removals) for the adapter. `ANTHROPIC_*` and the user's own
 /// `CLAUDE_CODE_*` settings stay; a host session's are dropped (`host_session_env`). The PTY env isn't touched.
+/// Thinking comes summarized (`CLAUDE_CODE_THINKING_DISPLAY`, unless the user set it): current models leave its text
+/// out by default, and the chat then shows only that the agent thought.
 pub fn acp_env(vars: impl Iterator<Item = String>, exe: &Path, maestro: &[(String, String)], logs: Option<PathBuf>) -> (Vec<String>, Vec<(String, String)>) {
     let vars: Vec<String> = vars.collect();
+    let own_display = vars.iter().any(|k| k == "CLAUDE_CODE_THINKING_DISPLAY");
     let mut remove: Vec<String> = STRIP.iter().map(|s| s.to_string()).collect();
     for k in crate::agent::host_session_env(vars.into_iter()) {
         if !remove.contains(&k) {
@@ -561,6 +564,9 @@ pub fn acp_env(vars: impl Iterator<Item = String>, exe: &Path, maestro: &[(Strin
         }
     }
     let mut set = vec![("CLAUDE_CODE_EXECUTABLE".to_string(), exe.to_string_lossy().to_string()), ("CLAUDE_AGENT_ACP_PROTOCOL".into(), "v1".into())];
+    if !own_display {
+        set.push(("CLAUDE_CODE_THINKING_DISPLAY".into(), "summarized".into()));
+    }
     set.extend(maestro.iter().cloned());
     if let Some(l) = logs {
         set.push(("CLAUDE_AGENT_LOGS".into(), l.to_string_lossy().into()));
@@ -1048,6 +1054,10 @@ mod tests {
         assert_eq!(set[0], ("CLAUDE_CODE_EXECUTABLE".into(), "C:/c.exe".into()));
         assert_eq!(set[1], ("CLAUDE_AGENT_ACP_PROTOCOL".into(), "v1".into()));
         assert!(set.contains(&maestro[0]) && !set.iter().any(|(k, _)| k == "CLAUDE_AGENT_LOGS"));
+        // thinking summarized, unless the user chose
+        assert!(set.contains(&("CLAUDE_CODE_THINKING_DISPLAY".into(), "summarized".into())));
+        let (_, own) = acp_env(vars(&["CLAUDE_CODE_THINKING_DISPLAY"]), Path::new("x"), &[], None);
+        assert!(!own.iter().any(|(k, _)| k == "CLAUDE_CODE_THINKING_DISPLAY"));
         // inside a host Claude session its own values go too, user config stays
         let (rm, _) = acp_env(vars(&["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_GIT_BASH_PATH"]), Path::new("x"), &[], Some("C:/logs".into()));
         assert!(rm.contains(&"CLAUDE_CODE_SESSION_ID".to_string()) && !rm.contains(&"CLAUDE_CODE_GIT_BASH_PATH".to_string()));

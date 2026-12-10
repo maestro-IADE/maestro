@@ -53,7 +53,8 @@ const DOING: Record<StepKind, string> = { think: "생각 중", run: "명령 실�
 export function stepsSummary(steps: readonly Step[]): { text: string; target: string; live: boolean; failed: number } {
   const failed = steps.filter((s) => s.kind === "tool" && s.isError).length;
   const last = steps[steps.length - 1];
-  if (last && stepLive(last)) return { text: DOING[stepKind(last)], target: last.kind === "tool" ? stepTarget(last) : "", live: true, failed };
+  // thinking going: its latest line, as it comes
+  if (last && stepLive(last)) return { text: DOING[stepKind(last)], target: last.kind === "tool" ? stepTarget(last) : (last.text.trim().split("\n").pop() ?? ""), live: true, failed };
   const n = { run: 0, search: 0, web: 0, agent: 0, other: 0 };
   const files = { edit: new Set<string>(), read: new Set<string>() };
   let thought = false;

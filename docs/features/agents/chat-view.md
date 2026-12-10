@@ -2,7 +2,7 @@
 title: 채팅 뷰
 area: agents
 status: done
-files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, src/chatSteps.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts, src/refEnvelope.ts]
+files: [src/nodes/AgentNode.tsx, src/nodes/WorkerStrip.tsx, src/nodes/mention.ts, src/worktreeModel.ts, src/nodes/composerHistory.ts, scripts/composer-history-check.ts, src/nodes/RunPicker.tsx, src/settingsMigrate.ts, scripts/view-check.ts, src/settings.ts, src/agents.tsx, src/AgentSettingsDialog.tsx, src/agentActions.ts, src/ime.ts, src/nodes/ApprovalCards.tsx, src/nodes/ToolDiff.tsx, src/toolPreview.ts, scripts/tool-preview-check.ts, src/AgentFull.tsx, src/store.ts, src-tauri/src/tui_wait.rs, src-tauri/src/agent.rs, src/chatFold.ts, src/chatSteps.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/WorktreeCard.tsx, src-tauri/src/events.rs, src-tauri/src/runtime.rs, src-tauri/src/transcript.rs, src/webPicks.ts, src/termRefs.ts, src/refEnvelope.ts, src-tauri/src/acp_setup.rs]
 related: [features/agents/info-level.md, features/agents/agent-settings.md, features/agents/auto-toggle.md, features/worktrees/create-worktree.md, features/agents/chat-runtime.md, features/ui/attention.md, architecture/agent-runtime.md, features/agents/cli-view.md, features/agents/approvals.md, features/agents/slash-commands.md, features/editor/drag-attach.md, architecture/runtime-events.md, features/agents/chat-pr-card.md]
 updated: 2026-12-10
 ---
@@ -70,7 +70,7 @@ updated: 2026-12-10
 - **웹 요소 칩:** 유틸 패널 웹에서 고른 요소가 칩(점선 네모·화살표 아이콘과 요소 이름)으로 붙어요. 보내면 주소·선택자·글자·HTML 조각이 메시지 앞에 글로 들어가요. → [웹](../ui/web-panel.md)
 - **이미지 붙여넣기:** 글 없이 이미지만 있는 클립보드(스크린샷)를 붙여 넣으면 임시 폴더에 저장하고 첨부 칩으로 붙여요(`save_paste_image`). 보낼 때 다른 첨부처럼 `@경로`로 가요.
 - **모델 전환:** Claude는 모델이 바뀔 때마다 `/model x` 명령과 "Set model to …" 출력을 기록에 남겨요. 사람이 바꿀 때뿐 아니라 세션을 다시 불러올 때도요: 어댑터가 `~/.claude/settings.json`의 `model`을 다시 적용하고(설정이 sonnet이면 `/model sonnet`), 바로 이어 Maestro가 그 에이전트의 모델로 되돌려요(`/model opus`). 채팅은 이것을 말풍선으로 그리지 않고, 사이에 말이 없는 전환들을 흐린 한 줄 `모델 opus (claude-opus-5-5)`(마지막 모델)로 보여요(`chatSteps.ts` `modelSwitches`).
-- **생각:** 에이전트의 생각(thinking)은 일한 단계의 한 줄 "생각"(도는 중이면 "생각 중")이에요. 글이 있으면 첫 줄이 옆에 보이고 누르면 전체를 봐요. Claude는 생각 글을 기록에 남기지 않아서(빈 생각) "생각"만 보여요. 예전에는 빈 생각을 그리지 않아서 생각한 단계가 아예 안 보였어요.
+- **생각:** 에이전트의 생각(thinking)은 일한 단계의 한 줄 "생각"(도는 중이면 "생각 중")이에요. 글이 있으면 첫 줄이 옆에 보이고 누르면 전체를 봐요. 일하는 중에는 접힌 줄에 `생각 중`과 지금 생각의 마지막 줄이 흘러요. 요즘 Claude 모델은 따로 청하지 않으면 생각 글을 비워서 보내서, Maestro는 어댑터를 `CLAUDE_CODE_THINKING_DISPLAY=summarized`로 띄워 요약된 생각을 받아요(사용자가 이 변수를 직접 정해 뒀으면 그 값을 써요, `acp_setup.rs` `acp_env`). 그래도 빈 생각(이 설정 전의 기록)은 "생각"만 보여요.
 - **터미널이 답을 기다릴 때:** 에이전트의 터미널이 자기 선택지(권한 질문 등)를 띄우고 있으면 입력창 위에 "…이(가) 터미널에서 답을 기다려요" 띠와 "터미널에서 답하기" 버튼이 떠요(누르면 터미널 보기로 바뀌어요). 입력창은 잠겨요: Enter와 보내기가 안 되고 안내가 "터미널에서 먼저 답해 주세요 · 지금 보내면 그 선택지에 들어가요"로 바뀌어요. 쓰던 글은 남아요. 중단 버튼은 그대로예요(Esc가 "아니요"로 답해요). → [승인](approvals.md)
 - **다시 시작·대화 전환:** 에이전트가 다시 시작되거나, 트랜스크립트가 짧아지거나, 다른 대화를 읽게 되면(새 Antigravity 대화를 가져올 때. `/clear`·더 최근 agy 대화 따라가기는 R3에서 꺼져 있어요) 목록을 새로 받아 그려요. 보이는 모습은 같아요.
 **보기(채팅 / 터미널).** 보기를 정하는 값은 둘뿐이에요.
@@ -156,6 +156,8 @@ updated: 2026-12-10
 - 승인 항목은 실시간으로 본 것만 있고, 턴 소요 시간은 시작과 끝을 둘 다 실시간으로 받은 턴에만 있어요(이벤트에 시각이 없어요). 둘 다 I2 전에는 그리지 않아요.
 
 ## 결정 기록
+
+- 2026-12-10 (사용자: 일한 단계를 접은 뒤 "근데 생각이 안보이는 거 같은데???"): 기록을 보니 생각 블록 37개가 모두 빈 글(서명만)이었어요. 요즘 모델은 생각을 `display: "omitted"`가 기본이라서예요. 어댑터가 읽는 `CLAUDE_CODE_THINKING_DISPLAY=summarized`를 Claude 어댑터에 넣어 요약된 생각을 받게 하고, 일하는 중에는 접힌 줄에 생각의 마지막 줄이 보이게 했어요. 새로 켠(다시 시작한) 에이전트부터 적용돼요.
 
 - 2026-12-10 (사용자: dev를 다시 켠 뒤 채팅에 `/model sonnet`, `/model opus` 말풍선이 생긴 화면을 보여 주며 "꺼졌다 켜지니까 모델 설정을 이렇게 두번 해버리는데 무슨 문제지?"): 사용자가 친 것이 아니에요. 다시 불러온 세션에서 어댑터(claude-agent-acp 0.102)가 사용자 전역 설정의 `model: "sonnet"`을 다시 적용하고, Maestro가 에이전트의 모델(opus)로 되돌리는데, Claude가 둘 다 `/model` 명령으로 기록해요. 실제로 도는 모델은 에이전트의 것(opus)이라 동작은 맞아요. 전역 설정은 바꾸지 않는다는 규칙이 있어서, 채팅에서 전환 묶음을 흐린 한 줄로 보여 주는 것으로 고쳤어요.
 

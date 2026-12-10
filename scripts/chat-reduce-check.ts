@@ -272,6 +272,7 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   // live: what it is doing now and on what
   deepStrictEqual(stepsSummary([think(), { ...tool("Bash", { command: "npm test" + String.fromCharCode(10) + "more" }), result: undefined }]), { text: "명령 실행 중", target: "npm test", live: true, failed: 0 });
   equal(stepsSummary([tool("Bash", { command: "ls" }), think("", true)]).text, "생각 중");
+  deepStrictEqual(stepsSummary([think("a" + String.fromCharCode(10) + "b", true)]).target, "b");
   console.log("ok chat steps: a run of thinking and tool calls folds to one line");
 }
 
