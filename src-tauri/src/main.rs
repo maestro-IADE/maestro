@@ -1834,7 +1834,9 @@ async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: St
         branch_name,
         base_branch: if base.is_empty() { "HEAD".into() } else { base },
         name,
-        description: src.description.unwrap_or_default(),
+        // not its description: the tasks board finds the worktree that took an issue by it (tasksModel.ts
+        // `taskWorktree`), and a fork would take that row too
+        description: String::new(),
         model: src.model.unwrap_or_default(),
         effort: src.effort,
         suggest: src.suggest.unwrap_or_default(),
