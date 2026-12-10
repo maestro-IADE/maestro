@@ -2,7 +2,7 @@
 //! status that adds up to. Plus the command that installs + first-runs one in a setup terminal.
 //! Cheap on purpose: one `--version` run per CLI, login read from files (no network, nothing written).
 
-use crate::catalog::{self, AgentDef, Install, Login, Models};
+use crate::catalog::{self, AgentDef, Install, Login, LoginCheck, Models};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -159,19 +159,31 @@ pub(crate) fn probe_version(argv: &[String], args: &[&str]) -> Option<String> {
     parse_version(&String::from_utf8_lossy(&out.stdout)).or_else(|| parse_version(&String::from_utf8_lossy(&out.stderr)))
 }
 
-/// The agent's own login check (`codex login status`), when the files can't tell: exit 0 = logged in, another
-/// code = not, no answer in time or no check = unknown. Its output isn't read (it may name the account).
-fn login_check(argv: &[String], args: &[&str]) -> Option<bool> {
-    if args.is_empty() {
-        return None;
+/// The argv of an agent's login check: its own CLI (`agent`, as `launcher` runs it) or another program on PATH
+/// (`gh`, found like an agent's executable).
+fn login_check_argv(check: &LoginCheck, agent: &[String]) -> Option<Vec<String>> {
+    match check.bin {
+        None => Some(agent.to_vec()),
+        Some(bin) => {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let dirs = std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()).collect::<Vec<_>>();
+            Some(launcher(&find_in(bin, dirs, cfg!(windows))?, bin, None))
+        }
     }
+}
+
+/// An agent's login check (`codex login status`), when the files can't tell: exit 0 = logged in, another code =
+/// not (only when the check `says_out`), no answer in time = unknown. Its output isn't read (it may name the
+/// account).
+fn login_check(argv: &[String], check: &LoginCheck) -> Option<bool> {
+    let args = check.args;
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = quiet(&mut cmd).spawn().ok()?;
     let deadline = Instant::now() + VERSION_TIMEOUT;
     loop {
         match child.try_wait() {
-            Ok(Some(s)) => return login_from_exit(s.code()),
+            Ok(Some(s)) => return login_from_exit(s.code(), check.says_out),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             _ => {
                 let _ = child.kill();
@@ -181,8 +193,12 @@ fn login_check(argv: &[String], args: &[&str]) -> Option<bool> {
     }
 }
 
-fn login_from_exit(code: Option<i32>) -> Option<bool> {
-    code.map(|c| c == 0)
+fn login_from_exit(code: Option<i32>, says_out: bool) -> Option<bool> {
+    match code? {
+        0 => Some(true),
+        _ if says_out => Some(false),
+        _ => None,
+    }
 }
 
 fn env_set(k: &str) -> bool {
@@ -332,9 +348,18 @@ pub fn decide(found: bool, version: Option<&str>, min: Option<&str>, logged_in: 
     Status::Ready
 }
 
-fn message(def: &AgentDef, status: Status, version: Option<&str>) -> String {
+/// Whether `exe` is the `agy` the Antigravity app carries (`AGY_APP_DIR`), which only the app updates.
+fn agy_app_copy(exe: &Path) -> bool {
+    let p = exe.to_string_lossy().replace('\\', "/").to_lowercase();
+    p.contains(&format!("/{}/", catalog::AGY_APP_DIR.to_lowercase()))
+}
+
+fn message(def: &AgentDef, status: Status, version: Option<&str>, exe: Option<&Path>) -> String {
     match status {
         Status::Missing => format!("{} 실행 파일({})이 없어요.", def.name, def.bin),
+        Status::TooOld if def.id == crate::antigravity::ID && exe.is_some_and(agy_app_copy) => {
+            format!("{} {} 이상이 필요해요. 지금은 앱에 딸린 {}이에요. Antigravity 앱을 업데이트해 주세요.", def.name, def.min_version.unwrap_or("?"), version.unwrap_or("?"))
+        }
         Status::TooOld => format!("{} {} 이상이 필요해요. 지금은 {}이에요.", def.name, def.min_version.unwrap_or("?"), version.unwrap_or("?")),
         Status::LoginRequired => format!("{}에 로그인돼 있지 않아요. 터미널에서 로그인해 주세요.", def.name),
         Status::Ready => String::new(),
@@ -344,14 +369,20 @@ fn message(def: &AgentDef, status: Status, version: Option<&str>) -> String {
 fn check(def: &'static AgentDef) -> AgentCli {
     let exe = find(def);
     let version = exe.as_ref().and_then(|e| probe_version(&launcher(e, def.bin, def.npm_package()), def.version_args));
-    let logged_in = exe.as_ref().and_then(|e| logged_in(def.login).or_else(|| login_check(&launcher(e, def.bin, def.npm_package()), def.login_check)));
+    let logged_in = exe.as_ref().and_then(|e| {
+        logged_in(def.login).or_else(|| {
+            let check = def.login_check.as_ref()?;
+            login_check(&login_check_argv(check, &launcher(e, def.bin, def.npm_package()))?, check)
+        })
+    });
     let status = decide(exe.is_some(), version.as_deref(), def.min_version, logged_in);
+    let message = message(def, status, version.as_deref(), exe.as_deref());
     AgentCli {
         id: def.id,
         status,
         installed: exe.is_some(),
         path: exe.map(|e| launcher(&e, def.bin, def.npm_package()).pop().unwrap_or_default()),
-        message: message(def, status, version.as_deref()),
+        message,
         version,
         min_version: def.min_version,
         logged_in,
@@ -593,8 +624,7 @@ mod tests {
         let s = status(false);
         assert_eq!(s.agents.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "antigravity", "codex", "opencode", "pi", "copilot", "grok", "kimi", "mistral-vibe", "droid", "hermes"]);
         assert_eq!(s.agents[0].install_cmd, "npm install -g @anthropic-ai/claude-code");
-        assert_eq!(s.agents[1].install_cmd, "");
-        assert!(s.agents.iter().filter(|a| a.id != "antigravity").all(|a| !a.install_cmd.is_empty() || !cfg!(windows)), "every CLI installs from the app");
+        assert!(s.agents.iter().all(|a| !a.install_cmd.is_empty() || !cfg!(windows)), "every CLI installs from the app");
         assert!(s.agents.iter().all(|a| (a.status == Status::Missing) != a.installed));
         assert!(setup_argv("nope").is_err());
     }
@@ -614,17 +644,27 @@ mod tests {
         assert!(u[2].starts_with("curl -fsSL ") && u[2].ends_with("\"$PATH\" hermes setup"), "{}", u[2]);
         // grok has no installer here outside Windows; Antigravity is an app
         assert!(setup_line(catalog::get("grok").unwrap(), false, false, Some(home)).is_err());
-        assert!(setup_line(catalog::get("antigravity").unwrap(), false, true, Some(home)).is_err());
+        let agy = setup_line(catalog::get("antigravity").unwrap(), false, true, Some(home)).unwrap();
+        assert!(agy[5].starts_with("winget install -e --id Google.AntigravityCLI ") && agy[5].ends_with("+ $env:Path; agy }"), "{}", agy[5]);
+        let agy = setup_line(catalog::get("antigravity").unwrap(), false, false, Some(home)).unwrap();
+        assert!(agy[2].starts_with("curl -fsSL https://antigravity.google/cli/install.sh | bash && "), "{}", agy[2]);
         assert!(setup_line(catalog::get("mistral-vibe").unwrap(), false, true, Some(home)).unwrap()[5].starts_with("uv tool install"));
     }
 
     #[test]
     fn a_login_check_exit_code_decides() {
-        assert_eq!(login_from_exit(Some(0)), Some(true));
-        assert_eq!(login_from_exit(Some(1)), Some(false));
-        assert_eq!(login_from_exit(None), None);
-        assert_eq!(login_check(&["nope".into()], &[]), None);
-        assert_eq!(login_check(&["maestro-no-such-binary".into()], &["status"]), None);
+        assert_eq!(login_from_exit(Some(0), true), Some(true));
+        assert_eq!(login_from_exit(Some(1), true), Some(false));
+        assert_eq!(login_from_exit(None, true), None);
+        // a check that covers only one place of the login: 0 counts, anything else says nothing
+        assert_eq!(login_from_exit(Some(0), false), Some(true));
+        assert_eq!(login_from_exit(Some(1), false), None);
+        let check = LoginCheck { bin: None, args: &["status"], says_out: true };
+        assert_eq!(login_check(&["maestro-no-such-binary".into()], &check), None);
+        // the agent's own CLI, or another program; one that isn't installed asks nothing
+        let own = vec!["C:/a/codex.exe".to_string()];
+        assert_eq!(login_check_argv(&check, &own), Some(own.clone()));
+        assert_eq!(login_check_argv(&LoginCheck { bin: Some("maestro-no-such-binary"), ..check }, &own), None);
     }
 
     /// What this PC's CLIs come out as: `cargo test -- --ignored cli_status_live --nocapture`
@@ -704,6 +744,18 @@ mod tests {
         let other = offered(&[("default".into(), "Opus 5.5 (1M context)".into()), ("opus".into(), "Opus 5.5".into())]);
         assert_eq!(other.iter().map(|m| m.default).collect::<Vec<_>>(), [true, false]);
         assert!(!got.iter().any(|m| m.default));
+    }
+
+    #[test]
+    fn an_old_agy_of_the_app_says_to_update_the_app() {
+        let agy = catalog::get(crate::antigravity::ID).unwrap();
+        let app = Path::new("C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe");
+        let winget = Path::new("C:\\Users\\u\\AppData\\Local\\Microsoft\\WinGet\\Links\\agy.exe");
+        assert!(agy_app_copy(app) && !agy_app_copy(winget));
+        assert!(message(agy, Status::TooOld, Some("1.0.0"), Some(app)).ends_with("Antigravity 앱을 업데이트해 주세요."));
+        assert!(!message(agy, Status::TooOld, Some("1.0.0"), Some(winget)).contains("앱을 업데이트"));
+        // the CLI installed from Settings comes first, also on the setup terminal's PATH
+        assert!(agy.dirs.iter().position(|d| d.contains("WinGet")) < agy.dirs.iter().position(|d| *d == catalog::AGY_APP_DIR));
     }
 
     #[test]

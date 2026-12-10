@@ -30,8 +30,6 @@ pub enum Install {
     /// its own installer (an install script, uv): the PowerShell line on Windows, the sh line elsewhere; None = no
     /// installer for this OS, `text` and `url` guide instead
     Script { windows: Option<&'static str>, unix: Option<&'static str>, url: &'static str, text: &'static str },
-    /// an app, not a CLI package: the user installs it from this page
-    Guide { url: &'static str, text: &'static str },
 }
 
 /// How one agent's ACP differs from the others' (acp_runtime.rs; Orca keeps the same split as "ACP dialects").
@@ -85,6 +83,17 @@ pub struct Acp {
     /// env var naming a folder with the adapter already installed (`node_modules/<package>`), used instead of the
     /// managed install (development and tests)
     pub dev_dir_env: Option<&'static str>,
+}
+
+/// A command that tells whether the agent is logged in by its exit code (`cli::login_check`).
+#[derive(Clone, Copy, Debug)]
+pub struct LoginCheck {
+    /// the program: None = the agent's own CLI
+    pub bin: Option<&'static str>,
+    pub args: &'static [&'static str],
+    /// a non-zero exit means logged out; false = only 0 counts (logged in), anything else stays unknown (the
+    /// command covers one of several places the login can be, or its exit codes aren't documented)
+    pub says_out: bool,
 }
 
 /// Where the login state is read from, without running anything (`cli::logged_in`).
@@ -166,9 +175,9 @@ pub struct AgentDef {
     #[serde(skip)]
     pub login: Login,
     /// lowercase text in the TUI's startup output that means it wants a login (or its first-run setup) first
-    /// its own login check (`<bin> <args>`, exit 0 = logged in), asked only when the files say nothing (a keyring)
+    /// a login check command, asked only when the files say nothing (a keyring); None = it has none
     #[serde(skip)]
-    pub login_check: &'static [&'static str],
+    pub login_check: Option<LoginCheck>,
     #[serde(skip)]
     pub login_hints: &'static [&'static str],
     #[serde(skip)]
@@ -191,6 +200,9 @@ const OPENS_IN_CLI: Option<&str> = Some("터미널에서 열려요");
 /// Claude Code's `--permission-mode` values Maestro offers. `default` (매번 묻기) is still taken by 2.1.302, whose
 /// help lists it as `manual`.
 const CLAUDE_MODES: &[&str] = &["default", "acceptEdits", "auto", "bypassPermissions", "plan"];
+
+/// Where the Antigravity app keeps its own `agy` (relative to home): updated with the app, not by the CLI installer.
+pub const AGY_APP_DIR: &str = "AppData/Local/agy/bin";
 
 /// The order is the frontend's (pickers, settings tiles); the first is the fallback default.
 pub static AGENTS: [AgentDef; 11] = [
@@ -221,7 +233,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // PermissionRequest hook 2.0.45, its "always allow" permission updates 2.0.54 (Claude Code changelog)
         min_version: Some("2.0.54"),
         login: Login::Claude,
-        login_check: &[],
+        login_check: None,
         login_hints: &["select login method", "choose the text style", "please run /login", "invalid api key", "not logged in"],
         slash: Slash::Claude,
         // Ones that open a picker or dialog only work in the terminal.
@@ -263,8 +275,15 @@ pub static AGENTS: [AgentDef; 11] = [
         logo: "antigravity.svg",
         // ships with the Antigravity app (antigravity.google), replaced Gemini CLI for personal accounts in June 2026
         bin: "agy",
-        dirs: &["AppData/Local/agy/bin", ".local/bin"],
-        install: Install::Guide { url: "https://antigravity.google", text: "npm 패키지가 아니에요. 앱(antigravity.google)을 설치하면 함께 깔려요. 설치 후 다시 확인을 눌러 주세요." },
+        // winget's links (Google.AntigravityCLI) before the app's own copy, so a CLI installed from Settings wins over
+        // an older one the app carries (also on the setup terminal's PATH); the install script's `~/.local/bin`
+        dirs: &["AppData/Local/Microsoft/WinGet/Links", AGY_APP_DIR, ".local/bin"],
+        install: Install::Script {
+            windows: Some("winget install -e --id Google.AntigravityCLI --accept-source-agreements --accept-package-agreements"),
+            unix: Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+            url: "https://antigravity.google/docs/cli/install",
+            text: "Antigravity CLI(agy)를 설치해요. 앱을 깔았다면 이미 있어요",
+        },
         login_cmd: "agy",
         runtimes: &[Runtime::Pty, Runtime::Acp],
         // agy speaks ACP itself from 1.5.0; 1.5.4 fixed resume dropping the mode and a hang on a second approval.
@@ -288,7 +307,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("1.4.4"),
         login: Login::Antigravity,
         // shortcut: not seen in a real signed-out run yet
-        login_check: &[],
+        login_check: None,
         login_hints: &["sign in with google", "please sign in", "not signed in", "login required"],
         // agy has its own commands and skills (`~/.gemini/...`), not read yet; Claude's must not show
         slash: Slash::None,
@@ -315,7 +334,8 @@ pub static AGENTS: [AgentDef; 11] = [
         // `app-server` with thread/turn v2 and `turn/steer` (Orca's minimum is 0.136; 0.167 is what was run here)
         min_version: Some("0.136.0"),
         login: Login::Codex,
-        login_check: &["login", "status"],
+        // `codex login status`: 0 logged in, 1 not (also with a keyring store)
+        login_check: Some(LoginCheck { bin: None, args: &["login", "status"], says_out: true }),
         login_hints: &["sign in with chatgpt", "not logged in"],
         slash: Slash::None,
         slash_builtins: &[],
@@ -356,7 +376,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // `acp`, `--session`, `--agent`, `OPENCODE_CONFIG_CONTENT` (1.19.6 is what was run here)
         min_version: Some("1.0.0"),
         login: Login::None,
-        login_check: &[],
+        login_check: None,
         login_hints: &[],
         // the `/` menu comes from the session's own command list (ACP)
         slash: Slash::None,
@@ -384,7 +404,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // `--session`, `--append-system-prompt`, session format v3 (0.73.1 is what was run here)
         min_version: Some("0.70.0"),
         login: Login::Pi,
-        login_check: &[],
+        login_check: None,
         login_hints: &["no api key found", "use /login"],
         slash: Slash::None,
         slash_builtins: &[],
@@ -426,7 +446,9 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("1.0.60"),
         // a token in the environment, else `copilot login`'s (Credential Manager, or config.json without a keychain)
         login: Login::Files { files: &[".copilot/config.json"], env: &["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] },
-        login_check: &[],
+        // its OAuth token is in the keychain, which isn't read; the GitHub CLI's login is its last fallback, so
+        // `gh auth status` 0 means logged in and anything else says nothing
+        login_check: Some(LoginCheck { bin: Some("gh"), args: &["auth", "status"], says_out: false }),
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -469,7 +491,7 @@ pub static AGENTS: [AgentDef; 11] = [
         version_args: &["--version"],
         min_version: Some("1.0.100"),
         login: Login::Files { files: &[".grok/auth.json"], env: &["XAI_API_KEY"] },
-        login_check: &[],
+        login_check: None,
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -508,7 +530,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("0.29.0"),
         // an OAuth login in credentials/ (an API key in config.toml isn't read: unknown then)
         login: Login::Files { files: &[".kimi-code/credentials"], env: &[] },
-        login_check: &[],
+        login_check: None,
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -551,7 +573,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("3.1.4"),
         // the key in the environment or ~/.vibe/.env, or a browser sign-in (a key kept in the keyring isn't read)
         login: Login::Files { files: &[".vibe/.env", ".vibe/oidc_tokens.json"], env: &["MISTRAL_API_KEY"] },
-        login_check: &[],
+        login_check: None,
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -590,7 +612,7 @@ pub static AGENTS: [AgentDef; 11] = [
         version_args: &["--version"],
         min_version: Some("1.12.1"),
         login: Login::Files { files: &[".factory/auth.v2.keyring", ".factory/auth.v2.file", ".factory/auth.json"], env: &["FACTORY_API_KEY"] },
-        login_check: &[],
+        login_check: None,
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -637,7 +659,8 @@ pub static AGENTS: [AgentDef; 11] = [
             files: &["AppData/Local/hermes/auth.json", "AppData/Local/hermes/.env", ".hermes/auth.json", ".hermes/.env"],
             env: &["OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY", "KIMI_API_KEY"],
         },
-        login_check: &[],
+        // `hermes auth status` (its credential manager); exit codes aren't documented, so only 0 counts
+        login_check: Some(LoginCheck { bin: None, args: &["auth", "status"], says_out: false }),
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -724,7 +747,6 @@ impl AgentDef {
         match self.install {
             Install::Npm { package } => Some(format!("npm install -g {package}")),
             Install::Script { windows: w, unix: u, .. } => (if windows { w } else { u }).map(str::to_string),
-            Install::Guide { .. } => None,
         }
     }
 }
@@ -735,12 +757,14 @@ mod tests {
     fn install_hints_follow_the_os() {
         assert_eq!(super::per_os("win", "unix", true), "win");
         assert_eq!(super::per_os("win", "unix", false), "unix");
-        // off Windows no hint asks for PowerShell
-        if !cfg!(windows) {
-            for a in super::AGENTS.iter() {
-                if let super::Install::Guide { text, .. } = &a.install {
-                    assert!(!text.contains("PowerShell"), "{}", a.id);
-                }
+        // off Windows nothing asks for PowerShell: no installer line (checked on every OS), and no hint text
+        let powershell = |t: &str| ["PowerShell", "irm ", "iex"].iter().any(|w| t.contains(w));
+        for a in super::AGENTS.iter() {
+            if let Some(line) = a.install_line(false) {
+                assert!(!powershell(&line), "{}: {line}", a.id);
+            }
+            if let super::Install::Script { text, .. } = &a.install {
+                assert!(cfg!(windows) || !powershell(text), "{}: {text}", a.id);
             }
         }
     }
