@@ -18,7 +18,10 @@ pub enum Runtime {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Install {
     Npm { package: &'static str },
-    /// not on npm: the user installs it from this page
+    /// its own installer (an install script, uv): the PowerShell line on Windows, the sh line elsewhere; None = no
+    /// installer for this OS, `text` and `url` guide instead
+    Script { windows: Option<&'static str>, unix: Option<&'static str>, url: &'static str, text: &'static str },
+    /// an app, not a CLI package: the user installs it from this page
     Guide { url: &'static str, text: &'static str },
 }
 
@@ -154,6 +157,9 @@ pub struct AgentDef {
     #[serde(skip)]
     pub login: Login,
     /// lowercase text in the TUI's startup output that means it wants a login (or its first-run setup) first
+    /// its own login check (`<bin> <args>`, exit 0 = logged in), asked only when the files say nothing (a keyring)
+    #[serde(skip)]
+    pub login_check: &'static [&'static str],
     #[serde(skip)]
     pub login_hints: &'static [&'static str],
     #[serde(skip)]
@@ -206,6 +212,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // PermissionRequest hook 2.0.45, its "always allow" permission updates 2.0.54 (Claude Code changelog)
         min_version: Some("2.0.54"),
         login: Login::Claude,
+        login_check: &[],
         login_hints: &["select login method", "choose the text style", "please run /login", "invalid api key", "not logged in"],
         slash: Slash::Claude,
         // Ones that open a picker or dialog only work in the terminal.
@@ -272,6 +279,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("1.4.4"),
         login: Login::Antigravity,
         // shortcut: not seen in a real signed-out run yet
+        login_check: &[],
         login_hints: &["sign in with google", "please sign in", "not signed in", "login required"],
         // agy has its own commands and skills (`~/.gemini/...`), not read yet; Claude's must not show
         slash: Slash::None,
@@ -298,6 +306,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // `app-server` with thread/turn v2 and `turn/steer` (Orca's minimum is 0.136; 0.167 is what was run here)
         min_version: Some("0.136.0"),
         login: Login::Codex,
+        login_check: &["login", "status"],
         login_hints: &["sign in with chatgpt", "not logged in"],
         slash: Slash::None,
         slash_builtins: &[],
@@ -338,6 +347,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // `acp`, `--session`, `--agent`, `OPENCODE_CONFIG_CONTENT` (1.19.6 is what was run here)
         min_version: Some("1.0.0"),
         login: Login::None,
+        login_check: &[],
         login_hints: &[],
         // the `/` menu comes from the session's own command list (ACP)
         slash: Slash::None,
@@ -365,6 +375,7 @@ pub static AGENTS: [AgentDef; 11] = [
         // `--session`, `--append-system-prompt`, session format v3 (0.73.1 is what was run here)
         min_version: Some("0.70.0"),
         login: Login::Pi,
+        login_check: &[],
         login_hints: &["no api key found", "use /login"],
         slash: Slash::None,
         slash_builtins: &[],
@@ -406,6 +417,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("1.0.60"),
         // a token in the environment, else `copilot login`'s (Credential Manager, or config.json without a keychain)
         login: Login::Files { files: &[".copilot/config.json"], env: &["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] },
+        login_check: &[],
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -422,7 +434,12 @@ pub static AGENTS: [AgentDef; 11] = [
         // xAI's CLI (Cursor became Grok Build in Nov 2026; its 2.x CLI installs as `grok` too)
         bin: "grok",
         dirs: &[".grok/bin", "AppData/Roaming/npm"],
-        install: Install::Guide { url: "https://docs.grok.com/build/overview", text: "PowerShell에서 irm https://x.ai/cli/unified/install.ps1 | iex" },
+        install: Install::Script {
+            windows: Some("irm https://x.ai/cli/unified/install.ps1 | iex"),
+            unix: None,
+            url: "https://docs.grok.com/build/overview",
+            text: "설치 방법은 docs.grok.com에 있어요",
+        },
         login_cmd: "grok login",
         runtimes: &[Runtime::Acp],
         // modes default (asks as its own config says), plan, ask; 2.x may not list them, so 매번 묻기 sets none
@@ -443,6 +460,7 @@ pub static AGENTS: [AgentDef; 11] = [
         version_args: &["--version"],
         min_version: Some("1.0.100"),
         login: Login::Files { files: &[".grok/auth.json"], env: &["XAI_API_KEY"] },
+        login_check: &[],
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -481,6 +499,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("0.29.0"),
         // an OAuth login in credentials/ (an API key in config.toml isn't read: unknown then)
         login: Login::Files { files: &[".kimi-code/credentials"], env: &[] },
+        login_check: &[],
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -497,7 +516,12 @@ pub static AGENTS: [AgentDef; 11] = [
         bin: "vibe-acp",
         // uv's tool folder
         dirs: &[".local/bin"],
-        install: Install::Guide { url: "https://docs.mistral.ai/vibe/code/cli/install-setup", text: "uv tool install --python 3.14 mistral-vibe" },
+        install: Install::Script {
+            windows: Some("uv tool install --python 3.14 mistral-vibe"),
+            unix: Some("uv tool install --python 3.14 mistral-vibe"),
+            url: "https://docs.mistral.ai/vibe/code/cli/install-setup",
+            text: "uv가 필요해요(docs.astral.sh/uv)",
+        },
         login_cmd: "vibe-acp --setup",
         runtimes: &[Runtime::Acp],
         // its modes are its approval policies (3.1.4): ask, accept-edits, smart-approve, auto-approve. No plan mode.
@@ -518,6 +542,7 @@ pub static AGENTS: [AgentDef; 11] = [
         min_version: Some("3.1.4"),
         // the key in the environment or ~/.vibe/.env, or a browser sign-in (a key kept in the keyring isn't read)
         login: Login::Files { files: &[".vibe/.env", ".vibe/oidc_tokens.json"], env: &["MISTRAL_API_KEY"] },
+        login_check: &[],
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -556,6 +581,7 @@ pub static AGENTS: [AgentDef; 11] = [
         version_args: &["--version"],
         min_version: Some("1.12.1"),
         login: Login::Files { files: &[".factory/auth.v2.keyring", ".factory/auth.v2.file", ".factory/auth.json"], env: &["FACTORY_API_KEY"] },
+        login_check: &[],
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -571,7 +597,12 @@ pub static AGENTS: [AgentDef; 11] = [
         bin: "hermes",
         // its installer's launcher folder (Windows), else pipx/uv's
         dirs: &["AppData/Local/hermes/bin", ".local/bin"],
-        install: Install::Guide { url: "https://hermes-agent.nousresearch.com/docs/user-guide/windows-native", text: "PowerShell에서 iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1)" },
+        install: Install::Script {
+            windows: Some("iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1)"),
+            unix: Some("curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"),
+            url: "https://hermes-agent.nousresearch.com/docs/user-guide/windows-native",
+            text: "설치 방법은 hermes-agent.nousresearch.com에 있어요",
+        },
         login_cmd: "hermes setup",
         runtimes: &[Runtime::Acp],
         // its modes govern file edits only (default asks, accept_edits, dont_ask); shell commands ask when it finds
@@ -597,6 +628,7 @@ pub static AGENTS: [AgentDef; 11] = [
             files: &["AppData/Local/hermes/auth.json", "AppData/Local/hermes/.env", ".hermes/auth.json", ".hermes/.env"],
             env: &["OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY", "KIMI_API_KEY"],
         },
+        login_check: &[],
         login_hints: &[],
         slash: Slash::None,
         slash_builtins: &[],
@@ -674,6 +706,15 @@ impl AgentDef {
     pub fn npm_package(&self) -> Option<&'static str> {
         match self.install {
             Install::Npm { package } => Some(package),
+            _ => None,
+        }
+    }
+
+    /// The line the setup terminal installs it with on this OS: npm, or its own installer (PowerShell on Windows).
+    pub fn install_line(&self, windows: bool) -> Option<String> {
+        match self.install {
+            Install::Npm { package } => Some(format!("npm install -g {package}")),
+            Install::Script { windows: w, unix: u, .. } => (if windows { w } else { u }).map(str::to_string),
             Install::Guide { .. } => None,
         }
     }
