@@ -282,6 +282,9 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   deepStrictEqual([...places.at], [["a1", { title: "구분 방식?", answer: "쉼표" }]]);
   deepStrictEqual([...places.hide].sort(), ["a1", "a2"]);
   deepStrictEqual([...chatAskPlaces([ask]).at.values()], [{ title: "구분 방식?", answer: null }]);
+  // auto answered it in the call's own output: no note waited for
+  const auto = { ...run(`maestro ask --in chat --title "구분 방식?" --choices "쉼표|공백"`, '{ "asked": "q_2", "in": "chat", "auto": true, "answer": "쉼표" }'), key: "a3" };
+  deepStrictEqual([...chatAskPlaces([auto]).at.values()], [{ title: "구분 방식?", answer: "쉼표 · 자동" }]);
   // what the user didn't type: quiet lines
   deepStrictEqual(quietUser("[maestro] 질문 'DB?'에 사용자가 답했어요.\n고른 것: SQLite\n덧붙인 말: 빨리"), { word: "답", target: "DB? → SQLite · 빨리" });
   deepStrictEqual(quietUser("작업 2 시작해 주세요."), { word: "작업", target: "2 시작" });

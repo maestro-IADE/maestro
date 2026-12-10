@@ -59,6 +59,10 @@ pub struct Main {
     /// moved: started on another agent (`<agent key>#<its id there>`); its chat keeps a line, the board shows it there
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub moved: String,
+    /// auto closed it when the agent's turn ended with its subs done (`auto_next`): the user hasn't looked at it yet,
+    /// so it waits in 확인 필요 as 결과 확인 until they open it (`seen`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check: bool,
     pub created: u64,
     pub updated: u64,
 }
@@ -314,8 +318,33 @@ pub fn make_current(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     let m = main_mut(f, id)?;
     m.status = "open".into();
     m.ask = false;
+    m.check = false;
     m.updated = now;
     Ok(())
+}
+
+/// The user looked at what auto closed (opened its view): it leaves 확인 필요.
+pub fn seen(f: &mut TaskFile, id: u32) -> Result<(), String> {
+    main_mut(f, id)?.check = false;
+    Ok(())
+}
+
+/// auto (docs/features/agents/auto-toggle.md): what a person would click once the agent's turn ended well. An open
+/// main with a sub not done waits for the person (the agent stopped short of it, so something is up). Otherwise the
+/// open main is done, marked `check` (결과 확인, for the user to look at later), and the oldest 할 일 that isn't a
+/// proposal becomes current: its id comes back, for Maestro to send its 시작.
+pub fn auto_next(f: &mut TaskFile, now: u64) -> Option<u32> {
+    if f.mains.iter().any(|m| m.status == "open" && m.subs.iter().any(|s| !s.done)) {
+        return None;
+    }
+    for m in f.mains.iter_mut().filter(|m| m.status == "open") {
+        m.status = "done".into();
+        m.check = true;
+        m.updated = now;
+    }
+    let n = f.mains.iter().filter(|m| m.status == "todo" && !m.ask).map(|m| m.id).min()?;
+    make_current(f, n, now).ok()?;
+    Some(n)
 }
 
 pub fn note(f: &mut TaskFile, id: u32, title: &str, now_text: &str, done_when: &str, issue: &str, result: &str, now: u64) -> Result<(), String> {
@@ -614,6 +643,34 @@ mod tests {
         let i = open(&mut inbox, "c", &[], true, "", 1).unwrap();
         take(&mut inbox, i, None, 2).unwrap();
         assert!(inbox.mains.is_empty());
+    }
+
+    #[test]
+    fn auto_closes_a_finished_task_and_starts_the_next() {
+        let mut f = TaskFile::default();
+        let a = open(&mut f, "a", &["x".into(), "y".into()], false, "", 1).unwrap();
+        let later = open(&mut f, "b", &[], true, "", 2).unwrap();
+        let first = open(&mut f, "c", &[], true, "", 3).unwrap();
+        let proposed = propose(&mut f, "d", &[], "", 4).unwrap();
+        // a sub not done: the agent stopped short, so it waits for the person
+        done(&mut f, (a, Some(1)), "", 5).unwrap();
+        assert_eq!(auto_next(&mut f, 6), None);
+        assert_eq!(f.mains[0].status, "open");
+        // all done: closed for 결과 확인, and the oldest 할 일 (not the proposal) is current
+        done(&mut f, (a, Some(2)), "", 7).unwrap();
+        assert_eq!(auto_next(&mut f, 8), Some(later));
+        assert!(f.mains[0].check && f.mains[0].status == "done");
+        assert_eq!(f.mains[1].status, "open");
+        // a task with no subs ends with its turn; then the next, and nothing after the last
+        assert_eq!(auto_next(&mut f, 9), Some(first));
+        assert_eq!(auto_next(&mut f, 10), None);
+        assert!(f.mains.iter().find(|m| m.id == proposed).is_some_and(|m| m.status == "todo" && m.ask));
+        // looked at: out of 확인 필요; started again: no longer waiting to be looked at
+        seen(&mut f, a).unwrap();
+        assert!(!f.mains[0].check);
+        assert!(f.mains[1].check);
+        make_current(&mut f, later, 11).unwrap();
+        assert!(!f.mains[1].check);
     }
 
     #[test]

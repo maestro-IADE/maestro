@@ -213,7 +213,7 @@ export const ipc = {
   agentTasks: (root: string) => invoke<AgentTaskFile[]>("agent_tasks", { root }),
   /** 작업's buttons, the same as an agent's `maestro task <act> --id <id>`: done, cancel, reopen (start), share */
   /** `maestro task <what>` with its flags for agent `agent` (`_inbox`: the project's tasks with no agent) */
-  agentTaskCall: (root: string, agent: string, what: "open" | "sub" | "note" | "move" | "remove" | "start" | "done", input: Record<string, unknown>) =>
+  agentTaskCall: (root: string, agent: string, what: "open" | "sub" | "note" | "move" | "remove" | "start" | "done" | "seen", input: Record<string, unknown>) =>
     invoke<Record<string, unknown>>("agent_task_call", { root, agent, what, input }),
   agentTaskAct: (root: string, agent: string, act: "done" | "cancel" | "reopen" | "share" | "keep" | "remove", id: string) =>
     invoke<Record<string, unknown>>("agent_task_act", { root, agent, act, id }),

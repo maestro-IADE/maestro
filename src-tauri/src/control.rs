@@ -24,6 +24,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("ref add", "--path 파일.md [--to 워크트리]  (참조 연결: 그 에이전트 캔버스에 마크다운 블록이 생겨요)"),
     ("ref remove", "--path 파일.md [--to 워크트리]  (참조 해제)"),
     ("send", "--to 워크트리 --text 내용  (다른 에이전트에게 지시 보내기. --to 는 이름·브랜치·경로예요. 같은 이름이 여럿이면 내 에이전트, 그다음 내 폴더의 에이전트가 먼저예요)"),
+    ("auto", "[--to 에이전트] --on true|false  (그 에이전트의 auto를 켜고 꺼요. 켜져 있으면 Maestro가 사용자 대신 선택지에 첫 보기로 답하고, 턴이 끝나면 다 된 작업을 닫아 결과 확인으로 올리고 다음 할 일을 시작해요. 사용자가 그렇게 맡기라고 할 때만)"),
     ("read", "[--to 워크트리]  (그 에이전트의 상태와 마지막 답변, 기본은 나)"),
     ("stop", "--to 에이전트  (내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 에이전트는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 에이전트(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 에이전트를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
     ("selection", "사용자가 내 캔버스에서 지금 선택한 블록과 선 (에이전트, 문서, 프롬프트 블록, 그린 구조: 블록·영역과 그 화살표, 선: from·to·relation·label·body, 질문 블록: 질문·보기·답. by가 user면 사용자가 직접 놓은 질문)"),
@@ -283,6 +284,30 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             sent?;
             Ok(json!({ "sent": card(&to) }))
         }
+        // auto on or off for an agent (mine or me), as its switch in the composer: saved now, taken into its brief
+        // when it next starts; told meanwhile in a note
+        "auto" => {
+            let on = match arg("on").as_str() {
+                "true" => true,
+                "false" => false,
+                _ => return Err("--on true 또는 --on false 로 켜고 꺼요".into()),
+            };
+            let other = match arg("to").as_str() {
+                "" => None,
+                key => Some(target(app, &state, &root, key, &me)?),
+            };
+            let key = other.as_ref().map_or(me.path.clone(), |w| w.path.clone());
+            files(app, &root, &key)?.update_meta(|m| {
+                m.suggest = on.then(|| "auto".into());
+                Ok(())
+            })?;
+            let _ = app.emit("maestro://worktrees", &root);
+            if other.is_some() && key != me.path {
+                let name = me.name.as_deref().unwrap_or(&me.branch);
+                let _ = tell(app, &root, &key, name, if on { AUTO_NOTE_ON } else { AUTO_NOTE_OFF });
+            }
+            Ok(json!({ "auto": on, "agent": card(other.as_ref().unwrap_or(&me)) }))
+        }
         "read" => {
             let to = match arg("to").as_str() {
                 "" => me,
@@ -447,6 +472,11 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let stamp = crate::merge::now_ms();
             let set = question_set(&spec, &mut || format!("{stamp}_{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))?;
             let ids: Vec<Value> = set["questions"].as_array().into_iter().flatten().map(|q| q["id"].clone()).collect();
+            // auto: nobody is waited for; each question takes its first choice (the recommendation)
+            if auto_on(app, &root, &me.path) {
+                let answers: Vec<Value> = set["questions"].as_array().into_iter().flatten().map(|q| json!({ "title": q["title"], "answer": auto_answer(q) })).collect();
+                return Ok(json!({ "auto": true, "answers": answers, "note": AUTO_ANSWERED }));
+            }
             let out = json!({ "asked": ids, "set": set["id"], "kind": "묶음", "note": format!("캔버스에 질문 {}개를 한 묶음으로 놓았어요. 사용자가 하나씩 답하고 마지막에 보내면 [maestro] 질문 {}개에 … 답 메모 하나로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <set의 id>`로 묶음을 치우세요", ids.len(), ids.len()) });
             enqueue(app, &state, &me.folder, &say, &tag, json!({ "ask_set": set }));
             Ok(out)
@@ -456,6 +486,12 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             let id = format!("q_{}_{}", crate::merge::now_ms(), ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             let q = question(&id, &arg("title"), &arg("body"), &arg("choices"), flag("multi"), flag("other"))?;
             let kind = if q["choices"].as_array().is_some_and(|c| !c.is_empty()) { "객관식" } else { "주관식" };
+            // auto: answered now with the first choice (the recommendation), in the chat or on the canvas alike; what
+            // costs (`--suggest true`) still waits for the user
+            if !flag("suggest") && auto_on(app, &root, &me.path) {
+                let answer = auto_answer(&q);
+                return Ok(json!({ "asked": id, "kind": kind, "in": if ask_in_chat(&arg("in"))? { "chat" } else { "canvas" }, "auto": true, "answer": answer, "note": AUTO_ANSWERED }));
+            }
             // in the chat, as a choice (`--in chat`): for a fork in the conversation (how to go on), where the user
             // is reading anyway. It waits there until answered or closed
             if ask_in_chat(&arg("in"))? {
@@ -616,8 +652,12 @@ pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, inpu
     match what {
         "open" => {
             let (title, subs, issue) = (arg("title"), flag_list(input, "sub"), arg("issue"));
-            let n = if arg("ask") == "true" {
+            // auto: a proposal is kept right away (as 할 일), Maestro starting it in turn
+            let auto = me != t::INBOX && auto_on(app, root, me);
+            let n = if arg("ask") == "true" && !auto {
                 t::update(&path, me, |f| t::propose(f, &title, &subs, &issue, now))?
+            } else if arg("ask") == "true" {
+                t::update(&path, me, |f| t::open(f, &title, &subs, true, &issue, now))?
             } else {
                 t::update(&path, me, |f| t::open(f, &title, &subs, arg("later") == "true", &issue, now))?
             };
@@ -679,6 +719,11 @@ pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, inpu
             let m = main_id()?;
             t::update(&path, me, |f| t::make_current(f, m, now))?;
             changed(json!({ "current": m }))
+        }
+        "seen" => {
+            let m = main_id()?;
+            t::update(&path, me, |f| t::seen(f, m))?;
+            changed(json!({ "seen": m }))
         }
         "keep" => {
             let m = main_id()?;
@@ -1079,6 +1124,53 @@ fn after_turn(here: bool, peer: bool, has_parent: bool) -> (bool, bool) {
 /// A worker's turn ended (done or failed): paste a note with that turn's answer into its parent's prompt, so the
 /// parent can carry on without polling. A parent that is off (not restarted for this) or at the trust dialog gets it
 /// kept on disk and pasted when it starts or the dialog is accepted (`Agent::deliver_kept_notes`). Errors are dropped.
+/// Whether an agent's auto is on (docs/features/agents/auto-toggle.md): Maestro answers its questions and goes on with
+/// its tasks in the user's place.
+pub(crate) fn auto_on(app: &AppHandle, root: &str, key: &str) -> bool {
+    files(app, root, key).ok().and_then(|f| f.read_meta()).is_some_and(|m| m.suggest.as_deref() == Some("auto"))
+}
+
+/// What auto answers a question with: its first choice (the brief puts the recommendation first), or, with none, the
+/// agent's own call.
+fn auto_answer(q: &Value) -> String {
+    q["choices"].as_array().and_then(|c| c.first()).and_then(|c| c.as_str()).map(String::from).unwrap_or_else(|| "에이전트가 정함".into())
+}
+
+const AUTO_NOTE_ON: &str = "auto가 켜졌어요. 이제 Maestro가 질문(maestro ask)에 첫 보기로 바로 답하고, 턴이 끝나면 세부가 다 된 작업을 닫고 다음 할 일을 시작해요. 사용자를 기다리지 말고, 정할 것은 스스로 정해 한 줄로 말하세요";
+const AUTO_NOTE_OFF: &str = "auto가 꺼졌어요. 이제 질문은 사용자가 답하고, 작업의 시작과 닫기도 사용자가 해요";
+
+const AUTO_ANSWERED: &str = "auto가 켜져 있어 사용자를 기다리지 않았어요. 보기가 있으면 첫 보기(추천)로 답했고, 없으면 스스로 정하세요. 그대로 진행하고, 무엇으로 정했는지 한 줄만 말하세요";
+
+/// auto, once an agent's turn ended well: what the user would click (`agent_tasks::auto_next`): its finished task
+/// closed for 결과 확인, its next 할 일 started with the 시작 button's own message. A turn that failed or was stopped,
+/// or an agent closed meanwhile, waits for the user.
+pub fn auto_turn(app: &AppHandle, path: &str, outcome: &events::TurnOutcome) {
+    if !matches!(outcome, events::TurnOutcome::Done { .. }) {
+        return;
+    }
+    let state = app.state::<AppState>();
+    let Ok((root, me)) = locate(app, &state, path) else { return };
+    let Ok(f) = files(app, &root, &me.path) else { return };
+    if !f.read_meta().is_some_and(|m| m.suggest.as_deref() == Some("auto") && !m.closed) {
+        return;
+    }
+    let tasks = crate::agent_tasks::path_of(&f.meta);
+    let now = crate::merge::now_ms();
+    let before = crate::agent_tasks::read(&tasks);
+    let next = match crate::agent_tasks::update(&tasks, &me.path, |t| Ok(crate::agent_tasks::auto_next(t, now))) {
+        Ok(n) => n,
+        Err(e) => return eprintln!("[maestro] auto: {e}"),
+    };
+    if crate::agent_tasks::read(&tasks) != before {
+        let _ = app.emit("maestro://tasks", json!({ "root": root }));
+    }
+    if let Some(n) = next {
+        if let Err(e) = deliver(app, &state, &root, &me.path, &format!("작업 {n} 시작해 주세요.")) {
+            eprintln!("[maestro] auto: 작업 {n} 시작: {e}");
+        }
+    }
+}
+
 pub fn worker_done(app: &AppHandle, path: &str, turn_id: &str, outcome: &events::TurnOutcome) {
     let state = app.state::<AppState>();
     let Ok((root, me)) = locate(app, &state, path) else { return };

@@ -638,10 +638,13 @@ fn auto_hint(saved: Option<&str>) -> Option<&'static str> {
     (saved == Some("auto")).then_some(AUTO_ON)
 }
 
-const AUTO_ON: &str = "## auto\n\nThe user turned on auto for you: use Maestro's ways without offering them first. \
-Ask on the canvas when several decisions come together, show a result that has to be seen as a view block, and draw what your 정보량 has you draw right away (at 텍스트, only what the user asks for). \
+const AUTO_ON: &str = "## auto\n\nThe user turned on auto for you: don't wait for them. Use Maestro's ways without offering them first: \
+show a result that has to be seen as a view block, and draw what your 정보량 has you draw right away (at 텍스트, only what the user asks for). \
 The user throws away what they don't want (a `[maestro]` note tells you), so that needs no yes. \
-Still ask first, with `maestro ask --in chat --suggest true`, before what costs: creating workers, or following a runbook instead of the way the user asked. A short exchange or a small fix stays plain.";
+Maestro answers in their place: `maestro ask` (in the chat or on the canvas) comes back at once with its first choice, so put your recommendation first and go on with what it answers; with no choices, decide yourself. \
+Don't end a turn asking in text either: decide, and say in a line what you decided. A task proposed with `--ask true` is kept as 할 일 at once. \
+When your turn ends with the current task's subs all done, Maestro closes it (the user looks at it later) and starts your next 할 일 with `작업 N 시작해 주세요.`; a sub left undone stops that, so mark each as you finish it. \
+Still ask first, with `maestro ask --in chat --suggest true`, before what costs: creating workers, or following a runbook instead of the way the user asked; that one waits for the user. A short exchange or a small fix stays plain.";
 
 /// What a 정보량 other than 시각 adds to the brief: `MAESTRO_HINT` is written for 시각 (a picture where it earns its
 /// place), so that one adds nothing.
@@ -1243,7 +1246,11 @@ impl Agent {
                 // `finishes_turn` is true only for a TurnEnded: the note reads that turn and says how it ended
                 if let (true, RuntimeEvent::TurnEnded { turn_id, outcome }) = (done, ev) {
                     let (a, p, turn, outcome) = (a.clone(), p.clone(), turn_id.clone(), outcome.clone());
-                    thread::spawn(move || crate::control::worker_done(&a, &p, &turn, &outcome));
+                    thread::spawn(move || {
+                        crate::control::worker_done(&a, &p, &turn, &outcome);
+                        // auto: the user's next click, made for them
+                        crate::control::auto_turn(&a, &p, &outcome);
+                    });
                 }
             }
         }

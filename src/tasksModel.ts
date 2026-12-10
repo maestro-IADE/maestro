@@ -343,6 +343,8 @@ export type AgentMain = {
   turn?: string;
   /** moved: `<agent key>#<its id there>` */
   moved?: string;
+  /** auto closed it (its turn ended with the subs done): waits in 확인 필요 until the user opens it */
+  check?: boolean;
   created: number;
   updated: number;
 };
@@ -418,9 +420,11 @@ export type MainGh = { issueState?: string; pr?: TaskPr; prMergedAt?: number };
  * began → 완료; not started → 할 일; then by its agent: waits on the user → 확인 필요; works → 진행 중; answered while
  * unseen, resting or off → 확인 필요 (the result is the user's to look at).
  */
-export function mainTurn(m: Pick<AgentMain, "status" | "created"> & { ask?: boolean }, look: AgentLook | null, gh: MainGh = {}): TaskTurn {
+export function mainTurn(m: Pick<AgentMain, "status" | "created"> & { ask?: boolean; check?: boolean }, look: AgentLook | null, gh: MainGh = {}): TaskTurn {
   if (m.status === "cancelled") return { turn: "done", word: "취소", tone: "muted", act: "none" };
   if (m.status === "moved") return { turn: "done", word: "넘김", tone: "muted", act: "none" };
+  // closed by auto, not looked at yet
+  if (m.status === "done" && m.check) return { turn: "mine", word: "결과 확인", tone: "ok", act: "open" };
   if (m.status === "done") return { turn: "done", word: "완료", tone: "ok", act: "none" };
   if (gh.issueState && gh.issueState !== "OPEN") return { turn: "done", word: "이슈 닫힘", tone: "ok", act: "none" };
   const ref = gh.pr ? `PR #${gh.pr.number}` : undefined;

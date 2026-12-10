@@ -116,8 +116,10 @@ export function chatAskPlaces(items: readonly ChatItem[]): { at: Map<string, { t
       const m = ASK_TITLE.exec(sh);
       const title = m ? (m[1] !== undefined ? m[1].replace(/\\([\s\S])/gu, "$1") : m[2]).trim() : "";
       if (!title) continue;
-      at.set(it.key, { title, answer: null });
-      waiting.push(it.key);
+      // auto answered it at once (control.rs): its answer is in the call's own output
+      const auto = autoAnswer(it.result);
+      at.set(it.key, { title, answer: auto });
+      if (auto === null) waiting.push(it.key);
       const parts = sh.split(/&&|\|\||[;\n]/u).map((p) => p.replace(DROPPED, "").trim()).filter(Boolean);
       if (parts.every((p) => MAESTRO_OWN.test(p))) hide.add(it.key);
     } else if (it.kind === "user") {
@@ -132,6 +134,17 @@ export function chatAskPlaces(items: readonly ChatItem[]): { at: Map<string, { t
     }
   }
   return { at, hide };
+}
+
+/** The answer auto gave a `maestro ask` in its output (`"auto": true, "answer": …`), marked as auto's; null when the user is asked. */
+function autoAnswer(out: string | undefined): string | null {
+  if (!out || !out.includes('"auto"')) return null;
+  try {
+    const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+    return j?.auto === true && typeof j.answer === "string" ? `${j.answer} · 자동` : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Still going: a call with no result yet, thinking still streaming. */

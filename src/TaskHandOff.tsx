@@ -130,7 +130,7 @@ export function TaskHandOff({ kind, rows, labels, main, onClose, onDone }: {
         name,
         description: d.url,
         model,
-        suggest: "",
+        suggest: useSettings.getState().defaultAuto ? "auto" : "",
         infoLevel: infoOf(undefined),
       });
       s.upsert(root, info);

@@ -241,6 +241,10 @@ equal(mainTurn(main(1, "open", 1), null).turn, "mine");
 const moved = { ...main(3, "todo", 1), status: "moved" as const, moved: "C:/w/a|b#7" };
 equal(mainRows([{ root: "r", files: [{ agent: "a", mains: [main(1, "open", 1), moved] }] }]).length, 1);
 deepStrictEqual(movedTo(moved), { agent: "C:/w/a|b", id: 7 });
+// closed by auto, not looked at yet: 확인 필요 as 결과 확인; looked at: 완료
+equal(mainTurn({ ...main(4, "done", 1), check: true }, null).word, "결과 확인");
+equal(mainTurn({ ...main(4, "done", 1), check: true }, null).turn, "mine");
+equal(mainTurn(main(4, "done", 1), null).turn, "done");
 equal(movedTo(main(1, "open", 1)), null);
 equal(mainTurn(moved, null).word, "넘김");
 // handed over: its title, what and why, the subs left, and "it's already your task N"

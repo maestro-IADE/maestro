@@ -157,6 +157,11 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
   useEffect(() => {
     if (loaded && !m) close();
   }, [loaded, !m]);
+  // what auto closed, looked at now: out of 확인 필요
+  const unseen = !!m?.check;
+  useEffect(() => {
+    if (unseen) void ipc.agentTaskCall(at.root, at.agent, "seen", { id: String(at.id) }).catch(() => {});
+  }, [unseen, at.root, at.agent, at.id]);
   if (!m)
     return (
       <div className="tasks-side">
