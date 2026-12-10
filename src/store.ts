@@ -34,6 +34,8 @@ export type Worktree = {
   suggest?: string;
   /** 정보량 it works with (agents.tsx `INFO_NAMES`) */
   infoLevel?: string;
+  /** 답변 형식: the Markdown file its replies are shaped by (agent.rs `format_hint`) */
+  answerFormat?: string;
   isMaestro: boolean;
   workers: string[];
   refs: string[];
@@ -414,6 +416,7 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   effort: w.effort ?? undefined,
   suggest: w.suggest ?? undefined,
   infoLevel: w.infoLevel || undefined,
+  answerFormat: w.answerFormat || undefined,
   isMaestro: w.isMaestro,
   workers: w.workers,
   refs: w.refs,

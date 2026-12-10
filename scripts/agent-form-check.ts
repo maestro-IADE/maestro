@@ -1,6 +1,6 @@
 // The new agent and agent settings dialogs' pure parts (src/agentForm.ts). Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { agentPatch, branchPrefix, branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch, type AgentFields } from "../src/agentForm.ts";
+import { agentPatch, fileTitle, formatFiles, isFormatsFolder, branchPrefix, branchTaken, maestroBaseArg, nameFromTask, nextAgentBranch, type AgentFields } from "../src/agentForm.ts";
 import type { Branch } from "../src/types.ts";
 
 const br = (name: string, remote = false): Branch => ({ name, remote, inUse: false });
@@ -53,3 +53,20 @@ equal(maestroBaseArg(" dev ", "main"), "dev", "a branch the user picked is check
 equal(maestroBaseArg("", "main"), "");
 
 console.log("ok agent form");
+
+// 답변 형식: a changed file is in the patch and, being in the brief, needs a restart; "" clears it
+deepStrictEqual(agentPatch(was, { ...was, answerFormat: "/l/답변 형식/short-report.md" }, false, true), { patch: { answerFormat: "/l/답변 형식/short-report.md" }, changed: true, restart: true });
+deepStrictEqual(agentPatch({ ...was, answerFormat: "/a.md" }, { ...was, answerFormat: "" }, false).patch, { answerFormat: "" });
+deepStrictEqual(agentPatch(was, { ...was, answerFormat: "" }, false).changed, false, "none before, none now");
+// the 답변 형식 category among the library's folders, its files by title
+equal(isFormatsFolder(["C:", "Users", "u", ".maestro", "library", "답변 형식"].join(String.fromCharCode(92))), true, "a Windows path");
+equal(isFormatsFolder("/home/u/.maestro/library/지침/"), false);
+const doc = (title: string) => ({ path: `/l/${title}.md`, title, summary: "" });
+deepStrictEqual(
+  formatFiles([
+    { folder: "/l/답변 형식", persona: false, files: [doc("짧은 보고"), doc("질문 또는 지시")] },
+    { folder: "/l/지침", persona: false, files: [doc("규칙")] },
+  ]).map((f) => f.title),
+  ["짧은 보고", "질문 또는 지시"].sort((a, b) => a.localeCompare(b)),
+);
+equal(fileTitle("/x/short-report.md"), "short-report");
