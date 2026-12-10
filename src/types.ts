@@ -329,8 +329,7 @@ export type AgentDef = {
   bin: string;
   install:
     | { kind: "npm"; package: string }
-    | { kind: "script"; windows: string | null; unix: string | null; url: string; text: string }
-    | { kind: "guide"; url: string; text: string };
+    | { kind: "script"; windows: string | null; unix: string | null; url: string; text: string };
   loginCmd: string;
   /** runtimes Maestro can run it in now; empty = not launchable yet */
   runtimes: Array<"pty" | "acp">;

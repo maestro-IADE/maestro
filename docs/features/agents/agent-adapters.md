@@ -70,12 +70,12 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 **카탈로그** (`catalog.rs`)
 - `AgentDef` 필드:
   - `id`, `name`, `logo`, `bin`(실행 파일 이름), `dirs`(PATH 다음에 찾아볼 설치 폴더, 홈 기준)
-  - `install`: `Npm { package }` 또는 `Guide { url, text }`(Antigravity: 앱 설치 안내)
+  - `install`: `Npm { package }` 또는 `Script { windows, unix, url, text }`(자기 설치기: Antigravity winget·install.sh, Grok, Mistral Vibe, Hermes) → [설치와 로그인](cli-install.md)
   - `login_cmd`: 설치 터미널이 설치 뒤 실행하는 명령(`claude`, `agy`, `codex login`)
   - `runtimes`: 지금 실행할 수 있는 런타임. Claude Code는 `[Pty, Acp]`, Antigravity는 `[Pty]`. Codex는 `[Acp, Pty]`. 비어 있으면 실행 불가예요. `launchable()`은 런타임이 하나라도 있는지 봐요
   - `acp`: ACP 어댑터 정보(패키지, 고정 버전, 인자, 실행 파일 경로를 넘기는 env, CLI 최소 버전, `entry`, `node_min`, `dev_dir_env`). 근거는 `docs/architecture/acp-runtime-research.md`
   - `version_args`(`--version`), `min_version`
-  - `login`: 로그인 확인 방법(`Login::Claude` / `Codex` / `Antigravity`), `login_hints`: 시작 화면에서 로그인이 필요하다는 뜻의 글자(소문자)
+  - `login`: 로그인 확인 방법(`Login::Claude` / `Codex` / `Antigravity`), `login_check`: 파일로 모를 때 돌리는 확인 명령(Codex, Hermes, Copilot의 `gh`), `login_hints`: 시작 화면에서 로그인이 필요하다는 뜻의 글자(소문자)
   - `slash`(`Slash::Claude` / `None`), `slash_builtins`(이름, 설명, 안내)
   - `models`: `Fixed`(Claude 별칭 목록) 또는 `Command`(`agy models`)
   - `permission_modes`(프런트 `permissionModes`): 그 에이전트가 받는 권한 모드, 고르는 목록 순서대로. Claude Code `default, acceptEdits, auto, bypassPermissions, plan`, Antigravity `acceptEdits, auto, bypassPermissions, plan`("매번 묻기"가 없어요), Codex `default, acceptEdits, auto, bypassPermissions`(계획이 없어요). 이름과 설명은 [용어](../ui/terms.md) "권한 모드"
