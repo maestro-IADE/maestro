@@ -23,17 +23,17 @@ updated: 2026-12-11
 | 휴지통 | Finder 휴지통으로 옮겨요(되돌리기 가능) | `fileops.rs` |
 | 폴더 열기 | "Finder에서 열기" | `openIn.tsx`, `openin.rs` |
 | 편집기로 열기 | PATH에 셸 명령이 없어도 /Applications, ~/Applications의 앱 번들 안 실행 파일을 찾아요(VS Code, Cursor, Windsurf, Zed의 `cli`) | `openin.rs` `mac_bundle` |
-| 설치 안내 | Node.js는 `brew install node`(Linux는 nodejs.org). Grok, Hermes는 PowerShell 대신 macOS·Linux 안내 | `platform.ts`, `catalog.rs` `per_os` |
+| 설치 안내 | Node.js는 `brew install node`(Linux는 nodejs.org). Grok·Hermes는 OS별 설치 명령(`Install::Script`, #95)을 써요: Hermes는 macOS에서도 앱 안에서 `install.sh`로 설치하고 안내 페이지도 macOS용 문서로 가요. Grok은 macOS 명령이 없어 안내만 보여요 | `platform.ts`, `catalog.rs` |
 | 캔버스 지우기 | Delete와 함께 Backspace도 | `Canvas.tsx` |
 
 ## 제약
 
 - 실제 Mac에서 돌려 보지 않았어요. 창 버튼·메뉴 막대, 글꼴, 스크롤 느낌은 아직 손대지 않았어요(남은 일).
 - 앱 문구에 직접 쓴 "Ctrl+…"는 툴팁 위주로 바꿨어요. 문서·에이전트 안내 글 속 키는 그대로예요.
-- Hermes의 macOS 설치 명령은 그 저장소의 `scripts/install.sh`예요. Grok은 명령을 확신할 수 없어 안내 페이지로 보내요.
+- Grok은 macOS 설치 명령을 확신할 수 없어 안내 페이지(docs.grok.com)로 보내요.
 
 ## 결정 기록
 
 - 2026-12-11: 키 표는 Ctrl로 적고 보일 때만 ⌘로 바꿔요(`keysFor`). 표를 OS별로 둘로 두면 키 겹침을 한곳에서 볼 수 없어요. 순수 함수로 두고 플랫폼을 인자로 받아 Node 시험(`mac-check.ts`)에서 둘 다 확인해요.
-- 2026-12-11: 설치 안내는 카탈로그(정적 상수)에 `per_os(windows, unix, cfg!(windows))` const fn으로 OS별 글을 골라요. 프런트에 OS별 필드를 더하는 것보다 바꾸는 곳이 작아요.
+- 2026-12-11: OS별 설치 명령은 #95의 `Install::Script { windows, unix, url, text }`가 맡아요. 이 브랜치의 OS별 안내 글은 병합 때 그쪽으로 합쳤어요(앱 안 설치가 남아야 해요). Hermes 안내 페이지 주소만 `per_os(windows, unix, cfg!(windows))` const fn으로 골라요: Windows는 windows-native 페이지, 그 밖은 문서 첫 페이지예요.
 - 2026-12-11: 편집기 앱 번들 찾기는 PATH 다음 순서예요. 사용자가 셸 명령을 깔았으면 그것이 먼저예요.

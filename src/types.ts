@@ -39,6 +39,8 @@ export type WorktreeInfo = {
   suggest: string | null;
   /** 정보량 it works with (agents.tsx `INFO_NAMES`; never empty: agent.rs `info_of`) */
   infoLevel: string;
+  /** 답변 형식: the Markdown file its brief gives as the shape of its replies; null = its own default */
+  answerFormat?: string | null;
   state: { kind: AgentStatus };
   /** the project's Maestro (coordinator) on the project folder itself */
   isMaestro: boolean;
@@ -103,6 +105,8 @@ export type UpdateAgentReq = {
   suggest?: string;
   /** 정보량 (agents.tsx `INFO_NAMES`) */
   infoLevel?: string;
+  /** 답변 형식: a Markdown file's path; "" = the agent's own default */
+  answerFormat?: string;
   baseBranch?: string;
 };
 /** saved: nothing more to do · restart: the running agent keeps what it started with until it restarts (`restart_agent`) */
@@ -323,7 +327,10 @@ export type AgentDef = {
   /** file name under src/assets/agents/ */
   logo: string;
   bin: string;
-  install: { kind: "npm"; package: string } | { kind: "guide"; url: string; text: string };
+  install:
+    | { kind: "npm"; package: string }
+    | { kind: "script"; windows: string | null; unix: string | null; url: string; text: string }
+    | { kind: "guide"; url: string; text: string };
   loginCmd: string;
   /** runtimes Maestro can run it in now; empty = not launchable yet */
   runtimes: Array<"pty" | "acp">;

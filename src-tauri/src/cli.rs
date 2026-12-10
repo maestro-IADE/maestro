@@ -2,7 +2,7 @@
 //! status that adds up to. Plus the command that installs + first-runs one in a setup terminal.
 //! Cheap on purpose: one `--version` run per CLI, login read from files (no network, nothing written).
 
-use crate::catalog::{self, AgentDef, Login, Models};
+use crate::catalog::{self, AgentDef, Install, Login, Models};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -157,6 +157,32 @@ pub(crate) fn probe_version(argv: &[String], args: &[&str]) -> Option<String> {
     }
     let out = child.wait_with_output().ok()?;
     parse_version(&String::from_utf8_lossy(&out.stdout)).or_else(|| parse_version(&String::from_utf8_lossy(&out.stderr)))
+}
+
+/// The agent's own login check (`codex login status`), when the files can't tell: exit 0 = logged in, another
+/// code = not, no answer in time or no check = unknown. Its output isn't read (it may name the account).
+fn login_check(argv: &[String], args: &[&str]) -> Option<bool> {
+    if args.is_empty() {
+        return None;
+    }
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = quiet(&mut cmd).spawn().ok()?;
+    let deadline = Instant::now() + VERSION_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return login_from_exit(s.code()),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                return None;
+            }
+        }
+    }
+}
+
+fn login_from_exit(code: Option<i32>) -> Option<bool> {
+    code.map(|c| c == 0)
 }
 
 fn env_set(k: &str) -> bool {
@@ -318,7 +344,7 @@ fn message(def: &AgentDef, status: Status, version: Option<&str>) -> String {
 fn check(def: &'static AgentDef) -> AgentCli {
     let exe = find(def);
     let version = exe.as_ref().and_then(|e| probe_version(&launcher(e, def.bin, def.npm_package()), def.version_args));
-    let logged_in = exe.as_ref().and_then(|_| logged_in(def.login));
+    let logged_in = exe.as_ref().and_then(|e| logged_in(def.login).or_else(|| login_check(&launcher(e, def.bin, def.npm_package()), def.login_check)));
     let status = decide(exe.is_some(), version.as_deref(), def.min_version, logged_in);
     AgentCli {
         id: def.id,
@@ -329,7 +355,7 @@ fn check(def: &'static AgentDef) -> AgentCli {
         version,
         min_version: def.min_version,
         logged_in,
-        install_cmd: def.npm_package().map(|p| format!("npm install -g {p}")).unwrap_or_default(),
+        install_cmd: def.install_line(cfg!(windows)).unwrap_or_default(),
         acp: crate::acp_setup::status(def),
     }
 }
@@ -506,12 +532,34 @@ pub fn setup_argv(id: &str) -> Result<Vec<String>, String> {
         let version = probe_version(&launcher(&e, def.bin, def.npm_package()), def.version_args);
         decide(true, version.as_deref(), def.min_version, None) != Status::TooOld
     });
-    let line = match (usable, def.npm_package()) {
-        (true, _) => def.login_cmd.to_string(),
-        (false, Some(pkg)) => format!("npm install -g {pkg} && {}", def.login_cmd),
-        (false, None) => return Err("npm으로 설치·업데이트할 수 없어요. 앱으로 설치하거나 업데이트해 주세요.".into()),
+    setup_line(def, usable, cfg!(windows), home().as_deref())
+}
+
+/// The setup terminal's argv: the login command alone when it's usable, else its install line first. npm runs in
+/// cmd.exe; an installer's PowerShell line runs in PowerShell, with the agent's install folders put on PATH first so
+/// the login command finds what was just installed (PATH of this process predates it).
+fn setup_line(def: &AgentDef, usable: bool, windows: bool, home: Option<&Path>) -> Result<Vec<String>, String> {
+    let login = def.login_cmd;
+    let shell = |line: String| if windows { vec!["cmd.exe".into(), "/c".into(), line] } else { vec!["sh".into(), "-c".into(), line] };
+    if usable {
+        return Ok(shell(login.to_string()));
+    }
+    let Some(install) = def.install_line(windows) else {
+        return Err("앱에서 설치할 수 없어요. 안내에 따라 설치한 뒤 다시 확인을 눌러 주세요.".into());
     };
-    Ok(if cfg!(windows) { vec!["cmd.exe".into(), "/c".into(), line] } else { vec!["sh".into(), "-c".into(), line] })
+    let dirs: Vec<String> = home.map(|h| def.dirs.iter().filter(|d| !d.contains('*')).map(|d| h.join(d).to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    Ok(match (&def.install, windows) {
+        (Install::Script { .. }, true) => {
+            let path = dirs.iter().map(|d| format!("{d};")).collect::<String>().replace('\'', "''");
+            let line = format!("{install}; if ($?) {{ $env:Path = '{path}' + $env:Path; {login} }}");
+            vec!["powershell.exe".into(), "-NoProfile".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-Command".into(), line]
+        }
+        (Install::Script { .. }, false) => {
+            let path = dirs.iter().map(|d| format!("{d}:")).collect::<String>().replace('\'', "");
+            shell(format!("{install} && PATH='{path}'\"$PATH\" {login}"))
+        }
+        _ => shell(format!("{install} && {login}")),
+    })
 }
 
 #[cfg(test)]
@@ -546,8 +594,37 @@ mod tests {
         assert_eq!(s.agents.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "antigravity", "codex", "opencode", "pi", "copilot", "grok", "kimi", "mistral-vibe", "droid", "hermes"]);
         assert_eq!(s.agents[0].install_cmd, "npm install -g @anthropic-ai/claude-code");
         assert_eq!(s.agents[1].install_cmd, "");
+        assert!(s.agents.iter().filter(|a| a.id != "antigravity").all(|a| !a.install_cmd.is_empty() || !cfg!(windows)), "every CLI installs from the app");
         assert!(s.agents.iter().all(|a| (a.status == Status::Missing) != a.installed));
         assert!(setup_argv("nope").is_err());
+    }
+
+    #[test]
+    fn setup_lines_install_with_npm_or_the_agents_own_installer() {
+        let home = Path::new("/h");
+        let claude = catalog::get("claude-code").unwrap();
+        assert_eq!(setup_line(claude, true, true, Some(home)).unwrap(), ["cmd.exe", "/c", "claude"]);
+        assert_eq!(setup_line(claude, false, false, Some(home)).unwrap(), ["sh", "-c", "npm install -g @anthropic-ai/claude-code && claude"]);
+        let hermes = catalog::get("hermes").unwrap();
+        let w = setup_line(hermes, false, true, Some(home)).unwrap();
+        assert_eq!(w[0], "powershell.exe");
+        assert!(w[5].starts_with("iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1); if ($?) { $env:Path = '"), "{}", w[5]);
+        assert!(w[5].ends_with("' + $env:Path; hermes setup }"), "{}", w[5]);
+        let u = setup_line(hermes, false, false, Some(home)).unwrap();
+        assert!(u[2].starts_with("curl -fsSL ") && u[2].ends_with("\"$PATH\" hermes setup"), "{}", u[2]);
+        // grok has no installer here outside Windows; Antigravity is an app
+        assert!(setup_line(catalog::get("grok").unwrap(), false, false, Some(home)).is_err());
+        assert!(setup_line(catalog::get("antigravity").unwrap(), false, true, Some(home)).is_err());
+        assert!(setup_line(catalog::get("mistral-vibe").unwrap(), false, true, Some(home)).unwrap()[5].starts_with("uv tool install"));
+    }
+
+    #[test]
+    fn a_login_check_exit_code_decides() {
+        assert_eq!(login_from_exit(Some(0)), Some(true));
+        assert_eq!(login_from_exit(Some(1)), Some(false));
+        assert_eq!(login_from_exit(None), None);
+        assert_eq!(login_check(&["nope".into()], &[]), None);
+        assert_eq!(login_check(&["maestro-no-such-binary".into()], &["status"]), None);
     }
 
     /// What this PC's CLIs come out as: `cargo test -- --ignored cli_status_live --nocapture`
