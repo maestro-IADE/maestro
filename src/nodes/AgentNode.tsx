@@ -1,4 +1,5 @@
 import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { keys } from "../shortcuts";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
 import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
@@ -1561,7 +1562,7 @@ function QueueCards({ path, items, onEdit }: { path: string; items: QueuedPrompt
           <span className="queue-text" title={q.text}>{q.text}</span>
           {!!q.files.length && <span className="muted small">+{q.files.length}</span>}
           {q.steer && (
-            <button className="icon" title="지금 끼워 넣기 (Ctrl+Shift+Enter)" aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
+            <button className="icon" title={keys("지금 끼워 넣기 (Ctrl+Shift+Enter)")} aria-label="지금 끼워 넣기" onClick={() => ipc.steerPrompt(path, q.n).catch(setError)}>
               <CornerDownRight size={14} />
             </button>
           )}

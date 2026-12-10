@@ -17,6 +17,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("whoami", "내 워크트리, 상위 블록, 내 에이전트들, 같은 폴더의 다른 에이전트(same_folder: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, 닫히지 않은 --here 에이전트 가운데 나를 뺀 것), 나에게 연결된 참조 문서"),
     ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
     ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex|opencode|pi|copilot|grok|kimi|mistral-vibe|droid|hermes] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
+    ("fork", "[--to 에이전트] [--branch 새 브랜치]  (그 에이전트의 대화를 복사해 새 워크트리에서 이어 가는 새 에이전트를 만들어요. 메뉴의 '대화 포크'와 같아요. --to 가 없으면 나, --branch 가 없으면 '<그 브랜치>-fork-N'. 나와 내 워커만(프로젝트 폴더의 에이전트는 이 프로젝트의 누구든). Claude Code만 돼요. 새 에이전트는 내 워커가 돼요)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 프로젝트 기준 브랜치"),
     ("guide draw", "크게 그리기 전에 한 번 읽는 안내: 내용의 종류(구조, 흐름, 비교, 차례, 상황, 묶음, 결과)마다 layout과 모양, JSON 뼈대, 호출을 적게 그리는 법, 직접 그릴지 도우미에게 맡길지"),
     ("guide coordinate", "에이전트를 만들어 일을 나누기 전에 한 번 읽는 안내: 에이전트에게 지시·중단·읽기, 보고 읽기, 병합 요청, 일을 나누는 런북 목록"),
@@ -26,17 +27,19 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("ref remove", "--path 파일.md [--to 워크트리]  (참조 해제)"),
     ("send", "--to 워크트리 --text 내용  (다른 에이전트에게 지시 보내기. --to 는 이름·브랜치·경로예요. 같은 이름이 여럿이면 내 에이전트, 그다음 내 폴더의 에이전트가 먼저예요)"),
     ("auto", "[--to 에이전트] --on true|false  (그 에이전트의 auto를 켜고 꺼요. 켜져 있으면 Maestro가 사용자 대신 선택지에 첫 보기로 답하고, 턴이 끝나면 다 된 작업을 닫아 결과 확인으로 올리고 다음 할 일을 시작해요. 사용자가 그렇게 맡기라고 할 때만)"),
+    ("answer-format", "[--to 에이전트] --set 파일이름|기본  (그 에이전트의 답변 형식을 골라요: 문서의 '답변 형식' 폴더의 파일(이름이나 제목, .md는 빼도 돼요), 기본이면 형식 없음. 나, 내 에이전트(whoami의 workers)만 바꿀 수 있고, 프로젝트 폴더 에이전트는 이 프로젝트의 누구든 바꿔요. 형식은 브리프에 들어가서 켜져 있는 에이전트는 다시 시작해야 적용돼요: 답의 restart가 true면 그 뜻이에요. 사용자가 시킬 때만)"),
+    ("answer-format list", "[--to 에이전트]  (답변 형식 폴더의 파일(name, title, path)과 그 에이전트가 지금 고른 것(current, 없으면 null), 기본은 나)"),
     ("read", "[--to 워크트리]  (그 에이전트의 상태와 마지막 답변, 기본은 나)"),
     ("stop", "--to 에이전트  (내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 에이전트는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 에이전트(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 에이전트를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
     ("selection", "사용자가 내 캔버스에서 지금 선택한 블록과 선 (에이전트, 문서, 프롬프트 블록, 그린 구조: 블록·영역과 그 화살표, 선: from·to·relation·label·body, 질문 블록: 질문·보기·답. by가 user면 사용자가 직접 놓은 질문)"),
-    ("canvas", "[--brief true]  (내 캔버스를 읽어요: 영역·블록(id, 본문, 위치. 단계·상태가 있는 영역은 mode, steps|states, current, 그 안의 것은 있는 때 in_steps|in_states)·화살표(관계, 라벨)·다른 블록(에이전트, 문서, 프롬프트)과 선, 내 에이전트들의 상태(phase: running|asking|failed|merge-pending|idle|off)와 완료 보고(## 보고 블록, 없으면 null), 그림 검사(lint). 마지막으로 저장된 캔버스라 방금 그린 것은 잠시 뒤 보여요. --brief true면 본문은 첫 줄만)"),
-    ("draw", "--file 구조.json | --json '구조 JSON' [--say 설명]  (내 캔버스에 구조를 그려요. --json: 파일 대신 JSON 글을 바로 줘요. {\"layout\"?:\"grid|flow|tree\", \"areas\":[{\"title\",\"in\"?,\"layout\"?,\"color\"?,\"steps\"?|\"states\"?,\"step\"?|\"state\"?,\"stack\"?}], \"blocks\":[{\"title\",\"body\"?,\"area\"?,\"color\"?,\"step\"?|\"state\"?}], \"arrows\":[{\"from\",\"to\",\"label\"?,\"as\"?,\"body\"?,\"step\"?|\"state\"?}], \"relations\"?:[{\"name\",\"pattern\"?,\"head\"?,\"color\"?,\"description\"?,\"extends\"?}]}. 영역·블록의 color = 테두리 색(blue|green|amber|red|violet|teal): 함께 묶이는 것에 같은 색을 줘요. 영역에 steps(단계 수나 이름 목록: 순서대로 넘기는 타임라인) 또는 states(상태 이름 목록: 이름으로 고르는 상황)를 주면 단계·상태가 있는 영역이 돼요(둘 중 하나만). 그 안의 블록·영역·화살표에 step(1부터 세는 번호, 여러 개면 목록) 또는 state(이름)를 주면 그때만 보이고, 안 주면 늘 보여요. 영역에 stack: true를 주면 묶음이 돼요: 든 블록이 준 순서대로 세로 한 줄로 붙어 하나로 읽혀요(여러 조각이 한 덩어리일 때. steps/states와 함께는 못 써요). 좌표는 주지 않아요: layout이 배치를 정해요(grid = 줄지어, flow = 화살표 방향으로 왼쪽→오른쪽 단계, tree = 위→아래 단계). 옆으로 길어지면 앱이 아래로 이어요(한 줄은 블록 네 개쯤, 긴 flow는 아래로 꺾여 되돌아와요). 새 그림은 캔버스의 빈 자리에 놓여요(위부터, 왼쪽부터). 맨 위 layout은 맨 바깥 영역·블록, 영역의 layout은 그 안. 같은 이름은 고쳐 써요. as = 선의 관계 이름(없는 이름은 기본 모양으로 선언돼요), label = 선 위 짧은 동사구, body = 긴 설명. 답의 lint에 무시된 칸·겹친 이름·이어지지 않은 블록 같은 검사 결과가 와요: 그리고 나서 canvas를 다시 읽지 않아도 돼요. 무엇을 어떤 모양으로 그릴지는 maestro guide draw)"),
+    ("canvas", "[--brief true]  (내 캔버스를 읽어요: 영역·블록(id, 본문, 위치. 단계·상태가 있는 영역은 mode, steps|states, current, 그 안의 것은 있는 때 in_steps|in_states)·화살표(관계, 라벨)·다른 블록(에이전트, 문서, 프롬프트)과 선, 저장된 플레이리스트(flows: title, steps, source), 내 에이전트들의 상태(phase: running|asking|failed|merge-pending|idle|off)와 완료 보고(## 보고 블록, 없으면 null), 그림 검사(lint). 마지막으로 저장된 캔버스라 방금 그린 것은 잠시 뒤 보여요. --brief true면 본문은 첫 줄만. 새 플레이를 만들기 전에 flows를 먼저 보고, 같은 주제면 기존 제목을 --play 로 다시 써서 대체하고, 낡은 플레이는 erase --play 로 지워요)"),
+    ("draw", "--file 구조.json | --json '구조 JSON' [--say 설명] [--part true]  (내 캔버스에 구조를 그려요. --part true: 프로젝트 일부만 다루는 그림(기능 하나, 버그 하나, 내 몫)이라 내 이름의 영역 안에 그려요(같은 폴더 도우미의 그림은 늘 그래요). --json: 파일 대신 JSON 글을 바로 줘요. {\"layout\"?:\"grid|flow|tree\", \"areas\":[{\"title\",\"in\"?,\"layout\"?,\"color\"?,\"steps\"?|\"states\"?,\"step\"?|\"state\"?,\"stack\"?}], \"blocks\":[{\"title\",\"body\"?,\"area\"?,\"color\"?,\"step\"?|\"state\"?}], \"arrows\":[{\"from\",\"to\",\"label\"?,\"as\"?,\"body\"?,\"step\"?|\"state\"?}], \"relations\"?:[{\"name\",\"pattern\"?,\"head\"?,\"color\"?,\"description\"?,\"extends\"?}]}. 영역·블록의 color = 테두리 색(blue|green|amber|red|violet|teal): 함께 묶이는 것에 같은 색을 줘요. 영역에 steps(단계 수나 이름 목록: 순서대로 넘기는 타임라인) 또는 states(상태 이름 목록: 이름으로 고르는 상황)를 주면 단계·상태가 있는 영역이 돼요(둘 중 하나만). 그 안의 블록·영역·화살표에 step(1부터 세는 번호, 여러 개면 목록) 또는 state(이름)를 주면 그때만 보이고, 안 주면 늘 보여요. 영역에 stack: true를 주면 묶음이 돼요: 든 블록이 준 순서대로 세로 한 줄로 붙어 하나로 읽혀요(여러 조각이 한 덩어리일 때. steps/states와 함께는 못 써요). 좌표는 주지 않아요: layout이 배치를 정해요(grid = 줄지어, flow = 화살표 방향으로 왼쪽→오른쪽 단계, tree = 위→아래 단계). 옆으로 길어지면 앱이 아래로 이어요(한 줄은 블록 네 개쯤, 긴 flow는 아래로 꺾여 되돌아와요). 새 그림은 캔버스의 빈 자리에 놓여요(위부터, 왼쪽부터). 맨 위 layout은 맨 바깥 영역·블록, 영역의 layout은 그 안. 같은 이름은 고쳐 써요. as = 선의 관계 이름(없는 이름은 기본 모양으로 선언돼요), label = 선 위 짧은 동사구, body = 긴 설명. 답의 lint에 무시된 칸·겹친 이름·이어지지 않은 블록 같은 검사 결과가 와요: 그리고 나서 canvas를 다시 읽지 않아도 돼요. 무엇을 어떤 모양으로 그릴지는 maestro guide draw)"),
     ("show", "--file 파일 [--title 제목] [--say 설명]  (내 폴더의 이미지(png·jpg·gif·webp·svg)나 HTML 파일을 내 캔버스에 보기 블록으로 띄워요. 차트, 화면 캡처, 만든 페이지처럼 그림으로 봐야 하는 결과를 보여 줄 때 써요. 상대 경로는 내 폴더 기준. 파일을 다시 쓰면 블록이 스스로 다시 읽어요. HTML은 한 파일로 완결돼야 해요(옆 파일을 상대 경로로 못 불러요). 10MB까지. 답: shown(경로), kind(image|html). 치울 때는 erase --view 파일)"),
-    ("erase", "--title 이름 | --from 이름 --to 이름 | --question 질문id | --view 파일 | --file 지울것.json | --all true  (--view: 그 파일(또는 제목)의 보기 블록.) (내 캔버스에서 그린 것을 지워요. --title: 그 이름의 블록이나 영역(영역 안의 것은 남아 한 단계 바깥으로), --from/--to: 그 화살표, --question: 그 질문 블록(ask가 준 id, 또는 질문 글 그대로. 묶음의 id(set)를 주면 묶음 전체. 답을 적용한 뒤 치울 때 써요), --file: {\"areas\":[이름], \"blocks\":[이름], \"arrows\":[{\"from\",\"to\"}], \"questions\":[id]}, --all true: 캔버스의 그림·질문·보기 블록 전부(그린 블록·영역·화살표, 질문 블록과 묶음, 보기 블록. 답을 기다리는 질문도 지워지고 그 답은 오지 않아요: 답의 unanswered가 그 수예요). 에이전트·문서·프롬프트 블록과 그 선은 지우지 않아요. 사용자는 Ctrl+Z로 되돌릴 수 있어요)"),
+    ("erase", "--title 이름 | --from 이름 --to 이름 | --question 질문id | --view 파일 | --play 플레이제목 | --file 지울것.json | --all true  (--view: 그 파일(또는 제목)의 보기 블록. --play: 플레이리스트에서 그 제목의 플레이만 지워요(캔버스 그림은 그대로). 낡거나 대체된 플레이를 치울 때 써요.) (내 캔버스에서 그린 것을 지워요. --title: 그 이름의 블록이나 영역(영역 안의 것은 남아 한 단계 바깥으로), --from/--to: 그 화살표, --question: 그 질문 블록(ask가 준 id, 또는 질문 글 그대로. 묶음의 id(set)를 주면 묶음 전체. 답을 적용한 뒤 치울 때 써요), --file: {\"areas\":[이름], \"blocks\":[이름], \"arrows\":[{\"from\",\"to\"}], \"questions\":[id], \"plays\":[제목]}, --all true: 캔버스의 그림·질문·보기 블록 전부(그린 블록·영역·화살표, 질문 블록과 묶음, 보기 블록. 답을 기다리는 질문도 지워지고 그 답은 오지 않아요: 답의 unanswered가 그 수예요). 에이전트·문서·프롬프트 블록과 그 선은 지우지 않아요. 사용자는 Ctrl+Z로 되돌릴 수 있어요)"),
     ("ask", "[--in chat] [--say 설명] --title 질문 [--choices \"보기1|보기2|…\"] [--multi true] [--other true] [--suggest true] [--body 설명] | --file 질문들.json  (--file: 질문 여러 개를 한 묶음으로 물어요. {\"title\"?: 묶음 이름, \"questions\": [{\"title\", \"choices\"?: [보기…], \"multi\"?, \"other\"?, \"body\"?}, …]} 2~10개. 사용자가 하나씩 넘기며 답하고 마지막에 한 번에 보내서, 답이 메모 하나로 와요. 물을 것이 둘 이상이면 따로따로 묻지 말고 이걸 써요. 답의 set이 묶음 id예요.) (사용자에게 묻는 질문 블록을 내 캔버스에 놓아요. --choices가 있으면 객관식(보기 2~8개, | 로 나눔, --multi true면 여러 개 고르기, --other true면 '기타' 글칸도), 없으면 주관식. 사용자가 답하면 [maestro] 질문 … 답 메모로 와요. 물은 뒤에는 답이 필요 없는 일만 하거나 턴을 끝내세요. 답을 적용했으면 maestro erase --question <id>로 그 질문을 치워요. --in chat: 캔버스가 아니라 채팅에 선택지로 띄워요(번호가 붙은 보기와 '직접 입력'). 어떻게 진행할지 고르게 할 때 써요: 첫 보기는 '그대로 진행', 그 뒤에 Maestro로 할 수 있는 다른 흐름을 권해요. 답하면 선택지는 저절로 사라져요. --suggest true: Maestro의 방식을 권하는 선택지라는 표시예요. 채팅에서 일반 질문과 다르게 '추천'으로 보여요. 묶음(--file)은 캔버스에만 놓여요)"),
     ("step", "--area 영역 [--to 번호|next|prev] [--say 설명]  (내 캔버스에서 단계가 있는 영역을 다른 단계로 넘겨요. --to 없으면 next. 끝에서는 멈춰요. 답에 넘어간 단계(current)와 전체 수(of)가 와요)"),
     ("state", "--area 영역 --to 상태이름 [--say 설명]  (내 캔버스에서 상태가 있는 영역을 그 상태로 바꿔요. 상태 이름은 maestro canvas의 그 영역 states에 있어요)"),
-    ("say", "--text 설명  (내 캔버스에 한 줄 설명을 띄워요: 지금 화면이 무엇인지 사용자에게 말해요. draw·show·ask·step·state·focus·tidy의 --say(그림 파일의 \"say\")와 같은 것이에요: 그 명령이 놓는 것과 함께 뜨고 잠시 뒤 사라져요. 설명 하나가 한 걸음이에요: 사용자가 '눌러서 넘기기'로 보면 설명마다 다음을 눌러야 그 그림이 나타나요. 줄바꿈 없는 120자 안의 한 줄. 설명이 붙은 명령 어디에나 --play 제목을 더하면 그 걸음부터 새 플레이가 그 제목으로 시작해요: 첫 걸음이 아니라 플레이 전체를 줄인 30자 안의 제목. --source \"파일|파일\"은 그 플레이가 설명하는 원본(코드, 문서, 메모리 파일)이에요: 사용자가 플레이를 보다가 그림을 고치면 끝날 때 그 원본에 반영할지 물어요)"),
+    ("say", "--text 설명 [--play 제목] [--play-end true] [--source \"파일|파일\"]  (내 캔버스에 한 줄 설명을 띄워요: 지금 화면이 무엇인지 사용자에게 말해요. draw·show·ask·step·state·focus·tidy의 --say(그림 파일의 \"say\")와 같은 것이에요: 그 명령이 놓는 것과 함께 뜨고 잠시 뒤 사라져요. 설명 하나가 한 걸음이에요: 사용자가 '눌러서 넘기기'로 보면 설명마다 다음을 눌러야 그 그림이 나타나요. 줄바꿈 없는 120자 안의 한 줄. --say 만 쓰면 한 번만 보여 주고 플레이리스트에는 넣지 않아요. 다시 볼 만한 여러 걸음 설명(보통 2~7걸음의 구조·흐름·계획·비교·단계 안내, 또는 사용자가 청한 플레이)일 때만 첫 걸음에 --play 제목(플레이 전체를 줄인 30자 안의 제목)을 붙여요: 일회성 그림·단발 확인·질문(ask)·배치 정리(tidy)에는 붙이지 않아요. 열린 플레이는 마지막 걸음의 --play-end true, tidy·ask·erase, 다음 --play, 턴 끝, 또는 3분 공백으로 닫혀요. 새 플레이 전에 maestro canvas의 flows를 보고 같은 주제면 기존 제목을 --play 로 써서 대체해요(비슷한 중복은 닫힐 때 자동 대체, 낡은 플레이는 erase --play 로 제거). --source \"파일|파일\"은 그 플레이가 설명하는 원본(코드, 문서, 메모리 파일)이에요: 사용자가 플레이를 보다가 그림을 고치면 끝날 때 그 원본에 반영할지 물어요)"),
     ("focus", "--title 이름 [--say 설명]  (내 캔버스의 화면을 그 블록·영역·질문·보기 블록으로 옮겨요. 설명하는 순서대로 화면을 넘길 때 써요)"),
     ("tidy", "[--area 영역] [--say 설명]  (내 캔버스의 배치를 한 번 맞춰요: 영역 안의 블록을 줄 맞추고 크기를 맞추고, 그린 것들을 빈틈 없이 다시 놓아요. --area: 그 영역 안만. 여러 번 나눠 그린 뒤 마지막에 한 번 써요. 에이전트·프롬프트 블록은 옮기지 않아요)"),
     ("run start", "--command 명령 [--name 이름] [--shell 셸] [--dir 하위폴더] [--group 그룹] | --name 예약실행 [--group 그룹]  (내 폴더에 사용자가 보는 Maestro 터미널을 새로 띄우고 그 명령을 쳐 넣어요. 유틸 패널에 카드로 떠서 사용자가 출력을 보고 이어 쓰고 끌 수 있어요. dev 서버·watch·빌드 감시처럼 오래 도는 명령은 내 셸 대신 이걸로 돌려요. --name만 주면 그 이름의 예약 실행을 돌려요. --group: 그 카드를 내 워크트리 유틸 패널의 그 이름 그룹에 넣어요(없으면 만들어요. 안 주면 기본 그룹). 답: started(이름), cwd. 돌고 있는 터미널의 출력은 못 읽어요)"),
@@ -88,13 +91,21 @@ fn enqueue(app: &AppHandle, state: &AppState, path: &str, say: &Option<String>, 
     if let Some(s) = say {
         item["say"] = json!(s);
     }
-    // (`--play`: this step starts a play by that name; `--source`: what the play explains. canvas-flows.md)
+    // (`--play`: this step starts a play by that name; `--play-end`: closes it; `--source`: what it explains; `by`: who sent it. canvas-flows.md)
     if let Some(p) = tag["play"].as_str() {
         item["play"] = json!(p);
+    }
+    if tag["playEnd"] == true {
+        item["playEnd"] = json!(true);
+    }
+    if let Some(b) = tag["by"].as_str().filter(|s| !s.is_empty()) {
+        item["by"] = json!(b);
     }
     if tag["source"].as_array().is_some_and(|a| !a.is_empty()) {
         item["source"] = tag["source"].clone();
     }
+    // when the agent actually ran the command, so manual stepping doesn't break a play's FLOW_GAP
+    item["at"] = json!(crate::merge::now_ms());
     // (numbered, so the chat can name the one it throws away while it still waits here: `drop_queued`)
     item["seq"] = json!(state.draw_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1);
     state.drawings.lock().unwrap().entry(path.to_lowercase()).or_default().push(item);
@@ -141,7 +152,15 @@ pub(crate) fn helper_may(route: &str) -> bool {
     matches!(route, "help" | "whoami" | "guide/draw" | "canvas" | "draw" | "show" | "erase" | "say" | "focus" | "tidy" | "step" | "state" | "relation/list" | "relation/define")
 }
 
-pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Result<Value, String> {
+/// Who queued a canvas item (`by`, canvas-flows.md): the calling agent's normalized key (`path_key`), or
+/// `helper:<key>` when it came through a drawing helper's token, so another agent of the same folder or a
+/// background drawing helper never appends to or closes someone else's open play.
+pub(crate) fn sender_key(agent_path: &str, is_helper: bool) -> String {
+    let k = crate::util::path_key(agent_path);
+    if is_helper { format!("helper:{k}") } else { k }
+}
+
+pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input: &Value) -> Result<Value, String> {
     if route == "help" {
         return Ok(json!(ROUTES.iter().map(|(r, d)| json!({ "command": r, "usage": d })).collect::<Vec<_>>()));
     }
@@ -153,10 +172,14 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
     let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
     // the line said with what a canvas command puts there (`--say`)
     let say = crate::canvas::check_say(&arg("say"))?;
-    // the name of the play this step starts (`--play`)
-    let play = crate::canvas::check_play(&arg("play"))?;
+    // the name of the play this step starts (`--play`; on `erase`, `--play` names a play to remove instead)
+    let play = if route == "erase" { None } else { crate::canvas::check_play(&arg("play"))? };
+    if play.is_some() && matches!(route, "ask" | "tidy") {
+        return Err("--play 는 draw·focus·show·step·state·say 와 함께 써요 (질문과 배치 정리는 플레이에 들어가지 않아요)".into());
+    }
+    let play_end = flag_on(&arg("play-end"));
     // and what it explains (`--source`: code, documents, memory), to carry the user's edits back to
-    let tag = json!({ "play": play, "source": crate::canvas::check_sources(&arg("source"))? });
+    let tag = json!({ "play": play, "playEnd": play_end, "by": sender_key(&me.path, is_helper), "source": crate::canvas::check_sources(&arg("source"))? });
     match route {
         "whoami" => {
             let all = worktree_infos(app, &state, &root)?;
@@ -221,6 +244,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 suggest,
                 info_level,
                 first_prompt,
+                ..Default::default()
             };
             let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), HereKind::Helper { keep_open: flag_on(&arg("keep-open")) })? } else { create_worktree(app, &state, req)? };
             // made by you → it's your worker (a line from your card on the project canvas)
@@ -309,6 +333,46 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 let _ = tell(app, &root, &key, name, if on { AUTO_NOTE_ON } else { AUTO_NOTE_OFF });
             }
             Ok(json!({ "auto": on, "agent": card(other.as_ref().unwrap_or(&me)) }))
+        }
+        // the 답변 형식 picked in the agent settings dialog, as a command (docs/features/agents/answer-format.md)
+        "answer-format" | "answer-format/list" => {
+            let other = match arg("to").as_str() {
+                "" => None,
+                key => Some(target(app, &state, &root, key, &me)?),
+            };
+            let to = other.as_ref().unwrap_or(&me);
+            let formats = format_files(app)?;
+            let f = files(app, &root, &to.path)?;
+            let current = f.read_meta().and_then(|m| m.answer_format);
+            let list = |current: &Option<String>| json!({
+                "formats": formats.iter().map(|m| json!({ "name": format_name(&m.path), "title": m.title, "path": m.path })).collect::<Vec<_>>(),
+                "current": current,
+            });
+            if route == "answer-format/list" {
+                return Ok(json!({ "agent": card(to), "answerFormat": list(&current) }));
+            }
+            let set = arg("set");
+            if set.trim().is_empty() {
+                return Err("--set 파일이름 또는 --set 기본 으로 골라요 (목록: maestro answer-format list)".into());
+            }
+            let name = to.name.clone().unwrap_or(to.branch.clone());
+            check_format_target(&me.path, &me.workers, me.is_maestro, &to.path, &name)?;
+            let path = pick_format(&formats, &set)?;
+            let alive = state.get(&to.path).is_some_and(|a| a.alive());
+            let applied = f
+                .update_meta(|m| {
+                    let before = m.clone();
+                    *m = before.patched(&crate::agent::AgentPatch { answer_format: Some(path.clone().unwrap_or_default()), ..Default::default() }, before.role.as_deref() == Some("maestro"))?;
+                    Ok(crate::agent::applied(alive, &before, m))
+                })?
+                .ok_or("이 워크트리에는 에이전트가 없어요")?;
+            let _ = app.emit("maestro://worktrees", &root);
+            let restart = applied == crate::agent::Applied::Restart;
+            let mut out = json!({ "agent": card(to), "answerFormat": list(&path), "restart": restart });
+            if restart {
+                out["note"] = json!(FORMAT_RESTART);
+            }
+            Ok(out)
         }
         "read" => {
             let to = match arg("to").as_str() {
@@ -438,8 +502,9 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             crate::canvas::check_stacks_hold(&raw, &nodes)?;
             let lint = crate::canvas::lint_drawing(&raw, &nodes, &crate::canvas::arrows_of(&nodes, &saved), &crate::relations::load(&home(app)?, &root));
             declare_drawn_relations(app, &root, &mut spec)?;
-            // a helper's part of the work goes in its own area (structure-drawing.md "부분 작업")
-            if me.here && !me.peer {
+            // part of the work goes in the drawer's own area (structure-drawing.md "부분 작업"): a helper's always, anyone's
+            // with `--part true`
+            if (me.here && !me.peer) || flag_on(&arg("part")) {
                 spec = in_own_area(spec, &me.name.clone().unwrap_or(me.branch.clone()), &me.path, &nodes);
             }
             let counts = json!({ "areas": spec["areas"].as_array().map_or(0, |a| a.len()), "blocks": spec["blocks"].as_array().map_or(0, |a| a.len()), "arrows": spec["arrows"].as_array().map_or(0, |a| a.len()) });
@@ -577,6 +642,18 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 out["note"] = json!("저장된 캔버스가 아직 없어요 (캔버스를 한 번 열면 저장돼요)");
             }
             Ok(out)
+        }
+        // 대화 포크 (docs/features/agents/fork.md): who may, as merge-request; the fork is my worker
+        "fork" => {
+            let to = arg("to");
+            let from = if to.is_empty() { me.path.clone() } else { target(app, &state, &root, &to, &me)?.path };
+            let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
+            let mine = same(&from, &me.path) || me.workers.iter().any(|p| same(p, &from));
+            check_fork_caller(me.is_maestro && crate::is_root(&root, &me.path), mine)?;
+            let info = crate::fork_worktree(app, &state, root.clone(), &from, arg("branch"))?;
+            link(app, &root, &me.path, &info.path)?;
+            let _ = app.emit("maestro://worktrees", &root);
+            Ok(card(&info))
         }
         r if r == "merge-request" || r.starts_with("merge-request/") => {
             let key = merge_target(r, &arg("to"))?;
@@ -1045,9 +1122,61 @@ fn check_merge_caller(project_agent: bool, mine: bool, target_is_root: bool) -> 
     Ok(())
 }
 
+/// Who may fork whom (`maestro fork`): an agent itself and its workers (`mine`); the project folder's agent anyone.
+fn check_fork_caller(project_agent: bool, mine: bool) -> Result<(), String> {
+    if !project_agent && !mine {
+        return Err("fork는 나와 내가 만든 에이전트(whoami의 workers)에만 쓸 수 있어요".into());
+    }
+    Ok(())
+}
+
 /// Who may stop whom (`maestro stop`): an agent stops only its own workers, the ones in its `workers` (linked to it
 /// by `maestro worktree create` or on the canvas). Not itself, its parent or a sibling, and not a worker's worker:
 /// that one is its own parent's to stop.
+/// What `maestro answer-format` says when the agent is on: the format is in its brief, so it takes it on a restart.
+const FORMAT_RESTART: &str = "저장했어요. 켜져 있는 에이전트는 다시 시작하면 적용돼요";
+
+/// The 답변 형식 files: the 문서 category of that name (`~/.maestro/library/답변 형식`), by title.
+fn format_files(app: &AppHandle) -> Result<Vec<library::MdFile>, String> {
+    let mut files = library::scan(&library::docs_dir(&home(app)?).join(library::FORMATS_DIR));
+    files.sort_by(|a, b| a.title.cmp(&b.title));
+    Ok(files)
+}
+
+/// A format file's name as `--set` takes it: its file name without `.md`.
+fn format_name(path: &str) -> String {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    file.strip_suffix(".md").unwrap_or(file).to_string()
+}
+
+/// The file `--set` names among the formats: its name (with or without `.md`) or its title, any case; 기본 (or
+/// default, none) is no format. None of them: refused with the names there are.
+fn pick_format(files: &[library::MdFile], want: &str) -> Result<Option<String>, String> {
+    let w = want.trim().to_lowercase();
+    if matches!(w.as_str(), "기본" | "default" | "none") {
+        return Ok(None);
+    }
+    let w = w.strip_suffix(".md").unwrap_or(&w);
+    files
+        .iter()
+        .find(|f| format_name(&f.path).to_lowercase() == w || f.title.to_lowercase() == w)
+        .map(|f| Some(f.path.clone()))
+        .ok_or_else(|| {
+            let names: Vec<String> = files.iter().map(|f| format_name(&f.path)).collect();
+            format!("없는 답변 형식이에요: {want} (있는 것: {}, 기본)", names.join(", "))
+        })
+}
+
+/// Who may change an agent's 답변 형식 (`maestro answer-format --set`): the agent itself, the one that made it,
+/// and the project folder's agent for anyone in its project.
+fn check_format_target(me: &str, my_workers: &[String], me_lead: bool, target: &str, target_name: &str) -> Result<(), String> {
+    let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
+    if me_lead || same(me, target) || my_workers.iter().any(|w| same(w, target)) {
+        return Ok(());
+    }
+    Err(format!("'{target_name}'은(는) 내 에이전트가 아니에요. 답변 형식은 나와 내 에이전트(maestro whoami의 workers)만 바꿀 수 있어요"))
+}
+
 fn check_stop(me: &str, my_workers: &[String], target: &str, target_name: &str) -> Result<(), String> {
     let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
     if same(me, target) {
@@ -1579,12 +1708,16 @@ fn erasing(folder: &str, input: &Value, canvas: Option<&str>) -> Result<Value, S
     if !arg("view").is_empty() {
         shown.push(arg("view"));
     }
+    let mut play_names = names("plays", &spec);
+    if !arg("play").is_empty() {
+        play_names.push(arg("play"));
+    }
     let drawn_named = !title.is_empty() || !areas.is_empty() || !blocks.is_empty() || !arrows.is_empty();
-    if all && (drawn_named || !questions.is_empty() || !shown.is_empty()) {
+    if all && (drawn_named || !questions.is_empty() || !shown.is_empty() || !play_names.is_empty()) {
         return Err("--all 은 혼자 써요 (다른 지울 것과 함께 쓰지 않아요)".into());
     }
-    if !all && !drawn_named && questions.is_empty() && shown.is_empty() {
-        return Err("지울 것을 주세요: --title 이름, --from 이름 --to 이름, --question 질문id, --view 파일, --file 지울것.json, 또는 --all true".into());
+    if !all && !drawn_named && questions.is_empty() && shown.is_empty() && play_names.is_empty() {
+        return Err("지울 것을 주세요: --title 이름, --from 이름 --to 이름, --question 질문id, --view 파일, --play 플레이제목, --file 지울것.json, 또는 --all true".into());
     }
     if arrows.iter().any(|(f, t)| f.is_empty() || t.is_empty()) {
         return Err("화살표는 --from 과 --to 를 함께 줘요".into());
@@ -1682,6 +1815,19 @@ fn erasing(folder: &str, input: &Value, canvas: Option<&str>) -> Result<Value, S
             return Err(format!("'{f}' → '{t}' 화살표가 내 캔버스에 없어요"));
         }
     }
+    // playlist plays (`maestro erase --play`): matched by normalized title against saved `flows`
+    let norm_play = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let saved_plays: Vec<String> = saved["flows"].as_array().into_iter().flatten().filter_map(|f| f["title"].as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let mut plays: Vec<String> = vec![];
+    for p in &play_names {
+        let want = norm_play(p);
+        let hit = saved_plays.iter().find(|t| norm_play(t) == want);
+        match hit {
+            Some(t) if !plays.contains(t) => plays.push(t.clone()),
+            Some(_) => {}
+            None => return Err(format!("'{p}' 플레이가 내 캔버스에 없어요 (`maestro canvas`의 flows에서 제목을 확인하세요)")),
+        }
+    }
     spec = json!({
         "all": all,
         "areas": areas,
@@ -1690,6 +1836,7 @@ fn erasing(folder: &str, input: &Value, canvas: Option<&str>) -> Result<Value, S
         "questions": qids,
         "sets": sets,
         "views": views,
+        "plays": plays,
     });
     Ok(spec)
 }
@@ -1700,7 +1847,11 @@ fn erasing(folder: &str, input: &Value, canvas: Option<&str>) -> Result<Value, S
 fn erased(spec: &Value, canvas: Option<&str>) -> Value {
     let len = |k: &str| spec[k].as_array().map_or(0, |a| a.len());
     if spec["all"] != true {
-        return json!({ "areas": len("areas"), "blocks": len("blocks"), "arrows": len("arrows"), "questions": len("questions"), "views": len("views"), "all": false });
+        let mut out = json!({ "areas": len("areas"), "blocks": len("blocks"), "arrows": len("arrows"), "questions": len("questions"), "views": len("views"), "all": false });
+        if len("plays") > 0 {
+            out["plays"] = json!(len("plays"));
+        }
+        return out;
     }
     let saved: Value = canvas.and_then(|c| serde_json::from_str(c).ok()).unwrap_or(json!({}));
     let nodes = |f: &dyn Fn(&Value) -> bool| saved["nodes"].as_array().map_or(0, |a| a.iter().filter(|n| f(n)).count());
@@ -2064,6 +2215,23 @@ mod tests {
         assert_eq!((t["questions"].clone(), t["sets"].clone()), (json!(["q_1", "q_2"]), json!(["qs_1"])));
         let one = erasing("C:/w", &json!({"question":"이름은?"}), Some(set)).unwrap();
         assert_eq!((one["questions"].clone(), one["sets"].clone()), (json!(["q_2"]), json!([])));
+        // playlist plays: matched by normalized title (`--play`), never mixed with `--all`
+        let with_plays = r#"{"nodes":[],"edges":[],"flows":[{"id":"f1","title":"로그인 흐름","steps":[{"say":"1","ids":[],"names":[]}]},{"id":"f2","title":"Auth Flow","steps":[{"say":"1","ids":[],"names":[]}]}]}"#;
+        let ep = erasing("C:/w", &json!({"play":" 로그인  흐름 "}), Some(with_plays)).unwrap();
+        assert_eq!(ep["plays"], json!(["로그인 흐름"]));
+        assert_eq!(erased(&ep, Some(with_plays))["plays"], json!(1));
+        assert_eq!(erasing("C:/w", &json!({"play":"auth flow"}), Some(with_plays)).unwrap()["plays"], json!(["Auth Flow"]));
+        assert!(erasing("C:/w", &json!({"play":"없는 플레이"}), Some(with_plays)).unwrap_err().contains("flows"));
+        assert!(erasing("C:/w", &json!({"all":"true","play":"로그인 흐름"}), Some(with_plays)).is_err(), "--all alone");
+        // help routes mention playlist criteria, boundaries and `erase --play`
+        assert!(ROUTES.iter().any(|(r, d)| *r == "canvas" && d.contains("flows") && d.contains("erase --play")));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "say" && d.contains("--play-end") && d.contains("플레이리스트")));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "erase" && d.contains("--play")));
+        // sender keys keep an agent, its drawing helper, and same-folder peers distinct
+        assert_eq!(sender_key("C:\\w\\wt\\", false), "c:/w/wt");
+        assert_eq!(sender_key("C:/w/wt", true), "helper:c:/w/wt");
+        assert_ne!(sender_key("C:/w/wt", false), sender_key("C:/w/wt", true));
+        assert_ne!(sender_key("C:/w/wt", false), sender_key("C:/w/wt|리뷰", false));
     }
 
     #[test]
@@ -2199,6 +2367,32 @@ mod tests {
         assert_eq!(merge_target("merge-request/feat/x", "other").unwrap(), "feat/x");
         assert_eq!(merge_target("merge-request", " web ").unwrap(), "web");
         assert!(merge_target("merge-request", "").unwrap_err().contains("--to"));
+    }
+
+    #[test]
+    fn an_answer_format_is_picked_by_name_or_title_and_only_for_my_own() {
+        let f = |p: &str, t: &str| library::MdFile { path: p.into(), title: t.into(), summary: String::new() };
+        let files = vec![f("C:/h/.maestro/library/답변 형식/short-report.md", "짧은 보고"), f("/h/.maestro/library/답변 형식/question-or-instruction.md", "질문 또는 지시")];
+        assert_eq!(format_name("C:\\h\\x\\short-report.md"), "short-report");
+        // by its name, with or without .md, by its title, any case; 기본 is none
+        for want in ["short-report", " Short-Report.md ", "짧은 보고"] {
+            assert_eq!(pick_format(&files, want).unwrap().as_deref(), Some("C:/h/.maestro/library/답변 형식/short-report.md"), "{want}");
+        }
+        assert_eq!(pick_format(&files, "기본").unwrap(), None);
+        assert_eq!(pick_format(&files, "default").unwrap(), None);
+        let err = pick_format(&files, "long").unwrap_err();
+        assert!(err.contains("short-report, question-or-instruction, 기본"), "{err}");
+        // me, my workers; the project folder's agent anyone
+        let mine = vec!["C:/p/.wt/api".to_string()];
+        assert!(check_format_target("C:/p/.wt/web", &[], false, "c:\\p\\.wt\\web", "web").is_ok());
+        assert!(check_format_target("C:/p/.wt/web", &mine, false, "C:/p/.wt/API", "api").is_ok());
+        assert!(check_format_target("C:/p", &[], true, "C:/p/.wt/other", "other").is_ok());
+        let err = check_format_target("C:/p/.wt/web", &mine, false, "C:/p", "Lead").unwrap_err();
+        assert!(err.contains("'Lead'은(는) 내 에이전트가 아니에요"), "{err}");
+        // a drawing helper's token never reaches it; it is in the help
+        assert!(!helper_may("answer-format") && !helper_may("answer-format/list"));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "answer-format" && d.contains("--set") && d.contains("다시 시작")));
+        assert!(ROUTES.iter().any(|(r, _)| *r == "answer-format list"));
     }
 
     #[test]
@@ -2375,6 +2569,15 @@ mod tests {
         assert_eq!(path(pick_target(&all, "other", &all[1])), Some("C:/p/other".into()));
         assert_eq!(path(pick_target(&all, "nope", &all[1])), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fork_self_workers_or_project_agent() {
+        assert!(check_fork_caller(false, true).is_ok());
+        assert!(check_fork_caller(true, false).is_ok());
+        assert!(check_fork_caller(false, false).unwrap_err().contains("whoami의 workers"));
+        assert!(!helper_may("fork"));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "fork" && d.contains("--to") && d.contains("--branch")));
     }
 
     #[test]

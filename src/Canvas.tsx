@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, Fragment } from "react";
+import { keys } from "./shortcuts";
 import {
   BaseEdge,
   type EdgeProps,
@@ -45,7 +46,7 @@ import { CONNECTION_LINE, edgePath, useEdgeShape } from "./edgePath";
 import { commonParent, flowOfLayout, sidesFor, type Flow } from "./lineSides";
 import { boundsOf, changed, inView, planFor, toward, viewFor, worthMoving, type Rect as FocusRect } from "./canvasFocus";
 import { holdMs, stepsOf } from "./canvasGuide";
-import { flowsFrom, record, retitle, without, type Flow as Shown, untitled, autoTitled, syncFlows, playPlan, phaseStep } from "./canvasFlows";
+import { boundarySenders, closeOpen, closesPlay, flowsFrom, hasPlayItem, normBy, phaseStep, playPlan, record, retitle, sameSender, syncFlows, untitled, autoTitled, without, withoutTitle, type Flow as Shown } from "./canvasFlows";
 import { gate, useGate, type Queued, type Signal, type Visual } from "./canvasGate";
 import { noteAsks } from "./asked";
 import { asksIn } from "./osNotify";
@@ -298,7 +299,7 @@ export function CanvasControls({ onTidy, onArrange, onBack }: { onTidy?: () => v
           </button>
         )}
         {onArrange && (
-          <button title="배치 정리 · 영역 안의 블록을 줄 맞추고 크기를 맞추고, 그린 것들을 빈틈 없이 다시 놓아요 (되돌리기: Ctrl+Z)" aria-label="배치 정리" onClick={onArrange}>
+          <button title={keys("배치 정리 · 영역 안의 블록을 줄 맞추고 크기를 맞추고, 그린 것들을 빈틈 없이 다시 놓아요 (되돌리기: Ctrl+Z)")} aria-label="배치 정리" onClick={onArrange}>
             <Workflow />
           </button>
         )}
@@ -834,7 +835,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     const el = flowRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       e.stopPropagation();
       const { x, y, zoom } = getViewport();
@@ -1183,7 +1184,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     if (links.length) {
       // (the worker the line names: on a shared card that isn't the card's own agent)
       const names = links.map((e) => (byKey(e.data?.child) ?? cardOf(e.target))?.name).filter(Boolean) as string[];
-      const ok = await ask({ title: links.length > 1 ? `에이전트 연결 ${links.length}개 끊기` : `에이전트 연결 끊기 · ${names[0] ?? ""}`, body: "에이전트는 그대로 남고 상위 에이전트와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요.", list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
+      const ok = await ask({ title: links.length > 1 ? `에이전트 연결 ${links.length}개 끊기` : `에이전트 연결 끊기 · ${names[0] ?? ""}`, body: keys("에이전트는 그대로 남고 상위 에이전트와의 연결만 끊어요. 되돌리기(Ctrl+Z)로 다시 잇지 않아요."), list: names.length > 1 ? names : undefined, confirm: "끊기", danger: true });
       if (!ok) return false;
     }
     const kept = new Set(del.filter((n) => !n.selected && n.parentId).map((n) => n.id));
@@ -1466,24 +1467,42 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
         },
         { fresh: false, whole: !moved.length && !sc.again, marks: !sc.later.some((d) => d.tidy), keep, asked },
       );
-    // a step with a line is kept as a step of a flow: the line, and what it showed (by id to go back there, by name to be read)
-    if (sc.say && !sc.again) {
-      const ns = live.current.nodes;
-      // (a step that moved an area's step or state: kept as where it put it and what that brought into sight, so
-      // going again shows that, not the whole area at its last step: canvasFlows.ts `phaseStep`)
-      const phased = sc.later.some((d) => d.phase)
-        ? phaseStep(ns, sc.later.reduce((acc, d) => (d.phase ? applyPhaseMove(d.phase, acc) : acc), ns), sc.later.flatMap((d) => (d.phase ? [d.phase.area] : [])))
-        : null;
-      const ids = pointed.length ? named(ns, pointed) : sc.nodes.length ? sc.nodes : phased ? phased.ids : [...sc.touched, ...named(ns, moved)];
-      const names = ids.flatMap((id) => {
-        const t = ((ns.find((n) => n.id === id)?.data as { title?: string } | undefined)?.title ?? "").trim();
-        return t ? [t] : [];
-      });
-      const say = sc.say;
-      // (`--play`: the agent starts a play here and names it)
-      const play = sc.items.map((d) => d.play).find((p): p is string => typeof p === "string" && !!p.trim());
-      const source = sc.items.flatMap((d) => (Array.isArray(d.source) ? d.source.filter((x): x is string => typeof x === "string") : []));
-      setFlows((fs) => record(fs, { say, ids, names: names.length ? names : pointed, ...(phased ? { at: phased.at } : {}) }, Date.now(), `flow_${Date.now().toString(36)}`, play, source));
+    // Playlist criteria (canvas-flows.md): only walk-through steps (`hasPlayItem`) record into a play, and only
+    // when started with `--play` or continuing an open play of the SAME sender (`by`) within FLOW_GAP (using the
+    // command's queued timestamp so manual stepping doesn't break a play). Boundary commands (`tidy`, `ask`, `erase`)
+    // and `--play-end` close only their own sender's open play.
+    if (!sc.again) {
+      const saidItem = sc.items.find((d) => typeof d.say === "string" && !!d.say.trim()) ?? sc.items[0];
+      const by = saidItem?.by;
+      const closers = boundarySenders(sc.items);
+      if (sc.say && hasPlayItem(sc.items, by)) {
+        const ns = live.current.nodes;
+        // (a step that moved an area's step or state: kept as where it put it and what that brought into sight, so
+        // going again shows that, not the whole area at its last step: canvasFlows.ts `phaseStep`)
+        const phased = sc.later.some((d) => d.phase)
+          ? phaseStep(ns, sc.later.reduce((acc, d) => (d.phase ? applyPhaseMove(d.phase, acc) : acc), ns), sc.later.flatMap((d) => (d.phase ? [d.phase.area] : [])))
+          : null;
+        const ids = pointed.length ? named(ns, pointed) : sc.nodes.length ? sc.nodes : phased ? phased.ids : [...sc.touched, ...named(ns, moved)];
+        const names = ids.flatMap((id) => {
+          const t = ((ns.find((n) => n.id === id)?.data as { title?: string } | undefined)?.title ?? "").trim();
+          return t ? [t] : [];
+        });
+        const say = sc.say;
+        // (`--play`: the agent starts a play here and names it; `at`: when the command ran, not when the user clicked)
+        const mine = sc.items.filter((d) => sameSender(d.by, by));
+        const play = mine.map((d) => d.play).find((p): p is string => typeof p === "string" && !!p.trim());
+        const source = mine.flatMap((d) => (Array.isArray(d.source) ? d.source.filter((x): x is string => typeof x === "string") : []));
+        const at = mine.map((d) => d.at).find((t): t is number => typeof t === "number" && t > 0) ?? Date.now();
+        const end = closesPlay(sc.items, by);
+        const otherClosers = closers.filter((b) => !sameSender(b ?? undefined, by));
+        setFlows((fs) => {
+          let next = record(fs, { say, ids, names: names.length ? names : pointed, ...(phased ? { at: phased.at } : {}) }, at, `flow_${Date.now().toString(36)}`, play, source, { end, by });
+          for (const b of otherClosers) next = closeOpen(next, b);
+          return next;
+        });
+      } else if (closers.length) {
+        setFlows((fs) => closers.reduce((acc, b) => closeOpen(acc, b), fs));
+      }
     }
     if (!sc.say) {
       holdUntil.current = 0;
@@ -1624,7 +1643,13 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
             else if (d.ask) ns = applyAsk(d.ask, scope, ns);
             else if (d.ask_set) ns = applyAskSet(d.ask_set, scope, ns);
             else if (d.show) ns = applyShow(d.show, ns);
-            else if (d.erase) ({ nodes: ns, edges: es } = applyErase(d.erase, ns, es));
+            else if (d.erase) {
+              ({ nodes: ns, edges: es } = applyErase(d.erase, ns, es));
+              if (d.erase.plays?.length) {
+                const gonePlays = d.erase.plays;
+                setFlows((fs) => gonePlays.reduce((acc, t) => withoutTitle(acc, t), fs));
+              }
+            }
             // a drawing (a line on its own, `maestro say`, brings nothing)
             else if (Array.isArray(d.areas) || Array.isArray(d.blocks) || Array.isArray(d.arrows)) ({ nodes: ns, edges: es } = applyDrawing(d as Drawing, ns, es));
           }
@@ -1874,6 +1899,27 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   // the plays keep up with the canvas (canvasFlows.ts `syncFlows`): what they show by its name now, what is gone left
   // out, and the order the arrows give when a play went that way. A play is looked at again by pointing at what is
   // there (`replay`), never by drawing it again
+  // Close an agent's own open play once THAT agent finishes its turn and all queued scenes have been shown,
+  // independent of other agents running in the same folder.
+  const busySendersKey = worktrees
+    .filter((w) => gate.key(w.path) === gate.key(scope) && w.status === "RUNNING")
+    .map((w) => normBy(w.path))
+    .filter((k): k is string => !!k)
+    .sort()
+    .join("\n");
+  const wasBusy = useRef<Set<string>>(new Set());
+  const closeAfterDrain = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const nowBusy = new Set(busySendersKey ? busySendersKey.split("\n") : []);
+    for (const k of wasBusy.current) if (!nowBusy.has(k)) closeAfterDrain.current.add(k);
+    for (const k of nowBusy) closeAfterDrain.current.delete(k);
+    wasBusy.current = nowBusy;
+    if (closeAfterDrain.current.size && left === 0) {
+      const done = [...closeAfterDrain.current];
+      closeAfterDrain.current.clear();
+      setFlows((fs) => done.reduce((acc, k) => closeOpen(acc, k), fs));
+    }
+  }, [busySendersKey, left]);
   useEffect(() => {
     if (!loaded || nodes.some((n) => n.dragging || n.resizing)) return;
     const t = window.setTimeout(() => setFlows((fs) => syncFlows(fs, live.current.nodes, live.current.edges)), 400);
@@ -2286,7 +2332,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       // opens the area instead
       if (!n.data.stack && n.id !== here) {
         items.push({ label: "들어가기", icon: <FolderOpen size={14} />, shortcut: "더블클릭", onSelect: () => enterArea(n.id) });
-        if (!bare) items.push({ label: "새 탭에서 열기", icon: <ExternalLink size={14} />, shortcut: "Ctrl+더블클릭", onSelect: () => openAreaTab(n) });
+        if (!bare) items.push({ label: "새 탭에서 열기", icon: <ExternalLink size={14} />, shortcut: keys("Ctrl+더블클릭"), onSelect: () => openAreaTab(n) });
       }
       items.push({ label: n.data.stack ? "묶음 편집…" : "영역 편집…", icon: <Pencil size={14} />, shortcut: n.data.stack ? "더블클릭" : undefined, onSelect: () => setEditing(n.id) });
       if (n.data.folded) items.push({ label: "펼치기", icon: <Maximize2 size={14} />, onSelect: () => foldArea(n.id, false) });
@@ -2873,7 +2919,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
               "영역에 Step이나 State를 주면 블록이 정해진 때에만 보여요: 머리의 ◀ ▶(Step)나 목록(State)으로 바꾸고, 블록 우클릭 → Step 지정…으로 정해요",
               "블록은 끌어서 영역에 넣고 끌어서 빼요: 놓을 때 마우스가 있는 영역에 들어가요 (끄는 동안 그 영역이 밝아져요 · 영역을 옮기거나 늘려서 덮는 것으로는 들어가지 않아요)",
               "영역은 안이 바뀌면 안의 블록에 맞게 다시 맞춰져요 (블록이 들어오거나 나가거나 움직이거나, Step을 넘길 때) · 영역 우클릭 → 작게 접기",
-              "영역은 더블클릭하면 그 안으로 들어가요 (그 영역만 보여요, 안에서 또 들어갈 수 있어요) · 위의 경로나 Esc로 나와요 · Ctrl+더블클릭(또는 우클릭 → 새 탭에서 열기)은 새 탭으로 열어요",
+              keys("영역은 더블클릭하면 그 안으로 들어가요 (그 영역만 보여요, 안에서 또 들어갈 수 있어요) · 위의 경로나 Esc로 나와요 · Ctrl+더블클릭(또는 우클릭 → 새 탭에서 열기)은 새 탭으로 열어요"),
               "영역 안에서 블록 위에 걸쳐 놓으면 놓은 쪽(여덟 방향) 옆에 자리를 잡아 줘요 · 빈 자리에 놓으면 그 자리에 있어요",
               "블록을 다른 블록의 한가운데에 놓으면 묶음이 돼요 · 묶음 안에서 위아래로 끌어 순서를 바꾸고, 밖으로 끌어 빼요",
               "구조 블록과 영역은 우클릭 → 테두리 색으로 색을 줘요 (여럿을 고르고 하면 한 번에) · 같은 색으로 묶음을 나타내요",

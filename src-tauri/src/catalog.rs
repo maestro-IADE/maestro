@@ -13,6 +13,15 @@ pub enum Runtime {
     Acp,
 }
 
+/// `windows` on Windows, else `unix`: a per-OS value in the catalog (const, so the catalog stays a constant).
+pub const fn per_os(windows: &'static str, unix: &'static str, is_windows: bool) -> &'static str {
+    if is_windows {
+        windows
+    } else {
+        unix
+    }
+}
+
 /// How the settings' setup terminal gets the CLI.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -622,7 +631,7 @@ pub static AGENTS: [AgentDef; 11] = [
         install: Install::Script {
             windows: Some("iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1)"),
             unix: Some("curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"),
-            url: "https://hermes-agent.nousresearch.com/docs/user-guide/windows-native",
+            url: per_os("https://hermes-agent.nousresearch.com/docs/user-guide/windows-native", "https://hermes-agent.nousresearch.com/docs", cfg!(windows)),
             text: "설치 방법은 hermes-agent.nousresearch.com에 있어요",
         },
         login_cmd: "hermes setup",
@@ -744,6 +753,20 @@ impl AgentDef {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn install_hints_follow_the_os() {
+        assert_eq!(super::per_os("win", "unix", true), "win");
+        assert_eq!(super::per_os("win", "unix", false), "unix");
+        // off Windows no hint asks for PowerShell
+        if !cfg!(windows) {
+            for a in super::AGENTS.iter() {
+                if let super::Install::Guide { text, .. } = &a.install {
+                    assert!(!text.contains("PowerShell"), "{}", a.id);
+                }
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

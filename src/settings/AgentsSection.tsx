@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { nodeInstallHint } from "../platform";
 import { listen } from "@tauri-apps/api/event";
 import { AGENTS, AgentLogo, agentDef, agentLabel, agentLaunchable, agentUsable, defaultAgentOf, permissionFor, permissionOf, permissionsFor, ModelSelect } from "../agents";
 import { useSettings } from "../settings";
@@ -301,7 +302,7 @@ function ChatRuntimeRow({ acp, inst }: { acp: AcpStatus; inst: AcpInstall }) {
   return (
     <>
       <div className={`small ${acp.state === "ready" ? "muted" : ""}`}>{acpLine(acp)}</div>
-      {noNode && <div className="set-desc">Node.js {nodeMajor} 이상 필요 · winget install OpenJS.NodeJS.LTS</div>}
+      {noNode && <div className="set-desc">Node.js {nodeMajor} 이상 필요 · {nodeInstallHint(navigator.platform)}</div>}
       {canInstall && !inst.lines && (
         <div className="set-desc">@agentclientprotocol/claude-agent-acp{acp.pinned ? `@${acp.pinned}` : ""}를 앱 데이터 폴더에 설치해요. 위 줄의 설치 버튼으로 시작해요</div>
       )}

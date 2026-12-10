@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { keys } from "./shortcuts";
 import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, rootCtx } from "@milkdown/kit/core";
 import {
   commonmark,
@@ -82,8 +83,8 @@ function Inner({ value, onChange, placeholder, disabled, readOnly, label }: Prop
         {tool("제목 2", <Heading2 />, callCommand(wrapInHeadingCommand.key, 2))}
         {tool("제목 3", <Heading3 />, callCommand(wrapInHeadingCommand.key, 3))}
         <span className="md-editor-sep" />
-        {tool("굵게 (Ctrl+B)", <Bold />, callCommand(toggleStrongCommand.key))}
-        {tool("기울임 (Ctrl+I)", <Italic />, callCommand(toggleEmphasisCommand.key))}
+        {tool(keys("굵게 (Ctrl+B)"), <Bold />, callCommand(toggleStrongCommand.key))}
+        {tool(keys("기울임 (Ctrl+I)"), <Italic />, callCommand(toggleEmphasisCommand.key))}
         {tool("취소선", <Strikethrough />, callCommand(toggleStrikethroughCommand.key))}
         {tool("코드", <Code />, callCommand(toggleInlineCodeCommand.key))}
         <span className="md-editor-sep" />

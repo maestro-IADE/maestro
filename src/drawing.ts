@@ -337,7 +337,7 @@ export function applyAskSet(set: AskSet, owner: string, ns: CanvasNode[]): Canva
  * `questions`: question blocks by their id (`maestro erase --question`: an agent clears a question once it has used
  * the answer); `sets`: question sets by their id (their area goes with their questions).
  */
-export type Erase = { all?: boolean; areas?: string[]; blocks?: string[]; arrows?: { from: string; to: string }[]; questions?: string[]; sets?: string[]; /** view blocks, by node id (`maestro erase --view`) */ views?: string[] };
+export type Erase = { all?: boolean; areas?: string[]; blocks?: string[]; arrows?: { from: string; to: string }[]; questions?: string[]; sets?: string[]; /** view blocks, by node id (`maestro erase --view`) */ views?: string[]; /** playlist plays, by title (`maestro erase --play`) */ plays?: string[] };
 
 /**
  * The canvas after an erase: the named blocks and areas go, with every line touching them, and so do the named
