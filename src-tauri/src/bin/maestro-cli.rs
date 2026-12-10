@@ -65,10 +65,20 @@ fn main() -> ExitCode {
         Ok((200, body)) => {
             let v: serde_json::Value = serde_json::from_str(&body).unwrap_or(body.into());
             if help {
-                println!("maestro — Maestro를 조작하는 명령 (워크트리, 다른 에이전트)\n");
-                for c in v.as_array().into_iter().flatten() {
+                // `maestro help draw`, `maestro draw --help`: only the commands named, not the whole list
+                let named: Vec<&str> = args.iter().map(String::as_str).filter(|a| !matches!(*a, "help" | "--help" | "-h") && !a.starts_with('-')).collect();
+                let all: Vec<&serde_json::Value> = v.as_array().into_iter().flatten().collect();
+                let shown: Vec<&serde_json::Value> = all.iter().copied()
+                    .filter(|c| named.iter().any(|n| c["command"].as_str().unwrap_or("").split(' ').next() == Some(*n)))
+                    .collect();
+                if shown.is_empty() {
+                    println!("maestro — Maestro를 조작하는 명령 (워크트리, 다른 에이전트)\n");
+                }
+                for c in if shown.is_empty() { all } else { shown } {
                     println!("  maestro {:<18} {}", c["command"].as_str().unwrap_or(""), c["usage"].as_str().unwrap_or(""));
                 }
+            } else if let (Some(g), 1) = (v["guide"].as_str(), v.as_object().map_or(0, |o| o.len())) {
+                println!("{g}"); // a guide reads as text, not as one long JSON string
             } else {
                 println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
                 // done, with something to know (e.g. a worker made but its first prompt not delivered)

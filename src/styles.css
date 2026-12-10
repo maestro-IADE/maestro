@@ -3088,3 +3088,20 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 /* 대화 보기 landed here: the task's block flashes once (colour only, nothing moves) */
 @keyframes task-flash { from { background-color: color-mix(in srgb, var(--mae-accent) 28%, transparent); } }
 .task-flash { animation: task-flash 1.8s ease-out; }
+
+/* first-run guide (FirstRun.tsx, docs/features/ui/first-run.md) */
+.modal.first-run { width: min(620px, calc(100vw - 64px)); max-height: calc(100vh - 96px); overflow: auto; }
+.first-run-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.first-run-steps button { display: flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; color: var(--mae-muted); }
+.first-run-steps button[data-on] { color: var(--mae-text); border-color: color-mix(in srgb, var(--mae-text) 22%, transparent); }
+.first-run-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; background: var(--mae-hover); }
+.first-run-steps button[data-done] .first-run-num { color: var(--mae-ok, #2e9d5b); }
+.first-run-agents { display: grid; gap: 4px; }
+.first-run-agents button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; text-align: left; }
+.first-run-agents button[data-on] { border-color: var(--mae-accent); }
+.first-run-agents .agent-state { margin-left: auto; }
+.first-run-setup { display: grid; gap: 8px; }
+.first-run-setup .setup-term { height: 340px; }
+.first-run-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.first-run-acts button { display: inline-flex; align-items: center; gap: 6px; }
+.first-run-foot { display: flex; align-items: center; gap: 8px; }

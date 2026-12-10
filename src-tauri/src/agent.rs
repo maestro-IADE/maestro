@@ -59,6 +59,10 @@ pub struct AgentMeta {
     /// never picked, so what its 추천 수준 meant before the two were apart (`info_of`) (docs/features/agents/info-level.md)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info_level: Option<String>,
+    /// 답변 형식: the Markdown file (the 문서 category `답변 형식`, or any other) whose text its brief gives as the shape of
+    /// its replies; None = the agent's own default (docs/features/agents/answer-format.md)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_format: Option<String>,
     /// "maestro" = the project's coordinator, running on the project folder itself (main branch)
     #[serde(default)]
     pub role: Option<String>,
@@ -162,6 +166,14 @@ impl AgentMeta {
         if let Some(i) = &patch.info_level {
             out.info_level = info_level(i)?;
         }
+        if let Some(f) = text(&patch.answer_format) {
+            if let Some(path) = &f {
+                if !Path::new(path).is_file() {
+                    return Err(format!("없는 답변 형식 파일이에요: {path}"));
+                }
+            }
+            out.answer_format = f;
+        }
         if let Some(b) = text(&patch.base_branch) {
             if !is_maestro && b != self.base_branch {
                 return Err("기준 브랜치는 프로젝트 폴더의 에이전트만 정해요".into());
@@ -235,6 +247,8 @@ pub struct AgentPatch {
     pub suggest: Option<String>,
     /// 정보량 (`INFO_LEVELS`); "" = never picked (`info_of`)
     pub info_level: Option<String>,
+    /// 답변 형식: a Markdown file's path; "" = the agent's own default
+    pub answer_format: Option<String>,
     /// the Maestro's only
     pub base_branch: Option<String>,
 }
@@ -251,7 +265,7 @@ pub enum Applied {
 /// the model are its launch flags; auto, the 정보량 and the Maestro's base branch are in its brief (`system_brief`). A
 /// name or a description is only Maestro's to show.
 pub fn applied(alive: bool, before: &AgentMeta, after: &AgentMeta) -> Applied {
-    let started_with = |m: &AgentMeta| (m.permission_mode.clone(), m.model.clone(), m.effort.clone(), m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone());
+    let started_with = |m: &AgentMeta| (m.permission_mode.clone(), m.model.clone(), m.effort.clone(), m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone(), m.answer_format.clone());
     if alive && started_with(before) != started_with(after) {
         Applied::Restart
     } else {
@@ -261,9 +275,9 @@ pub fn applied(alive: bool, before: &AgentMeta, after: &AgentMeta) -> Applied {
 
 /// What of a saved change the running chat runtime can take without a restart (`Runtime::apply_live`): only the
 /// permission mode, the model and the reasoning level; None when nothing of those changed or something in the brief
-/// did too (auto, 정보량, the Maestro's base branch: the system prompt is fixed for a session).
+/// did too (auto, 정보량, 답변 형식, the Maestro's base branch: the system prompt is fixed for a session).
 pub fn live_change(before: &AgentMeta, after: &AgentMeta) -> Option<crate::runtime::LiveChange> {
-    let brief = |m: &AgentMeta| (m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone());
+    let brief = |m: &AgentMeta| (m.suggest.as_deref() == Some("auto"), info_of(m).to_string(), m.base_branch.clone(), m.answer_format.clone());
     if brief(before) != brief(after) {
         return None;
     }
@@ -544,6 +558,8 @@ Tasks (작업): you answer a question with text, and an instruction (a change to
 Drawing on your canvas: `maestro canvas` reads it (areas, blocks with their notes, arrows with their relations, positions, and a lint); read it before you draw, so you extend what is there instead of repeating names. \
 `maestro draw --file …` takes no coordinates: set `layout` (`flow` for steps along the arrows, `tree` for a hierarchy, `grid` for a set) at the top and on each area. \
 A larger picture that would hold up your work can be handed off: `maestro draw-helper --brief \"what to draw, how much\"` starts a lighter model that reads your recent conversation and canvas, draws on your canvas under your name and fixes its lint while you go on; its report comes as a `[maestro]` note, then check with `maestro canvas`. One at a time; questions to the user and step-by-step walk-throughs stay yours. \
+Before a larger drawing, read `maestro guide draw` once: it gives each kind of content (structure, flow, comparison, steps, situations, parts, results) its own shape, \
+how to draw it in one call without reading the canvas again, and when to draw yourself or hand it to the helper. \
 The app keeps what you draw from running on sideways: a row takes about four blocks, a longer flow turns down and comes back the other way, and a new drawing, question or view block goes into the first free place on the canvas (from the top, from the left). \
 Say what each thing you put on the canvas is, in one line, with `--say \"…\"` (on `draw`, `show`, `ask`, `step`, `state`, `focus`, `tidy`; `maestro say --text \"…\"` says a line on its own): the line is shown on the canvas for a moment and the view goes to what came with it. A line is a step: the user may be letting your drawings in one press at a time, so draw in the order you would explain, a step per command, not everything at once. `maestro focus --title <name>` points the view at something already there, and `maestro tidy` puts the layout straight once, after the last drawing. \
 What you showed with a line is kept on the canvas as a flow the user can look at again: `maestro canvas` lists them as `flows` (each a title and its steps, a line and what it showed). When you walk the user through something in several steps, add `--play \"<title>\"` to the first step's command: it starts a play under that title in their playlist, so name the whole walk-through (\"로그인 흐름\"), not its first step. When it explains something kept in files (code, a document, a memory file), add `--source \"<file>|<file>\"` to that same command: if the user edits the drawing while watching, they are asked at the end whether to carry the edits back to those files, and you get the list to do it. When the user asks to see something (\"show me the login flow\"), read `maestro canvas` first: if it is already there, point at it with `maestro focus --title <name> --say \"…\"` instead of drawing it again, and draw only what is missing. \
@@ -707,12 +723,23 @@ const PROJECT_FOLDER_HINT: &str = "You run on the project folder itself (its mai
 /// cut at the first newline by `cmd.exe /c`), Antigravity's rules folder (`AGENTS.md`). `worktree` is the agent's
 /// key: its folder (for the coordinator, the project folder, whose merge mode it reads), or `<folder>|<slug>` for
 /// a `--here` helper or an agent a person added to the folder.
+/// The 답변 형식 an agent was given, as its brief says it: the file's text under a heading. None when none was picked
+/// or the file is gone or empty (it then answers as it would anyway).
+pub fn format_hint(file: Option<&str>) -> Option<String> {
+    let text = std::fs::read_to_string(file?).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| format!("## Answer format (picked in Maestro; shape every reply you end a turn with this way)\n\n{text}"))
+}
+
 pub fn system_brief(home: &Path, meta: &AgentMeta, worktree: &str) -> String {
     let mut out = String::from(MAESTRO_HINT);
     if let Some(hint) = info_hint(info_of(meta)) {
         out = format!("{out}\n\n{hint}");
     }
     if let Some(hint) = auto_hint(meta.suggest.as_deref()) {
+        out = format!("{out}\n\n{hint}");
+    }
+    if let Some(hint) = format_hint(meta.answer_format.as_deref()) {
         out = format!("{out}\n\n{hint}");
     }
     if crate::util::here_slug(worktree).is_some() {
@@ -2513,6 +2540,31 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_format_is_a_file_put_in_the_brief() {
+        let dir = crate::util::unique_temp_dir("maestro-format");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("short.md");
+        std::fs::write(&file, "# 짧은 보고\n\n결과를 한 줄로.\n").unwrap();
+        let path = file.to_string_lossy().to_string();
+        let m = AgentMeta { adapter_id: "codex".into(), permission_mode: "default".into(), ..Default::default() };
+        // a missing file is refused; "" clears it
+        assert!(m.patched(&AgentPatch { answer_format: Some(dir.join("none.md").to_string_lossy().into()), ..patch() }, false).unwrap_err().contains("답변 형식"));
+        let with = m.patched(&AgentPatch { answer_format: Some(format!(" {path} ")), ..patch() }, false).unwrap();
+        assert_eq!(with.answer_format.as_deref(), Some(path.as_str()));
+        assert_eq!(with.patched(&AgentPatch { answer_format: Some("".into()), ..patch() }, false).unwrap().answer_format, None);
+        // in the brief, for every agent kind: a running one takes it on a restart
+        let home = std::env::temp_dir();
+        let brief = system_brief(&home, &with, "C:/nowhere");
+        assert!(brief.contains("## Answer format") && brief.contains("결과를 한 줄로."));
+        assert!(!system_brief(&home, &m, "C:/nowhere").contains("## Answer format"));
+        assert_eq!(applied(true, &m, &with), Applied::Restart);
+        // a file gone or empty adds nothing
+        std::fs::write(&file, "  \n").unwrap();
+        assert_eq!(format_hint(Some(&path)), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_patch_trims_clears_and_changes_only_what_it_names() {
         let m = AgentMeta { adapter_id: "claude-code".into(), permission_mode: "acceptEdits".into(), name: Some("로그인".into()), description: Some("설명".into()), model: Some("opus".into()), cli_session_id: Some("s".into()), ..Default::default() };
         // nothing named: nothing changes
@@ -2569,6 +2621,11 @@ mod tests {
             n.suggest = Some("auto".into());
         })), None);
         assert_eq!(live_change(&m, &with(&|n| n.info_level = Some("max".into()))), None);
+        // a 답변 형식 is in the brief too: with the model changed, it still waits for a restart
+        assert_eq!(live_change(&m, &with(&|n| {
+            n.model = Some("other".into());
+            n.answer_format = Some("/l/답변 형식/short-report.md".into());
+        })), None);
     }
 
     #[test]
