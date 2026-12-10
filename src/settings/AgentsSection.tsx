@@ -10,6 +10,7 @@ import { ChevronDown, RefreshIcon } from "../icons";
 import type { AcpInstallEvent, AcpStatus, CliAgent, PtyExitPayload } from "../types";
 import { acpAction, acpLine, acpShort, agentRowState, chatRuntimeNeeded } from "./agentState";
 import { Group, Row, Seg, Switch } from "./parts";
+import { KEY_AGENTS, ProviderKeyRow } from "./ProviderKeyRow";
 
 /**
  * 에이전트: the defaults for new agents (the one place to pick the default agent), then one row per agent of the
@@ -241,6 +242,11 @@ function InstalledDetails({ id, st, acp, inst }: { id: string; st: CliAgent; acp
         <div className="set-desc">{st.message || "준비됐어요"}{st.version ? ` · v${st.version}` : ""}</div>
         <SetupTerminal id={id} installed />
       </Sub>
+      {KEY_AGENTS[id] && (
+        <Sub title="공급자와 API 키">
+          <ProviderKeyRow id={id} />
+        </Sub>
+      )}
       {acp && (
         <Sub title="채팅 런타임">
           <ChatRuntimeRow acp={acp} inst={inst} />
@@ -410,11 +416,15 @@ export function SetupTerminal({ id, installed }: { id: string; installed: boolea
 
 export function InstallHelp({ id, st, npm }: { id: string; st: CliAgent; npm: boolean }) {
   const install = agentDef(id)?.install;
-  if (!st.installCmd) return <div className="set-desc">{install?.kind === "guide" ? install.text : "설치 방법을 확인해 주세요"}</div>;
+  const guide = install && install.kind !== "npm" ? install.text : "설치 방법을 확인해 주세요";
+  if (!st.installCmd) return <div className="set-desc">{guide}</div>;
+  // npm needs Node; an agent's own installer (install script, uv) runs as it is
+  const needsNpm = install?.kind === "npm";
   return (
     <>
       <code className="set-cmd">{st.installCmd}</code>
-      {npm ? <SetupTerminal id={id} installed={false} /> : <div className="err small">npm이 없어요. Node.js(nodejs.org)를 먼저 설치해 주세요</div>}
+      {install?.kind === "script" && <div className="set-desc">{install.text}</div>}
+      {!needsNpm || npm ? <SetupTerminal id={id} installed={false} /> : <div className="err small">npm이 없어요. Node.js(nodejs.org)를 먼저 설치해 주세요</div>}
     </>
   );
 }

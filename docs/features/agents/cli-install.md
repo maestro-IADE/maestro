@@ -2,9 +2,9 @@
 title: 에이전트 CLI 탐지, 설치와 로그인
 area: agents
 status: partial
-files: [src-tauri/src/cli.rs, src-tauri/src/catalog.rs, src-tauri/src/main.rs, src-tauri/src/exec.rs, src-tauri/src/pty.rs, src/settings/AgentsSection.tsx, src/settings/agentState.ts, src/NewAgentDialog.tsx, src/App.tsx, src/styles.css]
+files: [src-tauri/src/cli.rs, src-tauri/src/catalog.rs, src-tauri/src/main.rs, src-tauri/src/exec.rs, src-tauri/src/pty.rs, src/settings/AgentsSection.tsx, src/settings/ProviderKeyRow.tsx, src/settings/agentState.ts, src/NewAgentDialog.tsx, src/App.tsx, src/styles.css, src-tauri/src/provider_key.rs]
 related: [features/agents/chat-runtime.md, features/agents/agent-adapters.md, features/ui/settings-dialog.md, features/agents/cli-view.md, architecture/agent-runtime.md]
-updated: 2026-11-13
+updated: 2026-12-11
 ---
 
 # 에이전트 CLI 탐지, 설치와 로그인
@@ -28,7 +28,19 @@ updated: 2026-11-13
   - 프로세스가 종료 코드 0으로 끝나면(설치·로그인을 마치고 CLI를 끝냄) 터미널이 저절로 닫히고 "끝났어요"가 남아요. 0이 아니면(설치 실패 등) 열어 둔 채 "끝났지만 오류가 있었어요 · 종료 코드 N"을 보여요. 어느 쪽이든 설치 상태를 다시 읽어요.
   - 터미널이 화면에서 사라지면(다른 섹션으로 감, 관리를 접음, 설정 창을 닫음) 닫기를 누른 것과 같아요: 프로세스를 끝내고 설치 상태를 다시 읽어요.
 - 이미 설치된 CLI도 같은 터미널로 로그인할 수 있어요.
-- Antigravity는 npm 패키지가 없어서 앱(antigravity.google)을 먼저 설치하라고 안내해요(카탈로그 `Install::Guide`).
+- npm이 아닌 CLI는 자기 설치기로 설치해요(카탈로그 `Install::Script`). Windows는 PowerShell 한 줄, 다른 OS는 sh 한 줄이에요.
+  - Grok Build: `irm https://x.ai/cli/unified/install.ps1 | iex`(Windows만, 다른 OS는 안내 글)
+  - Mistral Vibe: `uv tool install --python 3.14 mistral-vibe`(uv 필요)
+  - Hermes Agent: 저장소의 `install.ps1`/`install.sh`
+  - 설치가 성공하면 카탈로그 `dirs`를 PATH 앞에 붙이고 `login_cmd`를 실행해요. 앱 프로세스의 PATH는 설치 전 것이라서예요.
+  - npm이 없어도 이 설치 버튼은 켜져요.
+- Antigravity는 CLI가 아니라 앱과 함께 깔려서 앱(antigravity.google)을 먼저 설치하라고 안내해요(카탈로그 `Install::Guide`).
+- OpenCode와 pi는 관리에 "공급자와 API 키"가 있어요. 공급자를 고르고 키를 넣으면 에이전트의 `auth.json`에 저장해요(`provider_key.rs`).
+  - pi: `~/.pi/agent/auth.json`(`PI_CODING_AGENT_DIR`), `{ "<공급자>": { "type": "api_key", "key" } }`
+  - OpenCode: `~/.local/share/opencode/auth.json`(`XDG_DATA_HOME`), `{ "<공급자>": { "type": "api", "key" } }`
+  - 있던 다른 공급자는 그대로 두고, 읽을 수 없는 파일은 건드리지 않아요. 다시 읽을 때는 공급자 이름과 `type`만 봐요.
+  - API 키 항목(`api`, `api_key`)은 "저장됨", 에이전트가 직접 한 로그인(OAuth 등)은 "로그인됨"으로 따로 보여요. 로그인된 공급자는 여기서 저장·지우기를 하지 않아요(백엔드도 거절).
+  - OpenCode는 키가 없으면 "키 없이도 OpenCode의 무료 모델로 시작해요"라고 보여요.
 - "↻ 다시 확인"으로 상태를 다시 읽어요(`cli_status { recheck: true }`: 이번 실행에서 막힌 채팅 런타임도 풀어요). 설정 창을 열 때와 앱이 시작할 때도 다시 읽지만(recheck 없음), 그때는 막힘을 풀지 않아요.
 - 새 에이전트 창: 모든 에이전트가 목록에 남고 못 쓰는 것은 이유(" · 설치 필요", " · 버전 낮음", " · 꺼 둠", " · 준비 중")가 붙어요. 고르면 바닥 위 오류 상자에 이유와 "설정에서 설치"(꺼 둔 것은 "설정에서 켜기")가 나오고 "만들고 열기"가 꺼져요. "로그인 필요"는 고를 수 있고 안내 문구가 떠요. → [에이전트 만들기](../worktrees/create-worktree.md)
 
@@ -61,6 +73,7 @@ updated: 2026-11-13
   - `~/.claude.json`(또는 설정 폴더 안)에 `oauthAccount`나 `primaryApiKey`가 있으면 로그인됨(macOS는 토큰이 키체인에 있어서 이걸로 봐요)
   - 아니면 로그인 필요
 - Codex(`codex_logged_in`): `OPENAI_API_KEY`, 또는 `CODEX_HOME`(`~/.codex`)의 `auth.json`에 `tokens`/`OPENAI_API_KEY`. `config.toml`이 keyring 저장을 쓰면 "알 수 없음"
+- 파일이 아무것도 말해 주지 않으면("알 수 없음") 카탈로그 `login_check`가 있는 에이전트는 그 명령을 실행해요(`cli::login_check`). 종료 코드 0이면 로그인됨, 아니면 로그인 필요, 8초 안에 안 끝나면 알 수 없음이에요. 출력은 읽지 않아요. 지금은 Codex의 `codex login status`(keyring 저장)만 있어요.
 - Antigravity(`antigravity_logged_in`): Windows는 자격 증명 관리자의 `gemini:antigravity` 항목이 있는지 `CredReadW`로 봐요(비밀값은 읽자마자 해제, 들여다보지 않음). 다른 OS는 `~/.gemini/antigravity-cli/antigravity-oauth-token` 파일이 있으면 로그인됨, 없으면 "알 수 없음"(키링은 확인하려면 권한을 물어서). 위치는 Orca `antigravity-host-acp.ts`, `native-windows-credentials.ts`에서 확인했어요.
 
 **상태 판정** (`decide(found, version, min, logged_in)`)
@@ -72,7 +85,8 @@ updated: 2026-11-13
 
 **명령과 화면**
 - `cli::status(recheck)` → `cli_status(recheck?)`: 에이전트별 `{ id, status, installed, path, version, minVersion, loggedIn, installCmd, message }`와 npm 유무를 돌려줘요.
-- `cli::setup_argv(id)`: 쓸 수 있게 설치돼 있으면 카탈로그 `login_cmd`만, 없거나 버전이 낮으면 `npm install -g <pkg> && <login_cmd>`를 만들어요. npm 패키지가 아니면 오류예요. Windows는 `cmd.exe /c`로 감싸요.
+- `cli::setup_argv(id)` → `setup_line`: 쓸 수 있게 설치돼 있으면 카탈로그 `login_cmd`만, 없거나 버전이 낮으면 설치 줄(`AgentDef::install_line`) 다음에 `login_cmd`를 만들어요. npm은 `cmd.exe /c`(다른 OS `sh -c`), 설치기는 Windows에서 `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command`로 돌려요. 이 OS에 설치 줄이 없으면 오류예요. `installCmd`도 같은 설치 줄이에요.
+- `provider_keys(agent)` / `set_provider_key(agent, provider, key)`: OpenCode·pi의 키 저장(빈 키는 지우기). 화면은 `settings/ProviderKeyRow.tsx`.
 - `setup_start(id)`: `Agent::run`으로 PTY를 띄워요. 키는 `setup:<id>`예요. `setup_stop`으로 끝내요.
 - `settings/AgentsSection.tsx`: `AgentRow`(상태 글자는 `settings/agentState.ts` `agentRowState`), `SetupTerminal`(`XTerm`을 그 키로 붙이고 `pty://exit`를 들음, 열린 채 언마운트되면 `setupStop` + `loadCli`), `InstalledDetails`(설치된 에이전트의 관리), `InstallHelp`(npm 명령 또는 카탈로그 `install.text`). 버전이 낮으면 관리가 `InstallHelp`를 보여요.
 - 종료 코드: pty.rs의 프로세스 감시 스레드가 끝날 때 `pty://exit { worktreePath, code }`를 보내요(`agent://state` TERMINATED보다 먼저). → [이벤트](../../reference/events.md)
@@ -86,9 +100,17 @@ updated: 2026-11-13
 - 로그인 판정은 파일 존재로 추정해요. 토큰이 만료·폐기됐는지는 몰라요(네트워크를 안 쓰기 때문). 그래서 "로그인 필요"여도 실행은 막지 않고, 실제로 로그인 화면이 뜨면 시작 실패로 알려 줘요(`architecture/agent-runtime.md`).
 - Windows에서 앱을 켠 뒤 PATH에 추가된 폴더는 카탈로그 `dirs`에 있을 때만 찾아요.
 - 설치 중에 다른 섹션으로 가거나 설정 창을 닫으면 npm 설치가 중간에 멈춰요. 다시 "설치하고 로그인"을 누르면 처음부터 해요.
+- 설치기 줄(Grok, Hermes)과 OpenCode·pi의 auth.json 형식은 문서로만 확인했고 이 PC에서 실제로 돌려 보지 않았어요(테스트는 만든 명령과 쓴 JSON만 봐요).
+- pi에는 키 없이 쓸 무료 모델을 따로 고르지 않았어요. OpenRouter 키를 넣으면 그 무료 모델을 고를 수 있어요.
 - Antigravity는 npm이 아니라서 버전이 낮아도 앱 안 터미널로 업데이트하지 못해요(`agy update`가 있지만 연결하지 않았어요).
 
 ## 결정 기록
+
+- 2026-12-11 (#69): 이슈의 열린 질문을 가장 단순한 쪽으로 정했어요.
+  - Antigravity는 앱 설치기라서 앱 안 터미널로 돌리지 않고 안내로 남겨요(winget id를 확인하지 못함).
+  - 로그인 확인 명령은 파일로 알 수 없을 때만, 종료 코드만 봐요. 처음 결정(명령을 쓰지 않음)을 뒤집은 건 keyring에 둔 로그인을 "알 수 없음"으로 두지 않으려고예요. 지금은 동작을 확인한 Codex만 넣었어요.
+  - (리뷰 수정) 같은 공급자 id에 에이전트의 OAuth 로그인이 있으면 저장·지우기를 거절해요. 처음엔 type을 보지 않아 "지우기"가 구독 로그인을 지울 수 있었어요.
+  - OpenCode·pi 키는 각자의 `/login`·`auth login`이 쓰는 그 auth.json에 직접 써요. Maestro 쪽에 따로 저장하면 에이전트를 터미널에서 켤 때 안 보이기 때문이에요. 공급자는 두 에이전트에 같은 id로 있는 8개만 보여요.
 
 - 2026-11-13 (리뷰 수정): 설치 터미널이 사라지면 프로세스도 끝내요. 설정이 다섯 섹션으로 나뉜 뒤 섹션을 바꾸거나 관리를 접거나 창을 닫으면 터미널만 사라지고 `setup:<id>` 프로세스(npm 설치, 로그인 CLI)는 화면 없이 돌았어요. 끝나도 `pty://exit`를 듣는 곳이 없어 행 상태가 낡은 채로 남았어요. 프로세스를 설정 창 밖에서 지켜보는 안은 화면 없는 프로세스를 남겨서 고르지 않았어요.
 - 2026-11-13 (UI 구조 재구성 단계 9): 설치 터미널을 끝난 뒤 직접 닫던 것을 종료 코드 0이면 저절로 닫게 했어요(닫기 한 번 줄임). 실패한 설치는 출력을 읽어야 해서 열어 둬요. 타일을 행으로 바꾸고 "기본으로"를 없앴어요.
