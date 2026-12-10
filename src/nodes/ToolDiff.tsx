@@ -51,8 +51,17 @@ export const isScreenInput = (i: any): boolean => (i?.action === "click" || i?.a
 /** The click's place (a picture with a mark in the middle of the point) or the text to type */
 function ScreenPreview({ input }: { input: any }) {
   const src = typeof input.preview === "string" && input.preview.startsWith("data:image/png;base64,") ? input.preview : null;
-  // the program, not only the title (a window names itself)
-  const app = <div className="muted small">프로그램: {String(input.app ?? "").split(/[\\/]/).pop() || "알 수 없음"} · 창: {input.window || "제목 없음"}</div>;
+  // the program's full path, not only the title (a window names itself) or a file name (a copy takes any)
+  const warns: string[] = Array.isArray(input.warnings) ? input.warnings.filter((w: unknown) => typeof w === "string") : [];
+  const app = (
+    <>
+      <div className="muted small">창: {input.window || "제목 없음"}</div>
+      <div className="small" style={{ wordBreak: "break-all" }}>프로그램: {input.app || "알 수 없음"}</div>
+      {warns.map((w) => (
+        <div key={w} className="small" style={{ color: "#e5484d" }}>⚠ {w}</div>
+      ))}
+    </>
+  );
   if (input.action === "type")
     return (
       <div className="approval-body nowheel">

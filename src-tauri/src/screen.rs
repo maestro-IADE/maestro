@@ -87,7 +87,7 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
                 let desk = sys::desk()?;
                 let at = to_desk((x, y), desk)?;
                 let target = sys::window_at(at)?;
-                refuse_shell(&target)?;
+                refuse(&target)?;
                 let r = peek_rect(at, desk);
                 let before = sys::grab(r)?;
                 let peek = data_url(encode(r.width as u32, r.height as u32, &before)?);
@@ -100,6 +100,7 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
                 "button": button_name(button),
                 "window": target.title,
                 "app": target.exe,
+                "warnings": warnings(&target.exe, &target.original, &trusted_roots(), false),
                 "preview": peek,
                 // where the point is in the picture: x, y, its width, height
                 "mark": [at.0 - r.left, at.1 - r.top, r.width, r.height],
@@ -130,7 +131,7 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
             let (target, peek) = {
                 let _one = one();
                 let target = sys::foreground()?;
-                refuse_shell(&target)?;
+                refuse(&target)?;
                 // the window's top-left part (its title bar and what is under it), kept inside the desktop
                 let peek = sys::window_rect(&target)
                     .and_then(|w| clip(w, sys::desk()?, WINDOW_PEEK).ok_or_else(|| "창이 화면 밖이에요".to_string()))
@@ -145,6 +146,7 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
                 "enter": enter,
                 "window": target.title,
                 "app": target.exe,
+                "warnings": warnings(&target.exe, &target.original, &trusted_roots(), enter || text.contains(['\n', '\r'])),
                 "preview": peek,
                 "description": format!("{}에 글을 써요{}", window_label(&target), if enter { " (끝에 Enter)" } else { "" }),
             });
@@ -225,32 +227,81 @@ fn button_label(b: Button) -> &'static str {
     }
 }
 
-/// the window as the card says it: its title (the window's own to choose) and its program (not)
+/// the window as the card says it: its title (the window's own to choose) and its program's full path
 fn window_label(w: &Win) -> String {
-    let exe = w.exe.rsplit(['\\', '/']).next().unwrap_or("");
-    if w.title.is_empty() { format!("제목 없는 창({exe})") } else { format!("'{}' 창({exe})", w.title) }
+    if w.title.is_empty() { format!("제목 없는 창({})", w.exe) } else { format!("'{}' 창({})", w.title, w.exe) }
 }
 
-/// Programs whose window runs what is typed or pasted into it (a right click pastes in a console): never driven,
-/// whatever its title says (a title is the window's own to choose).
-const SHELLS: &[&str] = &[
-    "cmd.exe", "powershell.exe", "pwsh.exe", "powershell_ise.exe", "windowsterminal.exe", "wt.exe", "openconsole.exe",
-    "conhost.exe", "bash.exe", "sh.exe", "wsl.exe", "wslhost.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe",
-    "kitty.exe", "hyper.exe", "tabby.exe", "conemu.exe", "conemu64.exe", "cmder.exe", "putty.exe", "ubuntu.exe",
+/// Programs whose window runs what is typed into it (a shell, a terminal, a REPL, an IDE with a terminal, the Run
+/// dialog and the address bar of 탐색기, 작업 관리자's "새 작업 실행"): never driven. Matched against the file's name
+/// and the name it was built with (its version info's OriginalFilename: a copy of cmd.exe renamed notepad.exe is
+/// still `Cmd.Exe` there).
+const RUNNERS: &[&str] = &[
+    "cmd.exe", "powershell.exe", "pwsh.exe", "pwsh.dll", "powershell_ise.exe", "windowsterminal.exe", "wt.exe",
+    "openconsole.exe", "conhost.exe", "bash.exe", "sh.exe", "wsl.exe", "wslhost.exe", "mintty.exe", "alacritty.exe",
+    "wezterm-gui.exe", "wezterm.exe", "kitty.exe", "hyper.exe", "tabby.exe", "conemu.exe", "conemu64.exe", "cmder.exe",
+    "putty.exe", "ubuntu.exe", "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "node.exe", "deno.exe", "bun.exe",
+    "ruby.exe", "irb.exe", "perl.exe", "php.exe", "java.exe", "javaw.exe", "code.exe", "code - insiders.exe",
+    "cursor.exe", "windsurf.exe", "zed.exe", "idea64.exe", "pycharm64.exe", "webstorm64.exe", "rider64.exe",
+    "clion64.exe", "goland64.exe", "devenv.exe", "explorer.exe", "taskmgr.exe", "mmc.exe", "regedit.exe",
+    "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe",
 ];
 
-/// A shell or terminal by its program file (a full path or a name); unknown (no access to read it) counts as one.
-pub fn is_shell(exe: &str) -> bool {
-    let name = exe.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    name.is_empty() || SHELLS.contains(&name.as_str())
+/// Window classes of consoles and terminals, whatever program made them
+const CONSOLE_CLASSES: &[&str] =
+    &["consolewindowclass", "cascadia_hosting_window_class", "pseudoconsolewindow", "mintty", "virtualconsoleclass", "org.wezfurlong.wezterm"];
+
+fn base(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or("").trim().to_ascii_lowercase()
 }
 
-fn refuse_shell(w: &Win) -> Result<(), String> {
-    if is_shell(&w.exe) {
-        let what = if w.exe.is_empty() { "어떤 프로그램인지 알 수 없는 창".to_string() } else { format!("터미널·셸 창({})", w.exe) };
-        return Err(format!("{what}에는 클릭하거나 쓸 수 없어요 (명령이 실행될 수 있어서). 셸 명령은 에이전트의 셸로 돌려요"));
+/// Why this window is never driven, or None. `exe`: the program's path ("" when unreadable: refused), `original`:
+/// its OriginalFilename ("" when it has none), `class`: the window's class.
+pub fn refusal(exe: &str, original: &str, class: &str) -> Option<String> {
+    let class = class.to_ascii_lowercase();
+    if exe.is_empty() {
+        return Some("어떤 프로그램인지 알 수 없는 창".into());
     }
-    Ok(())
+    if CONSOLE_CLASSES.contains(&class.as_str()) {
+        return Some(format!("터미널 창({exe})"));
+    }
+    for name in [base(exe), base(original)] {
+        if RUNNERS.contains(&name.as_str()) {
+            return Some(format!("쓰면 명령이 실행될 수 있는 창({exe}, {name})"));
+        }
+    }
+    None
+}
+
+fn refuse(w: &Win) -> Result<(), String> {
+    match refusal(&w.exe, &w.original, &w.class) {
+        Some(what) => Err(format!("{what}에는 클릭하거나 쓸 수 없어요. 명령은 에이전트의 셸로 돌려요")),
+        None => Ok(()),
+    }
+}
+
+/// What the card warns about: a program outside the system's own folders (`trusted`: Windows, Program Files; a copy in
+/// %TEMP% or a worktree is where a disguise would be), a name it wasn't built with, and Enter (it may send or run).
+pub fn warnings(exe: &str, original: &str, trusted: &[String], enter: bool) -> Vec<String> {
+    let key = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
+    let path = key(exe);
+    let mut out = Vec::new();
+    if !trusted.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| path.starts_with(&format!("{t}\\"))) {
+        out.push("Windows·Program Files 밖의 프로그램이에요".to_string());
+    }
+    let (now, built) = (base(exe), base(original));
+    if !built.is_empty() && built != now {
+        out.push(format!("원래 이름이 {built}인 프로그램이에요"));
+    }
+    if enter {
+        out.push("Enter가 들어가요: 보내면 실행될 수 있어요".to_string());
+    }
+    out
+}
+
+/// the system's own program folders, from the environment
+fn trusted_roots() -> Vec<String> {
+    ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| std::env::var(k).ok()).collect()
 }
 
 /// the type card's picture of the window: at most this much of its top-left
@@ -358,6 +409,10 @@ pub struct Win {
     pub title: String,
     /// the program's file (full path); empty when it can't be read
     pub exe: String,
+    /// the name the program was built with (version info's OriginalFilename); empty when it has none
+    pub original: String,
+    /// the window's class
+    pub class: String,
 }
 
 #[cfg(windows)]
@@ -436,7 +491,57 @@ mod sys {
         }
         let mut buf = [0u16; 256];
         let n = unsafe { GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32) };
-        Ok(Win { id: h as isize, title: String::from_utf16_lossy(&buf[..n.max(0) as usize]), exe: exe(pid) })
+        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) };
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let exe = exe(pid);
+        let original = if exe.is_empty() { String::new() } else { original_name(&exe) };
+        Ok(Win { id: h as isize, title, exe, original, class })
+    }
+
+    /// the OriginalFilename in a program file's version info ("" when it has none)
+    pub fn original_name(path: &str) -> String {
+        use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let file = wide(path);
+        unsafe {
+            let mut handle = 0u32;
+            let size = GetFileVersionInfoSizeW(file.as_ptr(), &mut handle);
+            if size == 0 {
+                return String::new();
+            }
+            let mut data = vec![0u8; size as usize];
+            if GetFileVersionInfoW(file.as_ptr(), 0, size, data.as_mut_ptr() as _) == 0 {
+                return String::new();
+            }
+            let query = |key: &str| -> Option<&[u16]> {
+                let k = wide(key);
+                let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
+                let mut len = 0u32;
+                (VerQueryValueW(data.as_ptr() as _, k.as_ptr(), &mut p, &mut len) != 0 && !p.is_null() && len > 0)
+                    .then(|| std::slice::from_raw_parts(p as *const u16, len as usize))
+            };
+            // the file's own languages first (each two u16: language, code page), then the usual ones
+            let mut langs: Vec<(u16, u16)> = Vec::new();
+            let k = wide("\\VarFileInfo\\Translation");
+            let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
+            let mut len = 0u32;
+            if VerQueryValueW(data.as_ptr() as _, k.as_ptr(), &mut p, &mut len) != 0 && !p.is_null() {
+                for c in std::slice::from_raw_parts(p as *const u16, len as usize / 2).chunks_exact(2) {
+                    langs.push((c[0], c[1]));
+                }
+            }
+            langs.extend([(0x0409, 0x04B0), (0x0409, 0x04E4), (0x0000, 0x04B0)]);
+            for (l, c) in langs {
+                if let Some(v) = query(&format!("\\StringFileInfo\\{l:04x}{c:04x}\\OriginalFilename")) {
+                    // a system file's version info comes from its language resource: `cmd.exe.mui`
+                    let name = String::from_utf16_lossy(v).trim_end_matches('\0').trim().to_string();
+                    let cut = name.len() - if name.to_ascii_lowercase().ends_with(".mui") { 4 } else { 0 };
+                    return name[..cut].to_string();
+                }
+            }
+            String::new()
+        }
     }
 
     /// the program file of a process; empty when it can't be read (elevated, another user's)
@@ -647,19 +752,42 @@ mod tests {
     }
 
     #[test]
-    fn shells_are_known_by_their_program_not_title() {
-        assert!(is_shell(r"C:\Windows\System32\cmd.exe"));
-        assert!(is_shell(r"C:\Program Files\PowerShell\7\PWSH.EXE"));
-        assert!(is_shell("C:/Program Files/WindowsApps/Microsoft.WindowsTerminal/WindowsTerminal.exe"));
-        assert!(is_shell("wsl.exe"));
+    fn runners_are_known_by_program_original_name_and_class_not_title() {
+        let refused = |exe: &str, original: &str, class: &str| refusal(exe, original, class).is_some();
+        assert!(refused(r"C:\Windows\System32\cmd.exe", "Cmd.Exe", "ConsoleWindowClass"));
+        assert!(refused(r"C:\Program Files\PowerShell\7\PWSH.EXE", "pwsh.dll", "x"));
+        // a renamed copy: its built-in name, or its console window's class, gives it away
+        assert!(refused(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "Cmd.Exe", "Notepad"));
+        assert!(refused(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "", "ConsoleWindowClass"));
+        assert!(refused(r"C:\t\notepad.exe", "", "CASCADIA_HOSTING_WINDOW_CLASS"));
+        assert!(refused(r"C:\t\notepad.exe", "", "mintty"));
+        // windows that run what is typed: IDEs, REPLs, 탐색기 (Run dialog, address bar), 작업 관리자
+        for exe in [r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe", r"C:\Python312\pythonw.exe", r"C:\Windows\explorer.exe", r"C:\Windows\System32\Taskmgr.exe", "node.exe"] {
+            assert!(refused(exe, "", "x"), "{exe}");
+        }
         // unreadable: refused too
-        assert!(is_shell(""));
-        assert!(!is_shell(r"C:\Windows\System32\notepad.exe"));
-        let w = Win { id: 1, title: "메모장 - 제목 없음".into(), exe: r"C:\Windows\System32\cmd.exe".into() };
-        assert!(refuse_shell(&w).unwrap_err().contains("cmd.exe"));
-        let n = Win { exe: r"C:\Windows\notepad.exe".into(), ..w };
-        assert!(refuse_shell(&n).is_ok());
-        assert_eq!(window_label(&n), "'메모장 - 제목 없음' 창(notepad.exe)");
+        assert!(refused("", "", "Notepad"));
+        assert!(!refused(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", "Notepad"));
+
+        let w = Win { id: 1, title: "메모장 - 제목 없음".into(), exe: r"C:\Windows\System32\cmd.exe".into(), original: "Cmd.Exe".into(), class: "ConsoleWindowClass".into() };
+        assert!(refuse(&w).unwrap_err().contains("cmd.exe"));
+        let n = Win { exe: r"C:\Windows\notepad.exe".into(), original: "NOTEPAD.EXE".into(), class: "Notepad".into(), ..w };
+        assert!(refuse(&n).is_ok());
+        // the card shows the full path, not only a name a copy could take
+        assert_eq!(window_label(&n), r"'메모장 - 제목 없음' 창(C:\Windows\notepad.exe)");
+    }
+
+    #[test]
+    fn cards_warn_of_copies_outside_the_system_and_of_enter() {
+        let trusted = vec![r"C:\Windows".to_string(), r"C:\Program Files\".to_string(), String::new()];
+        assert!(warnings(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", &trusted, false).is_empty());
+        assert!(warnings("c:/program files/App/app.exe", "", &trusted, false).is_empty());
+        let w = warnings(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "evil.exe", &trusted, false);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[0].contains("밖") && w[1].contains("evil.exe"));
+        // C:\WindowsApps-like neighbours are not C:\Windows
+        assert_eq!(warnings(r"C:\WindowsX\a.exe", "", &trusted, false).len(), 1);
+        assert!(warnings(r"C:\Windows\notepad.exe", "", &trusted, true)[0].contains("실행될 수"));
     }
 
     #[test]
@@ -719,5 +847,20 @@ mod tests {
         let d = sys::desk().unwrap();
         let png = sys::capture(peek_rect((d.left, d.top), d)).unwrap();
         assert_eq!(&png[..4], b"\x89PNG");
+    }
+
+    /// reads files only (no screen): a renamed copy of cmd.exe still says Cmd.Exe
+    #[test]
+    #[cfg(windows)]
+    fn original_names_come_from_version_info() {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let cmd = format!(r"{root}\System32\cmd.exe");
+        assert_eq!(sys::original_name(&cmd).to_ascii_lowercase(), "cmd.exe");
+        let copy = std::env::temp_dir().join(format!("maestro-screen-test-{}-notepad.exe", std::process::id()));
+        std::fs::copy(&cmd, &copy).unwrap();
+        let got = sys::original_name(&copy.to_string_lossy());
+        let _ = std::fs::remove_file(&copy);
+        assert!(refusal(&copy.to_string_lossy(), &got, "x").is_some(), "{got}");
+        assert_eq!(sys::original_name(r"C:\no\such.exe"), "");
     }
 }

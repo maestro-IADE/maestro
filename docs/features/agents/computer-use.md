@@ -19,14 +19,18 @@ updated: 2026-12-11
 - `maestro screen click --x 픽셀 --y 픽셀 [--button left|right|double]`: shot 그림의 그 픽셀 자리를 클릭해요. 그림 밖이면 오류예요.
 - `maestro screen type --text 글 [--enter true]`: 지금 앞에 있는 창에 글을 써요. 한글·이모지도 글자 그대로 들어가요(자판 배치와 상관없음). 글 속 줄바꿈은 Enter예요. 보통 먼저 click으로 그 창의 입력칸을 눌러 둬요.
 - **승인 카드:** click·type마다 그 에이전트에 "화면 클릭" / "화면 입력" 카드가 떠요.
-  - 두 카드 모두 그 창의 **프로그램 파일 이름**(예: `notepad.exe`)과 창 제목을 보여요. 제목은 창이 마음대로 정할 수 있어서 프로그램 이름을 같이 보여요.
+  - 두 카드 모두 창 제목과 그 창 **프로그램의 전체 경로**(예: `C:\Windows\System32\notepad.exe`)를 보여요. 제목은 창이 마음대로 정하고, 파일 이름은 사본이 아무렇게나 가질 수 있어서 경로까지 보여요.
+  - 경고(빨간 ⚠): Windows·Program Files 밖의 프로그램(`%TEMP%`, 워크트리 안 같은 곳), 파일 이름이 원래 이름(버전 정보의 OriginalFilename)과 다를 때, 입력에 Enter가 들어갈 때(`--enter`나 글 속 줄바꿈: "보내면 실행될 수 있어요").
   - 클릭 카드: 좌표, 버튼, 그 자리 주변 그림(360×240)에 빨간 동그라미로 누를 곳.
   - 입력 카드: 쓸 글(끝에 Enter면 ⏎), 그 창의 왼쪽 위 그림(640×400까지).
   - 버튼은 허용·거부뿐이에요. "항상 허용"과 "터미널에서 답하기"는 없어요.
   - 거부하거나 3분 안에 답이 없으면 아무것도 하지 않고 오류로 답해요.
 - **안전장치:**
   - Maestro 자기 창에는 클릭·입력을 하지 않아요(에이전트가 자기 승인 카드를 누를 수 없게).
-  - 터미널·셸 창(cmd, PowerShell, Windows Terminal, conhost, bash, WSL, mintty 등)과 프로그램을 알 수 없는 창에는 클릭·입력을 하지 않아요. 제목이 아니라 프로그램 파일로 가려요. 쓴 글이 명령으로 실행되거나 오른쪽 클릭이 붙여넣기가 될 수 있어서예요. 카드도 띄우지 않고 오류로 답해요.
+  - 쓰면 명령이 실행될 수 있는 창에는 클릭·입력을 하지 않아요. 카드도 띄우지 않고 오류로 답해요. 제목이 아니라 아래 셋으로 가려요.
+    - 창 클래스: 콘솔·터미널 창(`ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`, `PseudoConsoleWindow`, `mintty`, `VirtualConsoleClass`, WezTerm). 어떤 프로그램이 띄웠든 막혀요.
+    - 프로그램 파일 이름과 원래 이름(OriginalFilename): 셸·터미널(cmd, PowerShell, pwsh, Windows Terminal, bash, WSL 등), REPL(python, pythonw, node 등), 터미널이 있는 IDE(VS Code, Cursor, JetBrains, Visual Studio 등), 탐색기(실행 대화상자, 주소창), 작업 관리자, 레지스트리 편집기, 스크립트 호스트. 이름을 바꾼 사본(`%TEMP%\notepad.exe`로 복사한 cmd.exe)도 원래 이름이 `Cmd.Exe`라 막혀요.
+    - 프로그램을 읽지 못한 창(권한이 더 높은 프로세스 등).
   - 클릭: 허용하면 카드에 보인 창(카드를 띄울 때 그 자리에 있던 창)을 먼저 앞으로 가져와요. 그 창이 닫혔거나 앞으로 오지 않거나, 그 뒤에도 그 자리가 다른 창에 가려져 있으면 클릭하지 않아요. 그다음 그 자리 주변(120×80)을 다시 캡처해 카드에 보인 그림과 견줘요. 화소의 3%를 넘게 달라졌으면(페이지·탭·앱 화면이 바뀜) 클릭하지 않아요.
   - 입력: 허용한 뒤 카드에 보인 창을 다시 앞으로 가져와요. 그 창이 닫혔거나 앞으로 오지 않으면 쓰지 않아요.
   - 캡처와 입력은 한 번에 하나씩만 돌아요. 카드를 기다리는 동안에는 잡지 않아서 다른 에이전트의 shot은 그동안에도 돼요.
@@ -38,11 +42,11 @@ updated: 2026-12-11
   - 캡처: GDI `BitBlt`(가상 화면 `SM_XVIRTUALSCREEN` 등) → `GetDIBits` → BGRA를 RGBA로 → `png` 크레이트.
   - 좌표: shot 픽셀 `(x, y)` → 데스크톱 `(left + x, top + y)`(`to_desk`) → `SendInput` 절대 좌표 0..65535(`normalize`, `MOUSEEVENTF_VIRTUALDESK`). Windows가 `dx × 크기 / 65536`을 버림해 픽셀로 되돌리므로 올림으로 만들어요(한 픽셀 앞으로 가지 않게).
   - 입력: `keys()`가 UTF-16 단위마다 `KEYEVENTF_UNICODE` 누름·뗌, 줄바꿈·`--enter`는 `VK_RETURN`.
-  - 창: `WindowFromPoint`→`GetAncestor(GA_ROOT)` 또는 `GetForegroundWindow`, 프로그램 파일은 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`→`QueryFullProcessImageNameW`. `is_shell`이 파일 이름으로 셸·터미널을 가려요(읽지 못하면 셸로 봐요).
+  - 창: `WindowFromPoint`→`GetAncestor(GA_ROOT)` 또는 `GetForegroundWindow`, 프로그램 파일은 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`→`QueryFullProcessImageNameW`. 창 클래스는 `GetClassNameW`, 원래 이름은 `GetFileVersionInfoW`→`VerQueryValueW`(`\StringFileInfo\<언어>\OriginalFilename`, 시스템 파일은 언어 리소스라 `cmd.exe.mui`로 와서 `.mui`를 떼요). `refusal(exe, original, class)`가 막을지 정하고, `warnings(exe, original, trusted, enter)`가 카드 경고를 만들어요(`trusted`: `SystemRoot`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`).
   - 허용 뒤 견주기: `grab`(RGBA)으로 카드 그림을 남겨 두고, 허용 뒤 150ms 기다려 다시 `grab`해요. `near`(점 주변 120×80)만 `crop`해서 `same_look`(채널 차이 24 넘는 화소가 3% 이하)으로 견줘요.
   - 승인: `ask()`가 `Approvals::request`(approval.rs)를 직접 불러요. `can_always: false`, `cli_answer: false`, `wait_max: 180초`. `gate()`는 `(Resolution::Allow, Some(Choice::Allow))`일 때만 Ok예요. 입력을 만드는 코드는 모두 `gate(...)?` 뒤에 있어요.
 - 카드 화면: `ToolDiff.tsx`의 `ToolInputPreview`가 `isScreenInput`이면 `ScreenPreview`(그림+표시 또는 글)를 보여줘요. `attention.ts`의 `approvalSummary`는 그림 대신 좌표나 글을 써요.
-- 테스트(`cargo test screen`): 승인 결과별 gate, 거부 시 무동작, 좌표 해석·변환(왼쪽 모니터가 있는 음수 원점), 카드 그림 영역, 키 입력 만들기, PNG, 셸 판별(제목이 아닌 프로그램), 그림 견주기, 창 그림 영역. 실제 화면 캡처는 `#[ignore]`이고, 실제 클릭·입력 테스트는 없어요.
+- 테스트(`cargo test screen`): 승인 결과별 gate, 거부 시 무동작, 좌표 해석·변환(왼쪽 모니터가 있는 음수 원점), 카드 그림 영역, 키 입력 만들기, PNG, 막을 창 판별(클래스·원래 이름·파일 이름, 이름 바꾼 사본), 카드 경고, 그림 견주기, 창 그림 영역. `original_names_come_from_version_info`는 cmd.exe를 임시 폴더에 notepad.exe로 복사해 원래 이름을 읽어요(파일만, 화면은 안 건드림). 실제 화면 캡처는 `#[ignore]`이고, 실제 클릭·입력 테스트는 없어요.
 
 ## 제약과 알려진 문제
 
@@ -51,7 +55,8 @@ updated: 2026-12-11
 - 관리자 권한 창(UAC)에는 Windows가 입력을 막아요. 그때는 "입력을 보내지 못했어요" 오류예요.
 - 키 조합(Ctrl+C 같은)과 스크롤·끌기는 아직 없어요.
 - 그림 견주기는 점 주변만 봐요. 그 밖이 바뀌면 알아채지 못해요. 창 제목 줄 근처를 누르면 창이 앞으로 오며 색이 바뀌어 거절될 수 있어요. 그때는 다시 shot 하고 시도해요.
-- 셸 목록에 없는 터미널 프로그램이나, 에이전트가 띄운 다른 프로그램(예: 스크립트를 실행하는 편집기)은 막지 못해요. 카드의 프로그램 이름을 보고 사용자가 판단해요.
+- 목록에 없고 콘솔 클래스도 아닌 프로그램이 명령을 실행하는 입력칸을 가졌으면(원래 이름도 바꿔 만든 프로그램 포함) 막지 못해요. 그때는 카드의 전체 경로와 경고(시스템 밖, Enter)를 보고 사용자가 판단해요.
+- 탐색기와 작업 관리자 창은 아예 쓸 수 없어요(실행 대화상자·주소창을 따로 가려내지 않았어요).
 - 에이전트가 셸에서 자기 방법(PowerShell 등)으로 화면을 건드리는 것까지는 막지 못해요. 그것은 그 에이전트의 권한 모드가 정해요.
 
 ## 결정 기록
@@ -62,5 +67,7 @@ updated: 2026-12-11
 - **macOS·Linux는 지원 안 함 오류.** 이번 범위는 Windows만이에요(이슈 지시). 나중에 `sys` 모듈만 더하면 돼요.
 - **명령은 shot·click·type 셋.** key·scroll·drag는 필요해지면 같은 카드 흐름으로 더해요. 가장 단순하고 되돌리기 쉬운 쪽으로 정했어요.
 - **셸·터미널 창은 막는다(경고가 아니라).** 창 제목은 위장할 수 있어서, 허용 한 번이 에이전트의 권한 모드 밖에서 명령이 실행되는 길이 되지 않게 했어요. 셸 명령은 원래 에이전트가 자기 셸로 돌리면 돼서 잃는 것이 없어요. 에이전트의 자식 프로세스인지 가리는 것은 이번에 하지 않았어요(프로세스 트리를 따라가야 해서).
+- **이름만이 아니라 창 클래스와 원래 이름으로 막는다.** 파일 이름은 사본으로 바꿀 수 있어서, 콘솔 창 클래스와 버전 정보의 OriginalFilename도 견줘요. 쓰면 실행되는 창(IDE 터미널, REPL, 실행 대화상자, 탐색기 주소창, 작업 관리자의 새 작업)도 같은 목록에 넣었어요. 탐색기는 실행 대화상자만 가려내기보다 통째로 막는 쪽이 단순하고 안전해서 그렇게 했어요.
+- **카드는 전체 경로와 경고를 보인다.** 시스템 폴더 밖의 프로그램, 이름이 바뀐 프로그램, Enter가 들어가는 입력은 막지는 않고 빨간 경고로 알려요. 보통 앱도 사용자 폴더에 깔리기 때문이에요.
 - **허용 뒤 다시 견준다.** 창 핸들만 같으면 같은 창 안의 다른 페이지를 누를 수 있어서, 점 주변 그림을 다시 견줘요. 작은 변화(캐럿, 호버 색)는 3%까지 봐줘요.
 - **카드 그림은 data URL.** 파일 권한 설정 없이 카드에 바로 보이게, 360×240 정도로 작게 넣었어요.
