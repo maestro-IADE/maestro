@@ -232,19 +232,14 @@ fn window_label(w: &Win) -> String {
     if w.title.is_empty() { format!("제목 없는 창({})", w.exe) } else { format!("'{}' 창({})", w.title, w.exe) }
 }
 
-/// Programs whose window runs what is typed into it (a shell, a terminal, a REPL, an IDE with a terminal, the Run
-/// dialog and the address bar of 탐색기, 작업 관리자's "새 작업 실행"): never driven. Matched against the file's name
-/// and the name it was built with (its version info's OriginalFilename: a copy of cmd.exe renamed notepad.exe is
-/// still `Cmd.Exe` there).
-const RUNNERS: &[&str] = &[
+/// Shells and terminals: never driven (what is typed runs; a right click pastes in a console). Matched against the
+/// file's name and the name it was built with (its version info's OriginalFilename: a copy of cmd.exe renamed
+/// notepad.exe is still `Cmd.Exe` there). Only these: other windows that run what is typed (an IDE's terminal, a REPL,
+/// the Run dialog) are left to the card the user reads, not to an ever longer list.
+const SHELLS: &[&str] = &[
     "cmd.exe", "powershell.exe", "pwsh.exe", "pwsh.dll", "powershell_ise.exe", "windowsterminal.exe", "wt.exe",
     "openconsole.exe", "conhost.exe", "bash.exe", "sh.exe", "wsl.exe", "wslhost.exe", "mintty.exe", "alacritty.exe",
-    "wezterm-gui.exe", "wezterm.exe", "kitty.exe", "hyper.exe", "tabby.exe", "conemu.exe", "conemu64.exe", "cmder.exe",
-    "putty.exe", "ubuntu.exe", "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "node.exe", "deno.exe", "bun.exe",
-    "ruby.exe", "irb.exe", "perl.exe", "php.exe", "java.exe", "javaw.exe", "code.exe", "code - insiders.exe",
-    "cursor.exe", "windsurf.exe", "zed.exe", "idea64.exe", "pycharm64.exe", "webstorm64.exe", "rider64.exe",
-    "clion64.exe", "goland64.exe", "devenv.exe", "explorer.exe", "taskmgr.exe", "mmc.exe", "regedit.exe",
-    "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe",
+    "wezterm-gui.exe", "kitty.exe", "hyper.exe", "tabby.exe", "conemu.exe", "conemu64.exe", "putty.exe",
 ];
 
 /// Window classes of consoles and terminals, whatever program made them
@@ -266,8 +261,8 @@ pub fn refusal(exe: &str, original: &str, class: &str) -> Option<String> {
         return Some(format!("터미널 창({exe})"));
     }
     for name in [base(exe), base(original)] {
-        if RUNNERS.contains(&name.as_str()) {
-            return Some(format!("쓰면 명령이 실행될 수 있는 창({exe}, {name})"));
+        if SHELLS.contains(&name.as_str()) {
+            return Some(format!("터미널·셸 창({exe}, {name})"));
         }
     }
     None
@@ -761,9 +756,12 @@ mod tests {
         assert!(refused(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "", "ConsoleWindowClass"));
         assert!(refused(r"C:\t\notepad.exe", "", "CASCADIA_HOSTING_WINDOW_CLASS"));
         assert!(refused(r"C:\t\notepad.exe", "", "mintty"));
-        // windows that run what is typed: IDEs, REPLs, 탐색기 (Run dialog, address bar), 작업 관리자
-        for exe in [r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe", r"C:\Python312\pythonw.exe", r"C:\Windows\explorer.exe", r"C:\Windows\System32\Taskmgr.exe", "node.exe"] {
+        for exe in [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "wsl.exe", r"C:\Program Files\Git\usr\bin\mintty.exe"] {
             assert!(refused(exe, "", "x"), "{exe}");
+        }
+        // shells and terminals only: other windows are left to the card (its path and warnings)
+        for exe in [r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe", r"C:\Python312\pythonw.exe", r"C:\Windows\explorer.exe"] {
+            assert!(!refused(exe, "", "x"), "{exe}");
         }
         // unreadable: refused too
         assert!(refused("", "", "Notepad"));
