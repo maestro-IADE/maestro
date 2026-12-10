@@ -111,7 +111,7 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
             let _one = one();
             // monitors added, removed or resized while the card waited: the point would land elsewhere
             if sys::desk()? != desk {
-                return Err("승인하는 사이에 화면 배치(모니터·해상도)가 바뀌어서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
+                return Err("승인하는 사이에 화면 구성이 바뀌었어요(모니터·해상도). 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
             }
             // answering the card brought Maestro to the front: the window shown on the card goes back first, then
             // the place must still be that window (not another one over it), looking as the card showed it
@@ -296,27 +296,20 @@ pub fn refuse_all(chain: &[Win]) -> Result<(), String> {
     Ok(())
 }
 
-/// `--text` typed as the card shows it: no control characters but the newline (a backspace would erase what the
-/// card shows, Esc closes a dialog, a tab moves on), no invisible format characters (bidi reordering shows the
+/// `--text` typed as the card shows it: no control characters but the newline and the tab (a backspace would erase
+/// what the card shows, Esc closes a dialog), no invisible format characters (bidi reordering shows the
 /// text reversed, zero-width ones hide), so the card's text is exactly what goes in.
 pub fn check_text(text: &str) -> Result<(), String> {
     for c in text.replace("\r\n", "\n").chars() {
         let u = c as u32;
-        let hidden = (u < 0x20 && c != '\n')
+        let hidden = (u < 0x20 && c != '\n' && c != '\t')
             || (0x7F..=0x9F).contains(&u)
             || matches!(u, 0xAD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0xE0000..=0xE0FFF);
         if hidden {
-            return Err(format!("--text 에 제어하거나 보이지 않는 글자(U+{u:04X})가 있어서 쓰지 않았어요. 줄바꿈 말고는 보이는 글자만 써요"));
+            return Err(format!("--text 에 제어하거나 보이지 않는 글자(U+{u:04X})가 있어서 쓰지 않았어요. 줄바꿈·탭 말고는 보이는 글자만 써요"));
         }
     }
     Ok(())
-}
-
-/// The system's own program folders: `tree` with everything under them, `direct` with only the files right in them
-/// (C:\Windows itself: its Temp, Tasks and such are writable by users).
-pub struct Roots {
-    pub tree: Vec<String>,
-    pub direct: Vec<String>,
 }
 
 /// Folders inside the trusted ones that users can write to (well known for slipping past AppLocker)
@@ -326,21 +319,20 @@ const WRITABLE: &[&str] = &[
     "\\syswow64\\com\\dmp\\", "\\syswow64\\fxstmp\\", "\\syswow64\\catroot2\\", "\\syswow64\\logfiles\\",
 ];
 
-/// The program is one of the system's own (see `Roots`, `WRITABLE`)
-pub fn trusted(exe: &str, roots: &Roots) -> bool {
+/// The program is one of the system's own: under one of `roots` (System32, SysWOW64, Program Files; not the whole
+/// Windows folder: its Temp, Tasks and such are writable by users), and not in a `WRITABLE` folder of them
+pub fn trusted(exe: &str, roots: &[String]) -> bool {
     let key = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
     let path = key(exe);
     if path.is_empty() || path.contains("\\..\\") || WRITABLE.iter().any(|w| path.contains(w)) {
         return false;
     }
-    let parent = path.rsplit_once('\\').map(|(p, _)| p).unwrap_or("");
-    roots.tree.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| path.starts_with(&format!("{t}\\")))
-        || roots.direct.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| parent == t)
+    roots.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| path.starts_with(&format!("{t}\\")))
 }
 
 /// What the card warns about: a program outside the system's own folders (a copy in %TEMP%, C:\Windows\Temp or a
 /// worktree is where a disguise would be), a name it wasn't built with, and Enter (it may send or run).
-pub fn warnings(exe: &str, original: &str, roots: &Roots, enter: bool) -> Vec<String> {
+pub fn warnings(exe: &str, original: &str, roots: &[String], enter: bool) -> Vec<String> {
     let mut out = Vec::new();
     if !trusted(exe, roots) {
         out.push("Windows·Program Files 밖의 프로그램이에요".to_string());
@@ -356,14 +348,13 @@ pub fn warnings(exe: &str, original: &str, roots: &Roots, enter: bool) -> Vec<St
 }
 
 /// the system's own program folders, from the environment
-fn trusted_roots() -> Roots {
+fn trusted_roots() -> Vec<String> {
     let env = |k: &str| std::env::var(k).ok();
-    let system = env("SystemRoot");
-    let mut tree: Vec<String> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| env(k)).collect();
-    if let Some(s) = &system {
-        tree.extend([format!("{s}\\System32"), format!("{s}\\SysWOW64")]);
+    let mut roots: Vec<String> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| env(k)).collect();
+    if let Some(s) = env("SystemRoot") {
+        roots.extend([format!("{s}\\System32"), format!("{s}\\SysWOW64")]);
     }
-    Roots { tree, direct: system.into_iter().collect() }
+    roots
 }
 
 /// the type card's picture of the window: at most this much of its top-left
@@ -894,12 +885,10 @@ mod tests {
 
     #[test]
     fn cards_warn_of_copies_outside_the_system_and_of_enter() {
-        let roots = Roots {
-            tree: vec![r"C:\Windows\System32".into(), r"C:\Windows\SysWOW64".into(), r"C:\Program Files\".into(), String::new()],
-            direct: vec![r"C:\Windows".into()],
-        };
+        let roots: Vec<String> = vec![r"C:\Windows\System32".into(), r"C:\Windows\SysWOW64".into(), r"C:\Program Files\".into(), String::new()];
         assert!(warnings(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", &roots, false).is_empty());
-        assert!(warnings(r"C:\Windows\explorer.exe", "EXPLORER.EXE", &roots, false).is_empty());
+        // not the whole Windows folder: only System32, SysWOW64, Program Files
+        assert_eq!(warnings(r"C:\Windows\explorer.exe", "EXPLORER.EXE", &roots, false).len(), 1);
         assert!(warnings("c:/program files/App/app.exe", "", &roots, false).is_empty());
         let w = warnings(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "evil.exe", &roots, false);
         assert_eq!(w.len(), 2, "{w:?}");
@@ -910,13 +899,13 @@ mod tests {
         for p in [r"C:\Windows\Temp\tool.exe", r"C:\Windows\Tasks\tool.exe", r"C:\Windows\System32\spool\drivers\color\tool.exe", r"C:\Windows\System32\Tasks\tool.exe", r"C:\Windows\SysWOW64\Tasks\tool.exe", r"C:\Windows\System32\..\Temp\x.exe"] {
             assert!(!trusted(p, &roots), "{p}");
         }
-        assert!(warnings(r"C:\Windows\notepad.exe", "", &roots, true)[0].contains("실행될 수"));
+        assert!(warnings(r"C:\Windows\System32\notepad.exe", "", &roots, true)[0].contains("실행될 수"));
     }
 
     #[test]
     fn typed_text_is_what_the_card_shows() {
-        assert!(check_text("안녕 hello 😀\n둘째 줄\r\n셋째").is_ok());
-        for bad in ["safe\u{8}\u{8}rm", "a\u{1b}", "a\tb", "lone\rcr", "\u{202e}txt.exe", "a\u{200b}b", "\u{2066}x", "\u{feff}", "\u{7f}", "\u{85}", "\u{e0041}"] {
+        assert!(check_text("안녕 hello 😀\n둘째 줄\r\n셋째\t칸").is_ok());
+        for bad in ["safe\u{8}\u{8}rm", "a\u{1b}", "\u{0}", "\u{1f}", "\u{200e}", "\u{200f}", "\u{200d}", "\u{2060}","lone\rcr", "\u{202e}txt.exe", "a\u{200b}b", "\u{2066}x", "\u{feff}", "\u{7f}", "\u{85}", "\u{e0041}"] {
             let e = check_text(bad).unwrap_err();
             assert!(e.contains("U+"), "{bad:?} {e}");
         }

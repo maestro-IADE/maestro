@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { relPath, toolPreview, type ToolPreview } from "../toolPreview";
+import { clipLines, relPath, toolPreview, type ToolPreview } from "../toolPreview";
 
 const PREFIX = { " ": " ", "+": "+", "-": "-", "@": "" } as const;
 
@@ -48,6 +48,20 @@ export function ToolInputPreview({ name, input, rows, root, fallback }: { name: 
 /** `maestro screen click|type` (screen.rs): Maestro's own card, not an agent tool */
 export const isScreenInput = (i: any): boolean => (i?.action === "click" || i?.action === "type") && "window" in (i ?? {});
 
+/** The text to type: a long one is cut with "…(N줄 더)" that opens the rest, so nothing is out of sight unsaid */
+function TypedText({ text, enter }: { text: string; enter: boolean }) {
+  const [all, setAll] = useState(false);
+  const { shown, more } = clipLines(text, all ? Infinity : 12);
+  return (
+    <>
+      <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{shown}{!more && enter ? " ⏎" : ""}</pre>
+      {more > 0 && (
+        <button className="link small" onClick={() => setAll(true)}>…({more}줄 더)</button>
+      )}
+    </>
+  );
+}
+
 /** The click's place (a picture with a mark in the middle of the point) or the text to type */
 function ScreenPreview({ input }: { input: any }) {
   const src = typeof input.preview === "string" && input.preview.startsWith("data:image/png;base64,") ? input.preview : null;
@@ -66,9 +80,8 @@ function ScreenPreview({ input }: { input: any }) {
     return (
       <div className="approval-body nowheel" style={{ maxHeight: "none" }}>
         {app}
-        {/* the whole text, never cut (blank lines can't push a part out of sight), with its size */}
         <div className="muted small">{input.lines ?? 1}줄 · {input.chars ?? String(input.text ?? "").length}자</div>
-        <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{input.text}{input.enter ? " ⏎" : ""}</pre>
+        <TypedText text={String(input.text ?? "")} enter={!!input.enter} />
         {src && <img src={src} alt="쓸 창" style={{ display: "block", maxWidth: "100%", marginTop: 4 }} />}
       </div>
     );
