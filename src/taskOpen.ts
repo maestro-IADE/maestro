@@ -31,6 +31,8 @@ export const writeMain = (w: { root: string; agent: string; id?: number }) => us
 
 /** The event that tells a chat to stop following its end (AgentNode.tsx `useStickyScroll`). */
 export const UNSTICK = "maestro-unstick";
+/** The event that tells a chat to draw all its earlier turns (a long chat draws only its latest ones at first). */
+export const REVEAL = "maestro-reveal";
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
@@ -42,11 +44,21 @@ const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCas
 export function showInChat(ref: MainRef, open: () => void) {
   open();
   const until = Date.now() + 4000;
+  let revealed = false;
   const look = () => {
     const el = [...document.querySelectorAll<HTMLElement>("[data-task-id]")].find(
       (e) => e.dataset.taskId === String(ref.id) && norm(e.dataset.taskAgent ?? "") === norm(ref.agent) && e.offsetParent !== null,
     );
     if (!el) {
+      // an older turn the chat hasn't drawn yet: have it draw them all, then look again
+      const chat = [...document.querySelectorAll<HTMLElement>(".messages[data-chat-agent]")].find(
+        (m) => norm(m.dataset.chatAgent ?? "") === norm(ref.agent) && m.offsetParent !== null,
+      );
+      if (chat && !revealed) {
+        revealed = true;
+        chat.dispatchEvent(new Event(UNSTICK));
+        chat.dispatchEvent(new Event(REVEAL));
+      }
       if (Date.now() < until) window.setTimeout(look, 150);
       return;
     }

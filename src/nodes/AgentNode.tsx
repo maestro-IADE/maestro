@@ -23,7 +23,7 @@ import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { NetTasks, TaskBlocks, TaskLast } from "./ChatTaskCard";
 import { lastTaskPlaces, taskPlan } from "../chatTasks";
-import { UNSTICK } from "../taskOpen";
+import { REVEAL, UNSTICK } from "../taskOpen";
 import { chatAskPlaces, isStep, modelSwitches, quietUser, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
 import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
@@ -1054,6 +1054,56 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
   );
 }
 
+/** How many earlier turns a chat draws at first, and how many more each time the user scrolls to its top. */
+const TURN_PAGE = 30;
+
+/**
+ * A long chat draws only its latest turns (`TURN_PAGE`), more as the user scrolls up (reverse infinite scroll): the
+ * history is all in memory, but a chat of hundreds of turns would otherwise build them all on open. `from` is the
+ * first turn drawn, fixed once the history is in, so a new turn at the bottom never takes one off the top under the
+ * user. Turns put on above keep what is on screen where it was. `REVEAL` (대화 보기 on an older 작업, taskOpen.ts)
+ * draws them all.
+ */
+function useTurnWindow(count: number, box: React.RefObject<HTMLDivElement | null>, agent: string | undefined) {
+  const [from, setFrom] = useState<number | null>(null);
+  // another agent's chat, or the history reloaded shorter (a new epoch): start over from its latest turns
+  useEffect(() => setFrom(null), [agent]);
+  const start = from === null || from > count ? Math.max(0, count - TURN_PAGE) : from;
+  useEffect(() => {
+    if (from === null && count > 0) setFrom(start);
+  }, [from, count, start]);
+  // scrolled to the top: the page above, the view held where it was
+  const held = useRef<number | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = top.current, root = box.current;
+    if (!el || !root || start === 0) return;
+    const io = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        held.current = root.scrollHeight - root.scrollTop;
+        setFrom(Math.max(0, start - TURN_PAGE));
+      },
+      { root, rootMargin: "600px 0px 0px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [start, box]);
+  useLayoutEffect(() => {
+    const root = box.current;
+    if (root && held.current !== null) root.scrollTop = root.scrollHeight - held.current;
+    held.current = null;
+  }, [start, box]);
+  useEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    const all = () => setFrom(0);
+    root.addEventListener(REVEAL, all);
+    return () => root.removeEventListener(REVEAL, all);
+  }, [box]);
+  return { start, top };
+}
+
 // Follow new output while the user is at the bottom; leave them alone once they scroll up.
 function useStickyScroll(chat: ChatState, running: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1090,12 +1140,16 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
   const taskLast = useMemo(() => lastTaskPlaces(chatItems(chat)), [chat]);
   // the chat choices, kept where they were asked with their answers (AskPlaces)
   const asks = useMemo(() => chatAskPlaces(chatItems(chat)), [chat]);
+  const sticky = useStickyScroll(chat, running);
+  const { start, top } = useTurnWindow(chat.turns.length, sticky.ref, at?.path);
   return (
     <AskPlaces.Provider value={asks}>
     <ChatAgent.Provider value={who}>
     <Switches.Provider value={switches}>
     <TaskLast.Provider value={taskLast}>
-    <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
+    <div className="messages nodrag nowheel" {...sticky} data-chat-agent={at?.path}>
+      {/* the earlier turns not drawn yet: scrolling up to here draws the page above */}
+      {start > 0 && <div ref={top} className="chat-more" aria-hidden />}
       {/* nothing said yet: the agent's logo and one line under it (Maestro's logo alone when it has no kind) */}
       {!hasDrawn(chat) && (
         <div className="empty-chat">
@@ -1111,7 +1165,12 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
         </div>
       )}
       {/* the tail keeps its key (its index) when it becomes an earlier turn */}
-      {chat.turns.map((items, k) => <Turn key={k} items={items} />)}
+      {chat.turns.slice(start).map((items, k) => (
+        // an earlier turn off screen skips its layout and paint (styles.css .chat-turn)
+        <div key={start + k} className="chat-turn">
+          <Turn items={items} />
+        </div>
+      ))}
       <Turn key={chat.turns.length} items={chat.tail} last={running ? undefined : lastSaid(chat.tail)} />
       {running && (
         <div className="thinking muted small">

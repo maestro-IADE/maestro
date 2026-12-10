@@ -1424,6 +1424,9 @@ header.agent-head button.icon { display: grid; place-items: center; width: var(-
 header.agent-head button.icon[data-menu-open] { background: var(--mae-hover); }
 /* the reading column: --chat-width (설정 → 채팅) */
 .agent-full .messages, .agent-full .composer, .agent-full .approvals { padding-left: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); padding-right: max(16px, calc((100% - var(--chat-width, 760px)) / 2)); }
+/* one earlier turn: laid out as if its rows sat in .messages, and skipped (layout, paint) while off screen */
+.chat-turn { display: flex; flex-direction: column; gap: inherit; flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.chat-more { height: 1px; flex-shrink: 0; }
 .agent-full .messages { padding-top: 44px; padding-bottom: 64px; gap: 16px; font-size: var(--chat-fs, 14px); }
 .agent-full .composer { border-top: 0; padding-bottom: 16px; background: none; }
 .agent-full .composer-box textarea { font-size: var(--chat-fs, 14px); min-height: 48px; max-height: 40vh; }
