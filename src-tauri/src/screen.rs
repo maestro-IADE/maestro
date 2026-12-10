@@ -419,7 +419,7 @@ pub fn same_look(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() || a.is_empty() {
         return false;
     }
-    let differ = a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| (0..3).any(|i| p[i].abs_diff(q[i]) > 24)).count();
+    let differ = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).filter(|(p, q)| (0..3).any(|i| p[i].abs_diff(q[i]) > 24)).count();
     differ * 100 <= (a.len() / 4) * 3
 }
 
@@ -542,7 +542,7 @@ mod sys {
             info.bmiHeader.biHeight = -r.height;
             info.bmiHeader.biPlanes = 1;
             info.bmiHeader.biBitCount = 32;
-            info.bmiHeader.biCompression = BI_RGB as u32;
+            info.bmiHeader.biCompression = BI_RGB;
             let mut px = vec![0u8; (r.width * r.height * 4) as usize];
             let rows = if ok { GetDIBits(mem, bmp, 0, r.height as u32, px.as_mut_ptr() as _, &mut info, DIB_RGB_COLORS) } else { 0 };
             SelectObject(mem, old);
@@ -553,7 +553,7 @@ mod sys {
                 return Err("화면을 캡처하지 못했어요".into());
             }
             // BGRA → RGBA, opaque
-            for p in px.chunks_exact_mut(4) {
+            for p in px.as_chunks_mut::<4>().0 {
                 p.swap(0, 2);
                 p[3] = 255;
             }
@@ -608,7 +608,7 @@ mod sys {
             let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
             let mut len = 0u32;
             if VerQueryValueW(data.as_ptr() as _, k.as_ptr(), &mut p, &mut len) != 0 && !p.is_null() {
-                for c in std::slice::from_raw_parts(p as *const u16, len as usize / 2).chunks_exact(2) {
+                for c in std::slice::from_raw_parts(p as *const u16, len as usize / 2).as_chunks::<2>().0 {
                     langs.push((c[0], c[1]));
                 }
             }
@@ -901,13 +901,13 @@ mod tests {
         assert!(!refused(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", "Notepad"));
 
         let w = Win { id: 1, title: "메모장 - 제목 없음".into(), exe: r"C:\Windows\System32\cmd.exe".into(), original: "Cmd.Exe".into(), class: "ConsoleWindowClass".into() };
-        assert!(refuse_all(&[w.clone()]).unwrap_err().contains("cmd.exe"));
+        assert!(refuse_all(std::slice::from_ref(&w)).unwrap_err().contains("cmd.exe"));
         let n = Win { exe: r"C:\Windows\notepad.exe".into(), original: "NOTEPAD.EXE".into(), class: "Notepad".into(), ..w.clone() };
-        assert!(refuse_all(&[n.clone()]).is_ok());
+        assert!(refuse_all(std::slice::from_ref(&n)).is_ok());
         // a console set inside an ordinary window: the chain from the child up is checked, not only the top
         let host = Win { id: 2, title: "도구".into(), exe: r"C:\Users\u\a\pythonw.exe".into(), original: "".into(), class: "TkTopLevel".into() };
         let console = Win { id: 3, title: "".into(), exe: r"C:\Users\u\a\pythonw.exe".into(), original: "".into(), class: "ConsoleWindowClass".into() };
-        assert!(refuse_all(&[host.clone()]).is_ok());
+        assert!(refuse_all(std::slice::from_ref(&host)).is_ok());
         assert!(refuse_all(&[console, host.clone()]).is_err());
         assert!(refuse_all(&[n.clone(), host]).is_ok());
         assert!(refuse_all(&[]).is_err());

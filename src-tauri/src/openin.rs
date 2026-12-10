@@ -121,8 +121,8 @@ mod tests {
         let cli = apps.join("Zed.app/Contents/MacOS/cli");
         std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
         std::fs::write(&cli, "").unwrap();
-        assert_eq!(launcher_in("zed", &[], &[apps.clone()]), Some(cli));
-        assert_eq!(launcher_in("cursor", &[], &[apps.clone()]), None);
+        assert_eq!(launcher_in("zed", &[], std::slice::from_ref(&apps)), Some(cli));
+        assert_eq!(launcher_in("cursor", &[], std::slice::from_ref(&apps)), None);
         assert!(EDITORS.iter().all(|(_, _, bin)| mac_bundle(bin).is_some()));
         std::fs::remove_dir_all(&apps).unwrap();
     }
