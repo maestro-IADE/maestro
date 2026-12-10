@@ -50,7 +50,7 @@ pub struct Main {
     /// what it left: commits, PRs (URLs or hashes)
     #[serde(default)]
     pub results: Vec<String>,
-    /// proposed, waiting for the user's go-ahead (a todo one): the chat's block asks 시작 / 아니요
+    /// proposed: a todo one the user hasn't kept yet (the chat's block asks 등록 / 아니요)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ask: bool,
     /// the chat turn the safety net opened it in (the chat draws its block there); empty when the agent opened it
@@ -224,6 +224,14 @@ pub fn done(f: &mut TaskFile, r: (u32, Option<u32>), result: &str, now: u64) -> 
 pub fn cancel(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     let m = main_mut(f, id)?;
     m.status = "cancelled".into();
+    m.ask = false;
+    m.updated = now;
+    Ok(())
+}
+
+/// A proposed task kept on the list (the user's 등록): it stays 할 일, no longer asking; started later like any other.
+pub fn keep(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
+    let m = main_mut(f, id)?;
     m.ask = false;
     m.updated = now;
     Ok(())
@@ -510,6 +518,10 @@ mod tests {
         let c = propose(&mut f, "또 제안", &[], "", 4).unwrap();
         cancel(&mut f, c, 5).unwrap();
         assert!(!f.mains[2].ask && f.mains[2].status == "cancelled");
+        // 등록: kept as 할 일, no longer asking, the open one untouched
+        let d = propose(&mut f, "나중에", &[], "", 6).unwrap();
+        keep(&mut f, d, 7).unwrap();
+        assert_eq!((f.mains[1].status.as_str(), f.mains[3].status.as_str(), f.mains[3].ask), ("open", "todo", false));
         let _ = a;
     }
 

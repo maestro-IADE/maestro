@@ -64,10 +64,10 @@ export function NetTasks({ turnId }: { turnId: string | null }) {
 }
 
 function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
-  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share" | "go">("");
+  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share" | "keep" | "go">("");
   const setError = useStore.getState().setError;
   // the board's buttons: the same as the agent's `maestro task <act>` (the block follows on maestro://tasks)
-  const act = (what: "done" | "cancel" | "reopen" | "share") => {
+  const act = (what: "done" | "cancel" | "reopen" | "share" | "keep") => {
     setBusy(what);
     void ipc
       .agentTaskAct(who.root, who.path, what, String(m.id))
@@ -75,8 +75,10 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       .finally(() => setBusy(""));
   };
   const finished = m.status === "done" || m.status === "cancelled";
-  // proposed: 시작 makes it current and tells the agent to go ahead (the user's message); 아니요 cancels it
+  // proposed: 등록 keeps it on the list as 할 일 (started later, like any), 아니요 cancels it; a 할 일 one's 시작 makes
+  // it current and tells the agent to go ahead (the user's message)
   const asking = !!m.ask && m.status === "todo";
+  const todo = m.status === "todo" && !asking;
   const go = () => {
     setBusy("go");
     void ipc
@@ -104,7 +106,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       <div className="approval-head">
         <ListChecks size={14} className="task-block-icon" />
         <span className="approval-badge">{asking ? "작업 제안" : "작업"}</span>
-        <span className="task-block-state">{word}</span>
+        {!asking && <span className="task-block-state">{word}</span>}
         {m.subs.length > 0 && (
           <span className="task-block-count" title={subsWord(m)}>
             {done}/{m.subs.length}
@@ -124,8 +126,8 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       )}
       {asking ? (
         <div className="approval-actions">
-          <button className="primary" disabled={!!busy} onClick={go}>
-            {busy === "go" ? "시작하는 중…" : "시작"}
+          <button className="primary" disabled={!!busy} onClick={() => act("keep")}>
+            {busy === "keep" ? "등록하는 중…" : "등록"}
           </button>
           <button disabled={!!busy} onClick={() => act("cancel")}>
             아니요
@@ -135,6 +137,10 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       <div className="approval-actions">
         {finished ? (
           <button disabled={!!busy} onClick={() => act("reopen")}>{busy === "reopen" ? "여는 중…" : "다시 열기"}</button>
+        ) : todo ? (
+          <button className="primary" disabled={!!busy} onClick={go}>
+            {busy === "go" ? "시작하는 중…" : "시작"}
+          </button>
         ) : (
           <button className="primary" disabled={!!busy} onClick={() => act("done")}>
             <Check size={12} />
