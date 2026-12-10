@@ -802,3 +802,25 @@ export function tidyArea<N extends ZNode>(ns: readonly N[], id: string, m: Metri
   });
   return fitZone(placed, id, m, m.min);
 }
+
+/**
+ * An area's step or state changed from outside (an agent's `maestro step` / `maestro state`; zones.md "단계가
+ *바뀔 때 배치"): what now shows and didn't before is kept clear of what showed before and still does. Only those
+ * newcomers move, as one piece, under what stays (centred, `gap` apart, on the grid, as `seatIn` puts them);
+ * what was there doesn't move, and newcomers on free room stay where they are. `before`: the nodes before the
+ * change; `ns`: after it. A stack lays itself out: nothing is done there.
+ */
+export function clearNewcomers<N extends ZNode>(before: readonly ZNode[], ns: readonly N[], zoneId: string, m: Metrics, gap: number): N[] {
+  const was = before.find((n) => n.id === zoneId), z = ns.find((n) => n.id === zoneId);
+  if (!was || !z || isStack(z) || isFolded(z)) return ns as N[];
+  const kids = ns.filter((n) => n.parentId === zoneId);
+  const shows = (n: ZNode) => showsIn(z, (n.data as WhenData).when);
+  const showed = (n: ZNode) => showsIn(was, (n.data as WhenData).when);
+  const fresh = kids.filter((n) => shows(n) && !showed(n)).map((n) => n.id);
+  const stay = kids.filter((n) => shows(n) && showed(n));
+  if (!fresh.length || !stay.length) return ns as N[];
+  const o = absBox(new Map(ns.map((n) => [n.id, n])), z, m);
+  const x0 = Math.min(...stay.map((n) => n.position.x)), x1 = Math.max(...stay.map((n) => n.position.x + sizeOf(n, m).width));
+  const y1 = Math.max(...stay.map((n) => n.position.y + sizeOf(n, m).height));
+  return seatIn(ns, fresh, zoneId, { x: o.x + (x0 + x1) / 2, y: o.y + y1 + 1e6 }, m, gap);
+}
