@@ -283,42 +283,56 @@ pub fn title_from(message: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// What the safety net remembers of an agent's turn: the message that started it, and whether it already acted.
+/// What the safety net remembers of an agent's turn: the person's message that started it, when it started, and
+/// whether it already acted; and the person's last message across turns (a turn Maestro started — a `[maestro]`
+/// note such as a question's answer — takes its title from that, never from the note).
 #[derive(Default)]
 pub struct Net {
     turn: String,
+    since: u64,
     message: String,
     acted: bool,
+    last: String,
+}
+
+/// A message Maestro wrote into the chat (a question's answer, a worker's report), not the person's words.
+fn maestro_note(text: &str) -> bool {
+    text.trim_start().starts_with("[maestro]")
 }
 
 impl Net {
-    pub fn message(&mut self, turn: &str, text: &str) {
+    fn turn(&mut self, turn: &str, now: u64) {
         if self.turn != turn {
-            *self = Net { turn: turn.into(), ..Default::default() };
-        }
-        if self.message.is_empty() {
-            self.message = text.to_string();
+            let last = std::mem::take(&mut self.last);
+            *self = Net { turn: turn.into(), since: now, last, ..Default::default() };
         }
     }
-    /// A file-writing tool started in `turn`: the title to open a task with when this is the turn's first such tool
-    /// (the caller opens it only when the agent has no open task).
-    pub fn edit(&mut self, turn: &str) -> Option<String> {
-        if self.turn != turn {
-            *self = Net { turn: turn.into(), ..Default::default() };
+    pub fn message(&mut self, turn: &str, text: &str, now: u64) {
+        self.turn(turn, now);
+        if self.message.is_empty() && !maestro_note(text) && !text.trim().is_empty() {
+            self.message = text.to_string();
+            self.last = text.to_string();
         }
+    }
+    /// A file-writing tool started in `turn`: the title to open a task with, and when the turn started, when this is
+    /// the turn's first such tool (the caller opens it only when no task is open or was touched since).
+    pub fn edit(&mut self, turn: &str, now: u64) -> Option<(String, u64)> {
+        self.turn(turn, now);
         if self.acted {
             return None;
         }
         self.acted = true;
-        Some(title_from(&self.message))
+        let from = if self.message.is_empty() { &self.last } else { &self.message };
+        Some((title_from(from), self.since))
     }
 }
 
-/// The safety net: an agent changing files with no task open gets one, titled from the message that asked. Returns
-/// its id when it opened one.
-pub fn open_if_none(path: &Path, agent: &str, title: &str, turn: &str, now: u64) -> Result<Option<u32>, String> {
+/// The safety net: an agent changing files with no task open gets one, titled from the message that asked. Not when
+/// a task was opened, started or closed since the turn began (`since`): the agent has its task, or the person closed
+/// it on purpose. Returns its id when it opened one.
+pub fn open_if_none(path: &Path, agent: &str, title: &str, turn: &str, since: u64, now: u64) -> Result<Option<u32>, String> {
     update(path, agent, |f| {
-        if f.mains.iter().any(|m| m.status == "open") {
+        if f.mains.iter().any(|m| m.status == "open" || m.updated >= since) {
             return Ok(None);
         }
         let id = open(f, title, &[], false, "", now)?;
@@ -509,16 +523,23 @@ mod tests {
         assert_eq!(title_from(""), "이름 없는 작업");
         assert_eq!(title_from(&"가".repeat(300)).chars().count(), TITLE_MAX);
         let mut n = Net::default();
-        n.message("t1", "버튼 고쳐줘");
-        assert_eq!(n.edit("t1").as_deref(), Some("버튼 고쳐줘"));
-        assert_eq!(n.edit("t1"), None);
-        n.message("t2", "다음 일");
-        assert_eq!(n.edit("t2").as_deref(), Some("다음 일"));
+        n.message("t1", "버튼 고쳐줘", 10);
+        assert_eq!(n.edit("t1", 11), Some(("버튼 고쳐줘".into(), 10)));
+        assert_eq!(n.edit("t1", 12), None);
+        n.message("t2", "다음 일", 20);
+        assert_eq!(n.edit("t2", 21).map(|e| e.0).as_deref(), Some("다음 일"));
+        // a turn Maestro started (a question's answer) is titled from the person's last message, never from the note
+        n.message("t3", "[maestro] 질문 '폰트?'에 사용자가 답했어요.\n답: noto sans", 30);
+        assert_eq!(n.edit("t3", 31), Some(("다음 일".into(), 30)));
         let dir = crate::util::unique_temp_dir("maestro-net-test");
         let p = dir.join("agents").join("w.tasks.json");
-        assert_eq!(open_if_none(&p, "C:/w", "버튼 고쳐줘", "t1", 1), Ok(Some(1)));
-        assert_eq!(open_if_none(&p, "C:/w", "또", "t2", 2), Ok(None));
+        assert_eq!(open_if_none(&p, "C:/w", "버튼 고쳐줘", "t1", 1, 1), Ok(Some(1)));
+        assert_eq!(open_if_none(&p, "C:/w", "또", "t2", 2, 2), Ok(None));
         assert_eq!(read(&p).mains[0].turn, "t1");
+        // the person closed this turn's task mid-turn: the net doesn't open another
+        update(&p, "C:/w", |f| done(f, (1, None), "", 5)).unwrap();
+        assert_eq!(open_if_none(&p, "C:/w", "또", "t4", 4, 6), Ok(None));
+        assert_eq!(open_if_none(&p, "C:/w", "다음 턴", "t5", 7, 8), Ok(Some(2)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
