@@ -48,7 +48,7 @@ updated: 2026-12-05
 
 ## 구현
 
-- 명령: control.rs `ask` 갈래에서 `ask_in_chat(--in)`이 `chat`이면 질문(`question()`으로 검사: 제목, 보기 2~8개 등 캔버스 질문과 같은 규칙)을 `AppState.chat_asks`(에이전트 경로 → 목록, 메모리)에 넣고 `maestro://asks` 이벤트를 내요. 답은 `{ asked, kind, in: "chat", note }`. `--file`(묶음)과 함께 쓰면 오류예요. `CHAT_ASKS_MAX = 5`.
+- 명령: control.rs `ask` 갈래에서 `ask_in_chat(--in)`이 `chat`이면 질문(`question()`으로 검사: 제목, 보기 2~8개 등 캔버스 질문과 같은 규칙)을 `AppState.chat_asks`(에이전트 경로 → 목록)에 넣고 `~/.maestro/chat-asks.json`에 통째로 써요(`save_chat_asks`, 답하거나 치울 때도). 앱이 켜질 때 `load_chat_asks`로 다시 읽어요. 그다음 `maestro://asks` 이벤트를 내요. 답은 `{ asked, kind, in: "chat", note }`. `--file`(묶음)과 함께 쓰면 오류예요. `CHAT_ASKS_MAX = 5`.
 - 앱 명령(main.rs): `chat_asks(owner)`(기다리는 목록), `answer_chat_ask(owner, id, picked, text)`: 답이 있으면 `control::answer_question`으로 메모를 보내고(캔버스 질문과 같은 길), 목록에서 빼고 `maestro://asks`. 답이 비어 있으면 빼기만 해요(닫기).
 - 화면: `chatAsks.ts`의 `useChatAsks`(zustand, 에이전트별 목록)와 `loadChatAsks(path, heard)`. 모듈이 `maestro://asks`를 듣고 다시 읽어요(`heard = true`: 처음 보는 선택지를 `asked.ts` `noteAsks`로 OS 알림에 넘겨요, → [OS 알림](../ui/os-notifications.md)). `ApprovalCards`가 채팅이 보일 때 한 번 읽고, 목록을 `ChoiceCard`로 그려요(승인·병합·PR 카드보다 위). `--suggest true`(`true`·`1`·`yes`)면 control.rs가 질문에 `"suggest": true`를 넣어요(`ChatAsk.suggest`). 캔버스 질문에서는 무시돼요.
 - `ChoiceCard.tsx`: 번호 버튼(`.choice-item`), 직접 입력(`.choice-own`), 여러 개 고르기일 때의 표시와 "보내기". 테두리는 경고색이 아니라 강조색이에요(승인 요청과 구분). `ask.suggest`면 `.suggest-card` 클래스와 배지 "추천"(styles.css `.approval.suggest-card`: `--mae-border` 테두리, 왼쪽 3px `--mae-line-strong`, `--mae-panel` 바탕, 배지 `--mae-muted`).
@@ -59,7 +59,7 @@ updated: 2026-12-05
 ## 제약과 알려진 문제
 
 - 화면에서 확인하지 않았어요(2026-11-18, 타입 검사와 백엔드 시험만).
-- 기다리는 선택지는 메모리에만 있어요. 앱을 닫으면 사라지고 에이전트에게 알리지 않아요(에이전트는 답을 기다린 채 남아요. 다시 물어보게 하거나 글로 답해요).
+- 기다리는 선택지는 앱을 다시 켜도 남아요(에이전트는 답을 기다리고 있으니까요).
 - 권하는 것은 에이전트가 지침을 따를 때만 일어나요. 앱이 스킬의 흐름을 가로채 바꾸는 것이 아니에요. 스킬이 에이전트의 내장 질문 도구를 직접 쓰게 하면 그 질문은 이 카드가 아니라 터미널(또는 승인 카드 자리)에 나와요.
 - 일반 에이전트(프로젝트 폴더 에이전트가 아닌)는 런북 목록을 받지 않아서 런북을 권하지 못해요. 캔버스 흐름만 권해요.
 - 기다리는 선택지는 "확인할 일"과 사이드바의 기다림 표시에 들어가지 않아요. 채팅을 열어야 보여요. 앱이 뒤에 있으면 OS 알림이 "질문 · <질문>"으로 알려요(2026-11-24). → [OS 알림](../ui/os-notifications.md)
@@ -67,6 +67,8 @@ updated: 2026-12-05
 - 권하기는 에이전트마다 정보량 텍스트로 꺼요. 앱 전체를 한 번에 끄는 설정은 없어요.
 
 ## 결정 기록
+
+- 2026-12-10 (사용자: "실행도 해보고 작업 올라온거 버튼도 눌러보고 … 확인도 해보고"): 세 에이전트 시험 중 앱을 다시 켜자 Claude가 "채팅에 선택지를 올려 두었으니 골라 주시면"이라고 한 선택지가 채팅에서 사라졌어요. 메모리에만 있었기 때문이에요. 에이전트는 계속 답을 기다리니, 답하거나 치울 때까지 파일에 남겨요.
 
 - 2026-12-10 (Claude Code처럼 글을 보내면 카드가 사라지고 그 글이 답이 되게 할지 묻자 사용자: "저렇게는 안하고 싶은데"): 그대로 둬요. 글을 보내도 카드는 남고, 고르거나 ×를 눌러야 사라져요.
 - 2026-12-01 (사용자: "캔버스 추천을 없애고 시각 max를 시각auto로 바꾸자", 이어서 "아니다 그냥 auto 토글로 하고 max 유지", 그리고 Claude 앱의 노력 메뉴 아래 Ultracode 스위치 화면을 보이며 "이것 처럼 말이야"): 권할지는 캔버스 추천 대신 auto 스위치를 따라요. 꺼져 있으면 큰 단계에서 권하고, 켜져 있으면 바로 써요. 권하지 않는 것은 정보량 텍스트가 맡아요. 추천 카드는 그대로예요. → [auto](auto-toggle.md)
