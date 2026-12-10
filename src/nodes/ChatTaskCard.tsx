@@ -5,7 +5,8 @@ import { lookOf } from "../taskLook";
 import { drawnHere, type lastTaskPlaces } from "../chatTasks";
 import { ipc } from "../ipc";
 import { openMenu, type MenuItem } from "../ui/Menu";
-import { Check, Ellipsis, ExternalLink, ListChecks } from "../icons";
+import { CaretIcon, Check, Ellipsis, ExternalLink, ListChecks } from "../icons";
+import { Spinner } from "../LogoMotion";
 import { useAttention, useStore } from "../store";
 
 // The chat's task block (docs/features/agents/tasks.md): where a turn's own `maestro task open` (or `start`, `reopen`)
@@ -71,10 +72,12 @@ export function NetTasks({ turnId }: { turnId: string | null }) {
 }
 
 function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
-  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share" | "keep" | "go">("");
+  const [busy, setBusy] = useState<"" | "done" | "cancel" | "reopen" | "share" | "keep" | "go" | "remove">("");
+  // the task's 내용 (why, its subs, when it's done, what it left), folded under the block or the finished line
+  const [open, setOpen] = useState(false);
   const setError = useStore.getState().setError;
   // the board's buttons: the same as the agent's `maestro task <act>` (the block follows on maestro://tasks)
-  const act = (what: "done" | "cancel" | "reopen" | "share" | "keep") => {
+  const act = (what: "done" | "cancel" | "reopen" | "share" | "keep" | "remove") => {
     setBusy(what);
     void ipc
       .agentTaskAct(who.root, who.path, what, String(m.id))
@@ -110,13 +113,20 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
         useStore.getState().openSystem("tasks");
       },
     });
+    // registered by the agent, the safety net or the user, it shouldn't have been a task: off the list altogether
+    items.push({ label: "등록 취소", danger: true, onSelect: () => act("remove") });
     openMenu(at, items, { minWidth: 180 });
   };
   const done = m.subs.filter((s) => s.done).length;
+  const hasDetail = m.subs.length > 0 || !!m.now.trim() || !!m.doneWhen.trim() || m.results.length > 0;
+  // the agent is on it now: a spinner in the block
+  const working = !finished && word === "진행 중";
   // done or cancelled: one quiet line (what it was, how far), its buttons in ⋯
   if (finished)
     return (
-      <div className="task-line" data-status={m.status}>
+      <div className="task-line-wrap">
+      <div className="task-line" data-status={m.status} data-open={open || undefined} onClick={() => hasDetail && setOpen(!open)} style={hasDetail ? { cursor: "pointer" } : undefined}>
+        <span className="tool-caret caret" data-open={open || undefined}>{hasDetail && <CaretIcon />}</span>
         <ListChecks size={14} className="task-line-icon" />
         <span className="task-line-word">{m.status === "cancelled" ? "작업 취소" : "작업 완료"}</span>
         <span className="task-line-title">{m.title}</span>
@@ -125,9 +135,20 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
             {done}/{m.subs.length}
           </span>
         )}
-        <button className="icon" title="더 보기" aria-label="더 보기" disabled={!!busy} onClick={(e) => more(e.currentTarget)}>
+        <button
+          className="icon"
+          title="더 보기"
+          aria-label="더 보기"
+          disabled={!!busy}
+          onClick={(e) => {
+            e.stopPropagation();
+            more(e.currentTarget);
+          }}
+        >
           <Ellipsis size={14} />
         </button>
+      </div>
+      {open && <TaskDetail m={m} />}
       </div>
     );
   return (
@@ -136,6 +157,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
         <ListChecks size={14} className="task-block-icon" />
         <span className="approval-badge">{asking ? "작업 제안" : "작업"}</span>
         {!asking && <span className="task-block-state">{word}</span>}
+        {working && <Spinner />}
         {m.subs.length > 0 && (
           <span className="task-block-count" title={subsWord(m)}>
             {done}/{m.subs.length}
@@ -143,16 +165,6 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
         )}
       </div>
       <div className="task-block-title">{m.title}</div>
-      {m.subs.length > 0 && (
-        <div className="choice-list" role="list">
-          {m.subs.map((s) => (
-            <div key={s.id} className="task-block-item" role="listitem" data-done={s.done || undefined}>
-              <i>{s.done ? <Check size={12} /> : s.id}</i>
-              <span>{s.line}</span>
-            </div>
-          ))}
-        </div>
-      )}
       {asking ? (
         <div className="approval-actions">
           <button className="primary" disabled={!!busy} onClick={() => act("keep")}>
@@ -191,6 +203,51 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
           <Ellipsis size={14} />
         </button>
       </div>
+      )}
+      {/* the block is the task alone; what's in it folds under, at the bottom */}
+      {hasDetail && (
+        <button className="task-block-fold" data-open={open || undefined} onClick={() => setOpen(!open)}>
+          <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
+          {m.subs.length > 0 ? `세부 ${m.subs.length}개` : "내용"}
+        </button>
+      )}
+      {open && <TaskDetail m={m} />}
+    </div>
+  );
+}
+
+/** What a task holds, as an issue would: why and where it stands, its subs (ticked as they finish), when it's done,
+ *  what it left. */
+function TaskDetail({ m }: { m: AgentMain }) {
+  const setError = useStore.getState().setError;
+  return (
+    <div className="task-detail">
+      {m.now.trim() && <p className="task-detail-now">{m.now}</p>}
+      {m.subs.length > 0 && (
+        <div className="choice-list" role="list">
+          {m.subs.map((s) => (
+            <div key={s.id} className="task-block-item" role="listitem" data-done={s.done || undefined}>
+              <i>{s.done ? <Check size={12} /> : s.id}</i>
+              <span>{s.line}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {m.doneWhen.trim() && <p className="task-detail-row"><b>완료 기준</b> {m.doneWhen}</p>}
+      {m.results.length > 0 && (
+        <p className="task-detail-row">
+          <b>결과</b>{" "}
+          {m.results.map((r, i) => (
+            <span key={r}>
+              {i > 0 && ", "}
+              {/^https?:\/\//u.test(r) ? (
+                <a href={r} onClick={(e) => { e.preventDefault(); void ipc.openLink(r).catch((err) => setError(String(err))); }}>{r}</a>
+              ) : (
+                <code>{r}</code>
+              )}
+            </span>
+          ))}
+        </p>
       )}
     </div>
   );

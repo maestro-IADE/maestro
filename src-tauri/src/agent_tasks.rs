@@ -229,6 +229,14 @@ pub fn cancel(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Taken off the list (the user's 등록 취소): registered by the agent, the safety net or the user, it shouldn't have
+/// been a task; gone from the board and the chat, not kept as 취소.
+pub fn remove(f: &mut TaskFile, id: u32) -> Result<(), String> {
+    main_mut(f, id)?;
+    f.mains.retain(|m| m.id != id);
+    Ok(())
+}
+
 /// A proposed task kept on the list (the user's 등록): it stays 할 일, no longer asking; started later like any other.
 pub fn keep(f: &mut TaskFile, id: u32, now: u64) -> Result<(), String> {
     let m = main_mut(f, id)?;
@@ -511,6 +519,18 @@ mod tests {
         assert_eq!(tick_body("- [ ] 간격 줄이기 (abc)\r\n- [ ] b", "간격 줄이기").as_deref(), Some("- [x] 간격 줄이기 (abc)\r\n- [ ] b"));
         assert_eq!(tick_body("  * [ ] b", "b").as_deref(), Some("  * [x] b"));
         assert_eq!(tick_body("- [ ] bc", "b"), None);
+    }
+
+    #[test]
+    fn a_removed_task_is_gone() {
+        let mut f = TaskFile::default();
+        let a = open(&mut f, "a", &[], false, "", 1).unwrap();
+        let b = open(&mut f, "b", &[], true, "", 2).unwrap();
+        remove(&mut f, a).unwrap();
+        assert_eq!(f.mains.iter().map(|m| m.id).collect::<Vec<_>>(), [b]);
+        assert!(remove(&mut f, a).is_err());
+        // a new one never takes a removed number back while others remain
+        assert_eq!(open(&mut f, "c", &[], true, "", 3).unwrap(), b + 1);
     }
 
     #[test]

@@ -52,13 +52,14 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation remove", "--name 이름  (선언한 관계를 지워요. 그 관계로 그린 선은 남아 기본 관계로 돌아가요. 내장 관계는 못 지워요)"),
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
-    ("task open", "--title \"한 줄 제목\" [--sub \"세부 작업 한 줄\" …] [--later true | --ask true] [--issue 이슈주소]  (사용자의 지시에 작업으로 답해요: 메인 작업 하나와, 지시가 여러 가지면 그마다 세부 작업. --sub 는 여러 번 줘요. 세부는 사용자가 시킨 것만, 한 줄씩(내 진행 단계는 세부가 아니에요). 새 작업을 열면 지금 열린 작업은 완료로 넘어가요. --later true: 같은 메시지의 다른 작업이라 나중에 시작(할 일). --ask true: 할 일로 둘지 사용자에게 묻는 제안이에요(채팅 블록에 등록·아니요). 등록하면 할 일로 남고, 시작은 사용자가 따로 눌러요(작업 N 시작 메시지로 와요). 이슈에서 온 지시면 --issue 에 그 주소를 주고 세부는 그 이슈의 To do 줄로. 답: id)"),
+    ("task open", "--title \"한 줄 제목\" [--sub \"세부 작업 한 줄\" …] [--now \"무엇을 왜, 한두 줄\"] [--later true | --ask true] [--issue 이슈주소]  (사용자의 지시에 작업으로 답해요: 메인 작업 하나와, 지시가 여러 가지면 그마다 세부 작업. --sub 는 여러 번 줘요. 세부는 사용자가 시킨 것만, 한 줄씩(내 진행 단계는 세부가 아니에요). 새 작업을 열면 지금 열린 작업은 완료로 넘어가요. --later true: 같은 메시지의 다른 작업이라 나중에 시작(할 일). --ask true: 할 일로 둘지 사용자에게 묻는 제안이에요(채팅 블록에 등록·아니요). 등록하면 할 일로 남고, 시작은 사용자가 따로 눌러요(작업 N 시작 메시지로 와요). 이슈에서 온 지시면 --issue 에 그 주소를 주고 세부는 그 이슈의 To do 줄로. 답: id)"),
     ("task sub", "--id 번호 --line \"세부 작업 한 줄\"  (그 작업에 세부 작업을 더해요)"),
     ("task done", "--id 번호.세부 [--result 커밋|PR 주소]  (세부 작업을 끝냈다고 표시해요. 이슈와 이어진 작업이면 그 이슈의 체크박스도 체크돼요. --id 3 처럼 메인 번호만 주면 메인 작업을 완료해요: 메인은 보통 사용자가 닫거나, 다음 새 작업이나 PR 병합으로 닫혀요. 사용자가 시킬 때만 직접 닫아요)"),
     ("task start", "--id 번호  (할 일로 둔 작업을 시작해요: 지금 열린 작업은 완료로 넘어가요)"),
     ("task reopen", "--id 번호  (끝난 작업을 다시 열어요: 그 결과를 고치라는 말이 왔을 때. 새 일이면 새 작업을 여세요)"),
     ("task keep", "--id 번호  (제안한 작업을 할 일로 남겨요: 사용자가 등록이라고 했을 때)"),
     ("task cancel", "--id 번호  (작업을 취소해요: 완료 아래에 취소로 남아요)"),
+    ("task remove", "--id 번호  (작업을 목록에서 없애요: 작업이 아니었을 때. 사용자가 시킬 때만)"),
     ("task note", "--id 번호 [--title 제목] [--now 왜·지금 상태] [--done-when 끝난 기준] [--issue 이슈주소] [--result 커밋|PR 주소]  (작업의 설명을 고쳐요. 이슈로 공유하면 Now / Done when 이 돼요)"),
     ("task list", "[--all true]  (내 작업들. --all true: 이 프로젝트의 모든 에이전트 작업)"),
     ("task share", "--id 번호 [--labels \"라벨,라벨\"]  (작업을 GitHub 이슈로 공유해요: 제목, Now, To do(세부 작업 체크박스), Done when. 공개되는 일이라 사용자가 시킬 때만 해요. 답: issue 주소)"),
@@ -603,6 +604,10 @@ pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, inpu
             } else {
                 t::update(&path, me, |f| t::open(f, &title, &subs, arg("later") == "true", &issue, now))?
             };
+            // what it is and why, a line or two (the block's 내용, an issue's Now)
+            if !arg("now").trim().is_empty() {
+                t::update(&path, me, |f| t::note(f, n, "", &arg("now"), "", "", "", now))?;
+            }
             changed(json!({ "id": n, "note": "세부 작업을 끝낼 때마다 maestro task done --id N.M 으로 표시해요" }))
         }
         "sub" => {
@@ -641,6 +646,11 @@ pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, inpu
             let m = main_id()?;
             t::update(&path, me, |f| t::cancel(f, m, now))?;
             changed(json!({ "cancelled": m }))
+        }
+        "remove" => {
+            let m = main_id()?;
+            t::update(&path, me, |f| t::remove(f, m))?;
+            changed(json!({ "removed": m }))
         }
         "note" => {
             let m = main_id()?;
