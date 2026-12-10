@@ -41,5 +41,32 @@ export function ToolPreviewView({ p, rows, root, hidePath }: { p: ToolPreview; r
 /** The preview of a tool call when it changes a file (Edit, MultiEdit, Write, NotebookEdit), else `fallback`. */
 export function ToolInputPreview({ name, input, rows, root, fallback }: { name: string; input: any; rows: number; root?: string; fallback: ReactNode }) {
   const p = useMemo(() => toolPreview(name, input), [name, input]);
+  if (isScreenInput(input)) return <ScreenPreview input={input} />;
   return p ? <ToolPreviewView p={p} rows={rows} root={root} /> : <>{fallback}</>;
+}
+
+/** `maestro screen click|type` (screen.rs): Maestro's own card, not an agent tool */
+export const isScreenInput = (i: any): boolean => (i?.action === "click" || i?.action === "type") && "window" in (i ?? {});
+
+/** The click's place (a picture with a mark in the middle of the point) or the text to type */
+function ScreenPreview({ input }: { input: any }) {
+  if (input.action === "type")
+    return <pre className="approval-body nowheel">{input.text}{input.enter ? " ⏎" : ""}</pre>;
+  const src = typeof input.preview === "string" && input.preview.startsWith("data:image/png;base64,") ? input.preview : null;
+  const [mx, my, mw, mh] = Array.isArray(input.mark) ? input.mark : [0, 0, 0, 0];
+  return (
+    <div className="approval-body nowheel">
+      <div className="muted small">({input.x}, {input.y}) · {input.button}</div>
+      {src && (
+        <div style={{ position: "relative", marginTop: 4, maxWidth: "100%", width: mw || undefined }}>
+          <img src={src} alt="클릭할 자리" style={{ display: "block", width: "100%" }} />
+          {mw > 0 && mh > 0 && (
+            <span
+              style={{ position: "absolute", left: `${(mx / mw) * 100}%`, top: `${(my / mh) * 100}%`, width: 14, height: 14, margin: "-7px 0 0 -7px", border: "2px solid #e5484d", borderRadius: "50%", pointerEvents: "none" }}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

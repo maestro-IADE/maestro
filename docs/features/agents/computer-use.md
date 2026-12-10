@@ -1,0 +1,58 @@
+---
+title: 데스크톱 앱 사용 (computer use)
+area: agents
+status: partial
+files: [src-tauri/src/screen.rs, src-tauri/src/control.rs, src-tauri/src/approval.rs, src-tauri/src/main.rs, src-tauri/Cargo.toml, src/nodes/ToolDiff.tsx, src/attention.ts]
+related: [features/agents/approvals.md, features/orchestration/maestro-cli.md, features/ui/web-panel.md, architecture/local-server.md]
+updated: 2026-12-11
+---
+
+# 데스크톱 앱 사용 (computer use)
+
+## 요약
+
+에이전트가 `maestro screen` 명령으로 데스크톱 화면을 캡처하고, 클릭하고, 글을 써요(이슈 #53). 캡처는 PNG 파일로 남고 에이전트가 그 파일을 읽어서 화면을 봐요. 클릭과 입력은 **한 번마다 사용자의 승인 카드**를 거쳐요. 에이전트의 권한 모드(승인 건너뛰기, auto)와 상관없어요. 지금은 Windows만 돼요.
+
+## 동작
+
+- `maestro screen shot [--file 경로.png]`: 모든 모니터를 합친 화면 전체를 PNG로 저장해요. 경로가 없으면 `~/.maestro/shots/screen-<시각>.png`, 상대 경로는 에이전트 폴더 기준이에요. 답: `file`, `width`, `height`, `note`.
+- `maestro screen click --x 픽셀 --y 픽셀 [--button left|right|double]`: shot 그림의 그 픽셀 자리를 클릭해요. 그림 밖이면 오류예요.
+- `maestro screen type --text 글 [--enter true]`: 지금 앞에 있는 창에 글을 써요. 한글·이모지도 글자 그대로 들어가요(자판 배치와 상관없음). 글 속 줄바꿈은 Enter예요. 보통 먼저 click으로 그 창의 입력칸을 눌러 둬요.
+- **승인 카드:** click·type마다 그 에이전트에 "화면 클릭" / "화면 입력" 카드가 떠요.
+  - 클릭 카드: 좌표, 버튼, 그 자리의 창 이름, 그 자리 주변 그림(360×240)에 빨간 동그라미로 누를 곳.
+  - 입력 카드: 쓸 글(끝에 Enter면 ⏎), 쓸 창 이름.
+  - 버튼은 허용·거부뿐이에요. "항상 허용"과 "터미널에서 답하기"는 없어요.
+  - 거부하거나 3분 안에 답이 없으면 아무것도 하지 않고 오류로 답해요.
+- **안전장치:**
+  - Maestro 자기 창에는 클릭·입력을 하지 않아요(에이전트가 자기 승인 카드를 누를 수 없게).
+  - 클릭: 카드를 띄울 때 그 자리에 있던 창과 허용한 뒤 그 자리의 창이 다르면 클릭하지 않아요.
+  - 입력: 허용한 뒤 카드에 보인 창을 다시 앞으로 가져와요. 그 창이 닫혔거나 앞으로 오지 않으면 쓰지 않아요.
+  - 화면 명령은 한 번에 하나씩만 돌아요.
+- **macOS·Linux:** "아직 Windows에서만 돼요" 오류로 답해요.
+
+## 구현
+
+- `src-tauri/src/screen.rs`: `handle(app, agent, folder, what, input)`. `control.rs`의 `screen/…` 라우트가 불러요.
+  - 캡처: GDI `BitBlt`(가상 화면 `SM_XVIRTUALSCREEN` 등) → `GetDIBits` → BGRA를 RGBA로 → `png` 크레이트.
+  - 좌표: shot 픽셀 `(x, y)` → 데스크톱 `(left + x, top + y)`(`to_desk`) → `SendInput` 절대 좌표 0..65535(`normalize`, `MOUSEEVENTF_VIRTUALDESK`).
+  - 입력: `keys()`가 UTF-16 단위마다 `KEYEVENTF_UNICODE` 누름·뗌, 줄바꿈·`--enter`는 `VK_RETURN`.
+  - 승인: `ask()`가 `Approvals::request`(approval.rs)를 직접 불러요. `can_always: false`, `cli_answer: false`, `wait_max: 180초`. `gate()`는 `(Resolution::Allow, Some(Choice::Allow))`일 때만 Ok예요. 입력을 만드는 코드는 모두 `gate(...)?` 뒤에 있어요.
+- 카드 화면: `ToolDiff.tsx`의 `ToolInputPreview`가 `isScreenInput`이면 `ScreenPreview`(그림+표시 또는 글)를 보여줘요. `attention.ts`의 `approvalSummary`는 그림 대신 좌표나 글을 써요.
+- 테스트(`cargo test screen`): 승인 결과별 gate, 거부 시 무동작, 좌표 해석·변환(왼쪽 모니터가 있는 음수 원점), 카드 그림 영역, 키 입력 만들기, PNG. 실제 화면 캡처는 `#[ignore]`이고, 실제 클릭·입력 테스트는 없어요.
+
+## 제약과 알려진 문제
+
+- Windows만 돼요.
+- 좌표는 물리 픽셀이에요. 앱이 DPI 인식(Tauri 기본 매니페스트)이라 shot 그림과 클릭 좌표가 같아요.
+- 관리자 권한 창(UAC)에는 Windows가 입력을 막아요. 그때는 "입력을 보내지 못했어요" 오류예요.
+- 키 조합(Ctrl+C 같은)과 스크롤·끌기는 아직 없어요.
+- 에이전트가 셸에서 자기 방법(PowerShell 등)으로 화면을 건드리는 것까지는 막지 못해요. 그것은 그 에이전트의 권한 모드가 정해요.
+
+## 결정 기록
+
+- **승인은 Maestro가 직접 묻는다.** 에이전트의 권한 프롬프트(훅·ACP)를 거치지 않고 서버가 `Approvals::request`로 카드를 띄워요. 그래서 승인 건너뛰기·auto 모드, 자식 에이전트, `--here` 도우미 모두 같은 카드를 거쳐요. 그리기 도우미 토큰은 `helper_may`에 `screen/*`가 없어서 아예 못 써요. 카드에 답하는 길은 사용자의 버튼뿐이에요(`answer_approval`).
+- **"항상 허용" 없음.** 한 번 허용이 다음 입력으로 이어지지 않게 했어요. 혹시 Always가 와도 gate는 거절해요.
+- **시간 초과 3분.** 자는 동안 쌓이지 않게 짧게, 다른 승인(약 10분)보다 짧게 잡았어요.
+- **macOS·Linux는 지원 안 함 오류.** 이번 범위는 Windows만이에요(이슈 지시). 나중에 `sys` 모듈만 더하면 돼요.
+- **명령은 shot·click·type 셋.** key·scroll·drag는 필요해지면 같은 카드 흐름으로 더해요. 가장 단순하고 되돌리기 쉬운 쪽으로 정했어요.
+- **카드 그림은 data URL.** 파일 권한 설정 없이 카드에 바로 보이게, 360×240 정도로 작게 넣었어요.

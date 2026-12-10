@@ -1,0 +1,527 @@
+//! An agent sees and uses desktop apps (docs/features/agents/computer-use.md): `maestro screen shot|click|type`
+//! (control.rs). Windows only for now; other systems answer "지원 안 함".
+//!
+//! - shot: the whole desktop (every monitor) into a PNG file; its pixels are the coordinates click takes.
+//! - click / type: ALWAYS through the approval card (`Approvals::request`), whatever the agent's permission mode
+//!   (bypass, auto), whoever asks (child agents, `--here` helpers): the card is Maestro's own, not the agent's
+//!   permission prompt, so no agent setting can answer it. Only the user's 허용 lets one input through; 거부,
+//!   no answer in `ASK_MAX`, or anything else does nothing and answers an error. The card never offers "항상 허용".
+//! - nothing is done into Maestro's own windows (an agent can't press its own card), and when the window the card
+//!   showed is no longer the one there after the answer, nothing is done either.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager};
+
+use crate::approval::{ApprovalReq, Approvals, Choice};
+use crate::events::Resolution;
+
+/// how long a click or type card waits for the user; then nothing is done
+const ASK_MAX: Duration = Duration::from_secs(180);
+/// the size of the picture of the click's place on the card
+const PEEK: (i32, i32) = (360, 240);
+/// one screen action at a time (a card each, never two inputs racing)
+static ONE: Mutex<()> = Mutex::new(());
+
+/// The desktop in physical pixels: every monitor (the virtual screen), its top-left may be negative.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Desk {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Button {
+    Left,
+    Right,
+    Double,
+}
+
+/// One key event `type` sends: a UTF-16 unit typed as a character, or a virtual key (Enter).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Key {
+    Char { unit: u16, up: bool },
+    Vk { vk: u16, up: bool },
+}
+
+pub const VK_RETURN: u16 = 0x0D;
+
+/// What `maestro screen …` does. `agent`: the calling agent (its card), `folder`: its folder (relative --file).
+pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Value) -> Result<Value, String> {
+    let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
+    match what {
+        "shot" | "click" | "type" => {}
+        _ => return Err(format!("모르는 명령: screen {what}. shot, click, type 가 있어요")),
+    }
+    if !cfg!(windows) {
+        return Err("화면 사용(maestro screen)은 아직 Windows에서만 돼요".into());
+    }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    match what {
+        "shot" => {
+            let desk = sys::desk()?;
+            let png = sys::capture(desk)?;
+            let path = shot_path(app, folder, &arg("file"))?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, &png).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "file": crate::worktree::norm(&path),
+                "width": desk.width,
+                "height": desk.height,
+                "note": "화면을 PNG로 저장했어요. 그 파일을 읽어서 봐요. click의 --x --y 는 이 그림의 픽셀 자리예요",
+            }))
+        }
+        "click" => {
+            let (x, y) = point(&arg("x"), &arg("y"))?;
+            let button = button(&arg("button"))?;
+            let desk = sys::desk()?;
+            let at = to_desk((x, y), desk)?;
+            let target = sys::window_at(at)?;
+            let r = peek_rect(at, desk);
+            let peek = sys::capture(r).ok().map(data_url);
+            let card = json!({
+                "action": "click",
+                "x": x,
+                "y": y,
+                "button": button_name(button),
+                "window": target.title,
+                "preview": peek,
+                // where the point is in the picture: x, y, its width, height
+                "mark": [at.0 - r.left, at.1 - r.top, r.width, r.height],
+                "description": format!("화면 ({x}, {y})를 {} 해요 · {}", button_label(button), window_label(&target.title)),
+            });
+            ask(app, agent, "화면 클릭", card)?;
+            // the place may have changed while the card waited (Maestro's own window is in front now)
+            if sys::window_at(at)?.id != target.id {
+                return Err("승인하는 사이에 그 자리의 창이 바뀌어서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
+            }
+            sys::send_mouse(normalize(at, desk), button)?;
+            Ok(json!({ "x": x, "y": y, "note": "클릭했어요. 화면이 바뀌었을 수 있으니 다시 shot 해요" }))
+        }
+        _ => {
+            let text = input["text"].as_str().unwrap_or("").to_string();
+            let enter = matches!(arg("enter").as_str(), "true" | "1" | "yes");
+            if text.is_empty() && !enter {
+                return Err("--text 로 쓸 글을 주세요 (--enter true 면 다 쓰고 Enter)".into());
+            }
+            let target = sys::foreground()?;
+            let card = json!({
+                "action": "type",
+                "text": text,
+                "enter": enter,
+                "window": target.title,
+                "description": format!("{}에 글을 써요{}", window_label(&target.title), if enter { " (끝에 Enter)" } else { "" }),
+            });
+            ask(app, agent, "화면 입력", card)?;
+            // answering the card brought Maestro to the front: the window shown on the card goes back first
+            sys::focus(&target)?;
+            sys::send_keys(&keys(&text, enter))?;
+            Ok(json!({ "note": "썼어요" }))
+        }
+    }
+}
+
+/// The approval card for one input; Ok only when the user pressed 허용.
+fn ask(app: &AppHandle, agent: &str, tool: &str, card: Value) -> Result<(), String> {
+    let req = ApprovalReq {
+        tool_name: tool.into(),
+        tool_input: card,
+        // never "항상 허용": each input is its own card
+        can_always: false,
+        turn_id: None,
+        tool_call_id: None,
+        // no terminal prompt to hand it to: Maestro asks, not the agent
+        cli_answer: false,
+        wait_max: Some(ASK_MAX),
+    };
+    let (resolution, choice) = app.state::<Approvals>().request(app, agent, req, || true);
+    gate(resolution, choice)
+}
+
+/// Only the user's 허용 lets an input through.
+pub fn gate(resolution: Resolution, choice: Option<Choice>) -> Result<(), String> {
+    match (resolution, choice) {
+        (Resolution::Allow, Some(Choice::Allow)) => Ok(()),
+        (Resolution::Deny, _) => Err("사용자가 거부해서 아무것도 하지 않았어요".into()),
+        (Resolution::Timeout, _) => Err("승인을 기다리다 시간이 지나서 아무것도 하지 않았어요".into()),
+        _ => Err("승인되지 않아서 아무것도 하지 않았어요".into()),
+    }
+}
+
+fn shot_path(app: &AppHandle, folder: &str, file: &str) -> Result<std::path::PathBuf, String> {
+    Ok(if file.is_empty() {
+        crate::home(app)?.join(".maestro").join("shots").join(format!("screen-{}.png", crate::merge::now_ms()))
+    } else {
+        let p = std::path::PathBuf::from(file);
+        if p.is_absolute() { p } else { std::path::Path::new(folder).join(p) }
+    })
+}
+
+/// `--x --y`: pixels of the shot, from its top-left
+pub fn point(x: &str, y: &str) -> Result<(i32, i32), String> {
+    let n = |s: &str, k: &str| s.parse::<i32>().ok().filter(|v| *v >= 0).ok_or(format!("--{k} 에 shot 그림의 픽셀 자리(0 이상의 정수)를 주세요"));
+    Ok((n(x, "x")?, n(y, "y")?))
+}
+
+pub fn button(s: &str) -> Result<Button, String> {
+    match s {
+        "" | "left" => Ok(Button::Left),
+        "right" => Ok(Button::Right),
+        "double" => Ok(Button::Double),
+        _ => Err("--button 은 left, right, double 중 하나예요".into()),
+    }
+}
+
+fn button_name(b: Button) -> &'static str {
+    match b {
+        Button::Left => "left",
+        Button::Right => "right",
+        Button::Double => "double",
+    }
+}
+
+fn button_label(b: Button) -> &'static str {
+    match b {
+        Button::Left => "클릭",
+        Button::Right => "오른쪽 클릭",
+        Button::Double => "더블 클릭",
+    }
+}
+
+fn window_label(title: &str) -> String {
+    if title.is_empty() { "제목 없는 창".into() } else { format!("'{title}' 창") }
+}
+
+/// A shot pixel to a desktop point; outside the shot is an error.
+pub fn to_desk((x, y): (i32, i32), d: Desk) -> Result<(i32, i32), String> {
+    if x >= d.width || y >= d.height {
+        return Err(format!("({x}, {y})는 화면 밖이에요 (화면 {}×{})", d.width, d.height));
+    }
+    Ok((d.left + x, d.top + y))
+}
+
+/// A desktop point to SendInput's absolute coordinates over the virtual desktop (0..=65535 each way).
+pub fn normalize((x, y): (i32, i32), d: Desk) -> (i32, i32) {
+    let n = |v: i32, origin: i32, size: i32| (((v - origin) as i64 * 65535) / (size.max(2) - 1) as i64) as i32;
+    (n(x, d.left, d.width), n(y, d.top, d.height))
+}
+
+/// The card's picture: `PEEK` around the point, kept inside the desktop.
+pub fn peek_rect((x, y): (i32, i32), d: Desk) -> Desk {
+    let (w, h) = (PEEK.0.min(d.width), PEEK.1.min(d.height));
+    let left = (x - w / 2).clamp(d.left, d.left + d.width - w);
+    let top = (y - h / 2).clamp(d.top, d.top + d.height - h);
+    Desk { left, top, width: w, height: h }
+}
+
+/// The key events of `type`: each UTF-16 unit down and up as a character (any language, no layout), then Enter.
+pub fn keys(text: &str, enter: bool) -> Vec<Key> {
+    let mut out: Vec<Key> = Vec::new();
+    // a newline in the text is Enter, as typing it would be
+    for unit in text.replace("\r\n", "\n").encode_utf16() {
+        if unit == '\n' as u16 {
+            out.extend([Key::Vk { vk: VK_RETURN, up: false }, Key::Vk { vk: VK_RETURN, up: true }]);
+        } else {
+            out.extend([Key::Char { unit, up: false }, Key::Char { unit, up: true }]);
+        }
+    }
+    if enter {
+        out.extend([Key::Vk { vk: VK_RETURN, up: false }, Key::Vk { vk: VK_RETURN, up: true }]);
+    }
+    out
+}
+
+fn data_url(png: Vec<u8>) -> String {
+    use base64::Engine;
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
+}
+
+/// RGBA pixels to PNG
+pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut w = enc.write_header().map_err(|e| e.to_string())?;
+    w.write_image_data(rgba).map_err(|e| e.to_string())?;
+    w.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// A top-level window: its handle and title.
+pub struct Win {
+    pub id: isize,
+    pub title: String,
+}
+
+#[cfg(windows)]
+mod sys {
+    use super::{encode, Button, Desk, Key, Win};
+    use windows_sys::Win32::Foundation::{HWND, POINT};
+    use windows_sys::Win32::Graphics::Gdi::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    pub fn desk() -> Result<Desk, String> {
+        let d = unsafe {
+            Desk {
+                left: GetSystemMetrics(SM_XVIRTUALSCREEN),
+                top: GetSystemMetrics(SM_YVIRTUALSCREEN),
+                width: GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                height: GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            }
+        };
+        if d.width <= 0 || d.height <= 0 {
+            return Err("화면 크기를 알 수 없어요".into());
+        }
+        Ok(d)
+    }
+
+    /// That part of the desktop as PNG
+    pub fn capture(r: Desk) -> Result<Vec<u8>, String> {
+        unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            if screen.is_null() {
+                return Err("화면을 읽을 수 없어요".into());
+            }
+            let mem = CreateCompatibleDC(screen);
+            let bmp = CreateCompatibleBitmap(screen, r.width, r.height);
+            let old = SelectObject(mem, bmp as _);
+            let ok = BitBlt(mem, 0, 0, r.width, r.height, screen, r.left, r.top, SRCCOPY | CAPTUREBLT) != 0;
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = r.width;
+            // negative: top-down rows
+            info.bmiHeader.biHeight = -r.height;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB as u32;
+            let mut px = vec![0u8; (r.width * r.height * 4) as usize];
+            let rows = if ok { GetDIBits(mem, bmp, 0, r.height as u32, px.as_mut_ptr() as _, &mut info, DIB_RGB_COLORS) } else { 0 };
+            SelectObject(mem, old);
+            DeleteObject(bmp as _);
+            DeleteDC(mem);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            if rows == 0 {
+                return Err("화면을 캡처하지 못했어요".into());
+            }
+            // BGRA → RGBA, opaque
+            for p in px.chunks_exact_mut(4) {
+                p.swap(0, 2);
+                p[3] = 255;
+            }
+            encode(r.width as u32, r.height as u32, &px)
+        }
+    }
+
+    fn win(h: HWND) -> Result<Win, String> {
+        if h.is_null() {
+            return Err("그 자리에 창이 없어요".into());
+        }
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(h, &mut pid) };
+        if pid == std::process::id() {
+            return Err("Maestro 창에는 클릭하거나 쓸 수 없어요".into());
+        }
+        let mut buf = [0u16; 256];
+        let n = unsafe { GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32) };
+        Ok(Win { id: h as isize, title: String::from_utf16_lossy(&buf[..n.max(0) as usize]) })
+    }
+
+    /// the top-level window at a desktop point
+    pub fn window_at((x, y): (i32, i32)) -> Result<Win, String> {
+        win(unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) })
+    }
+
+    pub fn foreground() -> Result<Win, String> {
+        win(unsafe { GetForegroundWindow() })
+    }
+
+    /// back to the window the card showed; not there or not in front → nothing is typed
+    pub fn focus(w: &Win) -> Result<(), String> {
+        let h = w.id as HWND;
+        unsafe {
+            if IsWindow(h) == 0 {
+                return Err("그 창이 닫혀서 쓰지 않았어요".into());
+            }
+            SetForegroundWindow(h);
+            for _ in 0..20 {
+                if GetForegroundWindow() == h {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+        Err("그 창을 앞으로 가져오지 못해서 쓰지 않았어요".into())
+    }
+
+    fn send(inputs: &[INPUT]) -> Result<(), String> {
+        let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != inputs.len() {
+            return Err("입력을 보내지 못했어요 (다른 프로그램이 막았을 수 있어요)".into());
+        }
+        Ok(())
+    }
+
+    fn mouse(dx: i32, dy: i32, flags: u32) -> INPUT {
+        INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+    }
+
+    pub fn send_mouse((dx, dy): (i32, i32), b: Button) -> Result<(), String> {
+        let at = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        let (down, up) = match b {
+            Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+            _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+        };
+        let mut v = vec![mouse(dx, dy, at), mouse(dx, dy, at | down), mouse(dx, dy, at | up)];
+        if b == Button::Double {
+            v.extend([mouse(dx, dy, at | down), mouse(dx, dy, at | up)]);
+        }
+        send(&v)
+    }
+
+    pub fn send_keys(keys: &[Key]) -> Result<(), String> {
+        let v: Vec<INPUT> = keys
+            .iter()
+            .map(|k| {
+                let (vk, scan, mut flags, up) = match *k {
+                    Key::Char { unit, up } => (0, unit, KEYEVENTF_UNICODE, up),
+                    Key::Vk { vk, up } => (vk, 0, 0, up),
+                };
+                if up {
+                    flags |= KEYEVENTF_KEYUP;
+                }
+                INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+            })
+            .collect();
+        send(&v)
+    }
+}
+
+#[cfg(not(windows))]
+mod sys {
+    use super::{Button, Desk, Key, Win};
+    const NO: &str = "화면 사용(maestro screen)은 아직 Windows에서만 돼요";
+    pub fn desk() -> Result<Desk, String> { Err(NO.into()) }
+    pub fn capture(_: Desk) -> Result<Vec<u8>, String> { Err(NO.into()) }
+    pub fn window_at(_: (i32, i32)) -> Result<Win, String> { Err(NO.into()) }
+    pub fn foreground() -> Result<Win, String> { Err(NO.into()) }
+    pub fn focus(_: &Win) -> Result<(), String> { Err(NO.into()) }
+    pub fn send_mouse(_: (i32, i32), _: Button) -> Result<(), String> { Err(NO.into()) }
+    pub fn send_keys(_: &[Key]) -> Result<(), String> { Err(NO.into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const D: Desk = Desk { left: -1920, top: 0, width: 3840, height: 1080 };
+
+    #[test]
+    fn only_allow_lets_an_input_through() {
+        assert!(gate(Resolution::Allow, Some(Choice::Allow)).is_ok());
+        for (r, c) in [
+            (Resolution::Deny, Some(Choice::Deny)),
+            (Resolution::Timeout, None),
+            (Resolution::Withdrawn, None),
+            (Resolution::Cli, Some(Choice::Cli)),
+            // never offered; even if it came, it is not a 허용 of this one input
+            (Resolution::Always, Some(Choice::Always)),
+            (Resolution::Allow, None),
+        ] {
+            assert!(gate(r, c).is_err(), "{r:?} {c:?}");
+        }
+        assert!(gate(Resolution::Deny, None).unwrap_err().contains("거부"));
+        assert!(gate(Resolution::Timeout, None).unwrap_err().contains("시간"));
+    }
+
+    #[test]
+    fn a_refused_card_does_nothing() {
+        // the order handle() keeps: the gate's `?` comes before any input is made
+        let mut sent = 0;
+        let mut act = |r, c| -> Result<(), String> {
+            gate(r, c)?;
+            sent += 1;
+            Ok(())
+        };
+        assert!(act(Resolution::Deny, Some(Choice::Deny)).is_err());
+        assert!(act(Resolution::Timeout, None).is_err());
+        assert!(act(Resolution::Allow, Some(Choice::Allow)).is_ok());
+        assert_eq!(sent, 1);
+    }
+
+    #[test]
+    fn points_and_buttons_parse() {
+        assert_eq!(point("10", "20"), Ok((10, 20)));
+        assert!(point("-1", "2").is_err());
+        assert!(point("", "2").is_err());
+        assert!(point("1.5", "2").is_err());
+        assert_eq!(button(""), Ok(Button::Left));
+        assert_eq!(button("double"), Ok(Button::Double));
+        assert!(button("middle").is_err());
+    }
+
+    #[test]
+    fn shot_pixels_map_to_the_desktop() {
+        // a monitor left of the main one: the shot's (0,0) is the desktop's (-1920,0)
+        assert_eq!(to_desk((0, 0), D), Ok((-1920, 0)));
+        assert_eq!(to_desk((1920, 540), D), Ok((0, 540)));
+        assert!(to_desk((3840, 0), D).is_err());
+        assert!(to_desk((0, 1080), D).is_err());
+        assert_eq!(normalize((-1920, 0), D), (0, 0));
+        assert_eq!(normalize((1919, 1079), D), (65535, 65535));
+        let (mx, _) = normalize((0, 540), D);
+        assert!((32760..=32780).contains(&mx), "{mx}");
+    }
+
+    #[test]
+    fn the_peek_stays_on_the_desktop() {
+        let r = peek_rect((-1920, 0), D);
+        assert_eq!((r.left, r.top, r.width, r.height), (-1920, 0, 360, 240));
+        let r = peek_rect((1919, 1079), D);
+        assert_eq!((r.left + r.width, r.top + r.height), (1920, 1080));
+        let small = Desk { left: 0, top: 0, width: 100, height: 50 };
+        assert_eq!(peek_rect((50, 25), small), small);
+    }
+
+    #[test]
+    fn typing_makes_unicode_keys_and_enter() {
+        let k = keys("a한", false);
+        assert_eq!(k, vec![
+            Key::Char { unit: 'a' as u16, up: false },
+            Key::Char { unit: 'a' as u16, up: true },
+            Key::Char { unit: 0xD55C, up: false },
+            Key::Char { unit: 0xD55C, up: true },
+        ]);
+        // outside the BMP: both surrogates
+        assert_eq!(keys("😀", false).len(), 4);
+        let k = keys("x\r\ny", true);
+        let enters = k.iter().filter(|k| matches!(k, Key::Vk { vk: VK_RETURN, .. })).count();
+        assert_eq!(enters, 4);
+        assert_eq!(k.last(), Some(&Key::Vk { vk: VK_RETURN, up: true }));
+        assert!(keys("", false).is_empty());
+    }
+
+    #[test]
+    fn pngs_encode() {
+        let png = encode(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert!(data_url(png).starts_with("data:image/png;base64,"));
+    }
+
+    /// takes a real picture of this screen: run by hand only
+    #[test]
+    #[ignore]
+    #[cfg(windows)]
+    fn captures_the_real_screen() {
+        let d = sys::desk().unwrap();
+        let png = sys::capture(peek_rect((d.left, d.top), d)).unwrap();
+        assert_eq!(&png[..4], b"\x89PNG");
+    }
+}

@@ -2185,6 +2185,7 @@ dependencies = [
  "globset",
  "ignore",
  "objc2",
+ "png",
  "portable-pty",
  "regex",
  "serde",

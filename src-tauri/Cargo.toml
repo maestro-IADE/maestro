@@ -24,10 +24,12 @@ ignore = "0.4"
 # 검색's 정규식 / 단어 단위 and its 포함·제외 patterns (filefind.rs); both already in the lock through `ignore`
 regex = "1"
 globset = "0.4"
+# maestro screen shot (screen.rs): the desktop picture as PNG; in the lock already through tauri
+png = "0.18"
 
 # the file tree's 휴지통으로 이동 (fileops.rs): the Recycle Bin through the shell, no extra download (in the lock already)
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse"] }
 # 웹's page pictures (webview.rs `web_snap`): WebView2's capture, the same versions and features wry already builds
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
