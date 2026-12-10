@@ -7,8 +7,9 @@ import { Switch } from "./settings/parts";
 import { copyText } from "./agentActions";
 import { Copy, Settings2, X } from "./icons";
 import { samePath, useStore, useWorktree, type AgentSettingsTarget, type Worktree } from "./store";
-import { agentPatch, type AgentFields } from "./agentForm";
+import { agentPatch, fileTitle, type AgentFields } from "./agentForm";
 import { isPrimaryKey } from "./worktreeModel";
+import { useAnswerFormats } from "./answerFormats";
 import type { Branch } from "./types";
 
 /**
@@ -50,6 +51,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
     effort: wt.effort ?? "",
     suggest: autoOn(wt.suggest) ? "auto" : "",
     infoLevel: infoOf(wt.infoLevel),
+    answerFormat: wt.answerFormat ?? "",
     baseBranch: wt.baseBranch ?? repo?.defaultBranch ?? "",
   }).current;
   const [name, setName] = useState(start.name);
@@ -59,6 +61,8 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
   const [effort, setEffort] = useState(start.effort);
   const [suggest, setSuggest] = useState(start.suggest);
   const [infoLevel, setInfoLevel] = useState(start.infoLevel);
+  const [answerFormat, setAnswerFormat] = useState(start.answerFormat ?? "");
+  const formats = useAnswerFormats();
   const efforts = agentDef(wt.adapterId)?.efforts ?? [];
   const [base, setBase] = useState(start.baseBranch);
   const [branches, setBranches] = useState<Branch[] | null>(null);
@@ -83,7 +87,7 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
 
   // only what changed is sent: the backend checks only that (an agent made before a rule keeps working)
   // (such an agent's emptied name is not saved: it keeps the one it had. Its key does not follow a rename)
-  const { patch, changed, restart: needsRestart } = agentPatch(start, { name: own ? name.trim() || start.name : name, description, permissionMode: perm, model, effort, suggest, infoLevel, baseBranch: base }, maestro, wt.runtime === "acp");
+  const { patch, changed, restart: needsRestart } = agentPatch(start, { name: own ? name.trim() || start.name : name, description, permissionMode: perm, model, effort, suggest, infoLevel, answerFormat, baseBranch: base }, maestro, wt.runtime === "acp");
   const idle = wt.status === "IDLE";
   const working = wt.status === "RUNNING";
   const restartable = idle && !!wt.adapterId;
@@ -186,6 +190,14 @@ function Form({ wt, focus, onClose }: { wt: Worktree; focus: AgentSettingsTarget
             <span className="field-label">정보량</span>
             <select value={infoLevel} disabled={locked} onChange={(e) => setInfoLevel(e.target.value)}>
               {INFO_LEVELS.map((id) => <option key={id} value={id}>{INFO_NAMES[id]}</option>)}
+            </select>
+          </label>
+          <label className="field" title="문서의 '답변 형식' 폴더에서 골라요">
+            <span className="field-label">답변 형식</span>
+            <select value={answerFormat} disabled={locked} onChange={(e) => setAnswerFormat(e.target.value)}>
+              <option value="">기본</option>
+              {answerFormat && !formats.some((f) => f.path === answerFormat) && <option value={answerFormat}>{fileTitle(answerFormat)}</option>}
+              {formats.map((f) => <option key={f.path} value={f.path}>{f.title}</option>)}
             </select>
           </label>
           <div className="field field-switch" title={AUTO_TITLE}>

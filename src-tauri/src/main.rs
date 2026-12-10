@@ -766,6 +766,8 @@ pub(crate) struct WorktreeInfo {
     suggest: Option<String>,
     /// 정보량 it works with (`agent::INFO_LEVELS`, never empty: `agent::info_of`)
     info_level: String,
+    /// 답변 형식: the Markdown file its brief gives as the shape of its replies (None = its own default)
+    answer_format: Option<String>,
     pub(crate) state: AgentState,
     /// the project's Maestro (coordinator) on the project folder, not a worktree
     pub(crate) is_maestro: bool,
@@ -825,6 +827,7 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         model: meta.model.filter(|m| !m.is_empty()),
         effort: meta.effort.filter(|e| !e.is_empty()),
         info_level,
+        answer_format: meta.answer_format,
         suggest: meta.suggest.filter(|s| s == "auto"),
         is_maestro: is_lead,
         workers: meta.workers,
