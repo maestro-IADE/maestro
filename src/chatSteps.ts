@@ -75,3 +75,37 @@ export function stepsSummary(steps: readonly Step[]): { text: string; target: st
   ].filter(Boolean) as string[];
   return { text: parts.join(" · ") || "생각", target: "", live: false, failed };
 }
+
+/**
+ * Model switches in the chat: Claude records each one as a `/model x` command and its "Set model to …" output — the
+ * user's, and also the ones made as a session loads (the adapter re-applies settings.json's `model`, then Maestro its
+ * agent's own), two bubbles each start. A run of them, with nothing said between, is one quiet line with the model it
+ * ended on: `quiet` — the switch that shows and that model; `hide` — every other switch and every switch's output.
+ */
+export function modelSwitches(items: readonly ChatItem[]): { quiet: Map<string, string>; hide: Set<string> } {
+  const quiet = new Map<string, string>();
+  const hide = new Set<string>();
+  let run: string | null = null; // the key of the run's last switch
+  for (const it of items) {
+    const sw = it.kind === "user" && it.via === "command" ? /^\/model\s+(\S.*)$/u.exec(it.text.trim()) : null;
+    if (sw) {
+      if (run) {
+        hide.add(run);
+        quiet.delete(run);
+      }
+      run = it.key;
+      quiet.set(it.key, sw[1].trim());
+      continue;
+    }
+    if (it.kind === "notice" && it.noticeKind === "localCommand" && run && /^Set model to\b/u.test(it.text.trim())) {
+      hide.add(it.key);
+      // the model as the CLI names it: "Set model to `opus (claude-opus-5-5)`"
+      const named = /`([^`]+)`/u.exec(it.text);
+      if (named && quiet.has(run)) quiet.set(run, named[1]);
+      continue;
+    }
+    // turn edges, thinking with nothing said and the like don't end a run; anything drawn does
+    if (it.kind === "user" || it.kind === "text" || it.kind === "tool" || it.kind === "notice") run = null;
+  }
+  return { quiet, hide };
+}

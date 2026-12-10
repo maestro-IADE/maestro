@@ -274,3 +274,20 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   equal(stepsSummary([tool("Bash", { command: "ls" }), think("", true)]).text, "생각 중");
   console.log("ok chat steps: a run of thinking and tool calls folds to one line");
 }
+
+{
+  const { modelSwitches } = await import("../src/chatSteps.ts");
+  const cmd = (key: string, text: string) => ({ kind: "user", key, turnId: key, id: key, via: "command", text, files: [] }) as any;
+  const out = (key: string, text: string) => ({ kind: "notice", key, turnId: key, id: key, noticeKind: "localCommand", text }) as any;
+  const edge = (key: string) => ({ kind: "turnEnd", key, turnId: key, id: key, outcome: "command" }) as any;
+  // a session's load: the adapter's settings.json model, then the agent's own — one quiet line, the last model
+  const load = [cmd("a", "/model sonnet"), out("b", "Set model to `sonnet (claude-sonnet-5-5)`"), edge("c"), cmd("d", "/model opus"), out("e", "Set model to `opus (claude-opus-5-5)`")];
+  const m = modelSwitches(load);
+  deepStrictEqual([...m.quiet], [["d", "opus (claude-opus-5-5)"]]);
+  deepStrictEqual([...m.hide].sort(), ["a", "b", "e"]);
+  // something said between: two lines; another command isn't a switch
+  const apart = modelSwitches([cmd("a", "/model sonnet"), { kind: "text", key: "t", turnId: "t", id: "t", text: "hi" } as any, cmd("d", "/model opus"), cmd("x", "/help")]);
+  deepStrictEqual([...apart.quiet.keys()], ["a", "d"]);
+  equal(apart.hide.size, 0);
+  console.log("ok model switches: a run of /model is one quiet line");
+}

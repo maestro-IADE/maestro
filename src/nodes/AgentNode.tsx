@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
 import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
@@ -23,7 +23,7 @@ import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { NetTasks, TaskBlocks } from "./ChatTaskCard";
 import { taskPlan } from "../chatTasks";
-import { isStep, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
+import { isStep, modelSwitches, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
 import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
@@ -47,7 +47,7 @@ import { enterCompletes, isMention, matchCommands, rowLabel, rowsOf, type MenuRo
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
 import type { AgentEventPayload, AgentView, Picked, QueuedPrompt, QueuePayload, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
-import { emptyChat, hasDrawn, isDrawn, lastText, loadChat, reduceChat, type ChatItem, type ChatState } from "../chatFold";
+import { chatItems, emptyChat, hasDrawn, isDrawn, lastText, loadChat, reduceChat, type ChatItem, type ChatState } from "../chatFold";
 
 const LOD_ZOOM = 0.6;
 export const GRID = 24;
@@ -1075,8 +1075,11 @@ function useStickyScroll(chat: ChatState, running: boolean) {
 function Messages({ chat, running, agent, at }: { chat: ChatState; running: boolean; agent?: string | null; at?: { root: string; path: string } | null }) {
   // whose chat: a turn's task card reads that agent's tasks
   const who = useMemo(() => (at ? { root: at.root, path: at.path } : null), [at?.root, at?.path]);
+  // /model runs (a session's load makes two): one quiet line each; read only by the rows they touch (Switches)
+  const switches = useMemo(() => modelSwitches(chatItems(chat)), [chat]);
   return (
     <ChatAgent.Provider value={who}>
+    <Switches.Provider value={switches}>
     <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
       {/* nothing said yet: the agent's logo and one line under it (Maestro's logo alone when it has no kind) */}
       {!hasDrawn(chat) && (
@@ -1101,8 +1104,33 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
         </div>
       )}
     </div>
+    </Switches.Provider>
     </ChatAgent.Provider>
   );
+}
+
+const Switches = createContext<ReturnType<typeof modelSwitches>>({ quiet: new Map(), hide: new Set() });
+
+/** A /model command: the quiet line of its run, or nothing (an earlier switch of the run); any other message as said. */
+function UserRow({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
+  const sw = useContext(Switches);
+  if (sw.hide.has(it.key)) return null;
+  const model = sw.quiet.get(it.key);
+  if (model !== undefined)
+    return (
+      <div className="step-head" data-plain>
+        <span className="tool-caret" />
+        <span className="step-word">모델</span>
+        <span className="step-target ellipsis">{model}</span>
+      </div>
+    );
+  return <UserMsg it={it} last={last} />;
+}
+
+function NoticeRow({ it }: { it: Extract<ChatItem, { kind: "notice" }> }) {
+  const sw = useContext(Switches);
+  if (sw.hide.has(it.key)) return null;
+  return <div className={`msg-note small${it.noticeKind === "failed" ? " err" : " muted"}`}>{it.text}</div>;
 }
 
 /** The key of the last message (yours or the agent's text) among these items, if any: its time and copy stay in view. */
@@ -1295,7 +1323,7 @@ function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
 const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
   switch (it.kind) {
     case "user":
-      return <UserMsg it={it} last={last} />;
+      return <UserRow it={it} last={last} />;
     case "text":
       return (
         <div className="msg-agent">
@@ -1304,7 +1332,7 @@ const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
         </div>
       );
     case "notice":
-      return <div className={`msg-note small${it.noticeKind === "failed" ? " err" : " muted"}`}>{it.text}</div>;
+      return <NoticeRow it={it} />;
     default:
       return null;
   }
