@@ -39,8 +39,21 @@ export function editsFiles(tool: string): boolean {
   return ["edit", "write", "multiedit", "notebookedit", "apply_patch", "applypatch", "patch", "str_replace", "str_replace_editor", "str_replace_based_edit_tool", "create_file", "write_file", "edit_file", "replace"].includes(first);
 }
 
-const commandOf = (it: Extract<ChatItem, { kind: "tool" }>): string =>
-  typeof it.input?.command === "string" ? it.input.command : Array.isArray(it.input?.command) ? it.input.command.join(" ") : "";
+/** The shell line a call ran: Claude's and Codex's `command`, agy's `CommandLine` (sent JSON-encoded: `"\"ls\""`). */
+const commandOf = (it: Extract<ChatItem, { kind: "tool" }>): string => {
+  const c = it.input?.command ?? it.input?.CommandLine;
+  if (Array.isArray(c)) return c.join(" ");
+  if (typeof c !== "string") return "";
+  if (c.startsWith('"') && c.endsWith('"')) {
+    try {
+      const v = JSON.parse(c);
+      if (typeof v === "string") return v;
+    } catch {
+      // as it is
+    }
+  }
+  return c;
+};
 
 /**
  * Where a turn's task blocks go: `at` — after which item, the tasks its command opened or took up (each once);

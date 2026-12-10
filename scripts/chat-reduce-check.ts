@@ -251,6 +251,11 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   const running = taskPlan([run("maestro task open --title y")]);
   equal(running.at.size, 0);
   equal(running.hide.size, 1);
+  // agy: its command in CommandLine, JSON-encoded, its answer after agy's own lines
+  const agy = { kind: "tool", key: "g", turnId: "t", id: "g", name: "run_command", input: { CommandLine: JSON.stringify('maestro task open --title "x"') }, result: 'Created At: … Command exited with code 0. Command output: { "id": 7, "note": "n" }', isError: false } as any;
+  const ap = taskPlan([agy]);
+  deepStrictEqual([...ap.at.values()], [[7]]);
+  deepStrictEqual([...ap.hide], ["g"]);
   console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }
 
