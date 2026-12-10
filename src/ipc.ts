@@ -157,8 +157,8 @@ export const ipc = {
   /** the GitHub account owning the project's origin; null = none on github.com */
   projectOwner: (root: string) => invoke<string | null>("project_owner", { root }),
   launchPreview: (id: string, permissionMode: string, model: string) => invoke<string>("launch_preview", { id, permissionMode, model }),
-  /** OpenCode's / pi's providers with a key saved (ids, never keys) */
-  providerKeys: (agent: string) => invoke<string[]>("provider_keys", { agent }),
+  /** OpenCode's / pi's providers (ids, never keys): with an API key, and logged in by the agent itself (OAuth) */
+  providerKeys: (agent: string) => invoke<{ keys: string[]; logins: string[] }>("provider_keys", { agent }),
   /** one provider's API key into the agent's own auth.json; "" removes it */
   setProviderKey: (agent: string, provider: string, key: string) => invoke<void>("set_provider_key", { agent, provider, key }),
   setupStart: (id: string) => invoke<string>("setup_start", { id }),

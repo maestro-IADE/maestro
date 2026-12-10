@@ -2400,9 +2400,9 @@ async fn cli_status(recheck: Option<bool>) -> Result<cli::CliStatus, String> {
     tauri::async_runtime::spawn_blocking(move || cli::status(recheck)).await.map_err(|e| e.to_string())
 }
 
-/// OpenCode's and pi's providers with a key saved (ids only), for Settings.
+/// OpenCode's and pi's providers with a key saved or logged in by the agent (ids only), for Settings.
 #[tauri::command]
-fn provider_keys(agent: String) -> Result<Vec<String>, String> {
+fn provider_keys(agent: String) -> Result<provider_key::Saved, String> {
     Ok(provider_key::saved(&provider_key::file_for(&agent)?))
 }
 

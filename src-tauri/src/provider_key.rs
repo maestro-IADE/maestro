@@ -42,6 +42,10 @@ pub fn merged(agent: &str, auth: Option<Value>, provider: &str, key: &str) -> Re
         None => Map::new(),
         Some(_) => return Err("auth.json이 객체가 아니에요. 건드리지 않았어요".into()),
     };
+    // a login of the agent's own (`opencode auth login`, pi's /login: OAuth) is never removed or replaced from here
+    if map.get(provider).is_some_and(|e| !is_key(e)) {
+        return Err("이 공급자는 에이전트에서 로그인돼 있어요. 여기서 바꾸지 않아요".into());
+    }
     let key = key.trim();
     if key.is_empty() {
         map.remove(provider);
@@ -76,12 +80,26 @@ pub fn save(agent: &str, file: &Path, provider: &str, key: &str) -> Result<(), S
     std::fs::rename(&tmp, file).map_err(|e| e.to_string())
 }
 
-/// The providers with a key in `file`, by id (never the keys).
-pub fn saved(file: &Path) -> Vec<String> {
-    match read(file) {
-        Ok(Some(Value::Object(m))) => m.keys().cloned().collect(),
-        _ => vec![],
+/// An API key entry, as Settings writes it (pi `api_key`, OpenCode `api`); anything else is the agent's own login.
+fn is_key(e: &Value) -> bool {
+    matches!(e.get("type").and_then(Value::as_str), Some("api" | "api_key"))
+}
+
+/// The providers in `file`, by id (never the keys): with an API key, and logged in by the agent itself (OAuth).
+#[derive(serde::Serialize, Default, Debug, PartialEq)]
+pub struct Saved {
+    pub keys: Vec<String>,
+    pub logins: Vec<String>,
+}
+
+pub fn saved(file: &Path) -> Saved {
+    let mut out = Saved::default();
+    if let Ok(Some(Value::Object(m))) = read(file) {
+        for (id, e) in m {
+            if is_key(&e) { out.keys.push(id) } else { out.logins.push(id) }
+        }
     }
+    out
 }
 
 fn home() -> Result<PathBuf, String> {
@@ -113,6 +131,11 @@ mod tests {
         assert_eq!(oc, json!({ "openrouter": { "type": "api", "key": "k" } }));
         assert_eq!(merged("pi", Some(pi), "anthropic", "").unwrap(), had);
         assert!(merged("pi", None, "nope", "k").is_err());
+        // an OAuth login of the agent's own is neither removed nor overwritten
+        let oauth = json!({ "anthropic": { "type": "oauth", "refresh": "r", "access": "a" } });
+        assert!(merged("pi", Some(oauth.clone()), "anthropic", "").is_err());
+        assert!(merged("opencode", Some(oauth.clone()), "anthropic", "k").is_err());
+        assert!(merged("pi", Some(oauth), "openai", "k").is_ok());
         assert!(merged("pi", Some(json!([1])), "openai", "k").is_err());
     }
 
@@ -126,12 +149,15 @@ mod tests {
         assert_eq!(auth_file("pi", &home, &|k| (k == "PI_CODING_AGENT_DIR").then(|| "/x".into())).unwrap(), Path::new("/x/auth.json"));
         assert!(auth_file("codex", &home, &none).is_err());
         let f = auth_file("opencode", &home, &none).unwrap();
-        assert!(saved(&f).is_empty());
+        assert_eq!(saved(&f), Saved::default());
         save("opencode", &f, "groq", "k1").unwrap();
         save("opencode", &f, "xai", "k2").unwrap();
         let mut got = saved(&f);
-        got.sort();
-        assert_eq!(got, ["groq", "xai"]);
+        got.keys.sort();
+        assert_eq!(got.keys, ["groq", "xai"]);
+        assert!(got.logins.is_empty());
+        std::fs::write(&f, r#"{"anthropic":{"type":"oauth","refresh":"r"},"groq":{"type":"api","key":"k"}}"#).unwrap();
+        assert_eq!(saved(&f), Saved { keys: vec!["groq".into()], logins: vec!["anthropic".into()] });
         // a file it can't read is left alone
         std::fs::write(&f, "not json").unwrap();
         assert!(save("opencode", &f, "groq", "k").is_err());
