@@ -1751,6 +1751,9 @@ pub(crate) struct CreateAgentReq {
     pub(crate) description: String,
     /// "" = the CLI's own default
     pub(crate) model: String,
+    /// a fork's reasoning level (the new-worktree dialog leaves it to the CLI)
+    #[serde(skip)]
+    pub(crate) effort: Option<String>,
     /// auto ("auto" = on, "" = off; a worker gets its maker's)
     #[serde(default)]
     pub(crate) suggest: String,
@@ -1761,6 +1764,12 @@ pub(crate) struct CreateAgentReq {
     /// starts (`control::keep_prompt`), so Claude in a terminal takes it on its command line
     #[serde(skip)]
     pub(crate) first_prompt: Option<(String, String)>,
+    /// a fork: the Claude transcript the new agent's conversation is copied from (`fork_agent`)
+    #[serde(skip)]
+    pub(crate) fork_from: Option<PathBuf>,
+    /// a fork's 답변 형식 (the new-worktree dialog leaves it unset)
+    #[serde(skip)]
+    pub(crate) answer_format: Option<String>,
 }
 
 /// New worktree + its agent, started right away.
@@ -1791,7 +1800,7 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     let prep_id = prep::begin(&path, copied, setup.as_ref().map(|s| s.label.clone()), skipped);
     let f = Files::new(&pdir, &path);
     let some = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
-    let meta = AgentMeta {
+    let mut meta = AgentMeta {
         adapter_id: req.adapter_id,
         permission_mode: req.permission_mode,
         name: some(req.name),
@@ -1800,6 +1809,8 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
         suggest,
         info_level,
         keep_branch,
+        effort: req.effort,
+        answer_format: req.answer_format,
         ..Default::default()
     };
     // a `maestro send` to the new path can't start a second agent while this one starts
@@ -1809,7 +1820,12 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     if let Some((caller, prompt)) = &req.first_prompt {
         control::keep_prompt(&f.notes(), caller, prompt);
     }
-    let started = f.write_meta(&meta).and_then(|_| Agent::spawn(app.clone(), &home(&app)?, &path, &f, meta, want));
+    // a fork resumes its copy of the conversation (claude::fork_session)
+    let forked = match &req.fork_from {
+        Some(src) => home(&app).and_then(|h| claude::fork_session(src, &h, &path)).map(|id| meta.cli_session_id = Some(id)),
+        None => Ok(()),
+    };
+    let started = forked.and_then(|_| f.write_meta(&meta)).and_then(|_| Agent::spawn(app.clone(), &home(&app)?, &path, &f, meta, want));
     match started {
         Ok(a) => {
             state.agents.lock().unwrap().insert(path.to_lowercase(), a);
@@ -1826,6 +1842,56 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
             Err(e)
         }
     }
+}
+
+/// 대화 포크 (docs/features/agents/fork.md): agent `path`'s conversation copied into a new worktree on branch
+/// `branch_name`, made from the branch `path` is on, with the same agent, mode, model and levels. Claude Code only:
+/// the others keep their conversations where Maestro can't copy them.
+#[tauri::command]
+async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String, branch_name: String) -> Result<WorktreeInfo, String> {
+    fork_worktree(&app, &state, project_root, &path, branch_name)
+}
+
+/// `fork_agent` and `maestro fork`: an empty `branch_name` takes the first free `<its branch>-fork-N`, as the menu does.
+pub(crate) fn fork_worktree(app: &AppHandle, state: &AppState, project_root: String, path: &str, branch_name: String) -> Result<WorktreeInfo, String> {
+    let (app, path) = (app.clone(), path.to_string());
+    let src = files(&app, &project_root, &path)?.read_meta().ok_or("에이전트를 찾지 못했어요")?;
+    if src.adapter_id != "claude-code" {
+        return Err("포크는 Claude Code 대화만 돼요".into());
+    }
+    let id = src.cli_session_id.clone().ok_or("포크할 대화가 아직 없어요")?;
+    let h = home(&app)?;
+    let transcript = runtime::transcript_path(&claude::CLAUDE, &src, &h, &path, &id);
+    if !transcript.is_file() {
+        return Err("포크할 대화가 아직 없어요".into());
+    }
+    let base = worktree::current_branch(util::folder_of(&path));
+    let branch_name = if branch_name.trim().is_empty() {
+        let taken: Vec<String> = worktree::branches(&project_root).unwrap_or_default().into_iter().map(|b| b.name).collect();
+        worktree::next_branch(&taken, &format!("{}-fork", if base.is_empty() { "agent" } else { &base }))
+    } else {
+        branch_name.trim().to_string()
+    };
+    let name = src.name.clone().map(|n| format!("{n} 포크")).unwrap_or_default();
+    let req = CreateAgentReq {
+        project_root,
+        adapter_id: src.adapter_id,
+        permission_mode: src.permission_mode,
+        branch_name,
+        base_branch: if base.is_empty() { "HEAD".into() } else { base },
+        name,
+        // not its description: the tasks board finds the worktree that took an issue by it (tasksModel.ts
+        // `taskWorktree`), and a fork would take that row too
+        description: String::new(),
+        model: src.model.unwrap_or_default(),
+        effort: src.effort,
+        suggest: src.suggest.unwrap_or_default(),
+        info_level: src.info_level.unwrap_or_default(),
+        fork_from: Some(transcript),
+        answer_format: src.answer_format,
+        ..Default::default()
+    };
+    create_worktree(&app, state, req)
 }
 
 /// How a `<folder>|<slug>` agent comes to be.
@@ -3702,6 +3768,7 @@ fn main() {
             list_worktrees,
             list_branches,
             create_agent,
+            fork_agent,
             send_message,
             ensure_agent,
             memory_report,

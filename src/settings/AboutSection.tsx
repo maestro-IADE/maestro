@@ -3,7 +3,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { useEffect, useState } from "react";
 import { IS_WINDOW } from "../store";
 import { offerUpdate } from "../UpdateNotice";
-import { SHORTCUTS, type ShortcutId } from "../shortcuts";
+import { keys, SHORTCUTS, type ShortcutId } from "../shortcuts";
 import { Group, Row } from "./parts";
 
 // where a shortcut works, when that isn't simply "anywhere outside a terminal" (shortcuts.ts `scope`)
@@ -50,7 +50,7 @@ export function ShortcutsSection() {
     <Group>
       {SHORTCUTS.map((s) => (
         <Row key={s.id} label={s.label} desc={WHERE[s.id]}>
-          <kbd className="keycap">{s.keys}</kbd>
+          <kbd className="keycap">{keys(s.keys)}</kbd>
         </Row>
       ))}
     </Group>

@@ -105,8 +105,16 @@ You will need:
 - [Node.js](https://nodejs.org/) 22 or later, to use Claude Code in the chat view
 - [GitHub CLI (`gh`)](https://cli.github.com/), only for the pull-request merge mode
 
-The builds are not code-signed yet, so Windows and macOS may warn that the app is unverified.
-<!-- TODO: add one line on opening an unsigned app on macOS -->
+The builds are not code-signed yet, so Windows and macOS may warn that the app is unverified:
+
+- **Windows**: if SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
+- **macOS**: if macOS says the app "is damaged and can't be opened", move Maestro to Applications, then run this once in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Maestro.app
+  ```
+
+  The app isn't damaged: macOS marks downloaded apps that aren't signed this way. The command removes that mark from Maestro only.
 
 <!-- [Slot: FAQ] Bring over the website FAQ (Is it free? / Which agents? / Does my code leave my machine? / Which OSes?), one collapsed <details> per question.
 ## FAQ

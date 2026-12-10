@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { keys } from "./shortcuts";
 import { ipc } from "./ipc";
 import { useStore } from "./store";
 import { useSettings } from "./settings";
@@ -64,7 +65,7 @@ export const SearchBox = forwardRef<
           value={q}
           placeholder="검색"
           aria-label="파일 검색"
-          title="파일 검색 (Ctrl+Shift+F)"
+          title={keys("파일 검색 (Ctrl+Shift+F)")}
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => setQ(e.target.value)}

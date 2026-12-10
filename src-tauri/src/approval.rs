@@ -284,7 +284,8 @@ impl Approvals {
         if let Some(route) = path.strip_prefix("/api/") {
             let caller = headers.get("x-maestro-worktree").cloned().unwrap_or_default();
             let token = headers.get("x-maestro-token");
-            if token != Some(&self.agent_token(&caller)) {
+            let is_helper = token != Some(&self.agent_token(&caller));
+            if is_helper {
                 // a drawing helper: its agent's canvas only
                 if token != Some(&self.helper_token(&caller)) {
                     return respond(&mut stream, 403, &json!({ "error": "토큰이 맞지 않아요" }).to_string());
@@ -294,7 +295,7 @@ impl Approvals {
                 }
             }
             let input: Value = serde_json::from_slice(&body).unwrap_or_default();
-            return match crate::control::handle(app, route, &caller, &input) {
+            return match crate::control::handle(app, route, &caller, is_helper, &input) {
                 Ok(v) => respond(&mut stream, 200, &v.to_string()),
                 Err(e) => respond(&mut stream, 400, &json!({ "error": e }).to_string()),
             };
