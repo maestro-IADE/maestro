@@ -4,6 +4,7 @@ import {
   addPhase,
   apartFromRows,
   boxOf,
+  clearNewcomers,
   commonPhased,
   contentBox,
   currentOf,
@@ -537,3 +538,22 @@ equal(stackedInto(loose).size, 0);
 }
 
 console.log("zones-check: ok");
+
+// ---- clearNewcomers: a step changed from outside; what comes into sight is kept clear of what stays, nothing else moves
+{
+  const ph = { ...zone("z", 0, 0, 576, 360), data: { title: "z", mode: "step", phases: [{ id: "s1", name: "" }, { id: "s2", name: "" }], at: "s1" } };
+  const when = (n: ZNode, w: string[]) => ({ ...n, data: { ...n.data, when: w } });
+  const ns = [ph, block("a", "z", 24, 48), when(block("old", "z", 300, 48), ["s1"]), when(block("b", "z", 24, 48), ["s2"]), when(block("free", "z", 24, 400), ["s2"])];
+  const out = clearNewcomers(ns, goPhase(ns, "z", "s2"), "z", m, 24);
+  deepStrictEqual(get(out, "a").position, { x: 24, y: 48 }, "what stays doesn't move");
+  deepStrictEqual(get(out, "old").position, { x: 300, y: 48 }, "what goes out of sight doesn't move");
+  deepStrictEqual(get(out, "b").position, { x: 24, y: 144 }, "a newcomer on what stays goes under it");
+  deepStrictEqual(get(out, "free").position, { x: 24, y: 496 }, "newcomers move as one piece");
+  // nothing new on anything that stays: the same array back
+  const calm = [ph, block("a", "z", 24, 48), when(block("b", "z", 300, 48), ["s2"])];
+  const next = goPhase(calm, "z", "s2");
+  equal(clearNewcomers(calm, next, "z", m, 24), next);
+  // going back: what comes back was there before, nothing moves
+  const back = goPhase(out, "z", "s1");
+  equal(clearNewcomers(out, back, "z", m, 24), back);
+}
