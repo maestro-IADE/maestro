@@ -757,12 +757,14 @@ mod tests {
     fn install_hints_follow_the_os() {
         assert_eq!(super::per_os("win", "unix", true), "win");
         assert_eq!(super::per_os("win", "unix", false), "unix");
-        // off Windows no hint asks for PowerShell
-        if !cfg!(windows) {
-            for a in super::AGENTS.iter() {
-                if let super::Install::Guide { text, .. } = &a.install {
-                    assert!(!text.contains("PowerShell"), "{}", a.id);
-                }
+        // off Windows nothing asks for PowerShell: no installer line (checked on every OS), and no hint text
+        let powershell = |t: &str| ["PowerShell", "irm ", "iex"].iter().any(|w| t.contains(w));
+        for a in super::AGENTS.iter() {
+            if let Some(line) = a.install_line(false) {
+                assert!(!powershell(&line), "{}: {line}", a.id);
+            }
+            if let super::Install::Script { text, .. } = &a.install {
+                assert!(cfg!(windows) || !powershell(text), "{}: {text}", a.id);
             }
         }
     }
