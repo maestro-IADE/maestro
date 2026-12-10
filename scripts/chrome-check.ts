@@ -1,7 +1,7 @@
 // The window chrome's pure parts: the shortcut table and its guard (src/shortcuts.ts), the toast stack
 // (src/ui/toastList.ts), which scrolls close a menu (src/ui/menuScroll.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { guardAllows, matchShortcut, SHORTCUTS, tabNumber, tip, type KeyLike, type TargetLike } from "../src/shortcuts.ts";
+import { guardAllows, IS_MAC, keysFor, matchShortcut, SHORTCUTS, tabNumber, tip, type KeyLike, type TargetLike } from "../src/shortcuts.ts";
 import { MAX_TOASTS, withToast, type Toast } from "../src/ui/toastList.ts";
 import { scrollClosesMenu } from "../src/ui/menuScroll.ts";
 
@@ -32,9 +32,10 @@ equal(id({ key: ",", code: "Comma" }), undefined);
 equal(new Set(SHORTCUTS.map((s) => s.id)).size, SHORTCUTS.length, "ids are unique");
 
 // b: tooltips
-equal(tip("settings"), "설정 (Ctrl+,)");
-equal(tip("back"), "뒤로 (Alt+←)");
-equal(tip("forward"), "앞으로 (Alt+→)");
+// tooltips show the keys as this OS writes them (Node has `navigator.platform` too: ⌘ on a Mac runner)
+equal(tip("settings"), keysFor("설정 (Ctrl+,)", IS_MAC));
+equal(tip("back"), keysFor("뒤로 (Alt+←)", IS_MAC));
+equal(tip("forward"), keysFor("앞으로 (Alt+→)", IS_MAC));
 
 // c: the guard, with stand-in elements that know which selectors they sit inside
 const inside = (...sels: string[]): TargetLike => ({ closest: (sel: string) => (sels.some((s) => sel.split(",").map((x) => x.trim()).includes(s)) ? {} : null) });
@@ -62,7 +63,7 @@ ok(!guardAllows(rename, body, false), "F2 only in the sidebar list");
 const quick = matchShortcut(key({ key: "ㅏ", code: "KeyK", ctrlKey: true }))!;
 equal(quick?.id, "quickSwitch", "Ctrl+K by code");
 equal(id({ key: "K", code: "KeyK", ctrlKey: true, shiftKey: true }), undefined);
-equal(tip("quickSwitch"), "빠른 이동 (Ctrl+K)");
+equal(tip("quickSwitch"), keysFor("빠른 이동 (Ctrl+K)", IS_MAC));
 ok(guardAllows(quick, body, false));
 ok(guardAllows(quick, field, false), "Ctrl+K works in the chat composer");
 ok(!guardAllows(quick, inside(".monaco-editor", "textarea"), false), "Monaco keeps its Ctrl+K chords");
