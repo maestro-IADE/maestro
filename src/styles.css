@@ -1313,7 +1313,8 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .md ul, .md ol { padding-left: 1.4em; }
 .md li + li { margin-top: 2px; }
 .md li > p { margin: 0; }
-.md code { font: 0.92em var(--mae-mono); background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 4px; padding: 0 4px; }
+/* inline code: a faint tint, no frame, so a name reads as part of the sentence */
+.md code { font: 0.92em var(--mae-mono); background: color-mix(in srgb, var(--mae-text) 7%, transparent); border-radius: 4px; padding: 1px 4px; }
 .md pre { background: var(--mae-panel-2); border: 1px solid var(--mae-border); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
 .md pre code { font: 12px/1.5 var(--mae-mono); background: none; border: 0; padding: 0; white-space: pre; }
 .md table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; font-size: 0.95em; }
