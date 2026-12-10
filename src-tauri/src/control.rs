@@ -438,7 +438,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             declare_drawn_relations(app, &root, &mut spec)?;
             // a helper's part of the work goes in its own area (structure-drawing.md "부분 작업")
             if me.here && !me.peer {
-                spec = in_own_area(spec, &me.name.clone().unwrap_or(me.branch.clone()));
+                spec = in_own_area(spec, &me.name.clone().unwrap_or(me.branch.clone()), &me.path, &nodes);
             }
             let counts = json!({ "areas": spec["areas"].as_array().map_or(0, |a| a.len()), "blocks": spec["blocks"].as_array().map_or(0, |a| a.len()), "arrows": spec["arrows"].as_array().map_or(0, |a| a.len()) });
             // (the line said with it: `--say`, or "say" in the file)
@@ -1470,29 +1470,32 @@ fn drawing_text(text: &str) -> Result<(Value, Value), String> {
 }
 
 /// A drawing by a helper (`--here`, working on part of its parent's work in the same folder), with everything it
-/// puts at the top level moved into one area named after the helper: its pictures stay apart from the folder's own.
-/// The area is made once (same name) and kept where it is on later drawings.
-fn in_own_area(mut spec: Value, name: &str) -> Value {
-    let name = name.trim().to_string();
+/// puts at the top level moved into one area of the helper's (`by` = its key): its pictures stay apart from the
+/// folder's own. The area is made once and kept where it is on later drawings. Named after the helper; when the
+/// canvas already has a block or someone else's area of that name, "<이름> 작업" (then "<이름> 작업 2", …).
+fn in_own_area(mut spec: Value, name: &str, by: &str, nodes: &[crate::canvas::Node]) -> Value {
+    let name = name.trim();
     if name.is_empty() {
         return spec;
     }
+    let free = |t: &str| nodes.iter().all(|n| n.name.trim() != t || (n.kind == "area" && n.raw["data"]["by"].as_str() == Some(by)) || !matches!(n.kind, "block" | "area"));
+    let own = std::iter::once(name.to_string()).chain(std::iter::once(format!("{name} 작업"))).chain((2..).map(|i| format!("{name} 작업 {i}"))).find(|t| free(t)).unwrap();
     let layout = spec["layout"].clone();
     let mut areas = spec["areas"].as_array().cloned().unwrap_or_default();
-    let mine = |a: &Value| a["title"].as_str().map(str::trim) == Some(name.as_str());
+    let mine = |a: &Value| a["title"].as_str().map(str::trim) == Some(own.as_str());
     for a in areas.iter_mut().filter(|a| !mine(a) && a["in"].as_str().map_or(true, |v| v.trim().is_empty())) {
-        a["in"] = json!(name);
+        a["in"] = json!(own);
     }
     if !areas.iter().any(mine) {
-        let mut own = json!({ "title": name });
+        let mut area = json!({ "title": own, "by": by });
         if !layout.is_null() {
-            own["layout"] = layout;
+            area["layout"] = layout;
         }
-        areas.insert(0, own);
+        areas.insert(0, area);
     }
     let mut blocks = spec["blocks"].as_array().cloned().unwrap_or_default();
     for b in blocks.iter_mut().filter(|b| b["area"].as_str().map_or(true, |v| v.trim().is_empty())) {
-        b["area"] = json!(name);
+        b["area"] = json!(own);
     }
     spec["areas"] = json!(areas);
     spec["blocks"] = json!(blocks);
@@ -2293,15 +2296,30 @@ mod tests {
     #[test]
     fn a_helpers_drawing_goes_in_its_own_area() {
         let spec = json!({ "layout": "flow", "areas": [{ "title": "A" }, { "title": "B", "in": "A" }], "blocks": [{ "title": "x" }, { "title": "y", "area": "B" }] });
-        let out = in_own_area(spec, "리뷰");
-        assert_eq!(out["areas"][0], json!({ "title": "리뷰", "layout": "flow" }));
+        let out = in_own_area(spec, "리뷰", "C:/p|리뷰", &[]);
+        assert_eq!(out["areas"][0], json!({ "title": "리뷰", "by": "C:/p|리뷰", "layout": "flow" }));
         assert_eq!(out["areas"][1]["in"], json!("리뷰"));
         assert_eq!(out["areas"][2]["in"], json!("A"));
         assert_eq!(out["blocks"][0]["area"], json!("리뷰"));
         assert_eq!(out["blocks"][1]["area"], json!("B"));
         // drawn again into its area: not made twice
-        let again = in_own_area(json!({ "areas": [{ "title": "리뷰" }], "blocks": [] }), "리뷰");
+        let again = in_own_area(json!({ "areas": [{ "title": "리뷰" }], "blocks": [] }), "리뷰", "C:/p|리뷰", &[]);
         assert_eq!(again["areas"].as_array().unwrap().len(), 1);
+        // the canvas has a block, or someone else's area, of the helper's name: its own area goes by another name
+        let canvas = |nodes: Value| crate::canvas::nodes_of(&json!({ "nodes": nodes }), &|_| None);
+        let block = canvas(json!([{ "id": "b", "type": "struct_block", "position": { "x": 0, "y": 0 }, "data": { "title": "리뷰" } }]));
+        let out = in_own_area(json!({ "blocks": [{ "title": "x" }] }), "리뷰", "C:/p|리뷰", &block);
+        assert_eq!((out["areas"][0]["title"].clone(), out["blocks"][0]["area"].clone()), (json!("리뷰 작업"), json!("리뷰 작업")));
+        let theirs = canvas(json!([
+            { "id": "z", "type": "zone", "position": { "x": 0, "y": 0 }, "data": { "title": "리뷰" } },
+            { "id": "z2", "type": "zone", "position": { "x": 0, "y": 0 }, "data": { "title": "리뷰 작업", "by": "C:/p|다른" } }
+        ]));
+        let out = in_own_area(json!({ "blocks": [{ "title": "x" }] }), "리뷰", "C:/p|리뷰", &theirs);
+        assert_eq!(out["areas"][0]["title"], json!("리뷰 작업 2"));
+        // its own area (by = its key) is used again
+        let ours = canvas(json!([{ "id": "z", "type": "zone", "position": { "x": 0, "y": 0 }, "data": { "title": "리뷰", "by": "C:/p|리뷰" } }]));
+        let out = in_own_area(json!({ "blocks": [{ "title": "x" }] }), "리뷰", "C:/p|리뷰", &ours);
+        assert_eq!(out["areas"][0]["title"], json!("리뷰"));
     }
 
     #[test]
