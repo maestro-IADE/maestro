@@ -52,7 +52,7 @@ async function finish(w: Worktree, choice: DiscardChoice) {
 /**
  * Discarding a worktree (docs/features/worktrees/discard-worktree.md): its first agent `p`, and with it every other
  * agent working in the folder (the texts name the ones still open: discardText.ts `othersOf`). Asks first:
- * - the Lead: "Lead 없애기", only the agents and worker links go (the project folder and branch stay);
+ * - the project-folder agent: "에이전트 없애기", only the agents and worker links go (the project folder and branch stay);
  * - a worktree made outside Maestro: only the agents are taken off (the folder and branch stay);
  * - any other: what it would lose is checked first; nothing to lose asks once, work to lose opens the dialog with
  *   보관 / 버리기 / 취소 (`DiscardHost`).
