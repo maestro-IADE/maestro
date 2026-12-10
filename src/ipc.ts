@@ -40,6 +40,8 @@ export const ipc = {
   /** existingBranch: check out branchName as it is instead of making it new from baseBranch */
   createAgent: (req: { projectRoot: string; adapterId: string; permissionMode: string; branchName: string; baseBranch: string; existingBranch: boolean; name: string; description: string; model: string; suggest?: string; infoLevel?: string }) =>
     invoke<WorktreeInfo>("create_agent", { req }),
+  /** 대화 포크: agent `path`'s conversation copied into a new worktree on `branchName` (Claude Code only) */
+  forkAgent: (projectRoot: string, path: string, branchName: string) => invoke<WorktreeInfo>("fork_agent", { projectRoot, path, branchName }),
   listBranches: (projectRoot: string) => invoke<Branch[]>("list_branches", { projectRoot }),
   /** Maestro's documents: the personas, then each category (the same for every project) */
   libraryList: () => invoke<Array<{ folder: string; persona: boolean; files: DocFile[] }>>("library_list"),

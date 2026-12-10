@@ -8,7 +8,7 @@ export type MenuScope = "worktree" | "agent";
 export type MenuId =
   | "open" | "openPinned" | "split" | "window" | "terminal" | "openIn" | "attach"
   | "settings" | "addAgent" | "addWorker" | "view" | "sleep" | "merge" | "unread"
-  | "copyBranch" | "copyFolder" | "discard" | "dropAgent" | "sep";
+  | "copyBranch" | "copyFolder" | "discard" | "dropAgent" | "fork" | "sep";
 
 export type MenuFacts = {
   /** the menu's agent (agent scope) / the folder's first agent (worktree scope) has an agent attached */
@@ -23,6 +23,8 @@ export type MenuFacts = {
   projectFolder: boolean;
   /** the folder's agents, without the helpers that reported and closed */
   agents: number;
+  /** its conversation can be copied into a new worktree (Claude Code with a conversation): 대화 포크 */
+  fork?: boolean;
 };
 
 /** One agent in the folder and the menu is its: the worktree's items and the agent's in one list. */
@@ -42,12 +44,13 @@ export function menuIds(scope: MenuScope, f: MenuFacts): MenuId[] {
   const view: MenuId[] = f.chatOnly ? [] : ["view"];
   const sleep: MenuId[] = f.off ? [] : ["sleep"];
   const merge: MenuId[] = f.projectFolder ? [] : ["merge"];
+  const fork: MenuId[] = f.fork ? ["fork"] : [];
   const opens: MenuId[] = ["open", "openPinned", "split", "window", "terminal", "openIn"];
   if (isUnion(scope === "worktree" ? { ...f, primary: true } : f))
-    return [...opens, "sep", "settings", "addAgent", "addWorker", ...view, ...sleep, ...merge, "unread", "copyBranch", "copyFolder", "sep", "discard"];
+    return [...opens, "sep", "settings", "addAgent", "addWorker", ...fork, ...view, ...sleep, ...merge, "unread", "copyBranch", "copyFolder", "sep", "discard"];
   if (scope === "worktree") return [...opens, "sep", "addAgent", ...merge, "copyBranch", "copyFolder", "sep", "discard"];
   // one of several agents: only an agent beside the first can go alone (the first agent's key is the folder's)
-  return ["settings", "addWorker", ...view, ...sleep, "unread", ...(f.primary ? [] : (["sep", "dropAgent"] as MenuId[]))];
+  return ["settings", "addWorker", ...fork, ...view, ...sleep, "unread", ...(f.primary ? [] : (["sep", "dropAgent"] as MenuId[]))];
 }
 
 /** `ids` without the ones in `skip`, and without the separators that leaves at an end or doubled. */

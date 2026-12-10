@@ -220,6 +220,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 suggest,
                 info_level,
                 first_prompt,
+                ..Default::default()
             };
             let info = if here { create_here(app, &state, req, &me.folder, me.branch.clone(), HereKind::Helper { keep_open: flag_on(&arg("keep-open")) })? } else { create_worktree(app, &state, req)? };
             // made by you → it's your worker (a line from your card on the project canvas)
