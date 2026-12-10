@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, CircleDot, Ellipsis, ExternalLink, GitPullRequest, Globe, ListChecks, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
 import { TaskSide, useTaskOpen } from "./TaskSide";
-import { UtilTasks } from "./TaskMain";
+import { showBoard, UtilTasks } from "./TaskMain";
 import { writeMain } from "./taskOpen";
 import { WebRows, WebView } from "./WebView";
 import { newTab } from "./web";
@@ -117,9 +117,11 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
           ],
         },
         ...(taskOn ? [] : ["sep" as const]),
-        ...(taskOn ? [] : here ? [...newItems(here), "sep" as const] : []),
-        ...(shown && !taskOn ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
-        ...(taskOn
+        // the 작업 tab: the same 작업 on the board (and nothing about terminals)
+        ...(!taskOn && tool === "tasks" && activeRoot ? [{ label: "작업 보드에서 보기", icon: <ListChecks size={14} />, onSelect: () => showBoard(activeRoot) }] : []),
+        ...(taskOn || tool === "tasks" ? [] : here ? [...newItems(here), "sep" as const] : []),
+        ...(shown && !taskOn && tool !== "tasks" ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
+        ...(taskOn || tool === "tasks"
           ? []
           : [
               { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },

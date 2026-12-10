@@ -3067,9 +3067,15 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 .main-body-results { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
 /* the 유틸 panel's 작업 tab: the project's 작업 not done, the user's first */
 .util-tasks { height: 100%; overflow-y: auto; padding-bottom: 32px; }
-.util-tasks > .tasks-group > .tasks-group-head { padding: 14px 12px 6px; }
-.util-tasks > .tasks-group:first-child > .tasks-group-head { padding-top: 8px; }
-.util-task-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--mae-line); cursor: pointer; }
+/* each group its own colour: a tinted head band (a toggle) and a bar down its rows' edge; 할 일 stays grey */
+.util-tasks > .tasks-group[data-turn="todo"] { --turn: var(--mae-muted); }
+.util-tasks > .tasks-group > .util-group-head { position: sticky; top: 0; z-index: 1; width: 100%; height: 32px; padding: 0 12px 0 6px; gap: 6px; border: 0; border-bottom: 1px solid var(--mae-line); background: color-mix(in srgb, var(--turn) 10%, var(--mae-bg)); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.util-tasks > .tasks-group:first-child > .util-group-head { padding-top: 0; }
+.util-tasks > .tasks-group > .util-group-head:hover { background: color-mix(in srgb, var(--turn) 16%, var(--mae-bg)); }
+.util-group-label { font-weight: 600; color: var(--turn); }
+.tasks-group[data-turn="todo"] .util-group-label { color: var(--mae-text-2); }
+.util-tasks > .tasks-group > .util-group-head > .caret { color: var(--mae-muted); }
+.util-task-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--mae-line); box-shadow: inset 3px 0 0 var(--turn); cursor: pointer; }
 .util-task-row:hover { background: var(--mae-hover); }
 .util-task-title { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mae-text); }
 .util-task-row > .tasks-sub { grid-column: 1; min-width: 0; }

@@ -5,8 +5,8 @@ import { lookOf } from "../taskLook";
 import { useChatAsks } from "../chatAsks";
 import { useAsked } from "../asked";
 import { samePath } from "../attention";
-import { MainBody } from "../TaskMain";
-import { openMain, startMain, writeMain, type MainRef } from "../taskOpen";
+import { MainBody, showBoard } from "../TaskMain";
+import { openMain, startMain, useMainOpen, writeMain, type MainRef } from "../taskOpen";
 import { drawnHere, type lastTaskPlaces } from "../chatTasks";
 import { ipc } from "../ipc";
 import { openMenu, type MenuItem } from "../ui/Menu";
@@ -120,8 +120,9 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
     items.push({
       label: "작업 보드에서 보기",
       onSelect: () => {
-        useAgentTaskFiles.setState({ show: who.root });
-        useStore.getState().openSystem("tasks");
+        // the board with this 작업 open beside it
+        useMainOpen.setState({ open: ref });
+        showBoard(who.root);
       },
     });
     // registered by the agent, the safety net or the user, it shouldn't have been a task: off the list altogether

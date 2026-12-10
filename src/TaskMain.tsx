@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ipc } from "./ipc";
@@ -11,7 +11,7 @@ import { agentLabel } from "./agents";
 import { taskFileOf, useAgentTaskFiles, wantTasks } from "./agentTaskStore";
 import { TASK_MD } from "./TaskSide";
 import { openMenu, type MenuItem } from "./ui/Menu";
-import { ArrowLeft, Check, Ellipsis, ExternalLink, ListChecks, Play, X } from "./icons";
+import { ArrowLeft, CaretIcon, Check, Ellipsis, ExternalLink, ListChecks, Play, X } from "./icons";
 import { ago, agentFolder, INBOX, issueRef, mainRows, mainTurn, movedTo, subsWord, TURNS, type AgentMain, type MainRow } from "./tasksModel";
 import { openMain, sameMain, startMain, useMainOpen, useTaskWindows, writeMain, type MainRef } from "./taskOpen";
 import { TaskHandOff } from "./TaskHandOff";
@@ -36,6 +36,12 @@ export function useMainLook() {
   );
 }
 
+/** The 작업 board on a project, in its 작업 tab (the 작업 open in the panel stays open beside it). */
+export function showBoard(root: string) {
+  useAgentTaskFiles.setState({ show: root });
+  useStore.getState().openSystem("tasks");
+}
+
 /** The buttons a 작업 gets, the same wherever it shows (the board, the panel): its group decides the first. */
 export function mainActs(m: MainRow, turn: ReturnType<typeof mainTurn>, at: string | undefined) {
   const s = useStore.getState();
@@ -50,6 +56,7 @@ export function mainActs(m: MainRow, turn: ReturnType<typeof mainTurn>, at: stri
     else items.push({ label: "다시 열기", onSelect: () => act("reopen") });
     if (m.issue) items.push({ label: `이슈 ${issueRef(m.issue)} 열기`, onSelect: () => void ipc.openLink(m.issue).catch((e) => s.setError(String(e))) });
     else if (m.status !== "cancelled") items.push({ label: "이슈로 공유", onSelect: () => act("share") });
+    items.push({ label: "작업 보드에서 보기", onSelect: () => showBoard(m.root) });
     items.push("sep", { label: "등록 취소", danger: true, onSelect: () => act("remove") });
     openMenu(owner, items, { minWidth: 200 });
   };
@@ -65,6 +72,8 @@ export function UtilTasks({ root, listed }: { root: string | null; listed: boole
   return <MainList root={root} />;
 }
 
+const FOLD_KEY = "maestro.utilTasksFolded";
+
 function MainList({ root }: { root: string }) {
   useEffect(() => wantTasks(root), [root]);
   const files = useAgentTaskFiles((s) => s.byRoot[root]);
@@ -79,6 +88,19 @@ function MainList({ root }: { root: string }) {
     return TURNS.filter(([t]) => t !== "done").map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) }));
   }, [files, root, lookAt]);
   const none = groups.every((g) => !g.items.length);
+  // a group folded to its head (kept across restarts)
+  const [folded, setFolded] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(FOLD_KEY) ?? "[]");
+    } catch {
+      return [];
+    }
+  });
+  const fold = (turn: string) => {
+    const next = folded.includes(turn) ? folded.filter((t) => t !== turn) : [...folded, turn];
+    setFolded(next);
+    localStorage.setItem(FOLD_KEY, JSON.stringify(next));
+  };
   return (
     <div className="util-tasks">
       {files === undefined ? (
@@ -89,13 +111,14 @@ function MainList({ root }: { root: string }) {
         groups
           .filter((g) => g.items.length)
           .map((g) => (
-            <section key={g.turn} className="tasks-group" data-turn={g.turn}>
-              <h3 className="tasks-group-head">
+            <section key={g.turn} className="tasks-group" data-turn={g.turn} data-folded={folded.includes(g.turn) || undefined}>
+              <button type="button" className="tasks-group-head util-group-head" aria-expanded={!folded.includes(g.turn)} onClick={() => fold(g.turn)}>
+                <span className="tool-caret caret" data-open={!folded.includes(g.turn) || undefined}><CaretIcon /></span>
                 <span className="tasks-group-dot" />
-                {g.label}
+                <span className="util-group-label">{g.label}</span>
                 <span className="tasks-group-count">{g.items.length}</span>
-              </h3>
-              {g.items.map(({ m, wt, turn, at }) => {
+              </button>
+              {!folded.includes(g.turn) && g.items.map(({ m, wt, turn, at }) => {
                 const a = mainActs(m, turn, at);
                 return (
                   <div key={m.key} className="util-task-row" role="button" tabIndex={0} onClick={(e) => !(e.target as Element).closest("button") && openMain(a.ref)}>
