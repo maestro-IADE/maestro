@@ -1,6 +1,6 @@
 // The first-run guide's pure parts (src/firstRunModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { firstRunAtLaunch, firstRunDone, firstRunPick, firstRunStep } from "../src/firstRunModel.ts";
+import { countAgents, firstRunAtLaunch, firstRunLoaded, firstRunDone, firstRunPick, firstRunStep } from "../src/firstRunModel.ts";
 import type { CliAgent } from "../src/types.ts";
 
 const a = (id: string, status: CliAgent["status"]): CliAgent => ({
@@ -37,5 +37,19 @@ equal(firstRunPick(fresh.cli, all), "claude-code");
 equal(firstRunPick([a("codex", "missing"), a("claude-code", "missing")], all), "claude-code");
 equal(firstRunPick([a("claude-code", "missing"), a("antigravity", "loginRequired")], all), "antigravity", "installed first");
 equal(firstRunPick([a("codex", "ready")], noCodex), null);
+
+// loaded: only once every project's worktrees were read (ready comes first in loadRepos)
+equal(firstRunLoaded(false, [], []), false, "repo list not read");
+equal(firstRunLoaded(true, ["C:/p"], []), false, "ready but the worktrees not read yet: no 'no agent' guess");
+equal(firstRunLoaded(true, ["C:/p", "C:/q"], ["C:/p"]), false);
+equal(firstRunLoaded(true, ["C:/p"], ["C:/p"]), true);
+equal(firstRunLoaded(true, [], []), true, "no project: nothing to wait for");
+
+// the project-folder agent counts as an agent (#84: it's just an agent)
+equal(countAgents([{ isMaestro: true, adapterId: "claude-code" }]), 1);
+equal(countAgents([{ isMaestro: true }]), 1);
+equal(countAgents([{ isMaestro: false }]), 0, "a bare worktree");
+equal(countAgents([{ isMaestro: false, adapterId: "codex" }, { isMaestro: false }]), 1);
+equal(firstRunStep({ ...fresh, cli: [a("claude-code", "ready")], projects: 1, agents: countAgents([{ isMaestro: true }]) }), null, "a user with only a project-folder agent has nothing left");
 
 console.log("first-run-check: ok");

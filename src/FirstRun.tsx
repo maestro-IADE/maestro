@@ -5,7 +5,7 @@ import { useStore } from "./store";
 import { addProject, cloneProject, newProject } from "./Sidebar";
 import { InstallHelp, SetupTerminal } from "./settings/AgentsSection";
 import { agentRowState } from "./settings/agentState";
-import { FIRST_RUN_STEPS, firstRunAtLaunch, firstRunDone, firstRunPick, firstRunStep, type FirstRunFacts, type FirstRunStep } from "./firstRunModel";
+import { FIRST_RUN_STEPS, countAgents, firstRunAtLaunch, firstRunLoaded, firstRunDone, firstRunPick, firstRunStep, type FirstRunFacts, type FirstRunStep } from "./firstRunModel";
 import { Check, FolderOpen, FolderPlus, Link, X } from "./icons";
 
 // The first-run guide (docs/features/ui/first-run.md): an agent installed and logged in, a project, the first agent,
@@ -16,20 +16,21 @@ const TITLES: Record<FirstRunStep, string> = { agent: "에이전트", project: "
 function useFacts(): FirstRunFacts {
   const cli = useStore((s) => s.cli);
   const projects = useStore((s) => s.repos.length);
-  const agents = useStore((s) => s.worktrees.filter((w) => !w.isMaestro && !!w.adapterId).length);
+  const agents = useStore((s) => countAgents(s.worktrees));
   return { cli: cli?.agents ?? null, launchable: agentLaunchable, projects, agents };
 }
 
 /** Opens the guide once at launch when something is left to do and it was never closed (App.tsx). */
 export function useFirstRunAtLaunch() {
   const facts = useFacts();
-  const ready = useStore((s) => s.ready);
+  // decided once, when the CLI statuses and every project's agents are read (not on `ready` alone: see firstRunLoaded)
+  const loaded = useStore((s) => firstRunLoaded(s.ready, s.repos.map((r) => r.root), s.scanned));
   const [asked, setAsked] = useState(false);
   useEffect(() => {
-    if (asked || !ready || !facts.cli) return;
+    if (asked || !loaded || !facts.cli) return;
     setAsked(true);
     if (firstRunAtLaunch(facts, useSettings.getState().firstRunClosed)) useStore.getState().setFirstRun(true);
-  }, [ready, facts.cli]);
+  }, [loaded, facts.cli]);
 }
 
 export function FirstRunHost() {
