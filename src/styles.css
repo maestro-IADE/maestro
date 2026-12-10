@@ -1336,6 +1336,9 @@ img[data-material] { flex: none; object-fit: contain; -webkit-user-drag: none; }
 .step-word { flex: none; color: var(--mae-text-2); white-space: nowrap; }
 .step-target { flex: 0 1 auto; min-width: 0; font: 11px/1 var(--mae-mono); color: var(--mae-muted); }
 .step-failed { flex: none; color: var(--mae-err); }
+/* words, not code, in a quiet line: thinking going, a question asked in the chat and its answer, a note passed on */
+.step-say { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--mae-muted); }
+.step-say.ask-answer { color: var(--mae-text-2); }
 .step-head > .spinner { margin: 0; }
 .steps-list { display: grid; min-width: 0; padding-left: 20px; }
 .tool[data-error] .step-word { color: var(--mae-err); }

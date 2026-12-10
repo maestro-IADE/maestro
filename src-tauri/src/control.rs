@@ -472,7 +472,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
                 }
                 crate::save_chat_asks(app);
                 let _ = app.emit("maestro://asks", &me.path);
-                return Ok(json!({ "asked": id, "kind": kind, "in": "chat", "note": "채팅에 선택지를 띄웠어요. 사용자가 하나를 고르거나 직접 적으면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 채팅에 선택지를 올렸다고 답에 말하세요. 답하면 선택지는 저절로 사라져요(지울 필요 없어요)." }));
+                return Ok(json!({ "asked": id, "kind": kind, "in": "chat", "note": "채팅에 선택지를 띄웠어요. 사용자가 하나를 고르거나 직접 적으면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리세요. 선택지는 채팅에 바로 보이니 올렸다고 글로 다시 말하지 말고, 왜 그걸 추천하는지만 한두 줄로 적으세요. 답하면 선택지는 저절로 사라져요(지울 필요 없어요)." }));
             }
             enqueue(app, &state, &me.folder, &say, &tag, json!({ "ask": q })); // my canvas, if it's open, shows it now; otherwise when it opens
             Ok(json!({ "asked": id, "kind": kind, "note": "캔버스에 질문 블록을 놓았어요. 사용자가 답하면 [maestro] 질문 … 답 메모가 입력으로 와요. 답이 있어야 하는 일은 기다리고, 사용자에게 캔버스에 질문을 올렸다고 말하세요. 답을 적용한 뒤에는 `maestro erase --question <이 id>`로 질문 블록을 치우세요" }))

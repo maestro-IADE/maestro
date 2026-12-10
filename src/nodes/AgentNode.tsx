@@ -23,7 +23,7 @@ import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { NetTasks, TaskBlocks, TaskLast } from "./ChatTaskCard";
 import { lastTaskPlaces, taskPlan } from "../chatTasks";
-import { isStep, modelSwitches, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
+import { chatAskPlaces, isStep, modelSwitches, quietUser, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
 import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
@@ -1079,7 +1079,10 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
   const switches = useMemo(() => modelSwitches(chatItems(chat)), [chat]);
   // a task's block is drawn once, where it was last opened or taken up (TaskLast)
   const taskLast = useMemo(() => lastTaskPlaces(chatItems(chat)), [chat]);
+  // the chat choices, kept where they were asked with their answers (AskPlaces)
+  const asks = useMemo(() => chatAskPlaces(chatItems(chat)), [chat]);
   return (
+    <AskPlaces.Provider value={asks}>
     <ChatAgent.Provider value={who}>
     <Switches.Provider value={switches}>
     <TaskLast.Provider value={taskLast}>
@@ -1110,6 +1113,22 @@ function Messages({ chat, running, agent, at }: { chat: ChatState; running: bool
     </TaskLast.Provider>
     </Switches.Provider>
     </ChatAgent.Provider>
+    </AskPlaces.Provider>
+  );
+}
+
+const AskPlaces = createContext<ReturnType<typeof chatAskPlaces>>({ at: new Map(), hide: new Set() });
+
+/** A choice the agent put in the chat, where it asked: its question and, once answered, what was picked. The card
+ *  itself waits under the chat (ApprovalCards) until then. */
+function AskLine({ title, answer }: { title: string; answer: string | null }) {
+  return (
+    <div className="step-head" data-plain>
+      <span className="tool-caret" />
+      <span className="step-word">질문</span>
+      <span className="step-say ellipsis">{title}</span>
+      <span className={answer ? "step-say ask-answer ellipsis" : "step-say muted"}>{answer ? `→ ${answer}` : "답 기다림"}</span>
+    </div>
   );
 }
 
@@ -1126,6 +1145,16 @@ function UserRow({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
         <span className="tool-caret" />
         <span className="step-word">모델</span>
         <span className="step-target ellipsis">{model}</span>
+      </div>
+    );
+  // what the user didn't type (a question's answer passed on, a task's 시작 button): one quiet line
+  const q = quietUser(it.text);
+  if (q)
+    return (
+      <div className="step-head" data-plain>
+        <span className="tool-caret" />
+        <span className="step-word">{q.word}</span>
+        <span className="step-say ellipsis">{q.target}</span>
       </div>
     );
   return <UserMsg it={it} last={last} />;
@@ -1151,6 +1180,7 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
   // the task blocks: where the agent's maestro task open ran (in place of a call that only runs maestro task), and a
   // task the safety net opened at the turn's first file edit
   const tasks = useMemo(() => taskPlan(items), [items]);
+  const asks = useContext(AskPlaces);
   // thinking and tool calls between two things said are one run (Steps); a task block breaks a run where its command
   // ran; the safety net's task goes after the run holding the turn's first file edit
   const out: React.ReactNode[] = [];
@@ -1167,7 +1197,7 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
     run = [];
   };
   for (const it of items) {
-    if (!tasks.hide.has(it.key)) {
+    if (!tasks.hide.has(it.key) && !asks.hide.has(it.key)) {
       if (isStep(it)) run.push(it);
       else if (isDrawn(it)) {
         flush();
@@ -1177,6 +1207,11 @@ const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; l
     if (tasks.at.has(it.key)) {
       flush();
       out.push(<TaskBlocks key={`task:${it.key}`} ids={tasks.at.get(it.key)!} at={it.key} />);
+    }
+    const ask = asks.at.get(it.key);
+    if (ask) {
+      flush();
+      out.push(<AskLine key={`ask:${it.key}`} title={ask.title} answer={ask.answer} />);
     }
   }
   flush();
@@ -1195,12 +1230,14 @@ function Steps({ steps }: { steps: Step[] }) {
   const [open, setOpen] = useState(false);
   if (steps.length === 1) return <StepRow it={steps[0]} />;
   const s = stepsSummary(steps);
+  // thinking going: its words, in the text's own type
+  const says = s.live && steps[steps.length - 1].kind === "thinking";
   return (
     <div className="steps">
       <div className="step-head" onClick={() => setOpen(!open)}>
         <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
         <span className="step-word">{s.text}</span>
-        {s.target && <span className="step-target ellipsis">{s.target}</span>}
+        {s.target && <span className={`${says ? "step-say" : "step-target"} ellipsis`}>{s.target}</span>}
         {s.failed > 0 && <span className="step-failed">실패 {s.failed}</span>}
         {s.live && <Spinner />}
       </div>
@@ -1215,7 +1252,8 @@ function Steps({ steps }: { steps: Step[] }) {
 
 const StepRow = ({ it }: { it: Step }) => (it.kind === "tool" ? <ToolRow it={it} /> : <ThinkingRow it={it} />);
 
-/** The agent's thinking, one quiet line; open, its text. Claude's thinking comes without text: then just 생각. */
+/** The agent's thinking, one quiet line: while it thinks, its latest words; done, just 생각, its text when opened.
+ *  Claude's thinking can come without text: then just 생각. */
 function ThinkingRow({ it }: { it: Extract<ChatItem, { kind: "thinking" }> }) {
   const [open, setOpen] = useState(false);
   const said = !!it.text.trim();
@@ -1224,7 +1262,7 @@ function ThinkingRow({ it }: { it: Extract<ChatItem, { kind: "thinking" }> }) {
       <div className="step-head" data-plain={!said || undefined} onClick={() => said && setOpen(!open)}>
         <span className="tool-caret caret" data-open={open || undefined}>{said && <CaretIcon />}</span>
         <span className="step-word">{it.live ? "생각 중" : "생각"}</span>
-        {!open && said && <span className="step-target ellipsis">{stepTarget(it)}</span>}
+        {!open && said && it.live && <span className="step-say ellipsis">{it.text.trim().split("\n").pop()}</span>}
         {it.live && <Spinner />}
       </div>
       {open && <RichText text={it.text} className="msg-text thinking-text" />}

@@ -274,6 +274,21 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   deepStrictEqual([...taskPlan([run(`maestro task open --ask true --title "README 정리" >/dev/null; cat R`, "3 lines")]).at.values()], [["README 정리"]]);
   deepStrictEqual([...taskPlan([run(`grep x a; maestro task reopen --id 1 >/dev/null`, "")]).at.values()], [[1]]);
   deepStrictEqual([...taskPlan([run(`maestro task start --id 2.1 >/dev/null`, "")]).at.values()], []);
+  // a choice put in the chat: kept where it was asked, with its answer; the call and the answer note hidden
+  const { chatAskPlaces, quietUser, mainCommand } = await import("../src/chatSteps.ts");
+  const ask = { ...run(`maestro ask --in chat --title "구분 방식?" --choices "쉼표|공백"`, '{ "asked": "q_1", "in": "chat" }'), key: "a1" };
+  const note = { kind: "user", key: "a2", turnId: "u", text: "[maestro] 질문 '구분 방식?'에 사용자가 답했어요.\n고른 것: 쉼표", via: "prompt", files: [] } as any;
+  const places = chatAskPlaces([ask, note]);
+  deepStrictEqual([...places.at], [["a1", { title: "구분 방식?", answer: "쉼표" }]]);
+  deepStrictEqual([...places.hide].sort(), ["a1", "a2"]);
+  deepStrictEqual([...chatAskPlaces([ask]).at.values()], [{ title: "구분 방식?", answer: null }]);
+  // what the user didn't type: quiet lines
+  deepStrictEqual(quietUser("[maestro] 질문 'DB?'에 사용자가 답했어요.\n고른 것: SQLite\n덧붙인 말: 빨리"), { word: "답", target: "DB? → SQLite · 빨리" });
+  deepStrictEqual(quietUser("작업 2 시작해 주세요."), { word: "작업", target: "2 시작" });
+  equal(quietUser("작업 2 시작해 주세요. 그리고 커밋도"), null);
+  // a command's target: its work, not Maestro's bookkeeping
+  equal(mainCommand("maestro task start --id 2 >/dev/null\ncat >> README.md <<'EOF'"), "cat >> README.md <<'EOF'");
+  equal(mainCommand("npm test 2>&1 | tail -3"), "npm test | tail -3");
   console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
 }
 

@@ -52,7 +52,86 @@ export function stepTarget(it: Step): string {
   const pick = [i.file_path, changed, i.path, Array.isArray(i.command) ? i.command.join(" ") : i.command, i.pattern, i.url, i.query, i.TargetFile, i.AbsolutePath, i.Path, i.CommandLine, i.SearchPath, i.Query, i.description, i.prompt, i.toolSummary]
     .map(unquote)
     .find((v) => typeof v === "string" && v.trim());
-  return typeof pick === "string" ? pick.split("\n")[0] : "";
+  if (typeof pick !== "string") return "";
+  // a command: the work it does, not Maestro's own bookkeeping riding along (`maestro task start --id 2 >/dev/null`)
+  return pick === unquote(i.command) || pick === unquote(i.CommandLine) || Array.isArray(i.command) ? mainCommand(pick) : pick.split("\n")[0];
+}
+
+// a shell line's commands: split at && || ; and newlines (a pipeline stays one); Maestro's own and output thrown away
+const MAESTRO_OWN = /^(?:(?:\w+=\S*|env)\s+)*maestro(?:\.exe)?\s+(?:task|ask)(?:\s|$)/u;
+const DROPPED = /\s+(?:\d?>\s*\/dev\/null|\d?>&\d|>\s*\$null|\|\s*Out-Null)(?=\s|$)/gu;
+
+/** The first command of a shell line that isn't `maestro task …` / `maestro ask …`, without its `>/dev/null`. */
+export function mainCommand(line: string): string {
+  const parts = line
+    .split(/&&|\|\||[;\n]/u)
+    .map((p) => p.replace(DROPPED, "").trim())
+    .filter(Boolean);
+  return parts.find((p) => !MAESTRO_OWN.test(p)) ?? parts[0] ?? "";
+}
+
+/** What an answer note (`[maestro] 질문 '…'에 사용자가 답했어요.`) says was picked or written. */
+export function answerOf(note: string): string {
+  const line = (k: string) => new RegExp(`^${k}: (.+)$`, "mu").exec(note)?.[1].trim();
+  const picked = line("고른 것");
+  const said = line("답") ?? line("덧붙인 말");
+  return [picked, said].filter(Boolean).join(" · ");
+}
+
+const ANSWER = /^\[maestro\] (?:질문 '([\s\S]+?)'에 사용자가 답했어요\.|사용자가 질문을 고쳐서 답했어요\. 고친 질문: '([\s\S]+?)')/u;
+
+/**
+ * A message the user didn't type, drawn as one quiet line instead of a bubble: a question's answer Maestro passed on
+ * (`답 · 제목 → 고른 것`), a task's 시작 button (`작업 · 2 시작`).
+ */
+export function quietUser(text: string): { word: string; target: string } | null {
+  const t = text.trim();
+  const a = ANSWER.exec(t);
+  if (a) return { word: "답", target: `${a[1] ?? a[2]} → ${answerOf(t)}` };
+  const go = /^작업 (\d+) 시작해 주세요\.$/u.exec(t);
+  if (go) return { word: "작업", target: `${go[1]} 시작` };
+  return null;
+}
+
+const shellOf = (it: Extract<ChatItem, { kind: "tool" }>): string => {
+  const c = unquote(it.input?.command ?? it.input?.CommandLine);
+  return Array.isArray(c) ? c.join(" ") : typeof c === "string" ? c : "";
+};
+const ASK_IN_CHAT = /(?:^|[\s;&|(])maestro(?:\.exe)?\s+ask\b[^\n;&]*--in[\s=]+chat\b/u;
+const ASK_TITLE = /--title[\s=]+(?:"((?:\\[\s\S]|[^"\\])*)"|'([^']*)')/u;
+
+/**
+ * The choices an agent put in the chat (`maestro ask --in chat`), kept where it asked: `at` — the call, with the
+ * question and its answer once given (from the answer note after it); `hide` — those calls (Maestro's own lines only)
+ * and the answer notes matched to one. A note matched to none is drawn as a quiet line (`quietUser`).
+ */
+export function chatAskPlaces(items: readonly ChatItem[]): { at: Map<string, { title: string; answer: string | null }>; hide: Set<string> } {
+  const at = new Map<string, { title: string; answer: string | null }>();
+  const hide = new Set<string>();
+  const waiting: string[] = []; // keys of asks not answered yet, oldest first
+  for (const it of items) {
+    if (it.kind === "tool") {
+      const sh = shellOf(it);
+      if (!sh || !ASK_IN_CHAT.test(sh) || it.isError) continue;
+      const m = ASK_TITLE.exec(sh);
+      const title = m ? (m[1] !== undefined ? m[1].replace(/\\([\s\S])/gu, "$1") : m[2]).trim() : "";
+      if (!title) continue;
+      at.set(it.key, { title, answer: null });
+      waiting.push(it.key);
+      const parts = sh.split(/&&|\|\||[;\n]/u).map((p) => p.replace(DROPPED, "").trim()).filter(Boolean);
+      if (parts.every((p) => MAESTRO_OWN.test(p))) hide.add(it.key);
+    } else if (it.kind === "user") {
+      const a = ANSWER.exec(it.text.trim());
+      if (!a) continue;
+      const title = (a[1] ?? a[2]).trim();
+      const i = waiting.findIndex((k) => at.get(k)!.title === title);
+      if (i < 0) continue;
+      at.get(waiting[i])!.answer = answerOf(it.text);
+      waiting.splice(i, 1);
+      hide.add(it.key);
+    }
+  }
+  return { at, hide };
 }
 
 /** Still going: a call with no result yet, thinking still streaming. */
