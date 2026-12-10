@@ -192,6 +192,9 @@ const OPENS_IN_CLI: Option<&str> = Some("터미널에서 열려요");
 /// help lists it as `manual`.
 const CLAUDE_MODES: &[&str] = &["default", "acceptEdits", "auto", "bypassPermissions", "plan"];
 
+/// Where the Antigravity app keeps its own `agy` (relative to home): updated with the app, not by the CLI installer.
+pub const AGY_APP_DIR: &str = "AppData/Local/agy/bin";
+
 /// The order is the frontend's (pickers, settings tiles); the first is the fallback default.
 pub static AGENTS: [AgentDef; 11] = [
     AgentDef {
@@ -263,8 +266,9 @@ pub static AGENTS: [AgentDef; 11] = [
         logo: "antigravity.svg",
         // ships with the Antigravity app (antigravity.google), replaced Gemini CLI for personal accounts in June 2026
         bin: "agy",
-        // the app's own copy; winget's links (Google.AntigravityCLI); the install script's `~/.local/bin`
-        dirs: &["AppData/Local/agy/bin", "AppData/Local/Microsoft/WinGet/Links", ".local/bin"],
+        // winget's links (Google.AntigravityCLI) before the app's own copy, so a CLI installed from Settings wins over
+        // an older one the app carries (also on the setup terminal's PATH); the install script's `~/.local/bin`
+        dirs: &["AppData/Local/Microsoft/WinGet/Links", AGY_APP_DIR, ".local/bin"],
         install: Install::Script {
             windows: Some("winget install -e --id Google.AntigravityCLI --accept-source-agreements --accept-package-agreements"),
             unix: Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),

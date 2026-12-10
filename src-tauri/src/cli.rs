@@ -348,9 +348,18 @@ pub fn decide(found: bool, version: Option<&str>, min: Option<&str>, logged_in: 
     Status::Ready
 }
 
-fn message(def: &AgentDef, status: Status, version: Option<&str>) -> String {
+/// Whether `exe` is the `agy` the Antigravity app carries (`AGY_APP_DIR`), which only the app updates.
+fn agy_app_copy(exe: &Path) -> bool {
+    let p = exe.to_string_lossy().replace('\\', "/").to_lowercase();
+    p.contains(&format!("/{}/", catalog::AGY_APP_DIR.to_lowercase()))
+}
+
+fn message(def: &AgentDef, status: Status, version: Option<&str>, exe: Option<&Path>) -> String {
     match status {
         Status::Missing => format!("{} 실행 파일({})이 없어요.", def.name, def.bin),
+        Status::TooOld if def.id == crate::antigravity::ID && exe.is_some_and(agy_app_copy) => {
+            format!("{} {} 이상이 필요해요. 지금은 앱에 딸린 {}이에요. Antigravity 앱을 업데이트해 주세요.", def.name, def.min_version.unwrap_or("?"), version.unwrap_or("?"))
+        }
         Status::TooOld => format!("{} {} 이상이 필요해요. 지금은 {}이에요.", def.name, def.min_version.unwrap_or("?"), version.unwrap_or("?")),
         Status::LoginRequired => format!("{}에 로그인돼 있지 않아요. 터미널에서 로그인해 주세요.", def.name),
         Status::Ready => String::new(),
@@ -367,12 +376,13 @@ fn check(def: &'static AgentDef) -> AgentCli {
         })
     });
     let status = decide(exe.is_some(), version.as_deref(), def.min_version, logged_in);
+    let message = message(def, status, version.as_deref(), exe.as_deref());
     AgentCli {
         id: def.id,
         status,
         installed: exe.is_some(),
         path: exe.map(|e| launcher(&e, def.bin, def.npm_package()).pop().unwrap_or_default()),
-        message: message(def, status, version.as_deref()),
+        message,
         version,
         min_version: def.min_version,
         logged_in,
@@ -734,6 +744,18 @@ mod tests {
         let other = offered(&[("default".into(), "Opus 5.5 (1M context)".into()), ("opus".into(), "Opus 5.5".into())]);
         assert_eq!(other.iter().map(|m| m.default).collect::<Vec<_>>(), [true, false]);
         assert!(!got.iter().any(|m| m.default));
+    }
+
+    #[test]
+    fn an_old_agy_of_the_app_says_to_update_the_app() {
+        let agy = catalog::get(crate::antigravity::ID).unwrap();
+        let app = Path::new("C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe");
+        let winget = Path::new("C:\\Users\\u\\AppData\\Local\\Microsoft\\WinGet\\Links\\agy.exe");
+        assert!(agy_app_copy(app) && !agy_app_copy(winget));
+        assert!(message(agy, Status::TooOld, Some("1.0.0"), Some(app)).ends_with("Antigravity 앱을 업데이트해 주세요."));
+        assert!(!message(agy, Status::TooOld, Some("1.0.0"), Some(winget)).contains("앱을 업데이트"));
+        // the CLI installed from Settings comes first, also on the setup terminal's PATH
+        assert!(agy.dirs.iter().position(|d| d.contains("WinGet")) < agy.dirs.iter().position(|d| *d == catalog::AGY_APP_DIR));
     }
 
     #[test]

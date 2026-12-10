@@ -53,7 +53,7 @@ updated: 2026-12-11
 1. PATH의 폴더를 순서대로 봐요(터미널이 실행할 것과 같게).
 2. 그다음 카탈로그 `dirs`(홈 기준)를 봐요. PATH가 오래됐거나(앱을 켠 뒤 설치) 비어 있을 때(Finder에서 실행)를 위해서예요.
    - Claude Code: `.local/bin`, `.claude/local`, `.claude/local/node_modules/.bin`, `AppData/Roaming/npm`
-   - Antigravity: `AppData/Local/agy/bin`, `AppData/Local/Microsoft/WinGet/Links`(winget), `.local/bin`
+   - Antigravity: `AppData/Local/Microsoft/WinGet/Links`(winget), `AppData/Local/agy/bin`(앱에 딸린 사본, `AGY_APP_DIR`), `.local/bin`. 설정에서 깐 CLI가 앱의 옛 사본보다 먼저 잡히게 winget을 앞에 둬요(설치 터미널의 PATH 앞붙이기도 같은 순서).
    - Codex: `AppData/Roaming/npm`, `.local/bin`
 - Windows는 `.exe`, `.cmd`, `.bat` 순으로 찾아요. npm이 함께 두는 확장자 없는 sh shim과 `.ps1`은 실행할 수 없어서 안 봐요(Nimbalyst `claudeExecutableResolver.ts`와 같은 방식).
 - macOS/Linux는 시작할 때 로그인 셸(`$SHELL -ilc`, 없으면 `/bin/zsh`)의 PATH를 읽어요(`main.rs` `use_shell_path` → `login_shell_path`). `exec::run`으로 10초까지만 기다리고, 넘거나 표시(`__MAESTRO_PATH__`) 사이 값이 온전히 오지 않으면 원래 PATH를 그대로 써요. rc 파일에는 `MAESTRO_SHELL_PROBE=1`이 보여서 무거운 부분을 건너뛸 수 있어요. 창이 뜨기 전에 동기로 돌아서 rc가 느리면 시작이 그만큼(최악 약 12초) 늦어요. Windows는 레지스트리 PATH를 다시 읽지 않아요.
@@ -109,11 +109,13 @@ updated: 2026-12-11
 - 설치기 줄(Grok, Hermes)과 OpenCode·pi의 auth.json 형식은 문서로만 확인했고 이 PC에서 실제로 돌려 보지 않았어요(테스트는 만든 명령과 쓴 JSON만 봐요).
 - pi에는 키 없이 쓸 무료 모델을 따로 고르지 않았어요. OpenRouter 키를 넣으면 그 무료 모델을 고를 수 있어요.
 - Antigravity가 버전이 낮으면 설치 터미널이 같은 설치 줄(winget install / install.sh)을 다시 돌려요. winget은 이미 깔린 패키지를 올리지 않을 수 있어요(`agy update`는 연결하지 않았어요).
+- 낮은 `agy`가 앱에 딸린 사본(`AppData/Local/agy/bin`)이면 "Antigravity 앱을 업데이트해 주세요"로 안내해요. 그 폴더가 PATH에 있으면 winget으로 새 CLI를 깔아도 PATH가 먼저라 상태 확인은 옛 사본을 봐서예요.
 - winget 패키지 id(`Google.AntigravityCLI`)와 install.sh 주소, `hermes auth status`, `gh auth status`로 Copilot을 보는 방법은 문서로만 확인했어요. 이 PC에서 실제로 돌려 보지 않았어요.
 
 ## 결정 기록
 
 - 2026-12-11 (#69 나머지): Antigravity를 앱이 아니라 CLI(`agy`)로 설치해요. Flutter 문서와 antigravity.google/docs/cli/install에 winget `Google.AntigravityCLI`와 `cli/install.sh`가 있어서예요. Homebrew cask도 있지만 macOS만이라 install.sh 하나로 맞췄어요. 쓸 데가 없어진 `Install::Guide`는 지웠어요.
+- 2026-12-11 (#69 나머지, 리뷰 수정): 앱에 딸린 옛 `agy`가 winget으로 깐 새 CLI를 가려 "버전 낮음"이 풀리지 않을 수 있었어요. winget 폴더를 앞에 두고, 옛 앱 사본이면 앱을 업데이트하라고 안내해요. 앱 사본을 건너뛰고 찾는 안은 PATH에서 먼저 찾는 규칙을 깨서 고르지 않았어요.
 - 2026-12-11 (#69 나머지): 남은 에이전트의 로그인 확인 명령을 찾았어요. 상태 명령이 문서에 있는 건 Hermes(`hermes auth status`)뿐이고, Copilot은 자기 명령 대신 `gh auth status`로 한 갈래만 봐요. 종료 코드 뜻이 확실하지 않은 명령은 0만 로그인됨으로 믿고(`says_out: false`), 틀려도 "로그인 필요"로 잘못 막지 않게 했어요. 명령이 없는 에이전트(Grok, Kimi, Vibe, Droid, Windows 밖 Antigravity)는 로그인 화면을 띄우지 않고는 알 길이 없어서 지금처럼 파일·env로 두었어요.
 
 - 2026-12-11 (#69): 이슈의 열린 질문을 가장 단순한 쪽으로 정했어요.
