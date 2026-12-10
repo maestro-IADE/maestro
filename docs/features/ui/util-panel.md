@@ -2,7 +2,7 @@
 title: 유틸 패널 (오른쪽이나 아래에 붙는 도구 패널, 첫 도구는 터미널)
 area: ui
 status: in-progress
-files: [src/termRefs.ts, src/UtilPanel.tsx, src/TaskSide.tsx, src/termList.ts, src/runs.ts, src/cardLayout.ts, src/TermForm.tsx, src/TermRows.tsx, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
+files: [src/TaskMain.tsx, src/termRefs.ts, src/UtilPanel.tsx, src/TaskSide.tsx, src/termList.ts, src/runs.ts, src/cardLayout.ts, src/TermForm.tsx, src/TermRows.tsx, src/TermDash.tsx, src-tauri/src/project.rs, src-tauri/src/control.rs, src-tauri/src/term.rs, src-tauri/src/main.rs, src/TermView.tsx, src/TermsTab.tsx, src/StageTabs.tsx, src/Sidebar.tsx, src/Workspace.tsx, src/App.tsx, src/icons.tsx, src/settings.ts, src/store.ts, src/styles.css]
 related: [features/ui/web-panel.md, features/orchestration/maestro-cli.md, features/ui/terminal-tab.md, features/ui/side-panels.md, features/ui/stage-tabs.md, features/ui/window-frame.md]
 updated: 2026-12-08
 ---
@@ -20,9 +20,10 @@ updated: 2026-12-08
   - 오른쪽: 오른쪽 패널(파일·변경) 왼쪽에 쌓여요. 가운데 화면과의 경계를 끌어 너비를 바꿔요(260–900px, 기본 400).
   - 아래: 가운데 화면의 탭과 분할 밑에, 가운데 화면 틀 안에 붙어요. 사이드바와 오른쪽 패널은 위아래로 그대로예요. 위 경계를 끌어 높이를 바꿔요(140–900px, 기본 280). 옆으로 넓어서 IDE의 터미널 패널처럼 오른쪽에 터미널 목록이 함께 떠요. 터미널 탭에 호버하면 나오는 목록과 같아요(그룹마다 ▸ 이름 개수, 그 아래 이름과 도는 명령이나 끝난 모습, 맨 아래 "모두 보기"와 "새 터미널"). 고른 줄이 지금 보는 것이에요. 목록의 왼쪽 경계를 끌어 너비를 바꿔요(160–560px, 기본 220, 더블클릭하면 기본값, 이 PC에 저장).
   - 경계를 더블클릭하면 기본값이에요. 보임 상태, 위치, 너비, 높이는 저장돼요.
-- **작업 보드에서:** 작업 보드가 화면에 있는 동안 유틸 패널은 그 보드에서 누른 이슈·PR 보기 하나예요(머리에 그 탭과 ⋯의 위치만). 터미널·웹 탭과 +는 숨고, 셸은 그대로 돌아요. → [작업](tasks-board.md)
+- **작업 보드에서:** 작업 보드가 화면에 있는 동안 유틸 패널은 그 보드에서 누른 이슈·PR(보드가 `작업` 탭이면 작업) 보기 하나예요(머리에 그 탭과 ⋯의 위치만). 터미널·웹 탭과 +는 숨고, 셸은 그대로 돌아요. → [작업](tasks-board.md)
 - **배경:** 다른 패널보다 어두운 바탕(터미널과 같은 색)이에요.
 - **머리(한 줄):** 왼쪽에 터미널 탭(아이콘 `SquareTerminal`, 그 워크트리의 터미널 수), 오른쪽 끝에 +와 ⋯예요. +는 터미널일 때 "새 터미널"(묻지 않고 기본 셸로 바로 만들어 보여줘요, 호버 목록의 새 터미널과 같아요), 웹일 때 "새 탭"이에요. 터미널 탭에 호버하면 그 워크트리의 터미널 목록이 아래로 떠요. 목록에서 고르면 그 터미널을 패널에서 보여주고, "모두 보기"나 탭을 누르면 카드를 보여줘요. 맨 아래 "새 터미널"은 그 워크트리에 터미널을 바로 하나 만들어 보여줘요(⋯의 새 터미널은 이름과 셸을 묻는 창이에요). 웹 탭의 호버 목록은 → [웹](web-panel.md).
+  - 웹 탭 오른쪽에 작업 탭(`ListChecks`, "작업")이 있어요: 화면 프로젝트의 끝나지 않은 작업(확인 필요 · 진행 중 · 할 일)과, 누른 작업 하나의 보기예요. 이 탭에서 +는 새 작업이에요 → [작업](../agents/tasks.md) "유틸 패널의 작업 탭".
   - 터미널 탭 오른쪽에 웹 탭(`Globe`, "웹")이 있어요. 워크트리의 브라우저 페이지예요 → [웹](web-panel.md). 웹을 보는 동안 아래에 붙인 패널의 오른쪽 목록은 숨어요.
   - 카드를 볼 때나 터미널 하나를 볼 때나 `[터미널 N]` … `[⋯]`이에요. 워크트리 이름, 보고 있는 터미널의 이름, [←]는 없어요. 유틸은 터미널만의 자리가 아니라서, 그 탭이 무엇을 보여 주는지와 카드로 돌아가기("모두 보기")는 탭의 호버 목록이 맡아요.
   - ⋯ 메뉴: 위치 `[PanelBottom] [PanelRight]`(이름은 왼쪽 끝부터) · ─ · 새 터미널 · 새 예약 실행 · 새 그룹 · ─ · 탭으로 꺼내기(`ExternalLink`, 터미널을 볼 때) · 카드를 탭에서 열기(`AppWindow`, 켜져 있으면 오른쪽에 ✓) · 탭 닫으면 터미널 종료(`Power`, ✓). 머리에 있던 아이콘은 메뉴 안에서도 같아요. "카드를 탭에서 열기"가 켜져 있으면 카드를 누를 때 그 터미널을 가운데 탭으로 열어요(기본은 꺼짐: 패널 안에서 열어요). "탭 닫으면 터미널 종료"는 가운데 터미널 탭의 ×를 정해요(→ [터미널 탭](terminal-tab.md) "탭 닫기").
@@ -91,6 +92,8 @@ updated: 2026-12-08
 - 새 창에서 연 터미널도 메인 창의 유틸 패널이 셸을 돌려요(메인 창이 늘 떠 있어서 문제는 없어요).
 
 ## 결정 기록
+
+- 2026-12-10 (사용자: "유틸에서 작업을 어느정도 컨트롤했으면 좋겠는데? 확인필요만 있으면 되려나???", 범위로 "확인 필요·진행 중·할 일"): 유틸 패널에 작업 탭을 더했어요.
 
 - 2026-12-08 (사용자: "여기서 점 상태도 보여주면 좋겠네. 예약과 터미널 모두 말이야."): 호버 목록과 아래 목록의 줄에도 카드의 상태 점을 달았어요. 점 계산은 카드와 목록이 한 함수(`termDot`)를 써요.
 

@@ -37,7 +37,7 @@ Maestro가 아는 에이전트는 Rust의 카탈로그(`catalog.rs` `AGENTS`) �
 
 **CLI 자체 ACP (Antigravity, OpenCode)**
 - 같은 ACP 런타임(`acp_runtime.rs`)이 돌리고, 에이전트마다 다른 점은 카탈로그의 `Acp::dialect`(`Claude` | `Antigravity` | `OpenCode`, Orca의 "ACP dialect"와 같은 나눔)에 따라요.
-  - 브리프: Claude는 `_meta.systemPrompt.append` + `_meta.claudeCode.options`, Antigravity는 `_meta.systemPrompt.append`(agy가 `initialize`의 `_meta.antigravity.systemPrompt.append`로 받는다고 알려요), OpenCode는 `_meta` 없이 설정으로(아래).
+  - 브리프: Claude는 `_meta.systemPrompt.append` + `_meta.claudeCode.options`, Antigravity는 `_meta.antigravity.systemPrompt.append`(agy가 `initialize`에서 그렇게 받는다고 알려요. 2026-12-10까지는 `_meta.systemPrompt.append`로 보내서 agy 1.5.27이 브리프를 통째로 못 받았어요), OpenCode는 `_meta` 없이 설정으로(아래).
   - 폴더 신뢰: Claude만 Claude 설정의 신뢰를 읽어요. 나머지는 Maestro의 프로젝트 신뢰(`project::trusted_in`)나 이 에이전트의 `acpTrusted`예요.
   - 생각 수준(`effortLevel` 설정 층)은 Claude만이에요.
   - 모델: 세션이 모델을 받지 않아도 Claude가 아니면 그 에이전트의 모델로 그냥 돌아요(Claude는 전처럼 터미널로 돌아가요).

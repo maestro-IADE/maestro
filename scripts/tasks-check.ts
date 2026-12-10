@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, agentFolder, issueRef, mainBranch, mainPrompt, startPrompt, movedTo, mainOfIssue, mainRows, mainTurn, mainWord, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -184,5 +184,75 @@ equal(bundlePrompt("issue", [dA], "o/r"), taskPrompt("issue", dA, "o/r"));
 const both = bundlePrompt("issue", [dA, dB], "o/r");
 ok(both.startsWith("GitHub 이슈 2개를 맡아 주세요. 한 브랜치에서 차례로 해 주세요.\n\n---\n\n"));
 ok(both.includes(taskPrompt("issue", dA, "o/r")) && both.endsWith(taskPrompt("issue", dB, "o/r")));
+
+// 작업: the groups, the user's turn first
+deepStrictEqual(TURNS.map(([, l]) => l), ["확인 필요", "진행 중", "할 일", "완료"]);
+const main = (id: number, status: AgentMain["status"], updated: number, subs: Array<[string, boolean]> = []): AgentMain => ({
+  id,
+  title: `m${id}`,
+  status,
+  subs: subs.map(([line, done], i) => ({ id: i + 1, line, done, result: "" })),
+  now: "",
+  doneWhen: "",
+  issue: "",
+  results: [],
+  created: 10,
+  updated,
+});
+// mainRows: every agent's mains, latest change first, each keyed by its agent and number
+const mr = mainRows([
+  { root: "C:/p", files: [{ agent: "C:/p/.wt/a", mains: [main(1, "done", 5), main(2, "open", 30)] }] },
+  { root: "C:/q", files: [{ agent: "C:/q|h1", mains: [main(1, "todo", 20)] }] },
+]);
+deepStrictEqual(mr.map((m) => m.key), ["C:/p/.wt/a#2", "C:/q|h1#1", "C:/p/.wt/a#1"]);
+equal(agentFolder("C:/q|h1"), "C:/q");
+equal(subsWord(main(1, "open", 1, [["a", true], ["b", false]])), "세부 1/2");
+equal(subsWord(main(1, "open", 1)), "");
+equal(issueRef("https://github.com/o/r/issues/87"), "#87");
+// an issue row's linked main: by its URL (case, a trailing slash), the latest not cancelled first
+{
+  const u = "https://github.com/o/r/issues/87";
+  const m = (id: number, status: "open" | "done" | "cancelled", at: number, issue: string) => ({ ...main(id, status, at, [["a", true], ["b", false]]), issue });
+  const files = [{ agent: "C:/p/.wt/a", mains: [m(1, "cancelled", 30, u), m(2, "open", 10, "HTTPS://github.com/o/r/issues/87/"), m(3, "done", 40, "https://github.com/o/r/issues/8")] }];
+  equal(mainOfIssue(files, u)?.id, 2);
+  equal(mainOfIssue(files, "https://github.com/o/r/issues/9"), undefined);
+  equal(mainWord(m(2, "open", 1, u)), "진행 중 · 세부 1/2");
+}
+// mainTurn: done and cancelled, then GitHub, then not started, then by the agent
+const look = (glyph: "waiting" | "running" | "unread" | "idle" | "off" | "none", wait?: string) => ({ glyph, ...(wait ? { wait: { word: wait } } : {}) });
+equal(mainTurn(main(1, "cancelled", 1), look("running")).word, "취소");
+equal(mainTurn(main(1, "done", 1), null).turn, "done");
+// a proposed task waits on the user (확인 필요), not in 할 일
+deepStrictEqual([mainTurn({ ...main(1, "todo", 1), ask: true }, look("idle")).turn, mainTurn({ ...main(1, "todo", 1), ask: true }, look("idle")).word], ["mine", "제안"]);
+equal(mainTurn(main(1, "todo", 1), look("idle")).turn, "todo");
+equal(mainTurn(main(1, "open", 1), look("running"), { issueState: "CLOSED" }).word, "이슈 닫힘");
+const merged: TaskPr = { number: 4, url: "u", state: "MERGED", isDraft: false, headRefName: "b", ci: "none", failed: [] };
+equal(mainTurn(main(1, "open", 1), look("idle"), { pr: merged, prMergedAt: 50 }).turn, "done");
+// a PR merged before the task began isn't this task's
+equal(mainTurn(main(1, "open", 1), look("idle"), { pr: merged, prMergedAt: 5 }).turn, "mine");
+equal(mainTurn(main(1, "todo", 1), look("running")).turn, "todo");
+deepStrictEqual(mainTurn(main(1, "open", 1), look("waiting", "승인 대기")), { turn: "mine", word: "승인 대기", tone: "warn", detail: undefined, act: "answer" });
+equal(mainTurn(main(1, "open", 1), look("running")).turn, "doing");
+equal(mainTurn(main(1, "open", 1), look("unread")).word, "새 응답");
+equal(mainTurn(main(1, "open", 1), look("idle")).word, "결과 확인");
+equal(mainTurn(main(1, "open", 1), null).turn, "mine");
+
+// a 작업 moved to another agent: off this board (it shows where it went), its new place read back
+const moved = { ...main(3, "todo", 1), status: "moved" as const, moved: "C:/w/a|b#7" };
+equal(mainRows([{ root: "r", files: [{ agent: "a", mains: [main(1, "open", 1), moved] }] }]).length, 1);
+deepStrictEqual(movedTo(moved), { agent: "C:/w/a|b", id: 7 });
+// closed by auto, not looked at yet: 확인 필요 as 결과 확인; looked at: 완료
+equal(mainTurn({ ...main(4, "done", 1), check: true }, null).word, "결과 확인");
+equal(mainTurn({ ...main(4, "done", 1), check: true }, null).turn, "mine");
+equal(mainTurn(main(4, "done", 1), null).turn, "done");
+// the 시작 message: the task under its first line, only the subs left
+equal(startPrompt({ id: 3, title: "README 다듬기", subs: [{ id: 1, line: "표 정리", done: true }, { id: 2, line: "예시 추가", done: false }] } as any), "작업 3 시작해 주세요.\n\nREADME 다듬기\n세부:\n- 예시 추가");
+equal(movedTo(main(1, "open", 1)), null);
+equal(mainTurn(moved, null).word, "넘김");
+// handed over: its title, what and why, the subs left, and "it's already your task N"
+const handed = mainPrompt({ title: "색 정하기", now: "버튼 색이 제각각", subs: [{ id: 1, line: "주 버튼", done: true, result: "" }, { id: 2, line: "보조 버튼", done: false, result: "" }], doneWhen: "", issue: "" }, 4);
+ok(handed.startsWith("작업 4: 색 정하기\n\n버튼 색이 제각각\n\n세부:\n- 보조 버튼"));
+ok(handed.includes("이미 내 작업 4로 열려 있으니"));
+equal(mainBranch([{ name: "task-3" } as Branch], 3), "task-3-2");
 
 console.log("tasks-check: ok");

@@ -47,6 +47,7 @@ mod term;
 mod termio;
 mod transcript;
 mod tasks;
+mod agent_tasks;
 mod star;
 mod tui_wait;
 mod usage;
@@ -385,6 +386,26 @@ async fn discard_canvas_drawing(app: AppHandle, owner: String, seqs: Vec<u64>, w
     .map_err(|e| e.to_string())?
 }
 
+/// The chat choices not answered yet, kept across a restart (the agent is still waiting for them):
+/// `~/.maestro/chat-asks.json`, the whole map, written on every change.
+fn chat_asks_file(app: &AppHandle) -> Option<PathBuf> {
+    home(app).ok().map(|h| h.join(".maestro").join("chat-asks.json"))
+}
+
+pub(crate) fn save_chat_asks(app: &AppHandle) {
+    let map = app.state::<AppState>().chat_asks.lock().unwrap().clone();
+    if let (Some(p), Ok(text)) = (chat_asks_file(app), serde_json::to_string(&map)) {
+        let _ = durable::atomic_write(&p, &text);
+    }
+}
+
+fn load_chat_asks(app: &AppHandle) {
+    let Some(text) = chat_asks_file(app).and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+    if let Ok(map) = serde_json::from_str::<HashMap<String, Vec<serde_json::Value>>>(&text) {
+        *app.state::<AppState>().chat_asks.lock().unwrap() = map;
+    }
+}
+
 /// The choices agent `owner` put in its chat (`maestro ask --in chat`) that the user hasn't answered yet.
 #[tauri::command]
 fn chat_asks(state: State<AppState>, owner: String) -> Vec<serde_json::Value> {
@@ -410,6 +431,7 @@ async fn answer_chat_ask(app: AppHandle, owner: String, id: String, picked: Vec<
         if let Some(l) = state.chat_asks.lock().unwrap().get_mut(&key) {
             l.retain(|x| x["id"] != id.as_str());
         }
+        save_chat_asks(&app);
         let _ = app.emit("maestro://asks", &owner);
         Ok(())
     })
@@ -2511,6 +2533,25 @@ async fn task_view(app: AppHandle, root: String, kind: String, number: u64) -> R
     tauri::async_runtime::spawn_blocking(move || tasks::view(&github::Tools::system(), &root, &base, &kind, number)).await.map_err(|e| e.to_string())?
 }
 
+/// 작업 board: every agent's tasks in a project (agent_tasks.rs; closed agents' too).
+#[tauri::command]
+fn agent_tasks(app: AppHandle, root: String) -> Result<Vec<agent_tasks::TaskFile>, String> {
+    Ok(agent_tasks::list(&worktree::project_dir(&home(&app)?, &root)))
+}
+
+/// Any task action with its flags (새 작업, 수정, 넘기기 …): `maestro task <what>` for agent `agent` (its key, or
+/// `_inbox` for the project's tasks with no agent).
+#[tauri::command]
+async fn agent_task_call(app: AppHandle, root: String, agent: String, what: String, input: serde_json::Value) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || control::task_route(&app, &root, &agent, &what, &input)).await.map_err(|e| e.to_string())?
+}
+
+/// The board's buttons on a task (done, cancel, reopen, share): the same route an agent's `maestro task …` takes.
+#[tauri::command]
+async fn agent_task_act(app: AppHandle, root: String, agent: String, act: String, id: String) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || control::task_route(&app, &root, &agent, &act, &serde_json::json!({ "id": id }))).await.map_err(|e| e.to_string())?
+}
+
 /// 작업's 시작: one issue or PR with its body (a PR's branch fetched for its worktree).
 #[tauri::command]
 async fn task_detail(app: AppHandle, root: String, kind: String, number: u64) -> Result<tasks::TaskDetail, String> {
@@ -3492,6 +3533,7 @@ fn main() {
             #[cfg(debug_assertions)]
             eprintln!("[maestro] MAESTRO_URL={}", server.addr());
             app.manage(server);
+            load_chat_asks(app.handle());
             app.manage(merge::Merges::load(&home(app.handle())?));
             app.manage(pr::Prs::load(&home(app.handle())?));
             // a click on an OS notification (ui/useOsNotify.ts) brings the app forward, and one about an agent opens it.
@@ -3589,6 +3631,9 @@ fn main() {
             task_labels,
             task_view,
             task_detail,
+            agent_tasks,
+            agent_task_act,
+            agent_task_call,
             task_create,
             star_status,
             star_repo,

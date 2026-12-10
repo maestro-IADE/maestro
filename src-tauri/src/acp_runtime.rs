@@ -1144,12 +1144,13 @@ pub fn session_meta(brief: &str, model: Option<&str>, settings: Option<&Value>) 
     json!({ "systemPrompt": { "append": brief }, "claudeCode": { "options": options } })
 }
 
-/// `_meta` for an agent's dialect: Claude's as `session_meta`; agy takes the brief the same way
-/// (`_meta.antigravity.systemPrompt.append` in its `initialize`); OpenCode gets it from its config instead.
+/// `_meta` for an agent's dialect: Claude's as `session_meta`; agy takes the brief under its own name, as its
+/// `initialize` says (`agentCapabilities._meta.antigravity.systemPrompt.append`): a bare `systemPrompt` is ignored
+/// (agy 1.5.27 answered a probe as if it had none); OpenCode gets it from its config instead.
 pub fn session_meta_for(dialect: Dialect, brief: &str, model: Option<&str>, settings: Option<&Value>) -> Value {
     match dialect {
         Dialect::Claude => session_meta(brief, model, settings),
-        Dialect::Antigravity => json!({ "systemPrompt": { "append": brief } }),
+        Dialect::Antigravity => json!({ "antigravity": { "systemPrompt": { "append": brief } } }),
         Dialect::OpenCode | Dialect::Generic => json!({}),
     }
 }
@@ -1696,6 +1697,8 @@ mod tests {
         assert_eq!(current_model(&json!({ "models": { "currentModelId": "opus" } })), Some("opus"));
         assert_eq!(current_model(&json!({ "configOptions": [{ "id": "mode", "currentValue": "x" }, { "id": "model", "currentValue": "haiku" }] })), Some("haiku"));
         assert_eq!(current_model(&json!({})), None);
+        // agy reads the brief under its own name only
+        assert_eq!(session_meta_for(Dialect::Antigravity, "B", None, None), json!({ "antigravity": { "systemPrompt": { "append": "B" } } }));
     }
 
     #[test]

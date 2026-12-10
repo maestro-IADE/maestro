@@ -218,3 +218,129 @@ const kinds = (s: ChatState) => chatItems(s).map((it) => it.kind);
   deepStrictEqual(prsOpened([bash("gh pr create", `${url}\n`), bash("gh pr create", `a pull request already exists:\n${url}\n`)]).length, 1);
   console.log("ok chat PRs: a turn's own gh pr create, by the URL it printed");
 }
+
+{
+  const { editsFiles, taskOnly, taskPlan, taskVerb } = await import("../src/chatTasks.ts");
+  const run = (command: string, result?: string, isError = false, name = "Bash") =>
+    ({ kind: "tool", key: command, turnId: "t", id: command, name, input: { command }, result, isError }) as any;
+  equal(taskVerb('maestro task open --title "버튼 고치기" --sub a --sub b'), "open");
+  equal(taskVerb("cd x && maestro task start --id 2"), "start");
+  equal(taskVerb('echo "maestro task open"'), null);
+  equal(taskVerb("maestro task done --id 1.2"), null);
+  // a line that only runs maestro task is the block; one that also does other work stays a tool row
+  ok(taskOnly('maestro task open --title "a; b" --sub "c && d"'));
+  ok(taskOnly("maestro task done --id 1.1 && maestro task done --id 1.2"));
+  ok(!taskOnly("maestro task open --title x; git status --short"));
+  ok(!taskOnly('echo "maestro task open"'));
+  ok(editsFiles("Edit") && editsFiles("apply_patch") && !editsFiles("Bash") && !editsFiles("Read"));
+  const open = run('maestro task open --title "a"', JSON.stringify({ id: 3, note: "…" }, null, 2));
+  const mixed = run("maestro task reopen --id 1; git status", '{ "current": 1 }');
+  const done = run("maestro task done --id 3.1", '{"done": "3.1"}');
+  const failed = run("maestro task open --title x", '{"error":"제목이 비어 있어요"}', true);
+  const again = run("maestro task start --id 3", '{"current": 3}');
+  const write = run("x", "ok", false, "Edit");
+  const plan = taskPlan([open, mixed, write, done, failed, again, run("ls", "a")]);
+  deepStrictEqual([...plan.at.entries()], [[open.key, [3]], [mixed.key, [1]]]);
+  // two tasks opened by one line both go there; a list's ids aren't opened ones
+  const two = run("maestro task open --title a; maestro task open --later true --title b", '{\n  "id": 4,\n  "note": "n"\n}\n{\n  "id": 5,\n  "note": "n"\n}');
+  deepStrictEqual([...taskPlan([two]).at.values()], [[4, 5]]);
+  deepStrictEqual([...taskPlan([run("maestro task open --title c; maestro task list", '{"id": 6, "note": "n"} {"mains": [{"id": 1, "title": "x"}]}')]).at.values()], [[6]]);
+  deepStrictEqual([...plan.hide], [open.key, done.key, again.key]);
+  equal(plan.edit, write);
+  // a still-running open hides its row but has no block yet
+  const running = taskPlan([run("maestro task open --title y")]);
+  equal(running.at.size, 0);
+  equal(running.hide.size, 1);
+  // agy: its command in CommandLine, JSON-encoded, its answer after agy's own lines
+  const agy = { kind: "tool", key: "g", turnId: "t", id: "g", name: "run_command", input: { CommandLine: JSON.stringify('maestro task open --title "x"') }, result: 'Created At: … Command exited with code 0. Command output: { "id": 7, "note": "n" }', isError: false } as any;
+  const ap = taskPlan([agy]);
+  deepStrictEqual([...ap.at.values()], [[7]]);
+  deepStrictEqual([...ap.hide], ["g"]);
+  // Claude cutting the answer down with grep: still its block
+  deepStrictEqual([...taskPlan([run(`maestro task open --title "c" | grep -m1 '"id"'`, '  "id": 3,\n')]).at.values()], [[3]]);
+  // a task proposed, then started in a later turn: drawn once, at the start
+  const { lastTaskPlaces } = await import("../src/chatTasks.ts");
+  const prop = { ...run(`maestro task open --ask true --title "p"`, '{ "id": 2, "note": "n" }'), key: "p1" };
+  const go = { ...run(`maestro task start --id 2`, '{ "current": 2 }'), key: "p2" };
+  deepStrictEqual([...lastTaskPlaces([prop, go])].map(([id, p]) => [id, p.key]), [[2, "p2"]]);
+  // opened by title (answer thrown away), later reopened by number: drawn once, at the reopen
+  const { drawnHere } = await import("../src/chatTasks.ts");
+  const byTitle = { ...run(`maestro task open --title "t" >/dev/null`, ""), key: "q1" };
+  const byId = { ...run(`maestro task reopen --id 1 >/dev/null`, ""), key: "q2" };
+  const last = lastTaskPlaces([byTitle, byId]);
+  equal(drawnHere(last, 1, "t", "q1"), false);
+  equal(drawnHere(last, 1, "t", "q2"), true);
+  // the answer thrown away: the command's own --id, or the title it opened
+  deepStrictEqual([...taskPlan([run(`maestro task open --ask true --title "README 정리" >/dev/null; cat R`, "3 lines")]).at.values()], [["README 정리"]]);
+  deepStrictEqual([...taskPlan([run(`grep x a; maestro task reopen --id 1 >/dev/null`, "")]).at.values()], [[1]]);
+  deepStrictEqual([...taskPlan([run(`maestro task start --id 2.1 >/dev/null`, "")]).at.values()], []);
+  // a choice put in the chat: kept where it was asked, with its answer; the call and the answer note hidden
+  const { chatAskPlaces, quietUser, mainCommand } = await import("../src/chatSteps.ts");
+  const ask = { ...run(`maestro ask --in chat --title "구분 방식?" --choices "쉼표|공백"`, '{ "asked": "q_1", "in": "chat" }'), key: "a1" };
+  const note = { kind: "user", key: "a2", turnId: "u", text: "[maestro] 질문 '구분 방식?'에 사용자가 답했어요.\n고른 것: 쉼표", via: "prompt", files: [] } as any;
+  const places = chatAskPlaces([ask, note]);
+  deepStrictEqual([...places.at], [["a1", { title: "구분 방식?", answer: "쉼표" }]]);
+  deepStrictEqual([...places.hide].sort(), ["a1", "a2"]);
+  deepStrictEqual([...chatAskPlaces([ask]).at.values()], [{ title: "구분 방식?", answer: null }]);
+  // auto answered it in the call's own output: no note waited for
+  const auto = { ...run(`maestro ask --in chat --title "구분 방식?" --choices "쉼표|공백"`, '{ "asked": "q_2", "in": "chat", "auto": true, "answer": "쉼표" }'), key: "a3" };
+  deepStrictEqual([...chatAskPlaces([auto]).at.values()], [{ title: "구분 방식?", answer: "쉼표 · 자동" }]);
+  // handed back at the turn's end (the output was thrown away): hidden, the question's line says it
+  const back = { kind: "user", key: "a4", turnId: "u2", text: "[maestro] 질문 '구분 방식?'에 auto가 답했어요.\n고른 것: 쉼표\n\n사용자를 기다리지 말고 이대로 진행하세요.", via: "prompt", files: [] } as any;
+  deepStrictEqual([...chatAskPlaces([auto, back]).hide].sort(), ["a3", "a4"]);
+  // what the user didn't type: quiet lines
+  deepStrictEqual(quietUser("[maestro] 질문 'DB?'에 사용자가 답했어요.\n고른 것: SQLite\n덧붙인 말: 빨리"), { word: "답", target: "DB? → SQLite · 빨리" });
+  deepStrictEqual(quietUser("작업 2 시작해 주세요."), { word: "작업", target: "2 시작" });
+  // with the task under it (the 시작 message, tasksModel.ts startPrompt)
+  deepStrictEqual(quietUser("작업 2 시작해 주세요.\n\nREADME 다듬기\n세부:\n- 표 정리"), { word: "작업", target: "2 시작" });
+  equal(quietUser("작업 2 시작해 주세요. 그리고 커밋도"), null);
+  // a command's target: its work, not Maestro's bookkeeping
+  equal(mainCommand("maestro task start --id 2 >/dev/null\ncat >> README.md <<'EOF'"), "cat >> README.md <<'EOF'");
+  equal(mainCommand("npm test 2>&1 | tail -3"), "npm test | tail -3");
+  console.log("ok chat tasks: blocks where maestro task open ran, task-only calls hidden, the first edit");
+}
+
+{
+  const { stepsSummary, stepKind, EDIT } = await import("../src/chatSteps.ts");
+  const { editsFiles } = await import("../src/chatTasks.ts");
+  for (const n of EDIT) equal(editsFiles(n), true);
+  equal(editsFiles("bash"), false);
+  const tool = (name: string, input: any, result: string | undefined = "ok", isError = false) =>
+    ({ kind: "tool", key: name + JSON.stringify(input), turnId: "t", id: "x", name, input, result, isError }) as any;
+  const think = (text = "", live?: true) => ({ kind: "thinking", key: "th" + text, turnId: "t", id: "th", text, live }) as any;
+  equal(stepKind(tool("PowerShell", { command: "ls" })), "run");
+  equal(stepKind(tool("Edit", { file_path: "a.ts" })), "edit");
+  equal(stepKind(tool("mcp__x__y", { command: "go" })), "run");
+  equal(stepKind(tool("mcp__x__y", {})), "other");
+  // agy's names and JSON-encoded arguments; Codex's file change
+  equal(stepKind(tool("run_command", { CommandLine: '"ls"' })), "run");
+  const { stepTarget } = await import("../src/chatSteps.ts");
+  equal(stepTarget(tool("run_command", { CommandLine: '"git status"', toolSummary: '"x"' })), "git status");
+  equal(stepTarget(tool("read_file", { Path: '"C:/a/README.md"' })), "C:/a/README.md");
+  equal(stepTarget(tool("Edit", { changes: { "C:/w/src/app.ts": { type: "update" } }, file_path: "" })), "C:/w/src/app.ts");
+  // done: counted, a file edited twice once, thinking first; failures apart
+  const s = stepsSummary([think(), tool("Bash", { command: "ls" }), tool("Edit", { file_path: "a.ts" }), tool("Edit", { file_path: "a.ts" }), tool("Read", { file_path: "b.ts" }), tool("Bash", { command: "x" }, "no", true)]);
+  deepStrictEqual(s, { text: "생각 · 명령 2개 실행 · 파일 1개 수정 · 파일 1개 읽음", target: "", live: false, failed: 1 });
+  // live: what it is doing now and on what
+  deepStrictEqual(stepsSummary([think(), { ...tool("Bash", { command: "npm test" + String.fromCharCode(10) + "more" }), result: undefined }]), { text: "명령 실행 중", target: "npm test", live: true, failed: 0 });
+  equal(stepsSummary([tool("Bash", { command: "ls" }), think("", true)]).text, "생각 중");
+  deepStrictEqual(stepsSummary([think("a" + String.fromCharCode(10) + "b", true)]).target, "b");
+  console.log("ok chat steps: a run of thinking and tool calls folds to one line");
+}
+
+{
+  const { modelSwitches } = await import("../src/chatSteps.ts");
+  const cmd = (key: string, text: string) => ({ kind: "user", key, turnId: key, id: key, via: "command", text, files: [] }) as any;
+  const out = (key: string, text: string) => ({ kind: "notice", key, turnId: key, id: key, noticeKind: "localCommand", text }) as any;
+  const edge = (key: string) => ({ kind: "turnEnd", key, turnId: key, id: key, outcome: "command" }) as any;
+  // a session's load: the adapter's settings.json model, then the agent's own — one quiet line, the last model
+  const load = [cmd("a", "/model sonnet"), out("b", "Set model to `sonnet (claude-sonnet-5-5)`"), edge("c"), cmd("d", "/model opus"), out("e", "Set model to `opus (claude-opus-5-5)`")];
+  const m = modelSwitches(load);
+  deepStrictEqual([...m.quiet], [["d", "opus (claude-opus-5-5)"]]);
+  deepStrictEqual([...m.hide].sort(), ["a", "b", "e"]);
+  // something said between: two lines; another command isn't a switch
+  const apart = modelSwitches([cmd("a", "/model sonnet"), { kind: "text", key: "t", turnId: "t", id: "t", text: "hi" } as any, cmd("d", "/model opus"), cmd("x", "/help")]);
+  deepStrictEqual([...apart.quiet.keys()], ["a", "d"]);
+  equal(apart.hide.size, 0);
+  console.log("ok model switches: a run of /model is one quiet line");
+}

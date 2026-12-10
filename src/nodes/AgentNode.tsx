@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
 import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
@@ -21,6 +21,11 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
+import { NetTasks, TaskBlocks, TaskLast } from "./ChatTaskCard";
+import { lastTaskPlaces, taskPlan } from "../chatTasks";
+import { REVEAL, UNSTICK } from "../taskOpen";
+import { chatAskPlaces, isStep, modelSwitches, quietUser, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
+import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
 import { AgentGlyph } from "../status";
 import { XTerm } from "./XTerm";
@@ -43,7 +48,7 @@ import { enterCompletes, isMention, matchCommands, rowLabel, rowsOf, type MenuRo
 import { samePath, useAgentView, useStore, useTrustWait, useTuiWait, useWaiting, useWorktree, type Worktree } from "../store";
 import { viewSwitch } from "../settingsMigrate";
 import type { AgentEventPayload, AgentView, Picked, QueuedPrompt, QueuePayload, SwitchResult, SwitchWhen, TerminalFlowNode, TerminalSize } from "../types";
-import { emptyChat, hasDrawn, isDrawn, lastText, loadChat, reduceChat, type ChatItem, type ChatState } from "../chatFold";
+import { chatItems, emptyChat, hasDrawn, isDrawn, lastText, loadChat, reduceChat, type ChatItem, type ChatState } from "../chatFold";
 
 const LOD_ZOOM = 0.6;
 export const GRID = 24;
@@ -450,12 +455,12 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
         ? (peek > 0 || shutIsland) && (
             <div className="agent-bar-peek" data-shut={peek > 0 ? undefined : ""} style={{ height: peek > 0 ? peek : 16 }}>
               {gripEl}
-              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />}
+              {peek > 0 && <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} at={wt} />}
             </div>
           )
         : peek > 0 && (
             <div className="agent-bar-peek" style={{ height: peek }}>
-              <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} />
+              <Messages chat={chat} running={wt.status === "RUNNING"} agent={wt.adapterId} at={wt} />
             </div>
           )}
       <div className="agent-bar-head" onPointerDown={move} onDoubleClick={(e) => !inControl(e.target) && useSettings.getState().set({ barAt: null })} onContextMenu={barMenu}>
@@ -947,9 +952,6 @@ export function useChat(root: string, path: string): ChatState {
   return chat;
 }
 
-const toolTarget = (input: any) =>
-  input?.file_path ?? input?.command ?? input?.pattern ?? input?.path ?? input?.url ?? input?.description ?? "";
-
 // ---------- views ----------
 
 /** error: why it couldn't start (a missing executable, a login, an exit, a timeout), as the backend words it */
@@ -1017,7 +1019,7 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
   if (boot === "ready")
     return (
       <>
-        <Messages chat={chat} running={running} agent={wt?.adapterId} />
+        <Messages chat={chat} running={running} agent={wt?.adapterId} at={wt} />
         <ApprovalCards path={path} onOpenCli={onOpenCli} />
         <TuiWaitBand path={path} onOpenCli={onOpenCli} />
         <Composer root={root} path={path} running={running} acp={wt?.runtime === "acp"} chat={chat} />
@@ -1052,6 +1054,56 @@ function ChatBody({ root, path, chat, running, acp, onOpenCli }: {
   );
 }
 
+/** How many earlier turns a chat draws at first, and how many more each time the user scrolls to its top. */
+const TURN_PAGE = 30;
+
+/**
+ * A long chat draws only its latest turns (`TURN_PAGE`), more as the user scrolls up (reverse infinite scroll): the
+ * history is all in memory, but a chat of hundreds of turns would otherwise build them all on open. `from` is the
+ * first turn drawn, fixed once the history is in, so a new turn at the bottom never takes one off the top under the
+ * user. Turns put on above keep what is on screen where it was. `REVEAL` (대화 보기 on an older 작업, taskOpen.ts)
+ * draws them all.
+ */
+function useTurnWindow(count: number, box: React.RefObject<HTMLDivElement | null>, agent: string | undefined) {
+  const [from, setFrom] = useState<number | null>(null);
+  // another agent's chat, or the history reloaded shorter (a new epoch): start over from its latest turns
+  useEffect(() => setFrom(null), [agent]);
+  const start = from === null || from > count ? Math.max(0, count - TURN_PAGE) : from;
+  useEffect(() => {
+    if (from === null && count > 0) setFrom(start);
+  }, [from, count, start]);
+  // scrolled to the top: the page above, the view held where it was
+  const held = useRef<number | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = top.current, root = box.current;
+    if (!el || !root || start === 0) return;
+    const io = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        held.current = root.scrollHeight - root.scrollTop;
+        setFrom(Math.max(0, start - TURN_PAGE));
+      },
+      { root, rootMargin: "600px 0px 0px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [start, box]);
+  useLayoutEffect(() => {
+    const root = box.current;
+    if (root && held.current !== null) root.scrollTop = root.scrollHeight - held.current;
+    held.current = null;
+  }, [start, box]);
+  useEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    const all = () => setFrom(0);
+    root.addEventListener(REVEAL, all);
+    return () => root.removeEventListener(REVEAL, all);
+  }, [box]);
+  return { start, top };
+}
+
 // Follow new output while the user is at the bottom; leave them alone once they scroll up.
 function useStickyScroll(chat: ChatState, running: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1063,6 +1115,14 @@ function useStickyScroll(chat: ChatState, running: boolean) {
     const el = e.currentTarget;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   };
+  // something showed a place up the chat (a 작업's 대화 보기, taskOpen.ts): stay there while the chat loads
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const off = () => (stick.current = false);
+    el.addEventListener(UNSTICK, off);
+    return () => el.removeEventListener(UNSTICK, off);
+  }, []);
   return { ref, onScroll };
 }
 
@@ -1071,9 +1131,25 @@ function useStickyScroll(chat: ChatState, running: boolean) {
  * drawn again (`Turn` and `Row` are memo'd). Rows are keyed by item, so a tool row stays open when a live text
  * above it goes. Only what `isDrawn` says draws (the look before I1); the other kinds wait for I2's cards.
  */
-function Messages({ chat, running, agent }: { chat: ChatState; running: boolean; agent?: string | null }) {
+function Messages({ chat, running, agent, at }: { chat: ChatState; running: boolean; agent?: string | null; at?: { root: string; path: string } | null }) {
+  // whose chat: a turn's task card reads that agent's tasks
+  const who = useMemo(() => (at ? { root: at.root, path: at.path } : null), [at?.root, at?.path]);
+  // /model runs (a session's load makes two): one quiet line each; read only by the rows they touch (Switches)
+  const switches = useMemo(() => modelSwitches(chatItems(chat)), [chat]);
+  // a task's block is drawn once, where it was last opened or taken up (TaskLast)
+  const taskLast = useMemo(() => lastTaskPlaces(chatItems(chat)), [chat]);
+  // the chat choices, kept where they were asked with their answers (AskPlaces)
+  const asks = useMemo(() => chatAskPlaces(chatItems(chat)), [chat]);
+  const sticky = useStickyScroll(chat, running);
+  const { start, top } = useTurnWindow(chat.turns.length, sticky.ref, at?.path);
   return (
-    <div className="messages nodrag nowheel" {...useStickyScroll(chat, running)}>
+    <AskPlaces.Provider value={asks}>
+    <ChatAgent.Provider value={who}>
+    <Switches.Provider value={switches}>
+    <TaskLast.Provider value={taskLast}>
+    <div className="messages nodrag nowheel" {...sticky} data-chat-agent={at?.path}>
+      {/* the earlier turns not drawn yet: scrolling up to here draws the page above */}
+      {start > 0 && <div ref={top} className="chat-more" aria-hidden />}
       {/* nothing said yet: the agent's logo and one line under it (Maestro's logo alone when it has no kind) */}
       {!hasDrawn(chat) && (
         <div className="empty-chat">
@@ -1089,7 +1165,12 @@ function Messages({ chat, running, agent }: { chat: ChatState; running: boolean;
         </div>
       )}
       {/* the tail keeps its key (its index) when it becomes an earlier turn */}
-      {chat.turns.map((items, k) => <Turn key={k} items={items} />)}
+      {chat.turns.slice(start).map((items, k) => (
+        // an earlier turn off screen skips its layout and paint (styles.css .chat-turn)
+        <div key={start + k} className="chat-turn">
+          <Turn items={items} />
+        </div>
+      ))}
       <Turn key={chat.turns.length} items={chat.tail} last={running ? undefined : lastSaid(chat.tail)} />
       {running && (
         <div className="thinking muted small">
@@ -1097,7 +1178,60 @@ function Messages({ chat, running, agent }: { chat: ChatState; running: boolean;
         </div>
       )}
     </div>
+    </TaskLast.Provider>
+    </Switches.Provider>
+    </ChatAgent.Provider>
+    </AskPlaces.Provider>
   );
+}
+
+const AskPlaces = createContext<ReturnType<typeof chatAskPlaces>>({ at: new Map(), hide: new Set() });
+
+/** A choice the agent put in the chat, where it asked: its question and, once answered, what was picked. The card
+ *  itself waits under the chat (ApprovalCards) until then. */
+function AskLine({ title, answer }: { title: string; answer: string | null }) {
+  return (
+    <div className="step-head" data-plain>
+      <span className="tool-caret" />
+      <span className="step-word">질문</span>
+      <span className="step-say ellipsis">{title}</span>
+      <span className={answer ? "step-say ask-answer ellipsis" : "step-say muted"}>{answer ? `→ ${answer}` : "답 기다림"}</span>
+    </div>
+  );
+}
+
+const Switches = createContext<ReturnType<typeof modelSwitches>>({ quiet: new Map(), hide: new Set() });
+
+/** A /model command: the quiet line of its run, or nothing (an earlier switch of the run); any other message as said. */
+function UserRow({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: boolean }) {
+  const sw = useContext(Switches);
+  if (sw.hide.has(it.key)) return null;
+  const model = sw.quiet.get(it.key);
+  if (model !== undefined)
+    return (
+      <div className="step-head" data-plain>
+        <span className="tool-caret" />
+        <span className="step-word">모델</span>
+        <span className="step-target ellipsis">{model}</span>
+      </div>
+    );
+  // what the user didn't type (a question's answer passed on, a task's 시작 button): one quiet line
+  const q = quietUser(it.text);
+  if (q)
+    return (
+      <div className="step-head" data-plain>
+        <span className="tool-caret" />
+        <span className="step-word">{q.word}</span>
+        <span className="step-say ellipsis">{q.target}</span>
+      </div>
+    );
+  return <UserMsg it={it} last={last} />;
+}
+
+function NoticeRow({ it }: { it: Extract<ChatItem, { kind: "notice" }> }) {
+  const sw = useContext(Switches);
+  if (sw.hide.has(it.key)) return null;
+  return <div className={`msg-note small${it.noticeKind === "failed" ? " err" : " muted"}`}>{it.text}</div>;
 }
 
 /** The key of the last message (yours or the agent's text) among these items, if any: its time and copy stay in view. */
@@ -1111,26 +1245,93 @@ const lastSaid = (items: readonly ChatItem[]) => {
 
 /** `last`: the key of the chat's last message, when it is among these (the latest turn, at rest). */
 const Turn = memo(function Turn({ items, last }: { items: readonly ChatItem[]; last?: string }) {
+  // the task blocks: where the agent's maestro task open ran (in place of a call that only runs maestro task), and a
+  // task the safety net opened at the turn's first file edit
+  const tasks = useMemo(() => taskPlan(items), [items]);
+  const asks = useContext(AskPlaces);
+  // thinking and tool calls between two things said are one run (Steps); a task block breaks a run where its command
+  // ran; the safety net's task goes after the run holding the turn's first file edit
+  const out: React.ReactNode[] = [];
+  let run: Step[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const net = tasks.edit && run.includes(tasks.edit as Step) ? tasks.edit : null;
+    out.push(
+      <Fragment key={run[0].key}>
+        <Steps steps={run} />
+        {net && <NetTasks turnId={net.turnId} />}
+      </Fragment>,
+    );
+    run = [];
+  };
+  for (const it of items) {
+    if (!tasks.hide.has(it.key) && !asks.hide.has(it.key)) {
+      if (isStep(it)) run.push(it);
+      else if (isDrawn(it)) {
+        flush();
+        out.push(<Row key={it.key} it={it} last={it.key === last} />);
+      }
+    }
+    if (tasks.at.has(it.key)) {
+      flush();
+      out.push(<TaskBlocks key={`task:${it.key}`} ids={tasks.at.get(it.key)!} at={it.key} />);
+    }
+    const ask = asks.at.get(it.key);
+    if (ask) {
+      flush();
+      out.push(<AskLine key={`ask:${it.key}`} title={ask.title} answer={ask.answer} />);
+    }
+  }
+  flush();
   return (
     <>
-      {items.map((it) =>
-        isDrawn(it) ? <Row key={it.key} it={it} last={it.key === last} /> : it.kind === "thinking" && it.text.trim() ? <ThinkingRow key={it.key} it={it} /> : null,
-      )}
+      {out}
       {/* a PR this turn's own gh pr create opened: its state and CI, live */}
       <OpenedPrs items={items} />
     </>
   );
 });
 
-/** The agent's thinking, folded to one muted line (as Orca's reasoning row); open, its text. */
+/** A run of steps: one quiet line, what was done counted or what is being done now; open, a line per step. One step
+ *  is just its line. */
+function Steps({ steps }: { steps: Step[] }) {
+  const [open, setOpen] = useState(false);
+  if (steps.length === 1) return <StepRow it={steps[0]} />;
+  const s = stepsSummary(steps);
+  // thinking going: its words, in the text's own type
+  const says = s.live && steps[steps.length - 1].kind === "thinking";
+  return (
+    <div className="steps">
+      <div className="step-head" onClick={() => setOpen(!open)}>
+        <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
+        <span className="step-word">{s.text}</span>
+        {s.target && <span className={`${says ? "step-say" : "step-target"} ellipsis`}>{s.target}</span>}
+        {s.failed > 0 && <span className="step-failed">실패 {s.failed}</span>}
+        {s.live && <Spinner />}
+      </div>
+      {open && (
+        <div className="steps-list">
+          {steps.map((it) => <StepRow key={it.key} it={it} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const StepRow = ({ it }: { it: Step }) => (it.kind === "tool" ? <ToolRow it={it} /> : <ThinkingRow it={it} />);
+
+/** The agent's thinking, one quiet line: while it thinks, its latest words; done, just 생각, its text when opened.
+ *  Claude's thinking can come without text: then just 생각. */
 function ThinkingRow({ it }: { it: Extract<ChatItem, { kind: "thinking" }> }) {
   const [open, setOpen] = useState(false);
+  const said = !!it.text.trim();
   return (
     <div className="thinking-row">
-      <div className="thinking-head muted small" onClick={() => setOpen(!open)}>
-        <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
-        {it.live ? "생각 중" : "생각"}
-        {!open && <span className="ellipsis">{it.text.trim().split("\n")[0]}</span>}
+      <div className="step-head" data-plain={!said || undefined} onClick={() => said && setOpen(!open)}>
+        <span className="tool-caret caret" data-open={open || undefined}>{said && <CaretIcon />}</span>
+        <span className="step-word">{it.live ? "생각 중" : "생각"}</span>
+        {!open && said && it.live && <span className="step-say ellipsis">{it.text.trim().split("\n").pop()}</span>}
+        {it.live && <Spinner />}
       </div>
       {open && <RichText text={it.text} className="msg-text thinking-text" />}
     </div>
@@ -1232,7 +1433,7 @@ function UserMsg({ it, last }: { it: Extract<ChatItem, { kind: "user" }>; last: 
 const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
   switch (it.kind) {
     case "user":
-      return <UserMsg it={it} last={last} />;
+      return <UserRow it={it} last={last} />;
     case "text":
       return (
         <div className="msg-agent">
@@ -1240,10 +1441,8 @@ const Row = memo(function Row({ it, last }: { it: ChatItem; last: boolean }) {
           <MsgMeta at={it.at} text={it.text} shown={last} />
         </div>
       );
-    case "tool":
-      return <ToolRow it={it} />;
     case "notice":
-      return <div className={`msg-note small${it.noticeKind === "failed" ? " err" : " muted"}`}>{it.text}</div>;
+      return <NoticeRow it={it} />;
     default:
       return null;
   }
@@ -1256,11 +1455,11 @@ function ToolRow({ it }: { it: Extract<ChatItem, { kind: "tool" }> }) {
   const raw = open && !preview ? JSON.stringify(it.input, null, 2) : "";
   return (
     <div className="tool" data-error={it.isError || undefined}>
-      <div className="tool-head" onClick={() => setOpen(!open)}>
+      <div className="step-head" title={it.name} onClick={() => setOpen(!open)}>
         <span className="tool-caret caret" data-open={open || undefined}><CaretIcon /></span>
-        <b>{it.name}</b>
-        <span className="muted ellipsis">{String(toolTarget(it.input))}</span>
-        {it.result === undefined && <Spinner />}
+        <span className="step-word">{stepKind(it) === "other" ? it.name : STEP_WORD[stepKind(it)]}</span>
+        <span className="step-target ellipsis">{stepTarget(it)}</span>
+        {stepLive(it) && <Spinner />}
       </div>
       {open && preview && <ToolPreviewView p={preview} rows={40} hidePath />}
       {open && (!preview || it.result !== undefined) && (

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RightPanel } from "./RightPanel";
 import { UtilPanel } from "./UtilPanel";
 import { SHOW_UTIL } from "./termList";
+import { TaskWindows } from "./TaskMain";
 import { addProjectMenu, SideRail, Sidebar } from "./Sidebar";
 import { LogoLoading, LogoMotion } from "./LogoMotion";
 import { useStore } from "./store";
@@ -225,6 +226,7 @@ export default function App() {
         </main>
         {dock === "right" && <Resizer side="util" width={utilW} set={setUtilW} def={utilDef} onDrag={setResizing} />}
         {dock === "right" && <UtilPanel dock="right" />}
+        <TaskWindows />
         <Resizer side="right" width={rightW} set={setRightW} def={rightDef} onDrag={setResizing} />
         <RightPanel visible={showRight} />
       </div>

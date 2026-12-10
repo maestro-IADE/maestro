@@ -33,6 +33,9 @@ export function AgentsSection({ target }: { target: SettingsTarget }) {
           <DefaultAgentSelect />
         </Row>
         <DefaultPermissionRow />
+        <Row label="새 에이전트의 auto">
+          <Switch on={s.defaultAuto} label="새 에이전트의 auto" onChange={(on) => s.set({ defaultAuto: on })} />
+        </Row>
         <AssistantRow />
       </Group>
 

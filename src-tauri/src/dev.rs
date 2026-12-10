@@ -52,6 +52,7 @@ fn clear(app: &AppHandle, state: &AppState, root: &str) -> Result<(), String> {
     }
     state.drawings.lock().unwrap().remove(&me);
     state.chat_asks.lock().unwrap().remove(&me);
+    crate::save_chat_asks(app);
     state.selection.lock().unwrap().remove(&me);
     let home = home(app)?;
     // (the files its commands pointed at: drawings, and the pictures and pages it showed)

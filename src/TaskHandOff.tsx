@@ -8,7 +8,7 @@ import { Play, X } from "./icons";
 import { AGENTS, AgentLogo, BranchSelect, ModelSelect, STATUS_LABEL, agentBlocker, defaultAgentOf, infoOf, permissionFor, permissionOf, permissionsFor } from "./agents";
 import { branchTaken, maestroBaseArg } from "./agentForm";
 import { samePath } from "./attention";
-import { bundlePrompt, handOffStart, issueBranch, leadPrompt, taskName, type BoardRow, type HandOff, type TaskDetail, type TaskKind } from "./tasksModel";
+import { bundlePrompt, handOffStart, issueBranch, leadPrompt, mainBranch, mainPrompt, startPrompt, taskName, type BoardRow, type HandOff, type MainRow, type TaskDetail, type TaskKind } from "./tasksModel";
 import type { Branch, WorktreeInfo } from "./types";
 
 /** The agent picker's choice for a project folder agent that isn't there yet: made with the default agent first. */
@@ -20,9 +20,13 @@ const ROOT_NEW = "__root";
  *   base, under which agent) or as one more agent in a worktree there is. Its first message is the task in full.
  * - 기존 에이전트: an agent of the project does them itself, or (issues) starts an agent per issue under itself
  *   (`leadPrompt`). No project folder agent yet: one is made with the default agent.
+ * A 작업 (`main`) starts the same way, and first where it was talked about (`이 대화에서`: its agent goes on in its own
+ * chat); on another agent it moves there (agent_tasks.rs `move`, a new number) and that agent gets it in full.
  * Ctrl+Enter hands off, Esc closes.
  */
-export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
+export function TaskHandOff({ kind, rows, labels, main, onClose, onDone }: {
+  /** a 작업 to start instead of `rows` (then empty) */
+  main?: MainRow;
   kind: TaskKind;
   /** the tasks, all of one project */
   rows: BoardRow[];
@@ -32,8 +36,8 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
   /** handed off: the rows are picked no more */
   onDone: () => void;
 }) {
-  const root = rows[0].root;
-  const slug = rows[0].slug;
+  const root = main?.root ?? rows[0].root;
+  const slug = rows[0]?.slug ?? "";
   const repo = useStore((s) => s.repos.find((r) => r.root === root));
   const worktrees = useStore((s) => s.worktrees);
   const cli = useStore((s) => s.cli);
@@ -44,8 +48,11 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
   // the worktrees an agent can be added to: each folder once, by its first agent
   const folders = useMemo(() => agents.filter((w) => !w.here && !w.peer), [agents]);
   const prAgent = kind === "pr" && rows.length === 1 ? agents.find((w) => !w.isMaestro && w.branch === rows[0].headRefName) : undefined;
+  // a 작업's own agent: it goes on where it was talked about
+  const owner = main ? agents.find((w) => samePath(w.path, main.agent)) : undefined;
 
   const [plan, setPlan] = useState<HandOff>(() => {
+    if (main) return owner ? { to: "here", how: "self", agent: owner.path } : { to: "agent", how: "self", agent: rootAgent?.path ?? ROOT_NEW };
     const p = handOffStart(kind, rows.length, rootAgent?.path, prAgent?.path);
     return { ...p, agent: p.agent || ROOT_NEW };
   });
@@ -73,16 +80,16 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
   useEffect(() => void ipc.listBranches(root).then(setBranches).catch(() => setBranches([])), [root]);
   const [base, setBase] = useState(() => rootAgent?.baseBranch ?? repo?.defaultBranch ?? "");
   // the branch is asked for when one worktree is made for issues; an agent each gets `issue-N` each, a PR its own
-  const oneBranch = kind === "issue" && (rows.length === 1 || !each);
+  const oneBranch = !!main || (kind === "issue" && (rows.length === 1 || !each));
   const [typed, setTyped] = useState<string | null>(null);
-  const branch = typed ?? issueBranch(branches, rows[0].number);
+  const branch = typed ?? (main ? mainBranch(branches, main.id) : issueBranch(branches, rows[0].number));
   const taken = oneBranch && branchTaken(branches, branch);
 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const can =
     !busy &&
-    (plan.to === "agent" ? !!plan.agent : !blocker && (place === "folder" ? !!folder : !oneBranch || (!!branch.trim() && !taken)));
+    (plan.to === "here" ? !!owner : plan.to === "agent" ? !!plan.agent : !blocker && (place === "folder" ? !!folder : !oneBranch || (!!branch.trim() && !taken)));
 
   /** No project folder agent yet: made with the default agent, as handing issues to it always did. */
   const makeRootAgent = async (): Promise<string> => {
@@ -102,11 +109,12 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
     return info.path;
   };
 
-  /** One new agent for tasks `ds`: made where it was set, opened, and sent them (not waited on). */
-  const makeOne = async (ds: TaskDetail[]) => {
+  /** One new agent for tasks `ds` (a 작업: its title, `text` its first message): made where it was set, opened, and
+   * sent them (not waited on). */
+  const makeOne = async (ds: TaskDetail[], text?: (path: string) => Promise<string>) => {
     const s = useStore.getState();
     const d = ds[0];
-    const name = ds.length > 1 ? `${taskName(d)} 외 ${ds.length - 1}개` : taskName(d);
+    const name = main ? (main.title.length > 40 ? `${main.title.slice(0, 39).trimEnd()}…` : main.title) : ds.length > 1 ? `${taskName(d)} 외 ${ds.length - 1}개` : taskName(d);
     let info: WorktreeInfo;
     if (place === "folder") {
       info = await ipc.addAgent({ projectRoot: root, folder, adapterId: adapter, permissionMode: perm, model, name, description: d.url, infoLevel: infoOf(undefined) });
@@ -122,7 +130,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
         name,
         description: d.url,
         model,
-        suggest: "",
+        suggest: useSettings.getState().defaultAuto ? "auto" : "",
         infoLevel: infoOf(undefined),
       });
       s.upsert(root, info);
@@ -132,11 +140,39 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
       }
     }
     s.select(info.path, true);
-    const text = bundlePrompt(kind, ds, slug);
-    void ipc.send(root, info.path, text).catch((e) => {
-      useStore.getState().seedComposer(info.path, text);
+    const msg = text ? await text(info.path) : bundlePrompt(kind, ds, slug);
+    void ipc.send(root, info.path, msg).catch((e) => {
+      useStore.getState().seedComposer(info.path, msg);
       useStore.getState().setError(e);
     });
+    return info.path;
+  };
+
+  /** A 작업 started: on its own agent in its chat, else moved to the agent picked or made, which gets it in full. */
+  const startMain = async (m: MainRow) => {
+    const s = useStore.getState();
+    const say = async (path: string, text: string) => {
+      s.select(path, true);
+      await ipc.send(root, path, text).catch((e) => {
+        useStore.getState().seedComposer(path, text);
+        throw e;
+      });
+    };
+    // moved to `to`: its number there, and the message that hands it over
+    const moveTo = async (to: string) => {
+      const out = await ipc.agentTaskCall(root, m.agent, "move", { id: String(m.id), to });
+      return mainPrompt(m, Number(out.id));
+    };
+    if (plan.to === "here" || (plan.to === "agent" && samePath(plan.agent, m.agent))) {
+      await ipc.agentTaskAct(root, m.agent, "reopen", String(m.id));
+      return say(m.agent, startPrompt(m));
+    }
+    if (plan.to === "agent") {
+      const to = plan.agent === ROOT_NEW ? await makeRootAgent() : plan.agent;
+      return say(to, await moveTo(to));
+    }
+    const d: TaskDetail = { number: m.id, title: m.title, body: m.now, url: "", headRefName: "", cross: false };
+    await makeOne([d], moveTo);
   };
 
   const submit = async () => {
@@ -144,6 +180,12 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
     setBusy(true);
     setErr("");
     try {
+      if (main) {
+        await startMain(main);
+        onDone();
+        onClose();
+        return;
+      }
       const ds = await Promise.all(rows.map((r) => ipc.taskDetail(root, kind, r.number)));
       if (kind === "pr" && ds.some((d) => d.cross)) throw new Error("포크에서 온 PR은 아직 시작할 수 없어요");
       if (plan.to === "agent") {
@@ -180,7 +222,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
   useBodyKeys(onKey);
 
   const what = kind === "pr" ? "PR" : "이슈";
-  const title = rows.length === 1 ? `시작 · #${rows[0].number}` : `시작 · ${what} ${rows.length}개`;
+  const title = main ? `시작 · 작업 ${main.id}` : rows.length === 1 ? `시작 · #${rows[0].number}` : `시작 · ${what} ${rows.length}개`;
   const nameOf = (w: Worktree) => `${w.name ?? w.branch}${w.isMaestro ? " · 프로젝트 폴더" : w.peer || w.here ? "" : ` · ${w.branch}`}`;
   const shown = rows.slice(0, 4);
 
@@ -195,6 +237,12 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
           </button>
         </h3>
         <ul className="handoff-tasks">
+          {main && (
+            <li>
+              <span className="tasks-num">작업 {main.id}</span>
+              <span className="ellipsis">{main.title}</span>
+            </li>
+          )}
           {shown.map((r) => (
             <li key={r.url}>
               <span className="tasks-num">#{r.number}</span>
@@ -203,8 +251,14 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
           ))}
           {rows.length > shown.length && <li className="muted">외 {rows.length - shown.length}개</li>}
         </ul>
-        <Choice label="에이전트" value={plan.to} disabled={busy} onChange={(to) => set({ to })} options={[["new", "새 에이전트"], ["agent", "기존 에이전트"]]} />
-        {plan.to === "agent" ? (
+        <Choice
+          label="에이전트"
+          value={plan.to}
+          disabled={busy}
+          onChange={(to) => set({ to })}
+          options={owner ? [["here", "이 대화에서"], ["new", "새 에이전트"], ["agent", "기존 에이전트"]] : [["new", "새 에이전트"], ["agent", "기존 에이전트"]]}
+        />
+        {plan.to === "here" ? null : plan.to === "agent" ? (
           <div className="field-row">
             <label className="field">
               <span className="field-label">고르기</span>
@@ -215,7 +269,7 @@ export function TaskHandOff({ kind, rows, labels, onClose, onDone }: {
                 ))}
               </select>
             </label>
-            {kind === "issue" && (
+            {kind === "issue" && !main && (
               <Choice label="작업 방식" value={plan.how} disabled={busy} onChange={(how) => set({ how })} options={[["self", "직접"], ["split", "하위 에이전트에 분배"]]} />
             )}
           </div>

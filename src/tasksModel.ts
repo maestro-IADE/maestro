@@ -85,7 +85,8 @@ export function bundlePrompt(kind: TaskKind, ds: readonly TaskDetail[], slug: st
  * is, under a parent or none) or to an agent there is (`agent`), which does them itself (`self`) or starts an agent
  * per issue (`split`, issues only).
  */
-export type HandOff = { to: "new" | "agent"; how: "self" | "split"; agent: string };
+/** `here`: a 작업 started by the agent it belongs to, in its own chat. */
+export type HandOff = { to: "here" | "new" | "agent"; how: "self" | "split"; agent: string };
 /**
  * What the window starts from: one task to a new agent of its own; a PR whose branch an agent has already, to that
  * agent; several issues, split by the project folder's agent when there is one, else a new agent each.
@@ -176,13 +177,13 @@ export function taskPr(r: Pick<TaskRow, "number">, kind: TaskKind, wt: Pick<Task
   return on.find((p) => p.state === "OPEN") ?? on[0];
 }
 
-/** Whose move a row is: the user's, an agent's, nobody's yet, or done. The board's groups, in this order. */
+/** Whose move a row is: the user's (확인 필요), an agent's (진행 중), nobody's yet (할 일), or done (완료). The board's groups, in this order (the user's first: they are the bottleneck). */
 export type Turn = "mine" | "doing" | "todo" | "done";
 export const TURNS: ReadonlyArray<[Turn, string]> = [
-  ["mine", "내 차례"],
-  ["doing", "에이전트가 하는 중"],
-  ["todo", "아직 아무도 안 함"],
-  ["done", "끝남"],
+  ["mine", "확인 필요"],
+  ["doing", "진행 중"],
+  ["todo", "할 일"],
+  ["done", "완료"],
 ];
 /** The row's colour word: warn (waits on the user), err (CI failed), accent (moving), ok (ready or merged), muted. */
 export type Tone = "warn" | "err" | "accent" | "ok" | "muted";
@@ -320,3 +321,134 @@ export function queryText(q: Pick<TaskQuery, "state" | "author" | "assignee" | "
     .filter(Boolean)
     .join(" ");
 }
+
+// ---------- 작업: an agent's answer to an instruction (agent_tasks.rs) ----------
+
+/** agent_tasks.rs `Sub`: one `-` line the person asked for */
+export type AgentSub = { id: number; line: string; done: boolean; result: string };
+/** agent_tasks.rs `Main`. todo: answered, not started; open: the agent's current one; done; cancelled. */
+export type AgentMain = {
+  id: number;
+  title: string;
+  /** moved: started on another agent (`moved` says where); its chat keeps a line, the board shows it there */
+  status: "todo" | "open" | "done" | "cancelled" | "moved";
+  subs: AgentSub[];
+  now: string;
+  doneWhen: string;
+  issue: string;
+  results: string[];
+  /** proposed: a todo one the user hasn't kept yet (the chat's block asks 등록 / 아니요) */
+  ask?: boolean;
+  /** the chat turn the safety net opened it in (none when the agent opened it) */
+  turn?: string;
+  /** moved: `<agent key>#<its id there>` */
+  moved?: string;
+  /** auto closed it (its turn ended with the subs done): waits in 확인 필요 until the user opens it */
+  check?: boolean;
+  created: number;
+  updated: number;
+};
+/** agent_tasks.rs `TaskFile`: one agent's tasks */
+export type AgentTaskFile = { agent: string; mains: AgentMain[] };
+/** A main on the board: its project and its agent (the agent's key: a worktree path, or `<folder>|<slug>`). */
+export type MainRow = AgentMain & { root: string; agent: string; key: string };
+
+/** Every project's mains as one list, the latest change first. */
+export function mainRows(lists: ReadonlyArray<{ root: string; files: readonly AgentTaskFile[] }>): MainRow[] {
+  const out: MainRow[] = [];
+  // a moved one is on the board where it went
+  for (const l of lists) for (const f of l.files) for (const m of f.mains) if (m.status !== "moved") out.push({ ...m, root: l.root, agent: f.agent, key: `${f.agent}#${m.id}` });
+  return out.sort((a, b) => b.updated - a.updated);
+}
+
+/** The project's tasks with no agent yet (agent_tasks.rs `INBOX`): the user's 새 작업 left for later. */
+export const INBOX = "_inbox";
+
+/** A moved main's new place (`<agent key>#<id>`). */
+export function movedTo(m: Pick<AgentMain, "moved">): { agent: string; id: number } | null {
+  const at = m.moved?.lastIndexOf("#") ?? -1;
+  if (!m.moved || at < 0) return null;
+  return { agent: m.moved.slice(0, at), id: Number(m.moved.slice(at + 1)) };
+}
+
+/** A 작업 started on an agent other than its own: the message that hands it over (already its task `id` there). */
+export function mainPrompt(m: Pick<AgentMain, "title" | "now" | "subs" | "doneWhen" | "issue">, id: number): string {
+  const parts = [`작업 ${id}: ${m.title.trim()}`];
+  if (m.now.trim()) parts.push(m.now.trim());
+  const left = m.subs.filter((s) => !s.done);
+  if (left.length) parts.push(["세부:", ...left.map((s) => `- ${s.line}`)].join("\n"));
+  if (m.doneWhen.trim()) parts.push(`완료 기준: ${m.doneWhen.trim()}`);
+  if (m.issue) parts.push(`이슈: ${m.issue}`);
+  parts.push(`이 작업을 지금 시작해 주세요. 이미 내 작업 ${id}로 열려 있으니 새 작업을 열지 말고, 세부를 끝낼 때마다 maestro task done --id ${id}.N 으로 표시해요.`);
+  return parts.join("\n\n");
+}
+
+/**
+ * The 시작 button's message to the agent that has the 작업 (and auto's, agent_tasks.rs `start_prompt`): its first line
+ * the chat draws as a quiet line, the rest what the task is, so the agent doesn't take it for another it talked about.
+ */
+export function startPrompt(m: Pick<AgentMain, "id" | "title" | "subs">): string {
+  const left = m.subs.filter((s) => !s.done);
+  return [`작업 ${m.id} 시작해 주세요.`, "", m.title.trim(), ...(left.length ? ["세부:", ...left.map((s) => `- ${s.line}`)] : [])].join("\n");
+}
+
+/** A started 작업's branch: `task-N`, else `task-N-2`, `-3`… */
+export function mainBranch(branches: Branch[] | null, n: number): string {
+  const base = `task-${n}`;
+  const taken = (name: string) => !!branches?.some((b) => b.name === name);
+  if (!taken(base)) return base;
+  let i = 2;
+  while (taken(`${base}-${i}`)) i++;
+  return `${base}-${i}`;
+}
+
+/** The agent's folder: a same-folder agent's key is `<folder>|<slug>`. */
+export const agentFolder = (agent: string): string => agent.split("|")[0];
+
+/** "세부 2/3", or nothing without subs. */
+export const subsWord = (m: Pick<AgentMain, "subs">): string => (m.subs.length ? `세부 ${m.subs.filter((s) => s.done).length}/${m.subs.length}` : "");
+
+const issueKey = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+
+/** The main an issue is linked to (shared as, or handed over with): the latest one not cancelled, else the latest. */
+export function mainOfIssue(files: readonly AgentTaskFile[], url: string): MainRow | undefined {
+  const k = issueKey(url);
+  const all = mainRows([{ root: "", files }]).filter((m) => m.issue && issueKey(m.issue) === k);
+  return all.find((m) => m.status !== "cancelled") ?? all[0];
+}
+
+/** An issue row's line for its linked main: where the agent's task stands and how many of its subs are done. */
+export const mainWord = (m: Pick<AgentMain, "status" | "subs">): string =>
+  [({ todo: "할 일", open: "진행 중", done: "완료", cancelled: "취소", moved: "넘김" } as const)[m.status], subsWord(m)].filter(Boolean).join(" · ");
+
+/** What GitHub says of a main's linked issue and its worktree's PR. */
+export type MainGh = { issueState?: string; pr?: TaskPr; prMergedAt?: number };
+
+/**
+ * Where a main stands. In order: cancelled or done → 완료; its issue closed → 완료; its worktree's PR merged after it
+ * began → 완료; not started → 할 일; then by its agent: waits on the user → 확인 필요; works → 진행 중; answered while
+ * unseen, resting or off → 확인 필요 (the result is the user's to look at).
+ */
+export function mainTurn(m: Pick<AgentMain, "status" | "created"> & { ask?: boolean; check?: boolean }, look: AgentLook | null, gh: MainGh = {}): TaskTurn {
+  if (m.status === "cancelled") return { turn: "done", word: "취소", tone: "muted", act: "none" };
+  if (m.status === "moved") return { turn: "done", word: "넘김", tone: "muted", act: "none" };
+  // closed by auto, not looked at yet
+  if (m.status === "done" && m.check) return { turn: "mine", word: "결과 확인", tone: "ok", act: "open" };
+  if (m.status === "done") return { turn: "done", word: "완료", tone: "ok", act: "none" };
+  if (gh.issueState && gh.issueState !== "OPEN") return { turn: "done", word: "이슈 닫힘", tone: "ok", act: "none" };
+  const ref = gh.pr ? `PR #${gh.pr.number}` : undefined;
+  if (gh.pr?.state === "MERGED" && (gh.prMergedAt ?? Infinity) >= m.created) return { turn: "done", word: "PR 병합됨", tone: "ok", detail: ref, act: "none" };
+  // proposed: whether to keep it on the list is the user's to say
+  if (m.status === "todo" && m.ask) return { turn: "mine", word: "제안", tone: "warn", act: "answer" };
+  if (m.status === "todo") return { turn: "todo", word: "", tone: "muted", act: "open" };
+  if (look?.wait) return { turn: "mine", word: look.wait.word, tone: "warn", detail: look.wait.text, act: "answer" };
+  if (look?.glyph === "running") return { turn: "doing", word: "작업 중", tone: "accent", detail: ref, act: "open" };
+  if (look?.glyph === "unread") return { turn: "mine", word: "새 응답", tone: "accent", detail: ref, act: "open" };
+  return { turn: "mine", word: "결과 확인", tone: "ok", detail: ref, act: "open" };
+}
+
+/** A linked issue's number and repo from its URL ("https://github.com/o/r/issues/87" → "#87"). */
+export const issueRef = (url: string): string => {
+  const m = /\/issues\/(\d+)/.exec(url);
+  return m ? `#${m[1]}` : url;
+};

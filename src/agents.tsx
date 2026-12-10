@@ -94,7 +94,7 @@ export const effortLabel = (id: string) => EFFORT_NAMES[id] ?? id;
  */
 export const autoOn = (suggest?: string | null): boolean => suggest === "auto";
 /** auto's tooltip (the dialogs' switch, the 권한 panel's row) */
-export const AUTO_TITLE = "Maestro 방식을 묻지 않고 바로 써요";
+export const AUTO_TITLE = "사람을 기다리지 않고 진행해요";
 
 /**
  * 정보량, from words to pictures (agent.rs `INFO_LEVELS`, docs/features/agents/info-level.md): how much of what the

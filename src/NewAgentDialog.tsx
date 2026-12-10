@@ -33,7 +33,7 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const parentInfo = useStore((s) => (parentPath ? s.worktrees.find((w) => w.path === parentPath)?.infoLevel : undefined));
   const foundMaestro = useStore((s) => (maestro ? s.worktrees.find((w) => w.root === repo.root && w.isMaestro) : undefined));
   const cli = useStore((s) => s.cli);
-  const { defaultAgent, defaultPermission, disabledAgents, agentModels } = useSettings();
+  const { defaultAgent, defaultPermission, defaultAuto, disabledAgents, agentModels } = useSettings();
 
   const [task, setTask] = useState("");
   const [agent, setAgentState] = useState(() => defaultAgentOf(defaultAgent, cli, disabledAgents));
@@ -42,7 +42,8 @@ export function NewAgentDialog({ repo, mode, parentPath, onClose }: {
   const [chosen, setModel] = useState<string | null>(null);
   const model = chosen ?? agentModels[agent] ?? "";
   // auto: "auto" = on, "" = off
-  const [suggest, setSuggest] = useState(() => (autoOn(parentSuggest) ? "auto" : ""));
+  // made by an agent: its maker's auto; else the setting's
+  const [suggest, setSuggest] = useState(() => ((parentPath ? autoOn(parentSuggest) : defaultAuto) ? "auto" : ""));
   const [infoLevel, setInfoLevel] = useState(() => infoOf(parentInfo));
   const setAgent = (id: string) => {
     setAgentState(id);

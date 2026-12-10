@@ -16,7 +16,14 @@ fn parse(args: &[String]) -> Result<(String, serde_json::Map<String, serde_json:
     while let Some(a) = it.next() {
         if let Some(k) = a.strip_prefix("--") {
             let v = it.next().ok_or(format!("--{k} 에 값이 필요해요"))?;
-            flags.insert(k.into(), v.clone().into());
+            // a flag given again (`--sub a --sub b`) is a list
+            match flags.get_mut(k) {
+                Some(serde_json::Value::Array(list)) => list.push(v.clone().into()),
+                Some(was) => *was = serde_json::Value::Array(vec![was.clone(), v.clone().into()]),
+                None => {
+                    flags.insert(k.into(), v.clone().into());
+                }
+            }
         } else {
             words.push(a.as_str());
         }
@@ -100,5 +107,9 @@ mod tests {
         let (route, flags) = parse(&a).unwrap();
         assert_eq!(route, "merge-request/api");
         assert_eq!(flags["verified"], "ok");
+        // a flag given again is a list
+        let a: Vec<String> = ["task", "open", "--sub", "a", "--sub", "b", "--sub", "c"].iter().map(|s| s.to_string()).collect();
+        let (_, flags) = parse(&a).unwrap();
+        assert_eq!(flags["sub"], serde_json::json!(["a", "b", "c"]));
     }
 }
