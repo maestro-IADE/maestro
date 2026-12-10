@@ -1823,6 +1823,12 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
 /// the others keep their conversations where Maestro can't copy them.
 #[tauri::command]
 async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String, branch_name: String) -> Result<WorktreeInfo, String> {
+    fork_worktree(&app, &state, project_root, &path, branch_name)
+}
+
+/// `fork_agent` and `maestro fork`: an empty `branch_name` takes the first free `<its branch>-fork-N`, as the menu does.
+pub(crate) fn fork_worktree(app: &AppHandle, state: &AppState, project_root: String, path: &str, branch_name: String) -> Result<WorktreeInfo, String> {
+    let (app, path) = (app.clone(), path.to_string());
     let src = files(&app, &project_root, &path)?.read_meta().ok_or("에이전트를 찾지 못했어요")?;
     if src.adapter_id != "claude-code" {
         return Err("포크는 Claude Code 대화만 돼요".into());
@@ -1834,6 +1840,12 @@ async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: St
         return Err("포크할 대화가 아직 없어요".into());
     }
     let base = worktree::current_branch(util::folder_of(&path));
+    let branch_name = if branch_name.trim().is_empty() {
+        let taken: Vec<String> = worktree::branches(&project_root).unwrap_or_default().into_iter().map(|b| b.name).collect();
+        worktree::next_branch(&taken, &format!("{}-fork", if base.is_empty() { "agent" } else { &base }))
+    } else {
+        branch_name.trim().to_string()
+    };
     let name = src.name.clone().map(|n| format!("{n} 포크")).unwrap_or_default();
     let req = CreateAgentReq {
         project_root,
@@ -1853,7 +1865,7 @@ async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: St
         answer_format: src.answer_format,
         ..Default::default()
     };
-    create_worktree(&app, &state, req)
+    create_worktree(&app, state, req)
 }
 
 /// How a `<folder>|<slug>` agent comes to be.
