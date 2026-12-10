@@ -2,8 +2,6 @@ import { useContext, useEffect, useState } from "react";
 import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
 import { issueRef, mainTurn, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
-import { useChatAsks } from "../chatAsks";
-import { useAsked } from "../asked";
 import { ipc } from "../ipc";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { Check, Ellipsis, ExternalLink, ListChecks } from "../icons";
@@ -26,9 +24,7 @@ function useChatTasks() {
   const file = useAgentTaskFiles((s) => (who ? taskFileOf(s, who.root, who.path) : undefined));
   const wt = useStore((s) => (who ? s.worktrees.find((w) => w.path === who.path) : undefined));
   const attention = useAttention();
-  const asks = useChatAsks((s) => s.byAgent);
-  const asked = useAsked((s) => s.list);
-  const look = wt ? lookOf(wt, attention, asks, asked) : null;
+  const look = wt ? lookOf(wt, attention) : null;
   const word = (m: AgentMain) => {
     const t = mainTurn(m, look);
     if (m.status === "cancelled") return "취소";

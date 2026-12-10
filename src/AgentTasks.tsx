@@ -6,8 +6,6 @@ import { Check, Ellipsis, ExternalLink, ListChecks } from "./icons";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { agentLabel } from "./agents";
 import { samePath } from "./attention";
-import { useChatAsks } from "./chatAsks";
-import { useAsked } from "./asked";
 import { lookOf } from "./taskLook";
 import { ago, agentFolder, issueRef, mainRows, mainTurn, subsWord, TURNS, type MainRow, type TaskPr, type TaskRow } from "./tasksModel";
 
@@ -22,8 +20,6 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
   const select = useStore((s) => s.select);
   const worktrees = useStore((s) => s.worktrees);
   const attention = useAttention();
-  const asks = useChatAsks((s) => s.byAgent);
-  const asked = useAsked((s) => s.list);
 
   const [mains, setMains] = useState<MainRow[] | null>(null);
   const run = useRef(0);
@@ -63,14 +59,14 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
   const groups = useMemo(() => {
     const view = (mains ?? []).map((m) => {
       const wt = worktrees.find((w) => samePath(w.path, m.agent)) ?? worktrees.find((w) => samePath(w.path, agentFolder(m.agent)));
-      const look = wt ? lookOf(wt, attention, asks, asked) : null;
+      const look = wt ? lookOf(wt, attention) : null;
       const on = wt ? gh.prs.filter((p) => p.headRefName === wt.branch) : [];
       const pr = on.find((p) => p.state === "OPEN") ?? on[0];
       const turn = mainTurn(m, look, { issueState: m.issue ? gh.issues[m.issue] : undefined, pr: wt && !wt.isMaestro ? pr : undefined });
       return { m, wt, turn, at: look?.at };
     });
     return TURNS.map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) }));
-  }, [mains, worktrees, attention, asks, asked, gh]);
+  }, [mains, worktrees, attention, gh]);
   type Item = (typeof groups)[number]["items"][number];
 
   const act = (m: MainRow, what: "done" | "cancel" | "reopen" | "share") =>
