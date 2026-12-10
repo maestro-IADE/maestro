@@ -1,7 +1,7 @@
 import { GRID } from "./nodes/AgentNode";
 import { ARROW } from "./Canvas";
 import { BLOCK_SIZE, ZONE_METRICS, ZONE_SIZE, ZONE_Z } from "./nodes/StructNodes";
-import { commonPhased, goPhase, openSize, phaseLabel, phasesOf, removePhase, rowsOf, tidyArea, withOpenSize, type PhaseData } from "./zones";
+import { clearNewcomers, commonPhased, goPhase, openSize, phaseLabel, phasesOf, removePhase, rowsOf, tidyArea, withOpenSize, type PhaseData } from "./zones";
 import type { RelColor } from "./relationModel";
 import { QUESTION_WIDTH } from "./nodes/QuestionBlock";
 import { VIEW_SIZE } from "./nodes/ViewBlock";
@@ -21,7 +21,7 @@ export type Drawing = {
    * backend checked them against the area).
    */
   /** `stack`: the area is a stack (zones.md "묶음"): what it holds sits in one column, in the order given */
-  areas: ({ title: string; in?: string; layout?: Layout; color?: RelColor; steps?: number | string[]; states?: string[]; stack?: boolean } & In)[];
+  areas: ({ title: string; in?: string; layout?: Layout; color?: RelColor; steps?: number | string[]; states?: string[]; stack?: boolean; by?: string } & In)[];
   blocks: ({ title: string; body?: string; area?: string; color?: RelColor } & In)[];
   /** `relation`: the relation id the backend put for the arrow's `as` (declared there if it was new) */
   arrows: ({ from: string; to: string; label?: string; as?: string; relation?: string; body?: string } & In)[];
@@ -52,7 +52,7 @@ const newPlace = (ns: CanvasNode[], box: { w: number; h: number }) => {
   const tall = there.length ? Math.max(...there.map((r) => r.y + r.h)) - Math.min(...there.map((r) => r.y)) : 0;
   return freeSpot(there, box, APART, Math.max(PAGE_WRAP, Math.round(1.6 * tall)), GRID);
 };
-type Item = { kind: "area"; title: string; parent?: string; layout?: Layout; color?: RelColor; phases?: Drawn; stack?: boolean } | { kind: "block"; title: string; body?: string; parent?: string; color?: RelColor };
+type Item = { kind: "area"; title: string; parent?: string; layout?: Layout; color?: RelColor; phases?: Drawn; stack?: boolean; by?: string } | { kind: "block"; title: string; body?: string; parent?: string; color?: RelColor };
 const many = <T,>(v: T | T[] | undefined): T[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
 /** The steps or states a drawing gives an area. */
 const drawnPhases = (a: Drawing["areas"][number]): Drawn | undefined =>
@@ -110,7 +110,7 @@ export function applyDrawing(d: Drawing, ns: CanvasNode[], es: CanvasEdge[]): { 
   });
 
   const items: Item[] = [
-    ...d.areas.filter((a) => !byTitle.has(a.title.trim())).map((a): Item => ({ kind: "area", title: a.title.trim(), parent: a.in?.trim() || undefined, layout: a.layout, color: a.color, phases: drawnPhases(a), stack: a.stack || undefined })),
+    ...d.areas.filter((a) => !byTitle.has(a.title.trim())).map((a): Item => ({ kind: "area", title: a.title.trim(), parent: a.in?.trim() || undefined, layout: a.layout, color: a.color, phases: drawnPhases(a), stack: a.stack || undefined, by: a.by })),
     ...d.blocks.filter((b) => !byTitle.has(b.title.trim())).map((b): Item => ({ kind: "block", title: b.title.trim(), body: b.body, parent: b.area?.trim() || undefined, color: b.color })),
   ];
   const byName = new Map(items.map((i) => [i.title, i]));
@@ -162,7 +162,7 @@ export function applyDrawing(d: Drawing, ns: CanvasNode[], es: CanvasEdge[]): { 
     ids.set(i.title, id);
     created.push(
       i.kind === "area"
-        ? ({ id, type: "zone", position: { x, y }, width: s.w, height: s.h, zIndex: ZONE_Z, parentId, data: i.phases ? withPhases({ title: i.title, color: i.color, layout: i.layout }, i.phases) : { title: i.title, color: i.color, layout: i.layout, ...(i.stack && { stack: true }) } } as CanvasNode)
+        ? ({ id, type: "zone", position: { x, y }, width: s.w, height: s.h, zIndex: ZONE_Z, parentId, data: i.phases ? withPhases({ title: i.title, color: i.color, layout: i.layout, ...(i.by && { by: i.by }) }, i.phases) : { title: i.title, color: i.color, layout: i.layout, ...(i.stack && { stack: true }), ...(i.by && { by: i.by }) } } as CanvasNode)
         : ({ id, type: "struct_block", position: { x, y }, width: s.w, height: s.h, parentId, data: { title: i.title, body: i.body, color: i.color } } as CanvasNode),
     );
     if (i.kind !== "area" || depth > 20) return;
@@ -258,13 +258,19 @@ export function applyDrawing(d: Drawing, ns: CanvasNode[], es: CanvasEdge[]): { 
 /** `maestro step` / `maestro state`: an area (by name) goes to a step (a number from 1, "next", "prev") or a state (its name). */
 export type PhaseMove = { area: string; to: number | string };
 
-/** The canvas after such a move; unchanged when the area or the step isn't there (the backend checked, the canvas may have changed since). */
-export function applyPhaseMove(p: PhaseMove, ns: CanvasNode[]): CanvasNode[] {
+/**
+ * The canvas after such a move; unchanged when the area or the step isn't there (the backend checked, the canvas may
+ * have changed since). What the move brings into sight is kept clear of what stays (zones.ts `clearNewcomers`),
+ * unless the area is `active` (the user is working in it): then nothing moves, only what shows changes.
+ */
+export function applyPhaseMove(p: PhaseMove, ns: CanvasNode[], active?: (zoneId: string) => boolean): CanvasNode[] {
   const zone = ns.find((n) => n.type === "zone" && (n.data.title ?? "").trim() === p.area.trim() && phasesOf(n).length > 0);
   if (!zone) return ns;
   const ps = phasesOf(zone);
   const to = p.to === "next" || p.to === "prev" ? p.to : typeof p.to === "number" ? ps[p.to - 1]?.id : ps.find((x) => phaseLabel(zone, x.id) === String(p.to).trim())?.id;
-  return to ? goPhase(ns, zone.id, to) : ns;
+  if (!to) return ns;
+  const next = goPhase(ns, zone.id, to);
+  return next === ns || active?.(zone.id) ? next : clearNewcomers(ns, next, zone.id, ZONE_METRICS, GRID);
 }
 
 /** A question an agent asks with `maestro ask` (checked by the backend). */

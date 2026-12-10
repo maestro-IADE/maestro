@@ -25,7 +25,7 @@ import { AgentBar, AgentNode, BarButton, CanvasBackground, barOpen as openBars, 
 import { CARD_COMPACT, CARD_SIZE, WorktreeCard } from "./nodes/WorktreeCard";
 import { MD_SIZE, MarkdownBlock } from "./nodes/MarkdownBlock";
 import { ArrowEdge, BLOCK_SIZE, STACK_GAP, StructBlock, StructEditor, ZONE_CHIP, ZONE_METRICS, ZONE_SIZE, ZONE_Z, ZoneFrame, useDropHost, useZoneFold, ZONE_EDIT } from "./nodes/StructNodes";
-import { addPhase, apartFromRows, boxOf, centreOf, commonPhased, currentOf, dropInto, fitZone, foldedInto, goPhase, growZones, hiddenByPhase, hostAt, isStack, layStacks, lineEnds, lineHiddenByPhase, phaseLabel, phasesOf, removePhase, renamePhase, seatIn, setPhaseMode, settleZones, setWhen, stackOnto, stackedInto, toggleWhen, wrapZone, type Held } from "./zones";
+import { addPhase, apartFromRows, inside as insideZone, boxOf, centreOf, commonPhased, currentOf, dropInto, fitZone, foldedInto, goPhase, growZones, hiddenByPhase, hostAt, isStack, layStacks, lineEnds, lineHiddenByPhase, phaseLabel, phasesOf, removePhase, renamePhase, seatIn, setPhaseMode, settleZones, setWhen, stackOnto, stackedInto, toggleWhen, wrapZone, type Held } from "./zones";
 import { LibraryPanel, MD_MIME, PlaybookPanel } from "./LibraryPanel";
 import { listen } from "@tauri-apps/api/event";
 import { applyAsk, applyAskSet, applyDrawing, applyErase, applyPhaseMove, applyShow, tidyCanvas, type Drawing } from "./drawing";
@@ -1438,7 +1438,13 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     const sc = scenes.current.shift();
     if (!sc) return;
     const moves = sc.later.filter((d) => d.phase || d.tidy);
-    if (moves.length) setNodes((ns) => moves.reduce((acc, d) => (d.phase ? applyPhaseMove(d.phase, acc) : tidyCanvas(acc, d.tidy?.area ?? undefined)), ns));
+    // (an area the user is working in, something in it picked or held, keeps its layout: only what shows changes;
+    // zones.md "단계가 바뀔 때 배치")
+    const active = (ns: CanvasNode[]) => (id: string) => {
+      const mine = insideZone(ns, id).add(id);
+      return ns.some((n) => mine.has(n.id) && (n.selected || n.dragging || n.resizing));
+    };
+    if (moves.length) setNodes((ns) => moves.reduce((acc, d) => (d.phase ? applyPhaseMove(d.phase, acc, active(acc)) : tidyCanvas(acc, d.tidy?.area ?? undefined)), ns));
     // (by name, on the canvas as it is when the view gets to it: what was drawn a moment ago is there by then)
     const pointed = sc.later.flatMap((d) => (d.focus ? [d.focus.title.trim()] : []));
     const moved = sc.later.flatMap((d) => (d.phase ? [d.phase.area.trim()] : d.tidy?.area ? [d.tidy.area.trim()] : []));
