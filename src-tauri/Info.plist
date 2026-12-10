@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- macOS asks the user before Maestro asks Finder to move a file to the 휴지통 (fileops.rs `to_trash`) -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>지운 파일을 Finder 휴지통으로 옮겨서, Finder에서 되돌려 놓을 수 있게 해요.</string>
+</dict>
+</plist>

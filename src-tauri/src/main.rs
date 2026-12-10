@@ -49,6 +49,7 @@ mod termio;
 mod transcript;
 mod tasks;
 mod agent_tasks;
+mod macmenu;
 mod star;
 mod tui_wait;
 mod usage;
@@ -1382,6 +1383,31 @@ mod tests {
         assert_eq!(marked_path("no markers"), None);
         assert_eq!(marked_path("__MAESTRO_PATH____MAESTRO_PATH__"), None);
         assert_eq!(marked_path("__MAESTRO_PATH__/cut"), None);
+    }
+
+    #[test]
+    fn probe_shells_skip_foreign_syntax_and_end_with_the_default() {
+        assert_eq!(probe_shells(Some("/opt/homebrew/bin/fish"), true), ["/opt/homebrew/bin/fish", "/bin/zsh"]);
+        assert_eq!(probe_shells(Some("/bin/zsh"), true), ["/bin/zsh"]);
+        assert_eq!(probe_shells(Some("/usr/local/bin/nu"), true), ["/bin/zsh"]);
+        assert_eq!(probe_shells(Some("/bin/tcsh"), false), ["/bin/bash"]);
+        assert_eq!(probe_shells(None, true), ["/bin/zsh"]);
+        assert_eq!(probe_shells(Some("  "), false), ["/bin/bash"]);
+    }
+
+    #[test]
+    fn known_dirs_are_added_after_the_users_path() {
+        let home = std::path::Path::new("/Users/me");
+        let there = |p: &std::path::Path| {
+            let p = p.to_string_lossy().replace('\\', "/");
+            p == "/opt/homebrew/bin" || p == "/usr/local/bin" || p == "/Users/me/.local/bin"
+        };
+        let out = with_known_dirs("/usr/bin:/bin:/usr/local/bin/", Some(home), there).replace('\\', "/");
+        assert_eq!(out, "/usr/bin:/bin:/usr/local/bin/:/opt/homebrew/bin:/Users/me/.local/bin");
+        // no home: only the absolute ones
+        assert_eq!(with_known_dirs("", None, there), "/opt/homebrew/bin:/usr/local/bin");
+        // nothing exists: the PATH as it was
+        assert_eq!(with_known_dirs("/a::/b", Some(home), |_| false), "/a:/b");
     }
 
     #[cfg(unix)]
@@ -3461,12 +3487,67 @@ fn save_canvas_state(app: AppHandle, project_root: String, key: String, state_js
 
 /// An app opened from Finder / Dock (or a desktop launcher) gets a bare PATH, without Homebrew, nvm or npm's
 /// global bin, so `claude`, `npm` and friends look missing. Take the PATH the user's login shell sets up.
+/// The user's shell is asked first; when it can't answer (no `$SHELL`, a shell the probe can't speak, an rc that
+/// fails or hangs), the OS's default shell is asked briefly; and whatever came back, the usual install folders that
+/// exist are added at the end, so Homebrew and `~/.local/bin` are found even when every probe failed.
 #[cfg(not(windows))]
 fn use_shell_path() {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    if let Some(path) = login_shell_path(&shell, SHELL_PROBE_SECS) {
-        std::env::set_var("PATH", path);
+    let shells = probe_shells(std::env::var("SHELL").ok().as_deref(), cfg!(target_os = "macos"));
+    let found = shells.iter().enumerate().find_map(|(i, sh)| login_shell_path(sh, if i == 0 { SHELL_PROBE_SECS } else { FALLBACK_PROBE_SECS }));
+    let base = found.unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    std::env::set_var("PATH", with_known_dirs(&base, home.as_deref(), |p| p.is_dir()));
+}
+
+/// How long the OS's default shell may take, after the user's own failed.
+#[cfg_attr(windows, allow(dead_code))]
+const FALLBACK_PROBE_SECS: f64 = 3.0;
+
+/// Shells whose syntax the probe (`-ilc` and `printf … "$PATH"`) doesn't work in.
+#[cfg_attr(windows, allow(dead_code))]
+const FOREIGN_SHELLS: [&str; 6] = ["nu", "csh", "tcsh", "xonsh", "elvish", "pwsh"];
+
+/// The shells to ask for the PATH, in order: `$SHELL` unless its syntax is foreign, then the OS's default
+/// (zsh on macOS, else bash), each once.
+#[cfg_attr(windows, allow(dead_code))]
+fn probe_shells(shell: Option<&str>, mac: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(sh) = shell.map(str::trim).filter(|s| !s.is_empty()) {
+        let base = sh.rsplit('/').next().unwrap_or(sh);
+        if !FOREIGN_SHELLS.contains(&base) {
+            out.push(sh.to_string());
+        }
     }
+    let default = if mac { "/bin/zsh" } else { "/bin/bash" };
+    if !out.iter().any(|s| s == default) {
+        out.push(default.to_string());
+    }
+    out
+}
+
+/// Install folders CLIs land in (Homebrew on Apple silicon and Intel, pipx/uv, cargo, bun, volta, deno, npm's
+/// user prefix); `~/` is the home folder.
+#[cfg_attr(windows, allow(dead_code))]
+const KNOWN_DIRS: [&str; 10] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin", "~/.bun/bin", "~/.volta/bin", "~/.deno/bin", "~/.npm-global/bin", "~/bin"];
+
+/// `path` with the `KNOWN_DIRS` that exist and aren't in it yet added at the end (the user's order stays first).
+#[cfg_attr(windows, allow(dead_code))]
+fn with_known_dirs(path: &str, home: Option<&std::path::Path>, exists: impl Fn(&std::path::Path) -> bool) -> String {
+    let mut parts: Vec<String> = path.split(':').filter(|p| !p.is_empty()).map(String::from).collect();
+    for d in KNOWN_DIRS {
+        let full = match d.strip_prefix("~/") {
+            Some(rest) => match home {
+                Some(h) => h.join(rest).to_string_lossy().into_owned(),
+                None => continue,
+            },
+            None => d.to_string(),
+        };
+        let same = |p: &String| p.trim_end_matches('/') == full.trim_end_matches('/');
+        if !parts.iter().any(same) && exists(std::path::Path::new(&full)) {
+            parts.push(full);
+        }
+    }
+    parts.join(":")
 }
 
 /// How long the login shell may take to print its PATH before startup goes on with the inherited one.
@@ -3518,6 +3599,10 @@ fn main() {
     #[cfg(not(windows))]
     use_shell_path();
     let mut builder = tauri::Builder::default();
+    // macOS's menu bar (macmenu.rs): ⌘C / ⌘V / ⌘Q … as on any Mac, its 종료 through the main window's close
+    if cfg!(target_os = "macos") {
+        builder = builder.menu(|app| macmenu::build(app)).on_menu_event(|app, e| macmenu::on_event(app, e.id().as_ref()));
+    }
     // first of all plugins (its docs): a second process exits here, before any setup below runs
     if single_instance() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| focus_main(app)));

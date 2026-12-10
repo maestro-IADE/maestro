@@ -3,7 +3,7 @@ title: 창 프레임과 위쪽 막대
 area: ui
 status: done
 files: [src/App.tsx, src/Workspace.tsx, src/nodes/Attention.tsx, src/UpdateNotice.tsx, src/shortcuts.ts, src/ui/useShortcuts.ts, src/ui/useOsNotify.ts, src/styles.css, src-tauri/tauri.conf.json, src-tauri/tauri.macos.conf.json, src-tauri/src/workspace.rs, src/main.tsx, src-tauri/src/webview.rs, src-tauri/Cargo.toml, src-tauri/capabilities/default.json, src/quitAsk.ts, src-tauri/src/main.rs]
-related: [features/ui/attention.md, features/ui/os-notifications.md, features/ui/side-panels.md, features/ui/themes-and-motion.md, features/ui/shortcuts.md, features/ui/settings-dialog.md, features/ui/auto-update.md, features/ui/split-and-windows.md, features/ui/dev-tools.md]
+related: [features/ui/macos-system.md, features/ui/attention.md, features/ui/os-notifications.md, features/ui/side-panels.md, features/ui/themes-and-motion.md, features/ui/shortcuts.md, features/ui/settings-dialog.md, features/ui/auto-update.md, features/ui/split-and-windows.md, features/ui/dev-tools.md]
 updated: 2026-12-08
 ---
 

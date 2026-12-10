@@ -181,19 +181,52 @@ fn shell_path(wide: &[u16]) -> Option<Vec<u16>> {
     (plain.len() < 260).then_some(plain)
 }
 
-/// macOS: Finder's 휴지통 (so 되돌리기 works there too).
+/// macOS: Finder's 휴지통, so Finder's 되돌려 놓기 works too. Asking Finder needs the user's Automation permission
+/// (Info.plist `NSAppleEventsUsageDescription`); when it is refused (-1743) or Finder can't, the item goes to the same
+/// 휴지통 through `NSFileManager trashItemAtURL`, which needs none (only Finder's 되돌려 놓기 is missing then).
 #[cfg(target_os = "macos")]
 fn to_trash(p: &Path) -> Result<(), String> {
-    let path = p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
-    let out = std::process::Command::new("osascript")
-        .args(["-e", &format!("tell application \"Finder\" to delete POSIX file \"{path}\"")])
-        .output()
-        .map_err(|e| format!("휴지통으로 옮기지 못했어요: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("휴지통으로 옮기지 못했어요: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    let out = std::process::Command::new("osascript").args(["-e", &finder_delete_script(&p.to_string_lossy())]).output();
+    match out {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => file_manager_trash(p).map_err(|e| format!("휴지통으로 옮기지 못했어요: {e} (Finder: {})", String::from_utf8_lossy(&o.stderr).trim())),
+        Err(_) => file_manager_trash(p).map_err(|e| format!("휴지통으로 옮기지 못했어요: {e}")),
     }
+}
+
+/// The AppleScript that asks Finder to move `path` to its 휴지통, `path` quoted as an AppleScript string.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn finder_delete_script(path: &str) -> String {
+    let quoted = path.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("tell application \"Finder\" to delete POSIX file \"{quoted}\"")
+}
+
+/// `NSFileManager.defaultManager trashItemAtURL:resultingItemURL:error:`; the error's description when it fails.
+#[cfg(target_os = "macos")]
+fn file_manager_trash(p: &Path) -> Result<(), String> {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send};
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| "경로에 NUL 문자가 있어요".to_string())?;
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let s: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()];
+        if s.is_null() {
+            return Err("경로를 읽지 못했어요".to_string());
+        }
+        let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: s];
+        let fm: *mut AnyObject = msg_send![class!(NSFileManager), defaultManager];
+        let mut err: *mut AnyObject = std::ptr::null_mut();
+        let ok: Bool = msg_send![fm, trashItemAtURL: url, resultingItemURL: std::ptr::null_mut::<*mut AnyObject>(), error: &mut err as *mut *mut AnyObject];
+        if ok.as_bool() {
+            return Ok(());
+        }
+        if err.is_null() {
+            return Err("알 수 없는 오류".to_string());
+        }
+        let desc: *mut AnyObject = msg_send![err, localizedDescription];
+        let text: *const std::ffi::c_char = if desc.is_null() { std::ptr::null() } else { msg_send![desc, UTF8String] };
+        Err(if text.is_null() { "알 수 없는 오류".to_string() } else { std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned() })
+    })
 }
 
 /// Linux and others: `gio trash` (GNOME, KDE and most desktops have it). Never a permanent delete in its place.
@@ -210,6 +243,13 @@ fn to_trash(p: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finder_script_quotes_the_path() {
+        assert_eq!(finder_delete_script("/Users/me/a b.txt"), "tell application \"Finder\" to delete POSIX file \"/Users/me/a b.txt\"");
+        // a quote or backslash in a name can't end the string early
+        assert_eq!(finder_delete_script("/tmp/x\"y\\z"), "tell application \"Finder\" to delete POSIX file \"/tmp/x\\\"y\\\\z\"");
+    }
 
     #[test]
     fn names_are_one_name_every_os_can_hold() {
