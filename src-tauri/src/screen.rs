@@ -674,6 +674,13 @@ mod tests {
     }
 
     #[test]
+    fn drawing_helpers_cannot_use_the_screen() {
+        for r in ["screen/shot", "screen/click", "screen/type"] {
+            assert!(!crate::control::helper_may(r), "{r}");
+        }
+    }
+
+    #[test]
     fn a_refused_card_does_nothing() {
         // the order handle() keeps: the gate's `?` comes before any input is made
         let mut sent = 0;
