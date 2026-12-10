@@ -47,7 +47,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
 /** Whether a `navigator.platform` string is macOS ("MacIntel" …). */
 export const isMacPlatform = (platform: string) => /^mac/i.test(platform.trim());
 
-/** This window's OS is macOS. False outside a browser (tests). */
+/** This window's OS is macOS (in Node, which has `navigator.platform` too, the OS the tests run on). */
 export const IS_MAC = typeof navigator !== "undefined" && isMacPlatform(navigator.platform ?? "");
 
 const MAC_KEYS: [RegExp, string][] = [
