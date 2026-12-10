@@ -2,7 +2,7 @@
 title: 에이전트 CLI 탐지, 설치와 로그인
 area: agents
 status: partial
-files: [src-tauri/src/cli.rs, src-tauri/src/catalog.rs, src-tauri/src/main.rs, src-tauri/src/exec.rs, src-tauri/src/pty.rs, src/settings/AgentsSection.tsx, src/settings/agentState.ts, src/NewAgentDialog.tsx, src/App.tsx, src/styles.css, src-tauri/src/provider_key.rs]
+files: [src-tauri/src/cli.rs, src-tauri/src/catalog.rs, src-tauri/src/main.rs, src-tauri/src/exec.rs, src-tauri/src/pty.rs, src/settings/AgentsSection.tsx, src/settings/ProviderKeyRow.tsx, src/settings/agentState.ts, src/NewAgentDialog.tsx, src/App.tsx, src/styles.css, src-tauri/src/provider_key.rs]
 related: [features/agents/chat-runtime.md, features/agents/agent-adapters.md, features/ui/settings-dialog.md, features/agents/cli-view.md, architecture/agent-runtime.md]
 updated: 2026-12-11
 ---
@@ -85,7 +85,7 @@ updated: 2026-12-11
 **명령과 화면**
 - `cli::status(recheck)` → `cli_status(recheck?)`: 에이전트별 `{ id, status, installed, path, version, minVersion, loggedIn, installCmd, message }`와 npm 유무를 돌려줘요.
 - `cli::setup_argv(id)` → `setup_line`: 쓸 수 있게 설치돼 있으면 카탈로그 `login_cmd`만, 없거나 버전이 낮으면 설치 줄(`AgentDef::install_line`) 다음에 `login_cmd`를 만들어요. npm은 `cmd.exe /c`(다른 OS `sh -c`), 설치기는 Windows에서 `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command`로 돌려요. 이 OS에 설치 줄이 없으면 오류예요. `installCmd`도 같은 설치 줄이에요.
-- `provider_keys(agent)` / `set_provider_key(agent, provider, key)`: OpenCode·pi의 키 저장(빈 키는 지우기). 화면은 `ProviderKeyRow`.
+- `provider_keys(agent)` / `set_provider_key(agent, provider, key)`: OpenCode·pi의 키 저장(빈 키는 지우기). 화면은 `settings/ProviderKeyRow.tsx`.
 - `setup_start(id)`: `Agent::run`으로 PTY를 띄워요. 키는 `setup:<id>`예요. `setup_stop`으로 끝내요.
 - `settings/AgentsSection.tsx`: `AgentRow`(상태 글자는 `settings/agentState.ts` `agentRowState`), `SetupTerminal`(`XTerm`을 그 키로 붙이고 `pty://exit`를 들음, 열린 채 언마운트되면 `setupStop` + `loadCli`), `InstalledDetails`(설치된 에이전트의 관리), `InstallHelp`(npm 명령 또는 카탈로그 `install.text`). 버전이 낮으면 관리가 `InstallHelp`를 보여요.
 - 종료 코드: pty.rs의 프로세스 감시 스레드가 끝날 때 `pty://exit { worktreePath, code }`를 보내요(`agent://state` TERMINATED보다 먼저). → [이벤트](../../reference/events.md)
