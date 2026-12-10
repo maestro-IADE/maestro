@@ -64,15 +64,17 @@ function ScreenPreview({ input }: { input: any }) {
   );
   if (input.action === "type")
     return (
-      <div className="approval-body nowheel">
+      <div className="approval-body nowheel" style={{ maxHeight: "none" }}>
         {app}
-        <pre>{input.text}{input.enter ? " ⏎" : ""}</pre>
+        {/* the whole text, never cut (blank lines can't push a part out of sight), with its size */}
+        <div className="muted small">{input.lines ?? 1}줄 · {input.chars ?? String(input.text ?? "").length}자</div>
+        <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{input.text}{input.enter ? " ⏎" : ""}</pre>
         {src && <img src={src} alt="쓸 창" style={{ display: "block", maxWidth: "100%", marginTop: 4 }} />}
       </div>
     );
   const [mx, my, mw, mh] = Array.isArray(input.mark) ? input.mark : [0, 0, 0, 0];
   return (
-    <div className="approval-body nowheel">
+    <div className="approval-body nowheel" style={{ maxHeight: "none" }}>
       {app}
       <div className="muted small">({input.x}, {input.y}) · {input.button}</div>
       {src && (

@@ -87,7 +87,8 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
                 let desk = sys::desk()?;
                 let at = to_desk((x, y), desk)?;
                 let target = sys::window_at(at)?;
-                refuse(&target)?;
+                // the window at the point and every window it sits in (a console set inside an ordinary window)
+                refuse_all(&sys::chain_at(at)?)?;
                 let r = peek_rect(at, desk);
                 let before = sys::grab(r)?;
                 let peek = data_url(encode(r.width as u32, r.height as u32, &before)?);
@@ -108,12 +109,17 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
             });
             ask(app, agent, "화면 클릭", card)?;
             let _one = one();
+            // monitors added, removed or resized while the card waited: the point would land elsewhere
+            if sys::desk()? != desk {
+                return Err("승인하는 사이에 화면 배치(모니터·해상도)가 바뀌어서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
+            }
             // answering the card brought Maestro to the front: the window shown on the card goes back first, then
             // the place must still be that window (not another one over it), looking as the card showed it
             sys::focus(&target)?;
             if sys::window_at(at)?.id != target.id {
                 return Err("승인하는 사이에 그 자리의 창이 바뀌어서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
             }
+            refuse_all(&sys::chain_at(at)?)?;
             std::thread::sleep(Duration::from_millis(150));
             let c = near(at, r);
             if !same_look(&crop(&before, r, c), &crop(&sys::grab(r)?, r, c)) {
@@ -128,10 +134,14 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
             if text.is_empty() && !enter {
                 return Err("--text 로 쓸 글을 주세요 (--enter true 면 다 쓰고 Enter)".into());
             }
+            // what the card shows is what is typed: no control or invisible characters
+            check_text(&text)?;
+            let text = text.replace("\r\n", "\n");
             let (target, peek) = {
                 let _one = one();
                 let target = sys::foreground()?;
-                refuse(&target)?;
+                // the focused window and every window it sits in, up to the one in front
+                refuse_all(&sys::focus_chain(&target)?)?;
                 // the window's top-left part (its title bar and what is under it), kept inside the desktop
                 let peek = sys::window_rect(&target)
                     .and_then(|w| clip(w, sys::desk()?, WINDOW_PEEK).ok_or_else(|| "창이 화면 밖이에요".to_string()))
@@ -146,7 +156,10 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
                 "enter": enter,
                 "window": target.title,
                 "app": target.exe,
-                "warnings": warnings(&target.exe, &target.original, &trusted_roots(), enter || text.contains(['\n', '\r'])),
+                "warnings": warnings(&target.exe, &target.original, &trusted_roots(), enter || text.contains('\n')),
+                // so blank lines and a long text can't hide a part of it
+                "lines": text.split('\n').count(),
+                "chars": text.chars().count(),
                 "preview": peek,
                 "description": format!("{}에 글을 써요{}", window_label(&target), if enter { " (끝에 Enter)" } else { "" }),
             });
@@ -154,6 +167,7 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
             let _one = one();
             // answering the card brought Maestro to the front: the window shown on the card goes back first
             sys::focus(&target)?;
+            refuse_all(&sys::focus_chain(&target)?)?;
             sys::send_keys(&keys(&text, enter))?;
             Ok(json!({ "note": "썼어요" }))
         }
@@ -268,20 +282,67 @@ pub fn refusal(exe: &str, original: &str, class: &str) -> Option<String> {
     None
 }
 
-fn refuse(w: &Win) -> Result<(), String> {
-    match refusal(&w.exe, &w.original, &w.class) {
-        Some(what) => Err(format!("{what}에는 클릭하거나 쓸 수 없어요. 명령은 에이전트의 셸로 돌려요")),
-        None => Ok(()),
+/// A window and every window it sits in (child first, top-level last): refused when any of them is. A console set
+/// inside an ordinary window (SetParent) is caught by its own class and program, not its host's.
+pub fn refuse_all(chain: &[Win]) -> Result<(), String> {
+    if chain.is_empty() {
+        return Err("그 자리에 창이 없어요".into());
     }
+    for w in chain {
+        if let Some(what) = refusal(&w.exe, &w.original, &w.class) {
+            return Err(format!("{what}에는 클릭하거나 쓸 수 없어요. 명령은 에이전트의 셸로 돌려요"));
+        }
+    }
+    Ok(())
 }
 
-/// What the card warns about: a program outside the system's own folders (`trusted`: Windows, Program Files; a copy in
-/// %TEMP% or a worktree is where a disguise would be), a name it wasn't built with, and Enter (it may send or run).
-pub fn warnings(exe: &str, original: &str, trusted: &[String], enter: bool) -> Vec<String> {
+/// `--text` typed as the card shows it: no control characters but the newline (a backspace would erase what the
+/// card shows, Esc closes a dialog, a tab moves on), no invisible format characters (bidi reordering shows the
+/// text reversed, zero-width ones hide), so the card's text is exactly what goes in.
+pub fn check_text(text: &str) -> Result<(), String> {
+    for c in text.replace("\r\n", "\n").chars() {
+        let u = c as u32;
+        let hidden = (u < 0x20 && c != '\n')
+            || (0x7F..=0x9F).contains(&u)
+            || matches!(u, 0xAD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0xE0000..=0xE0FFF);
+        if hidden {
+            return Err(format!("--text 에 제어하거나 보이지 않는 글자(U+{u:04X})가 있어서 쓰지 않았어요. 줄바꿈 말고는 보이는 글자만 써요"));
+        }
+    }
+    Ok(())
+}
+
+/// The system's own program folders: `tree` with everything under them, `direct` with only the files right in them
+/// (C:\Windows itself: its Temp, Tasks and such are writable by users).
+pub struct Roots {
+    pub tree: Vec<String>,
+    pub direct: Vec<String>,
+}
+
+/// Folders inside the trusted ones that users can write to (well known for slipping past AppLocker)
+const WRITABLE: &[&str] = &[
+    "\\system32\\spool\\", "\\system32\\tasks\\", "\\system32\\tasks_migrated\\", "\\system32\\com\\dmp\\", "\\system32\\fxstmp\\",
+    "\\system32\\microsoft\\crypto\\", "\\system32\\catroot2\\", "\\system32\\logfiles\\", "\\syswow64\\spool\\", "\\syswow64\\tasks\\",
+    "\\syswow64\\com\\dmp\\", "\\syswow64\\fxstmp\\", "\\syswow64\\catroot2\\", "\\syswow64\\logfiles\\",
+];
+
+/// The program is one of the system's own (see `Roots`, `WRITABLE`)
+pub fn trusted(exe: &str, roots: &Roots) -> bool {
     let key = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
     let path = key(exe);
+    if path.is_empty() || path.contains("\\..\\") || WRITABLE.iter().any(|w| path.contains(w)) {
+        return false;
+    }
+    let parent = path.rsplit_once('\\').map(|(p, _)| p).unwrap_or("");
+    roots.tree.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| path.starts_with(&format!("{t}\\")))
+        || roots.direct.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| parent == t)
+}
+
+/// What the card warns about: a program outside the system's own folders (a copy in %TEMP%, C:\Windows\Temp or a
+/// worktree is where a disguise would be), a name it wasn't built with, and Enter (it may send or run).
+pub fn warnings(exe: &str, original: &str, roots: &Roots, enter: bool) -> Vec<String> {
     let mut out = Vec::new();
-    if !trusted.iter().map(|t| key(t)).filter(|t| !t.is_empty()).any(|t| path.starts_with(&format!("{t}\\"))) {
+    if !trusted(exe, roots) {
         out.push("Windows·Program Files 밖의 프로그램이에요".to_string());
     }
     let (now, built) = (base(exe), base(original));
@@ -295,8 +356,14 @@ pub fn warnings(exe: &str, original: &str, trusted: &[String], enter: bool) -> V
 }
 
 /// the system's own program folders, from the environment
-fn trusted_roots() -> Vec<String> {
-    ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| std::env::var(k).ok()).collect()
+fn trusted_roots() -> Roots {
+    let env = |k: &str| std::env::var(k).ok();
+    let system = env("SystemRoot");
+    let mut tree: Vec<String> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| env(k)).collect();
+    if let Some(s) = &system {
+        tree.extend([format!("{s}\\System32"), format!("{s}\\SysWOW64")]);
+    }
+    Roots { tree, direct: system.into_iter().collect() }
 }
 
 /// the type card's picture of the window: at most this much of its top-left
@@ -398,7 +465,8 @@ pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// A top-level window: its handle and title.
+/// A window: its handle, title, program and class.
+#[derive(Clone, Debug)]
 pub struct Win {
     pub id: isize,
     pub title: String,
@@ -573,6 +641,39 @@ mod sys {
         win(unsafe { GetForegroundWindow() })
     }
 
+    /// a window and the windows it sits in, up to its top-level one
+    fn chain(mut h: HWND) -> Result<Vec<Win>, String> {
+        let mut out = Vec::new();
+        while !h.is_null() && out.len() < 64 {
+            out.push(win(h)?);
+            let root = unsafe { GetAncestor(h, GA_ROOT) };
+            if root.is_null() || root == h {
+                break;
+            }
+            h = unsafe { GetAncestor(h, GA_PARENT) };
+        }
+        Ok(out)
+    }
+
+    /// the deepest window at a desktop point and the windows it sits in
+    pub fn chain_at((x, y): (i32, i32)) -> Result<Vec<Win>, String> {
+        chain(unsafe { WindowFromPoint(POINT { x, y }) })
+    }
+
+    /// the window with the keyboard focus (in whatever thread: a console set inside another program's window has
+    /// its own) and the windows it sits in; it must be inside `top`
+    pub fn focus_chain(top: &Win) -> Result<Vec<Win>, String> {
+        let mut gi: GUITHREADINFO = unsafe { std::mem::zeroed() };
+        gi.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        // thread 0: the thread of the window in front
+        let focus = if unsafe { GetGUIThreadInfo(0, &mut gi) } != 0 && !gi.hwndFocus.is_null() { gi.hwndFocus } else { top.id as HWND };
+        let c = chain(focus)?;
+        if c.last().map(|w| w.id) != Some(top.id) {
+            return Err("글이 들어갈 곳이 그 창 안에 있지 않아서 쓰지 않았어요".into());
+        }
+        Ok(c)
+    }
+
     /// back to the window the card showed; not there or not in front → nothing is typed
     pub fn focus(w: &Win) -> Result<(), String> {
         let h = w.id as HWND;
@@ -644,6 +745,8 @@ mod sys {
     pub fn window_rect(_: &Win) -> Result<Desk, String> { Err(NO.into()) }
     pub fn window_at(_: (i32, i32)) -> Result<Win, String> { Err(NO.into()) }
     pub fn foreground() -> Result<Win, String> { Err(NO.into()) }
+    pub fn chain_at(_: (i32, i32)) -> Result<Vec<Win>, String> { Err(NO.into()) }
+    pub fn focus_chain(_: &Win) -> Result<Vec<Win>, String> { Err(NO.into()) }
     pub fn focus(_: &Win) -> Result<(), String> { Err(NO.into()) }
     pub fn send_mouse(_: (i32, i32), _: Button) -> Result<(), String> { Err(NO.into()) }
     pub fn send_keys(_: &[Key]) -> Result<(), String> { Err(NO.into()) }
@@ -775,24 +878,49 @@ mod tests {
         assert!(!refused(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", "Notepad"));
 
         let w = Win { id: 1, title: "메모장 - 제목 없음".into(), exe: r"C:\Windows\System32\cmd.exe".into(), original: "Cmd.Exe".into(), class: "ConsoleWindowClass".into() };
-        assert!(refuse(&w).unwrap_err().contains("cmd.exe"));
-        let n = Win { exe: r"C:\Windows\notepad.exe".into(), original: "NOTEPAD.EXE".into(), class: "Notepad".into(), ..w };
-        assert!(refuse(&n).is_ok());
+        assert!(refuse_all(&[w.clone()]).unwrap_err().contains("cmd.exe"));
+        let n = Win { exe: r"C:\Windows\notepad.exe".into(), original: "NOTEPAD.EXE".into(), class: "Notepad".into(), ..w.clone() };
+        assert!(refuse_all(&[n.clone()]).is_ok());
+        // a console set inside an ordinary window: the chain from the child up is checked, not only the top
+        let host = Win { id: 2, title: "도구".into(), exe: r"C:\Users\u\a\pythonw.exe".into(), original: "".into(), class: "TkTopLevel".into() };
+        let console = Win { id: 3, title: "".into(), exe: r"C:\Users\u\a\pythonw.exe".into(), original: "".into(), class: "ConsoleWindowClass".into() };
+        assert!(refuse_all(&[host.clone()]).is_ok());
+        assert!(refuse_all(&[console, host.clone()]).is_err());
+        assert!(refuse_all(&[n.clone(), host]).is_ok());
+        assert!(refuse_all(&[]).is_err());
         // the card shows the full path, not only a name a copy could take
         assert_eq!(window_label(&n), r"'메모장 - 제목 없음' 창(C:\Windows\notepad.exe)");
     }
 
     #[test]
     fn cards_warn_of_copies_outside_the_system_and_of_enter() {
-        let trusted = vec![r"C:\Windows".to_string(), r"C:\Program Files\".to_string(), String::new()];
-        assert!(warnings(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", &trusted, false).is_empty());
-        assert!(warnings("c:/program files/App/app.exe", "", &trusted, false).is_empty());
-        let w = warnings(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "evil.exe", &trusted, false);
+        let roots = Roots {
+            tree: vec![r"C:\Windows\System32".into(), r"C:\Windows\SysWOW64".into(), r"C:\Program Files\".into(), String::new()],
+            direct: vec![r"C:\Windows".into()],
+        };
+        assert!(warnings(r"C:\Windows\System32\notepad.exe", "NOTEPAD.EXE", &roots, false).is_empty());
+        assert!(warnings(r"C:\Windows\explorer.exe", "EXPLORER.EXE", &roots, false).is_empty());
+        assert!(warnings("c:/program files/App/app.exe", "", &roots, false).is_empty());
+        let w = warnings(r"C:\Users\u\AppData\Local\Temp\notepad.exe", "evil.exe", &roots, false);
         assert_eq!(w.len(), 2, "{w:?}");
         assert!(w[0].contains("밖") && w[1].contains("evil.exe"));
         // C:\WindowsApps-like neighbours are not C:\Windows
-        assert_eq!(warnings(r"C:\WindowsX\a.exe", "", &trusted, false).len(), 1);
-        assert!(warnings(r"C:\Windows\notepad.exe", "", &trusted, true)[0].contains("실행될 수"));
+        assert_eq!(warnings(r"C:\WindowsX\a.exe", "", &roots, false).len(), 1);
+        // folders users can write to inside the system's own: not trusted
+        for p in [r"C:\Windows\Temp\tool.exe", r"C:\Windows\Tasks\tool.exe", r"C:\Windows\System32\spool\drivers\color\tool.exe", r"C:\Windows\System32\Tasks\tool.exe", r"C:\Windows\SysWOW64\Tasks\tool.exe", r"C:\Windows\System32\..\Temp\x.exe"] {
+            assert!(!trusted(p, &roots), "{p}");
+        }
+        assert!(warnings(r"C:\Windows\notepad.exe", "", &roots, true)[0].contains("실행될 수"));
+    }
+
+    #[test]
+    fn typed_text_is_what_the_card_shows() {
+        assert!(check_text("안녕 hello 😀\n둘째 줄\r\n셋째").is_ok());
+        for bad in ["safe\u{8}\u{8}rm", "a\u{1b}", "a\tb", "lone\rcr", "\u{202e}txt.exe", "a\u{200b}b", "\u{2066}x", "\u{feff}", "\u{7f}", "\u{85}", "\u{e0041}"] {
+            let e = check_text(bad).unwrap_err();
+            assert!(e.contains("U+"), "{bad:?} {e}");
+        }
+        assert!(check_text("x\u{8}").unwrap_err().contains("U+0008"));
     }
 
     #[test]
