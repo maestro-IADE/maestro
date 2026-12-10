@@ -5,6 +5,9 @@
 //! "일하는 에이전트가 있어요" question closing the main window asks. Here 종료 is the app's own item: it closes the
 //! main window, which goes through that question (main.rs `CloseRequested`).
 //!
+//! 윈도우 닫기 (⌘W) is the app's own item too: it closes a pop-out window (`ws-N`), and does nothing in the main
+//! window, whose close ends the app (a habit of ⌘W for "close tab" must not quit Maestro).
+//!
 //! The menu is plain data first (`spec`), so its layout is tested on every OS; `build` turns it into Tauri's menu.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -12,6 +15,8 @@ use tauri::{AppHandle, Manager, Runtime};
 
 /// The id of the app's own 종료 item.
 pub const QUIT_ID: &str = "maestro-quit";
+/// The id of the app's own 윈도우 닫기 item.
+pub const CLOSE_ID: &str = "maestro-close-window";
 
 /// One entry of a menu.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,6 +37,7 @@ pub enum Item {
     Fullscreen,
     Minimize,
     Zoom,
+    /// the app's 윈도우 닫기 (`CLOSE_ID`, ⌘W): pop-out windows only (`closes_on_cmd_w`)
     CloseWindow,
     Separator,
 }
@@ -91,7 +97,7 @@ fn item<R: Runtime>(app: &AppHandle<R>, it: Item, name: &str) -> tauri::Result<B
         Fullscreen => Box::new(PredefinedMenuItem::fullscreen(app, t)?),
         Minimize => Box::new(PredefinedMenuItem::minimize(app, t)?),
         Zoom => Box::new(PredefinedMenuItem::maximize(app, t)?),
-        CloseWindow => Box::new(PredefinedMenuItem::close_window(app, t)?),
+        CloseWindow => Box::new(MenuItem::with_id(app, CLOSE_ID, &text, true, Some("CmdOrCtrl+W"))?),
         Separator => Box::new(PredefinedMenuItem::separator(app)?),
     })
 }
@@ -108,8 +114,21 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Ok(menu)
 }
 
-/// A menu item was chosen: 종료 closes the main window (which asks first while agents work, and ends the app).
+/// Whether ⌘W closes the window labelled `label`: a pop-out (`ws-N`) yes; the main window no (closing it ends the app).
+pub fn closes_on_cmd_w(label: &str) -> bool {
+    label.starts_with("ws-")
+}
+
+/// A menu item was chosen: 종료 closes the main window (which asks first while agents work, and ends the app);
+/// 윈도우 닫기 closes the focused pop-out window.
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    if id == CLOSE_ID {
+        let focused = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false));
+        if let Some(w) = focused.filter(|w| closes_on_cmd_w(w.label())) {
+            let _ = w.close();
+        }
+        return;
+    }
     if id == QUIT_ID {
         match app.get_webview_window("main") {
             Some(w) => {
@@ -136,6 +155,14 @@ mod tests {
         }
         // 종료 is the last item of the app's menu
         assert_eq!(s[0].1.last(), Some(&Item::Quit));
+    }
+
+    #[test]
+    fn cmd_w_closes_pop_outs_but_never_the_main_window() {
+        assert!(!closes_on_cmd_w("main"));
+        assert!(closes_on_cmd_w("ws-1"));
+        assert!(closes_on_cmd_w("ws-12"));
+        assert!(!closes_on_cmd_w(""));
     }
 
     #[test]

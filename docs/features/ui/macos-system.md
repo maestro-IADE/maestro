@@ -22,9 +22,10 @@ macOS에서 앱이 운영체제와 맞물리는 세 곳이에요(이슈 #68). �
 | Maestro | Maestro에 관하여, 서비스, Maestro 가리기(⌘H), 기타 가리기(⌥⌘H), 모두 보기, Maestro 종료(⌘Q) |
 | 편집 | 실행 취소(⌘Z), 실행 복귀(⇧⌘Z), 오려두기(⌘X), 복사하기(⌘C), 붙여넣기(⌘V), 전체 선택(⌘A) |
 | 보기 | 전체 화면 시작(⌃⌘F) |
-| 윈도우 | 최소화(⌘M), 확대/축소, 윈도우 닫기(⌘W) |
+| 윈도우 | 최소화(⌘M), 확대/축소, 윈도우 닫기(⌘W: 분리 창만 닫아요) |
 
 - **Maestro 종료(⌘Q)**: 메인 창 닫기와 같아요. 일하는 에이전트가 있으면 "일하는 에이전트가 있어요"를 먼저 물어요. → [창 프레임](window-frame.md) "끄기 전 확인"
+- **윈도우 닫기(⌘W)**: 분리 창(`ws-N`)에서는 그 창을 닫아요. 메인 창에서는 아무것도 하지 않아요. 메인 창을 닫으면 앱이 꺼지기 때문이에요.
 - Windows와 Linux에는 메뉴 막대가 없어요(앱이 그리는 막대만 있어요).
 
 ### PATH
@@ -43,7 +44,7 @@ Finder나 Dock에서 연 앱은 PATH가 짧아요(`/usr/bin:/bin:/usr/sbin:/sbin
 
 ## 구현
 
-- 메뉴: `src-tauri/src/macmenu.rs`. `spec(app_name)`이 메뉴를 데이터(제목과 `Item` 목록)로 만들어요. 그래서 모든 OS에서 시험돼요. `build`가 이 데이터로 Tauri 메뉴를 만들고, `on_event`가 `QUIT_ID`를 받으면 메인 창을 `close()`로 닫아요. `main.rs`의 `main`에서 `if cfg!(target_os = "macos")`일 때만 `.menu(...)`와 `.on_menu_event(...)`를 달아요. 컴파일은 모든 OS에서 돼요.
+- 메뉴: `src-tauri/src/macmenu.rs`. `spec(app_name)`이 메뉴를 데이터(제목과 `Item` 목록)로 만들어요. 그래서 모든 OS에서 시험돼요. `build`가 이 데이터로 Tauri 메뉴를 만들고, `on_event`가 `QUIT_ID`를 받으면 메인 창을 `close()`로 닫아요. `CLOSE_ID`를 받으면 포커스된 창이 `closes_on_cmd_w`(라벨이 `ws-`로 시작)일 때만 닫아요. `main.rs`의 `main`에서 `if cfg!(target_os = "macos")`일 때만 `.menu(...)`와 `.on_menu_event(...)`를 달아요. 컴파일은 모든 OS에서 돼요.
 - PATH: `main.rs`의 `use_shell_path`(`#[cfg(not(windows))]`), `probe_shells`, `with_known_dirs`, `login_shell_path`, `marked_path`. 시험: `probe_shells_skip_foreign_syntax_and_end_with_the_default`, `known_dirs_are_added_after_the_users_path`, `login_shell_probe_is_bounded`(unix만).
 - 휴지통: `fileops.rs`의 `to_trash`(macOS), `finder_delete_script`(AppleScript 문자열 따옴표 처리, 모든 OS에서 시험), `file_manager_trash`(objc2 `msg_send!`로 `trashItemAtURL:resultingItemURL:error:`). `src-tauri/Info.plist`의 `NSAppleEventsUsageDescription`은 tauri-codegen이 앱의 Info.plist에 합쳐요.
 
@@ -57,6 +58,7 @@ Finder나 Dock에서 연 앱은 PATH가 짧아요(`/usr/bin:/bin:/usr/sbin:/sbin
 ## 결정 기록
 
 - 2026-12-11: 메뉴는 Tauri 기본 메뉴(`enable_macos_default_menu`, 원래 켜져 있음)를 쓰지 않고 직접 만들어요. 기본 메뉴의 종료는 NSApp `terminate`라서, 일하는 에이전트를 묻는 창 닫기 확인을 건너뛰고 앱을 바로 꺼요. 종료만 앱의 항목으로 바꾸고 나머지는 기본 메뉴와 같은 macOS 항목이에요. 항목 이름은 macOS 한국어 메뉴의 말을 따랐어요.
+- 2026-12-11 (리뷰): 윈도우 닫기(⌘W)도 앱의 항목으로 바꿨어요. 기본 항목(`close_window`)은 메인 창을 닫아서, 쉬는 에이전트만 있으면 묻지 않고 앱이 꺼졌어요. 탭이 있는 앱이라 "탭 닫기"로 ⌘W를 누르기 쉬워요. 그래서 메인 창에서는 전처럼 아무 일도 하지 않고, 분리 창만 닫아요. 숨기기(hide)는 고르지 않았어요. 창이 사라졌다가 Dock을 눌러야 돌아오면 더 헷갈려요.
 - 2026-12-11: 메뉴를 다는 분기는 `#[cfg]`가 아니라 `cfg!`예요. Windows에서도 같은 코드가 컴파일되고 시험돼요.
 - 2026-12-11: 휴지통은 Finder를 먼저 쓰고, 안 되면 `NSFileManager`로 넘어가요. `NSFileManager`만 쓰면 권한은 필요 없지만 "되돌려 놓기"가 안 돼요. Finder만 쓰면 권한을 거부했을 때 지우기가 아예 안 돼요.
 - 2026-12-11: PATH 확인이 실패해도 흔한 설치 폴더를 붙여요. Homebrew로 깐 `node`나 `git`을 못 찾는 것이 Finder로 연 앱의 가장 흔한 문제라서, 셸 rc가 망가져도 찾게 했어요. 끝에 붙이므로 사용자의 순서를 바꾸지 않아요.
