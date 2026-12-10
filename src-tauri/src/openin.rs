@@ -1,6 +1,6 @@
 //! Opening a folder outside Maestro, as Orca's "Open in": the OS file manager, or a code editor whose launcher is on
 //! PATH (the same built-in list Orca has: VS Code, Cursor, Windsurf, Zed). VS Code is also looked for in its usual
-//! install folders, as Orca does: its `code` shim on PATH is optional.
+//! Windows install folders, as Orca does, and on macOS each editor in its app bundle: the shim on PATH is optional.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -21,24 +21,45 @@ fn path_dirs() -> Vec<PathBuf> {
     std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()).collect()
 }
 
-/// VS Code's bundled CLI folder where the installer puts it (Orca vscode-cli-install-paths.ts).
+/// VS Code's bundled CLI folder where the Windows installer puts it (Orca vscode-cli-install-paths.ts).
 fn install_dirs(bin: &str) -> Vec<PathBuf> {
-    if bin != "code" {
+    if bin != "code" || !cfg!(windows) {
         return vec![];
     }
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-    if cfg!(windows) {
-        [env("LOCALAPPDATA").map(|d| d.join("Programs")), env("ProgramFiles")].into_iter().flatten().map(|d| d.join("Microsoft VS Code").join("bin")).collect()
-    } else if cfg!(target_os = "macos") {
-        let app = Path::new("Visual Studio Code.app/Contents/Resources/app/bin");
-        [Some(PathBuf::from("/Applications")), env("HOME").map(|h| h.join("Applications"))].into_iter().flatten().map(|d| d.join(app)).collect()
-    } else {
-        vec![]
+    [env("LOCALAPPDATA").map(|d| d.join("Programs")), env("ProgramFiles")].into_iter().flatten().map(|d| d.join("Microsoft VS Code").join("bin")).collect()
+}
+
+/// macOS: the launcher inside the editor's app bundle, from the bundle's folder (an app dragged to Applications
+/// has none on PATH until the user installs its shell command). Zed's launcher there is named `cli`.
+fn mac_bundle(bin: &str) -> Option<&'static str> {
+    Some(match bin {
+        "code" => "Visual Studio Code.app/Contents/Resources/app/bin/code",
+        "cursor" => "Cursor.app/Contents/Resources/app/bin/cursor",
+        "windsurf" => "Windsurf.app/Contents/Resources/app/bin/windsurf",
+        "zed" => "Zed.app/Contents/MacOS/cli",
+        _ => return None,
+    })
+}
+
+/// The launcher files to try in the app folders `apps` (/Applications, ~/Applications), for `bin`.
+fn bundle_candidates(bin: &str, apps: &[PathBuf]) -> Vec<PathBuf> {
+    mac_bundle(bin).map(|rel| apps.iter().map(|a| a.join(rel)).collect()).unwrap_or_default()
+}
+
+fn app_dirs() -> Vec<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return vec![];
     }
+    [Some(PathBuf::from("/Applications")), std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Applications"))].into_iter().flatten().collect()
 }
 
 fn launcher(bin: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    crate::cli::find_in(bin, dirs.iter().cloned().chain(install_dirs(bin)), cfg!(windows))
+    launcher_in(bin, dirs, &app_dirs())
+}
+
+fn launcher_in(bin: &str, dirs: &[PathBuf], apps: &[PathBuf]) -> Option<PathBuf> {
+    crate::cli::find_in(bin, dirs.iter().cloned().chain(install_dirs(bin)), cfg!(windows)).or_else(|| bundle_candidates(bin, apps).into_iter().find(|p| p.is_file()))
 }
 
 /// The editors whose launcher is on PATH (or, VS Code, in its install folder), in the list's order.
@@ -92,6 +113,18 @@ mod tests {
         let ids: Vec<String> = found(&[dir.clone()]).into_iter().map(|e| e.id).filter(|id| id != "vscode").collect();
         assert_eq!(ids, vec!["cursor".to_string()]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_mac_app_bundle_counts_without_path() {
+        let apps = std::env::temp_dir().join(format!("maestro-openin-apps-{}", std::process::id()));
+        let cli = apps.join("Zed.app/Contents/MacOS/cli");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "").unwrap();
+        assert_eq!(launcher_in("zed", &[], &[apps.clone()]), Some(cli));
+        assert_eq!(launcher_in("cursor", &[], &[apps.clone()]), None);
+        assert!(EDITORS.iter().all(|(_, _, bin)| mac_bundle(bin).is_some()));
+        std::fs::remove_dir_all(&apps).unwrap();
     }
 
     #[test]

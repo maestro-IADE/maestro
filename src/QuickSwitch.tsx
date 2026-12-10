@@ -6,7 +6,7 @@ import { addProject, cloneProject, newProject } from "./Sidebar";
 import { flatAgentOrder } from "./sidebarModel";
 import { folderKey } from "./worktreeModel";
 import { moveHot, pushRecent, QUICK_TABS, quickSections, rotateTab, type QuickItem, type QuickTab } from "./quickModel";
-import { keysOf, matchShortcut } from "./shortcuts";
+import { keys, keysOf, matchShortcut } from "./shortcuts";
 import { isImeComposing } from "./ime";
 import { panelBase, selectAttention, useAttentionCount, useStore, type Worktree } from "./store";
 import { Marked, useFileList } from "./FileFinder";
@@ -366,7 +366,7 @@ function QuickPanel({ panels, tab, onClose }: { panels?: PanelToggles; tab: Quic
         </div>
         <div className="quick-foot">
           {files
-            ? `${fileList.list?.truncated ? "파일이 많아 앞의 50,000개만 찾아요 · " : ""}Tab 탭 바꾸기 · Enter 열기 · Ctrl+Enter 고정 탭 · Esc 닫기`
+            ? `${fileList.list?.truncated ? "파일이 많아 앞의 50,000개만 찾아요 · " : ""}Tab 탭 바꾸기 · Enter 열기 · ${keys("Ctrl+Enter")} 고정 탭 · Esc 닫기`
             : "Tab 탭 바꾸기 · Enter 열기 · Esc 닫기"}
         </div>
       </div>

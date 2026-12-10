@@ -1,5 +1,5 @@
 // The app's keyboard shortcuts: one table, one guard (docs/features/ui/shortcuts.md). Pure: no React, no store, so
-// scripts/chrome-check.ts can test it. The window listener that acts on a match is `useShortcuts` (ui/useShortcuts.ts).
+// scripts/chrome-check.ts can test it. Keys are written with Ctrl; on macOS tooltips show ⌘ (`keysFor`). The window listener that acts on a match is `useShortcuts` (ui/useShortcuts.ts).
 //
 // Keys are matched by `code` where a letter or digit is involved, so they work while the Korean IME is on (its `key`
 // for J is "ㅓ"). Ctrl+B is left alone on purpose: the terminal's readline uses it.
@@ -44,16 +44,40 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "findInFiles", label: "파일에서 검색", keys: "Ctrl+Shift+F", scope: "outside-code", match: (e) => ctrl(e) && e.shiftKey && e.code === "KeyF" },
 ];
 
+/** Whether a `navigator.platform` string is macOS ("MacIntel" …). */
+export const isMacPlatform = (platform: string) => /^mac/i.test(platform.trim());
+
+/** This window's OS is macOS. False outside a browser (tests). */
+export const IS_MAC = typeof navigator !== "undefined" && isMacPlatform(navigator.platform ?? "");
+
+const MAC_KEYS: [RegExp, string][] = [
+  [/\bCtrl\+/g, "⌘"],
+  [/\bAlt\+/g, "⌥"],
+  [/\bShift\+/g, "⇧"],
+];
+
+/**
+ * Keys as written in the app ("Ctrl+Shift+F", "Ctrl+더블클릭") shown for `mac`: macOS's symbols run together
+ * ("⌘⇧F", "⌘더블클릭"); elsewhere unchanged. Only a "Ctrl+" followed by more keys changes, so plain words stay.
+ */
+export function keysFor(keys: string, mac: boolean): string {
+  if (!mac) return keys;
+  return MAC_KEYS.reduce((s, [re, sym]) => s.replace(re, sym), keys);
+}
+
+/** `keysFor` for this window: tooltips with keys in them go through it. */
+export const keys = (text: string) => keysFor(text, IS_MAC);
+
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));
 
 /** "이름 (키)": the tooltip and aria-label of a button that has a shortcut. */
 export const tip = (id: ShortcutId) => {
   const s = byId.get(id)!;
-  return `${s.label} (${s.keys})`;
+  return `${s.label} (${keys(s.keys)})`;
 };
 
 /** A shortcut's keys as a tooltip shows them ("Ctrl+J"), for tooltips worded around them. */
-export const keysOf = (id: ShortcutId) => byId.get(id)!.keys;
+export const keysOf = (id: ShortcutId) => keys(byId.get(id)!.keys);
 
 /** Ctrl+1…9: which tab (1 to 9, counted from the project's own tab), or 0 for any other keys. */
 export const tabNumber = (e: KeyLike) => {

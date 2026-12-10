@@ -13,6 +13,15 @@ pub enum Runtime {
     Acp,
 }
 
+/// `windows` on Windows, else `unix`: an install hint per OS (const, so the catalog stays a constant).
+pub const fn per_os(windows: &'static str, unix: &'static str, is_windows: bool) -> &'static str {
+    if is_windows {
+        windows
+    } else {
+        unix
+    }
+}
+
 /// How the settings' setup terminal gets the CLI.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -422,7 +431,10 @@ pub static AGENTS: [AgentDef; 11] = [
         // xAI's CLI (Cursor became Grok Build in Nov 2026; its 2.x CLI installs as `grok` too)
         bin: "grok",
         dirs: &[".grok/bin", "AppData/Roaming/npm"],
-        install: Install::Guide { url: "https://docs.grok.com/build/overview", text: "PowerShell에서 irm https://x.ai/cli/unified/install.ps1 | iex" },
+        install: Install::Guide {
+            url: "https://docs.grok.com/build/overview",
+            text: per_os("PowerShell에서 irm https://x.ai/cli/unified/install.ps1 | iex", "터미널에서 설치해요. 안내 페이지(docs.grok.com)의 macOS·Linux 명령을 따라 주세요", cfg!(windows)),
+        },
         login_cmd: "grok login",
         runtimes: &[Runtime::Acp],
         // modes default (asks as its own config says), plan, ask; 2.x may not list them, so 매번 묻기 sets none
@@ -571,7 +583,14 @@ pub static AGENTS: [AgentDef; 11] = [
         bin: "hermes",
         // its installer's launcher folder (Windows), else pipx/uv's
         dirs: &["AppData/Local/hermes/bin", ".local/bin"],
-        install: Install::Guide { url: "https://hermes-agent.nousresearch.com/docs/user-guide/windows-native", text: "PowerShell에서 iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1)" },
+        install: Install::Guide {
+            url: per_os("https://hermes-agent.nousresearch.com/docs/user-guide/windows-native", "https://hermes-agent.nousresearch.com/docs", cfg!(windows)),
+            text: per_os(
+                "PowerShell에서 iex (irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1)",
+                "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash",
+                cfg!(windows),
+            ),
+        },
         login_cmd: "hermes setup",
         runtimes: &[Runtime::Acp],
         // its modes govern file edits only (default asks, accept_edits, dont_ask); shell commands ask when it finds
@@ -681,6 +700,20 @@ impl AgentDef {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn install_hints_follow_the_os() {
+        assert_eq!(super::per_os("win", "unix", true), "win");
+        assert_eq!(super::per_os("win", "unix", false), "unix");
+        // off Windows no hint asks for PowerShell
+        if !cfg!(windows) {
+            for a in super::AGENTS.iter() {
+                if let super::Install::Guide { text, .. } = &a.install {
+                    assert!(!text.contains("PowerShell"), "{}", a.id);
+                }
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

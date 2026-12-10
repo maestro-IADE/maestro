@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { keys } from "./shortcuts";
 import { DiffEditor, Editor } from "@monaco-editor/react";
 import { addWrapToggle, languageOf, monaco, useEditorOptions } from "./monaco";
 import { ipc } from "./ipc";
@@ -273,7 +274,7 @@ export default function CodeView({ groupId, base, rel, diff, against, active }: 
       <div className="cv-head">
         <span className="cv-path ellipsis" title={rel}>
           {rel}
-          {dirty && <span className="cv-dirty" title="저장하지 않음 (Ctrl+S로 저장)"> ●</span>}
+          {dirty && <span className="cv-dirty" title={keys("저장하지 않음 (Ctrl+S로 저장)")}> ●</span>}
         </span>
         <span className="spacer" />
         {builtin === "edited" && <button className="cv-reset" onClick={reset}>기본값으로</button>}
