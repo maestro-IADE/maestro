@@ -97,7 +97,9 @@ pub fn handle(app: &AppHandle, agent: &str, folder: &str, what: &str, input: &Va
                 "description": format!("화면 ({x}, {y})를 {} 해요 · {}", button_label(button), window_label(&target.title)),
             });
             ask(app, agent, "화면 클릭", card)?;
-            // the place may have changed while the card waited (Maestro's own window is in front now)
+            // answering the card brought Maestro to the front: the window shown on the card goes back first, then
+            // the place must still be that window (not another one over it)
+            sys::focus(&target)?;
             if sys::window_at(at)?.id != target.id {
                 return Err("승인하는 사이에 그 자리의 창이 바뀌어서 클릭하지 않았어요. 다시 shot 하고 시도해요".into());
             }
@@ -206,9 +208,13 @@ pub fn to_desk((x, y): (i32, i32), d: Desk) -> Result<(i32, i32), String> {
     Ok((d.left + x, d.top + y))
 }
 
-/// A desktop point to SendInput's absolute coordinates over the virtual desktop (0..=65535 each way).
+/// A desktop point to SendInput's absolute coordinates over the virtual desktop (0..=65535 each way). Windows turns
+/// them back as `dx * size / 65536` rounded down, so this rounds up: the same pixel comes back, never the one before.
 pub fn normalize((x, y): (i32, i32), d: Desk) -> (i32, i32) {
-    let n = |v: i32, origin: i32, size: i32| (((v - origin) as i64 * 65535) / (size.max(2) - 1) as i64) as i32;
+    let n = |v: i32, origin: i32, size: i32| {
+        let size = size.max(1) as i64;
+        (((v - origin) as i64 * 65536 + size - 1) / size) as i32
+    };
     (n(x, d.left, d.width), n(y, d.top, d.height))
 }
 
@@ -348,7 +354,7 @@ mod sys {
         let h = w.id as HWND;
         unsafe {
             if IsWindow(h) == 0 {
-                return Err("그 창이 닫혀서 쓰지 않았어요".into());
+                return Err("그 창이 닫혀서 아무것도 하지 않았어요".into());
             }
             SetForegroundWindow(h);
             for _ in 0..20 {
@@ -358,7 +364,7 @@ mod sys {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
         }
-        Err("그 창을 앞으로 가져오지 못해서 쓰지 않았어요".into())
+        Err("그 창을 앞으로 가져오지 못해서 아무것도 하지 않았어요".into())
     }
 
     fn send(inputs: &[INPUT]) -> Result<(), String> {
@@ -475,9 +481,15 @@ mod tests {
         assert!(to_desk((3840, 0), D).is_err());
         assert!(to_desk((0, 1080), D).is_err());
         assert_eq!(normalize((-1920, 0), D), (0, 0));
-        assert_eq!(normalize((1919, 1079), D), (65535, 65535));
-        let (mx, _) = normalize((0, 540), D);
-        assert!((32760..=32780).contains(&mx), "{mx}");
+        // every pixel comes back as itself the way Windows reads it (dx * size / 65536, rounded down)
+        for d in [D, Desk { left: 0, top: -7, width: 1366, height: 768 }, Desk { left: 0, top: 0, width: 7680, height: 2 }] {
+            for off in 0..d.width.max(d.height) {
+                let (nx, ny) = normalize((d.left + off.min(d.width - 1), d.top + off.min(d.height - 1)), d);
+                assert!((0..=65535).contains(&nx) && (0..=65535).contains(&ny));
+                assert_eq!(nx as i64 * d.width as i64 / 65536, off.min(d.width - 1) as i64, "{d:?} x {off}");
+                assert_eq!(ny as i64 * d.height as i64 / 65536, off.min(d.height - 1) as i64, "{d:?} y {off}");
+            }
+        }
     }
 
     #[test]

@@ -25,7 +25,7 @@ updated: 2026-12-11
   - 거부하거나 3분 안에 답이 없으면 아무것도 하지 않고 오류로 답해요.
 - **안전장치:**
   - Maestro 자기 창에는 클릭·입력을 하지 않아요(에이전트가 자기 승인 카드를 누를 수 없게).
-  - 클릭: 카드를 띄울 때 그 자리에 있던 창과 허용한 뒤 그 자리의 창이 다르면 클릭하지 않아요.
+  - 클릭: 허용하면 카드에 보인 창(카드를 띄울 때 그 자리에 있던 창)을 먼저 앞으로 가져와요. 그 창이 닫혔거나 앞으로 오지 않거나, 그 뒤에도 그 자리가 다른 창에 가려져 있으면 클릭하지 않아요.
   - 입력: 허용한 뒤 카드에 보인 창을 다시 앞으로 가져와요. 그 창이 닫혔거나 앞으로 오지 않으면 쓰지 않아요.
   - 화면 명령은 한 번에 하나씩만 돌아요.
 - **macOS·Linux:** "아직 Windows에서만 돼요" 오류로 답해요.
@@ -34,7 +34,7 @@ updated: 2026-12-11
 
 - `src-tauri/src/screen.rs`: `handle(app, agent, folder, what, input)`. `control.rs`의 `screen/…` 라우트가 불러요.
   - 캡처: GDI `BitBlt`(가상 화면 `SM_XVIRTUALSCREEN` 등) → `GetDIBits` → BGRA를 RGBA로 → `png` 크레이트.
-  - 좌표: shot 픽셀 `(x, y)` → 데스크톱 `(left + x, top + y)`(`to_desk`) → `SendInput` 절대 좌표 0..65535(`normalize`, `MOUSEEVENTF_VIRTUALDESK`).
+  - 좌표: shot 픽셀 `(x, y)` → 데스크톱 `(left + x, top + y)`(`to_desk`) → `SendInput` 절대 좌표 0..65535(`normalize`, `MOUSEEVENTF_VIRTUALDESK`). Windows가 `dx × 크기 / 65536`을 버림해 픽셀로 되돌리므로 올림으로 만들어요(한 픽셀 앞으로 가지 않게).
   - 입력: `keys()`가 UTF-16 단위마다 `KEYEVENTF_UNICODE` 누름·뗌, 줄바꿈·`--enter`는 `VK_RETURN`.
   - 승인: `ask()`가 `Approvals::request`(approval.rs)를 직접 불러요. `can_always: false`, `cli_answer: false`, `wait_max: 180초`. `gate()`는 `(Resolution::Allow, Some(Choice::Allow))`일 때만 Ok예요. 입력을 만드는 코드는 모두 `gate(...)?` 뒤에 있어요.
 - 카드 화면: `ToolDiff.tsx`의 `ToolInputPreview`가 `isScreenInput`이면 `ScreenPreview`(그림+표시 또는 글)를 보여줘요. `attention.ts`의 `approvalSummary`는 그림 대신 좌표나 글을 써요.
