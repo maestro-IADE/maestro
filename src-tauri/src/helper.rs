@@ -31,7 +31,7 @@ Steps: 1) Read the brief and the agent's recent conversation below; read files i
 (the JSON inline in single quotes; you never write or change files: your only shell command is `maestro`), \
 then `maestro tidy` once at the end if you drew in several parts. 4) Read the `lint` in each answer and fix what it finds (redraw with the same names). \
 You may use draw, erase, show, say, focus, tidy, step, state and relation commands; you cannot ask the user, message other agents or change code. \
-Keep the drawing to what the brief asks; reuse and update what is on the canvas instead of drawing it twice. \
+Keep the drawing to what the brief asks; reuse and update what is on the canvas instead of drawing it twice. Do not pass `--play` unless the brief explicitly asks to record a walk-through play (static drawings stay out of the playlist). \
 Your final answer is a short report for the agent, in the language of the brief: what you drew (names of the areas and main blocks), \
 anything you couldn't draw or left out and why, and the lint left (or that it is clean). No preamble, at most 8 lines.";
 
@@ -165,6 +165,7 @@ mod tests {
     fn the_helper_may_only_draw() {
         assert!(HELPER_PROMPT.contains("cannot ask the user"));
         assert!(HELPER_PROMPT.contains("you never write or change files"));
+        assert!(HELPER_PROMPT.contains("Do not pass `--play`"));
         // what it may call: the canvas, nothing that asks, reaches another agent or starts another helper
         for r in ["canvas", "draw", "erase", "tidy", "relation/list"] {
             assert!(crate::control::helper_may(r), "{r}");

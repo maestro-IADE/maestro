@@ -4,7 +4,7 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { boundsOf, changed, focusPlan, inView, planFor, shows, structure, toward, viewFor, worthMoving, type FEdge, type Sheet } from "../src/canvasFocus.ts";
 import { holdMs, stepsOf } from "../src/canvasGuide.ts";
 import { fitText, miniOf } from "../src/canvasMini.ts";
-import { arrowOrder, autoTitled, FLOW_GAP, FLOWS_MAX, flowsFrom, phaseStep, playPlan, playSteps, record, retitle, revealedBy, syncFlows, untitled, without } from "../src/canvasFlows.ts";
+import { arrowOrder, autoTitled, closeOpen, closesPlay, dedupeNear, FLOW_GAP, FLOWS_MAX, flowsForSave, flowsFrom, hasPlayItem, isBoundaryItem, isNearDuplicate, normTitle, phaseStep, playPlan, playSteps, record, retitle, revealedBy, syncFlows, untitled, without, withoutTitle } from "../src/canvasFlows.ts";
 import { applyNote, edits, revertEdits, snapshot, targetsOf } from "../src/playEdits.ts";
 import { brings, chatView, namesOf, visualOf, type Gate, type Queued } from "../src/visualSteps.ts";
 import type { ZNode } from "../src/zones.ts";
@@ -203,48 +203,94 @@ equal(holdMs({}, 4), 0);
   equal(chatView(closed, "C:/w/web", true).v, null);
 }
 
-// ---- 흐름: what was shown with a line is kept, steps close in time as one flow
+// ---- 흐름: playlist criteria (`--play` opts in, plain `--say` is shown once), boundaries, dedupe, stale cleanup
 {
-  const st = (say: string) => ({ say, ids: [say], names: [say.toUpperCase()] });
-  let fl = record([], st("하나"), 1000, "f1");
+  const st = (say: string, ...ids: string[]) => ({ say, ids: ids.length ? ids : [say], names: (ids.length ? ids : [say]).map((x) => x.toUpperCase()) });
+  // Plain `--say` with no open play is shown once, never saved to the playlist
+  deepStrictEqual(record([], st("일회성 설명"), 1000, "x"), []);
+  // `--play "<title>"` opens a play; subsequent `--say` steps within FLOW_GAP join it
+  let fl = record([], st("하나"), 1000, "f1", "첫 플레이");
   fl = record(fl, st("둘"), 1000 + FLOW_GAP - 1, "f2");
-  deepStrictEqual(fl.map((f) => [f.id, f.title, f.steps.map((s) => s.say)]), [["f1", "하나", ["하나", "둘"]]]);
-  // after a longer quiet a new flow starts, named by its first line; a step with no line is not kept
-  // a step the agent names (`--play`) starts a play by that name, even right after another
-  deepStrictEqual(record(fl, st("첫 화면"), 1001, "p", "로그인 흐름").map((f) => [f.id, f.title]), [["f1", "하나"], ["p", "로그인 흐름"]]);
-  // a title is never the agent's "1." numbering; one the agent gave is not named again, one from the first line is
-  // (and again once it has more steps); a rename by the user sticks, an emptied one goes back to being named
-  equal(record([], st("1. 내비: 흰색 로고"), 0, "n")[0].title, "내비: 흰색 로고");
+  deepStrictEqual(fl.map((f) => [f.id, f.title, f.open, f.steps.map((s) => s.say)]), [["f1", "첫 플레이", true, ["하나", "둘"]]]);
+  // A new `--play` closes the previous open play and starts a new one
+  const both = record(fl, st("첫 화면"), 1001, "p", "로그인 흐름");
+  deepStrictEqual(both.map((f) => [f.id, f.title, f.open]), [["f1", "첫 플레이", undefined], ["p", "로그인 흐름", true]]);
+  // Once closed (via `--play-end` or `closeOpen`), a later plain `--say` is shown once and does NOT join it
+  const ended = record(fl, st("셋"), 1000 + FLOW_GAP - 1, "f3", undefined, [], { end: true });
+  equal(ended[0].open, undefined);
+  equal(record(ended, st("따로 말"), 1000 + FLOW_GAP, "x"), ended);
+  // After FLOW_GAP quiet, an open play closes and the stray `--say` is not added
+  const timedOut = record(fl, st("뒤늦은 말"), fl[0].end + FLOW_GAP, "x");
+  deepStrictEqual(timedOut.map((f) => [f.id, f.open, f.steps.length]), [["f1", undefined, 2]]);
+  // Normalized title matching (whitespace / case): same title replaces the older play
+  const rep = record(record([], st("옛"), 0, "p1", "Auth  Flow"), st("새"), 9e9, "p2", "auth flow");
+  deepStrictEqual(rep.map((f) => [f.id, f.steps[0].say]), [["p2", "새"]]);
+  equal(normTitle("  로그인   흐름 "), "로그인 흐름");
+  // Numbering stripped if present; `--play` titles are named; legacy untitled plays still work with autoTitled
+  equal(record([], st("첫 화면"), 0, "n", "1. 내비: 흰색 로고")[0].title, "내비: 흰색 로고");
   equal(untitled(record([], st("첫 화면"), 0, "p", "로그인 흐름")).length, 0);
-  // the same title again: that play is replaced
-  deepStrictEqual(record(record([], st("옛"), 0, "p1", "로그인 흐름"), st("새"), 9e9, "p2", "로그인 흐름").map((f) => [f.id, f.steps[0].say]), [["p2", "새"]]);
-  let auto = record([], st("1. 내비"), 0, "a");
-  equal(untitled(auto).length, 1);
-  auto = autoTitled(auto, "a", "랜딩 페이지 구성", 1);
-  deepStrictEqual([auto[0].title, untitled(auto).length], ["랜딩 페이지 구성", 0]);
-  auto = record(auto, st("2. 본문"), 1, "x");
-  equal(untitled(auto).length, 1);
-  equal(untitled(retitle(auto, "a", "내 이름")).length, 0);
-  equal(untitled(retitle(retitle(auto, "a", "내 이름"), "a", "")).length, 1);
-  deepStrictEqual(flowsFrom(JSON.parse(JSON.stringify(auto))), auto);
+  let legacy = [{ id: "a", title: "내비", at: 0, end: 0, steps: [st("1. 내비")] }];
+  equal(untitled(legacy).length, 1);
+  legacy = autoTitled(legacy, "a", "랜딩 페이지 구성", 1);
+  deepStrictEqual([legacy[0].title, untitled(legacy).length], ["랜딩 페이지 구성", 0]);
+  equal(untitled(retitle(legacy, "a", "내 이름")).length, 0);
+  equal(untitled(retitle(retitle(legacy, "a", "내 이름"), "a", "")).length, 1);
+  // `flowsForSave` and `flowsFrom` strip runtime-only `open` so loaded plays always start closed
+  equal(flowsForSave(fl)[0].open, undefined);
+  equal(flowsFrom(JSON.parse(JSON.stringify(fl)))[0].open, undefined);
   // what a play explains (`--source`) is kept with it, and read back from the file
   const src = record([], st("첫 화면"), 0, "s", "로그인 흐름", ["src/auth.ts"]);
   deepStrictEqual(record(src, st("다음"), 1, "t", undefined, ["docs/login.md", "src/auth.ts"])[0].source, ["src/auth.ts", "docs/login.md"]);
   deepStrictEqual(flowsFrom(JSON.parse(JSON.stringify(src)))[0].source, ["src/auth.ts"]);
-  fl = record(fl, st("셋"), fl[0].end + FLOW_GAP, "f3");
+  // empty say is ignored; long title cut; rename, empty-rename, without, withoutTitle
   equal(record(fl, st("  "), 9e9, "x"), fl);
-  deepStrictEqual(fl.map((f) => f.id), ["f1", "f3"]);
-  // a long line is cut for the name; a name can be given, and given back
-  equal(record([], st("가".repeat(60)), 0, "l")[0].title.length, 40);
-  equal(retitle(fl, "f3", " 배포 흐름 ")[1].title, "배포 흐름");
-  equal(retitle(retitle(fl, "f3", "x"), "f3", "")[1].title, "셋");
-  deepStrictEqual(without(fl, "f1").map((f) => f.id), ["f3"]);
+  equal(record([], st("가"), 0, "l", "가".repeat(60))[0].title.length, 40);
+  const two = closeOpen(both);
+  equal(retitle(two, "p", " 배포 흐름 ")[1].title, "배포 흐름");
+  equal(retitle(retitle(two, "p", "x"), "p", "")[1].title, "첫 화면");
+  deepStrictEqual(without(two, "f1").map((f) => f.id), ["p"]);
+  deepStrictEqual(withoutTitle(two, " 로그인  흐름 ").map((f) => f.id), ["f1"]);
+  // boundary item helpers: ask/tidy/erase close a play and are not play steps; trailing tidy in a draw scene keeps the draw and closes
+  ok(isBoundaryItem({ tidy: {} }) && isBoundaryItem({ ask: {} }) && isBoundaryItem({ erase: {} }) && !isBoundaryItem({ focus: { title: "A" } }));
+  ok(!hasPlayItem([{ ask: {} }]) && !hasPlayItem([{ tidy: {} }]) && hasPlayItem([{ focus: { title: "A" } }, { tidy: {} }]));
+  ok(closesPlay([{ focus: { title: "A" } }, { tidy: {} }]) && closesPlay([{ focus: { title: "A" }, playEnd: true }]) && !closesPlay([{ focus: { title: "A" } }]));
+  // near-duplicate detection on close: same targets in same order under a slightly different title replaces the old play
+  let dup = record([], st("화면", "a"), 1, "old", "로그인 흐름");
+  dup = record(dup, st("API", "b"), 2, "x");
+  dup = record(dup, st("토큰", "c"), 3, "x");
+  dup = record(dup, st("DB", "d"), 4, "x", undefined, [], { end: true });
+  // re-explained under a slightly different title with the same targets and order: replaces old on close
+  let dup2 = record(dup, st("로그인 UI", "a"), 10, "new", "로그인 처리 흐름");
+  dup2 = record(dup2, st("인증 API", "b"), 11, "x");
+  dup2 = record(dup2, st("JWT", "c"), 12, "x");
+  dup2 = record(dup2, st("사용자 DB", "d"), 13, "x", undefined, [], { end: true });
+  deepStrictEqual(dup2.map((f) => f.id), ["new"]);
+  // reverse order or divergent branch or different states are NOT near-duplicates (both kept)
+  let rev = record(dup, st("DB부터", "d"), 20, "rev", "역순 흐름");
+  rev = record(rev, st("토큰", "c"), 21, "x");
+  rev = record(rev, st("API", "b"), 22, "x");
+  rev = record(rev, st("화면", "a"), 23, "x", undefined, [], { end: true });
+  deepStrictEqual(rev.map((f) => f.id), ["old", "rev"]);
+  let branch = record(dup, st("화면", "a"), 30, "br", "로그인 실패 흐름");
+  branch = record(branch, st("API", "b"), 31, "x");
+  branch = record(branch, st("실패", "e"), 32, "x");
+  branch = record(branch, st("알림", "f"), 33, "x", undefined, [], { end: true });
+  deepStrictEqual(branch.map((f) => f.id), ["old", "br"]);
+  // different area states on the same blocks stay distinct
+  const stPhase = (say: string, id: string, phase: string) => ({ say, ids: [id], names: [id], at: { z: phase } });
+  let sOk = record([], stPhase("1", "a", "ok"), 1, "s1", "정상 상태");
+  sOk = record(sOk, stPhase("2", "b", "ok"), 2, "x", undefined, [], { end: true });
+  let sErr = record(sOk, stPhase("1", "a", "err"), 10, "s2", "장애 상태");
+  sErr = record(sErr, stPhase("2", "b", "err"), 11, "x", undefined, [], { end: true });
+  deepStrictEqual(sErr.map((f) => f.id), ["s1", "s2"]);
+  ok(!isNearDuplicate(sOk[0], sErr[1]));
+  equal(dedupeNear(sErr, "s2"), sErr);
   // the oldest go past the most kept
   let many: ReturnType<typeof record> = [];
-  for (let i = 0; i < FLOWS_MAX + 3; i++) many = record(many, st(`s${i}`), i * FLOW_GAP * 2, `f${i}`);
+  for (let i = 0; i < FLOWS_MAX + 3; i++) many = record(many, st(`s${i}`), i * FLOW_GAP * 2, `f${i}`, `플레이 ${i}`, [], { end: true });
   deepStrictEqual([many.length, many[0].id], [FLOWS_MAX, "f3"]);
   // read back from a file: what isn't a flow is left out
-  deepStrictEqual(flowsFrom(JSON.parse(JSON.stringify(fl))), fl);
+  deepStrictEqual(flowsFrom(JSON.parse(JSON.stringify(two))), two);
   deepStrictEqual(flowsFrom([{ id: "a" }, { id: "b", steps: [{ say: " " }] }, null, 3]), []);
   deepStrictEqual(flowsFrom(undefined), []);
 }
@@ -311,8 +357,10 @@ console.log("ok focus");
   // renamed: the new name; gone: left out, its step too; drawn anew under its name: found by it
   const r = syncFlows(fl, [n("a", "A2"), n("c2", "C")], []);
   deepStrictEqual(r[0].steps.map((x) => [x.say, x.ids, x.names]), [["1", ["a"], ["A2"]], ["3", ["c2"], ["C"]]]);
-  // nothing left: the play goes; a line on its own stays
+  // nothing left, or a multi-step play eroded down to 1 step, or all visual targets gone: the play goes; a text-only play stays
   deepStrictEqual(syncFlows(fl, [], []), []);
+  deepStrictEqual(syncFlows(fl, [n("a", "A")], []), []);
+  deepStrictEqual(syncFlows(flow([{ say: "소개", ids: [], names: [] }, step("1", "a"), step("2", "b")]), [], []), []);
   deepStrictEqual(syncFlows(flow([{ say: "말", ids: [], names: [] }]), [], [])[0].steps.length, 1);
   deepStrictEqual(flowsFrom(JSON.parse(JSON.stringify(s1)))[0].follows, true);
   console.log("ok flows sync");
