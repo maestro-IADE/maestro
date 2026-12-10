@@ -144,7 +144,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
     const to = movedTo(m);
     const wt = to ? useStore.getState().worktrees.find((w) => samePath(w.path, to.agent)) : undefined;
     return (
-      <div className="task-line-wrap">
+      <div className="task-line-wrap" data-task-id={m.id} data-task-agent={who.path}>
         <div className="task-line" data-status="moved">
           <span className="tool-caret caret" />
           <ListChecks size={14} className="task-line-icon" />
@@ -164,7 +164,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
   // done or cancelled: one quiet line (what it was, how far), its buttons in ⋯
   if (finished)
     return (
-      <div className="task-line-wrap">
+      <div className="task-line-wrap" data-task-id={m.id} data-task-agent={who.path}>
         <div className="task-line" data-status={m.status} data-open={open || undefined} onClick={(e) => hasDetail && !(e.target as Element).closest("button") && setOpen(!open)} style={hasDetail ? { cursor: "pointer" } : undefined}>
           <span className="tool-caret caret" data-open={open || undefined}>{hasDetail && <CaretIcon />}</span>
           <ListChecks size={14} className="task-line-icon" />
@@ -187,7 +187,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       </div>
     );
   return (
-    <div className="approval choice-card task-block" data-status={m.status} data-ask={asking || undefined}>
+    <div className="approval choice-card task-block" data-status={m.status} data-ask={asking || undefined} data-task-id={m.id} data-task-agent={who.path}>
       <div className="approval-head">
         <ListChecks size={14} className="task-block-icon" />
         <span className="approval-badge">{asking ? "작업 제안" : "작업"}</span>

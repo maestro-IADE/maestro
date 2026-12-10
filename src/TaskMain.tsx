@@ -13,7 +13,7 @@ import { TASK_MD } from "./TaskSide";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { ArrowLeft, CaretIcon, Check, Ellipsis, ExternalLink, ListChecks, Play, X } from "./icons";
 import { ago, agentFolder, INBOX, issueRef, mainRows, mainTurn, movedTo, subsWord, TURNS, type AgentMain, type MainRow } from "./tasksModel";
-import { openMain, sameMain, startMain, useMainOpen, useTaskWindows, writeMain, type MainRef } from "./taskOpen";
+import { openMain, sameMain, showInChat, startMain, useMainOpen, useTaskWindows, writeMain, type MainRef } from "./taskOpen";
 import { TaskHandOff } from "./TaskHandOff";
 import { NewTask } from "./NewTask";
 
@@ -233,7 +233,7 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
             <button className="sys-btn" onClick={() => a.act("reopen")}>다시 열기</button>
           ) : null}
           {wt && (
-            <button className="sys-btn" onClick={() => select(wt.path, true)}>대화 보기</button>
+            <button className="sys-btn" onClick={() => showInChat(a.ref, () => select(wt.path, true))}>대화 보기</button>
           )}
           {m.issue && (
             <button className="icon" title="이슈 열기" aria-label="이슈 열기" onClick={() => void ipc.openLink(m.issue).catch(() => {})}>

@@ -3082,3 +3082,6 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 .util-task-row > .tasks-sub { grid-column: 1; min-width: 0; }
 .util-task-acts { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 4px; }
 .new-task-subs { resize: vertical; min-height: 72px; font: inherit; }
+/* 대화 보기 landed here: the task's block flashes once (colour only, nothing moves) */
+@keyframes task-flash { from { background-color: color-mix(in srgb, var(--mae-accent) 28%, transparent); } }
+.task-flash { animation: task-flash 1.8s ease-out; }

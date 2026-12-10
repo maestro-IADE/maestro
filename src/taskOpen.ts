@@ -28,3 +28,36 @@ export const useTaskWindows = create<{
 
 export const startMain = (ref: MainRef) => useTaskWindows.setState({ start: ref });
 export const writeMain = (w: { root: string; agent: string; id?: number }) => useTaskWindows.setState({ write: w });
+
+/** The event that tells a chat to stop following its end (AgentNode.tsx `useStickyScroll`). */
+export const UNSTICK = "maestro-unstick";
+
+const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/**
+ * 대화 보기: the 작업's agent opened (`open`: select its tab, the store's `select`) and its chat scrolled to the task's
+ * block, which flashes once. The chat draws a moment after it opens, so the block is looked for a while; a task with no
+ * block in the chat (never drawn there) leaves the chat where it was.
+ */
+export function showInChat(ref: MainRef, open: () => void) {
+  open();
+  const until = Date.now() + 4000;
+  const look = () => {
+    const el = [...document.querySelectorAll<HTMLElement>("[data-task-id]")].find(
+      (e) => e.dataset.taskId === String(ref.id) && norm(e.dataset.taskAgent ?? "") === norm(ref.agent) && e.offsetParent !== null,
+    );
+    if (!el) {
+      if (Date.now() < until) window.setTimeout(look, 150);
+      return;
+    }
+    // the chat follows its end while it loads: told to stay, it is scrolled to the block now and again once it settles
+    el.closest(".messages")?.dispatchEvent(new Event(UNSTICK));
+    el.scrollIntoView({ block: "center" });
+    for (const ms of [300, 900]) window.setTimeout(() => el.isConnected && el.scrollIntoView({ block: "center" }), ms);
+    el.classList.remove("task-flash");
+    void el.offsetWidth;
+    el.classList.add("task-flash");
+    window.setTimeout(() => el.classList.remove("task-flash"), 2000);
+  };
+  window.setTimeout(look, 100);
+}

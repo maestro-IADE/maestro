@@ -23,6 +23,7 @@ import { ipc, type DocFile } from "../ipc";
 import { OpenedPrs } from "./ChatPrCard";
 import { NetTasks, TaskBlocks, TaskLast } from "./ChatTaskCard";
 import { lastTaskPlaces, taskPlan } from "../chatTasks";
+import { UNSTICK } from "../taskOpen";
 import { chatAskPlaces, isStep, modelSwitches, quietUser, STEP_WORD, stepKind, stepLive, stepsSummary, stepTarget, type Step } from "../chatSteps";
 import { ChatAgent } from "../agentTaskStore";
 import { DRAG_MIME } from "../RightPanel";
@@ -1064,6 +1065,14 @@ function useStickyScroll(chat: ChatState, running: boolean) {
     const el = e.currentTarget;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   };
+  // something showed a place up the chat (a 작업's 대화 보기, taskOpen.ts): stay there while the chat loads
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const off = () => (stick.current = false);
+    el.addEventListener(UNSTICK, off);
+    return () => el.removeEventListener(UNSTICK, off);
+  }, []);
   return { ref, onScroll };
 }
 
