@@ -244,6 +244,9 @@ pub fn create_persona(home: &Path, name: &str) -> Result<String, String> {
     Ok(path.to_string_lossy().replace('\\', "/"))
 }
 
+/// The 문서 category whose files are the 답변 형식 an agent can be given (docs/features/agents/answer-format.md).
+pub const FORMATS_DIR: &str = "답변 형식";
+
 /// Playbooks: how the Maestro coordinates workers (`~/.maestro/playbooks`, the sidebar's 런북 tab). The
 /// Maestro agent's brief lists them.
 pub fn playbooks_dir(home: &Path) -> std::path::PathBuf {

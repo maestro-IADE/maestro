@@ -17,6 +17,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("whoami", "내 워크트리, 상위 블록, 내 에이전트들, 같은 폴더의 다른 에이전트(same_folder: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, 닫히지 않은 --here 에이전트 가운데 나를 뺀 것), 나에게 연결된 참조 문서"),
     ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
     ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex|opencode|pi|copilot|grok|kimi|mistral-vibe|droid|hermes] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
+    ("fork", "[--to 에이전트] [--branch 새 브랜치]  (그 에이전트의 대화를 복사해 새 워크트리에서 이어 가는 새 에이전트를 만들어요. 메뉴의 '대화 포크'와 같아요. --to 가 없으면 나, --branch 가 없으면 '<그 브랜치>-fork-N'. 나와 내 워커만(프로젝트 폴더의 에이전트는 이 프로젝트의 누구든). Claude Code만 돼요. 새 에이전트는 내 워커가 돼요)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 프로젝트 기준 브랜치"),
     ("guide draw", "크게 그리기 전에 한 번 읽는 안내: 내용의 종류(구조, 흐름, 비교, 차례, 상황, 묶음, 결과)마다 layout과 모양, JSON 뼈대, 호출을 적게 그리는 법, 직접 그릴지 도우미에게 맡길지"),
     ("guide coordinate", "에이전트를 만들어 일을 나누기 전에 한 번 읽는 안내: 에이전트에게 지시·중단·읽기, 보고 읽기, 병합 요청, 일을 나누는 런북 목록"),
@@ -26,6 +27,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("ref remove", "--path 파일.md [--to 워크트리]  (참조 해제)"),
     ("send", "--to 워크트리 --text 내용  (다른 에이전트에게 지시 보내기. --to 는 이름·브랜치·경로예요. 같은 이름이 여럿이면 내 에이전트, 그다음 내 폴더의 에이전트가 먼저예요)"),
     ("auto", "[--to 에이전트] --on true|false  (그 에이전트의 auto를 켜고 꺼요. 켜져 있으면 Maestro가 사용자 대신 선택지에 첫 보기로 답하고, 턴이 끝나면 다 된 작업을 닫아 결과 확인으로 올리고 다음 할 일을 시작해요. 사용자가 그렇게 맡기라고 할 때만)"),
+    ("answer-format", "[--to 에이전트] --set 파일이름|기본  (그 에이전트의 답변 형식을 골라요: 문서의 '답변 형식' 폴더의 파일(이름이나 제목, .md는 빼도 돼요), 기본이면 형식 없음. 나, 내 에이전트(whoami의 workers)만 바꿀 수 있고, 프로젝트 폴더 에이전트는 이 프로젝트의 누구든 바꿔요. 형식은 브리프에 들어가서 켜져 있는 에이전트는 다시 시작해야 적용돼요: 답의 restart가 true면 그 뜻이에요. 사용자가 시킬 때만)"),
+    ("answer-format list", "[--to 에이전트]  (답변 형식 폴더의 파일(name, title, path)과 그 에이전트가 지금 고른 것(current, 없으면 null), 기본은 나)"),
     ("read", "[--to 워크트리]  (그 에이전트의 상태와 마지막 답변, 기본은 나)"),
     ("stop", "--to 에이전트  (내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 에이전트는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 에이전트(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 에이전트를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
     ("selection", "사용자가 내 캔버스에서 지금 선택한 블록과 선 (에이전트, 문서, 프롬프트 블록, 그린 구조: 블록·영역과 그 화살표, 선: from·to·relation·label·body, 질문 블록: 질문·보기·답. by가 user면 사용자가 직접 놓은 질문)"),
@@ -334,6 +337,46 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input
             }
             Ok(json!({ "auto": on, "agent": card(other.as_ref().unwrap_or(&me)) }))
         }
+        // the 답변 형식 picked in the agent settings dialog, as a command (docs/features/agents/answer-format.md)
+        "answer-format" | "answer-format/list" => {
+            let other = match arg("to").as_str() {
+                "" => None,
+                key => Some(target(app, &state, &root, key, &me)?),
+            };
+            let to = other.as_ref().unwrap_or(&me);
+            let formats = format_files(app)?;
+            let f = files(app, &root, &to.path)?;
+            let current = f.read_meta().and_then(|m| m.answer_format);
+            let list = |current: &Option<String>| json!({
+                "formats": formats.iter().map(|m| json!({ "name": format_name(&m.path), "title": m.title, "path": m.path })).collect::<Vec<_>>(),
+                "current": current,
+            });
+            if route == "answer-format/list" {
+                return Ok(json!({ "agent": card(to), "answerFormat": list(&current) }));
+            }
+            let set = arg("set");
+            if set.trim().is_empty() {
+                return Err("--set 파일이름 또는 --set 기본 으로 골라요 (목록: maestro answer-format list)".into());
+            }
+            let name = to.name.clone().unwrap_or(to.branch.clone());
+            check_format_target(&me.path, &me.workers, me.is_maestro, &to.path, &name)?;
+            let path = pick_format(&formats, &set)?;
+            let alive = state.get(&to.path).is_some_and(|a| a.alive());
+            let applied = f
+                .update_meta(|m| {
+                    let before = m.clone();
+                    *m = before.patched(&crate::agent::AgentPatch { answer_format: Some(path.clone().unwrap_or_default()), ..Default::default() }, before.role.as_deref() == Some("maestro"))?;
+                    Ok(crate::agent::applied(alive, &before, m))
+                })?
+                .ok_or("이 워크트리에는 에이전트가 없어요")?;
+            let _ = app.emit("maestro://worktrees", &root);
+            let restart = applied == crate::agent::Applied::Restart;
+            let mut out = json!({ "agent": card(to), "answerFormat": list(&path), "restart": restart });
+            if restart {
+                out["note"] = json!(FORMAT_RESTART);
+            }
+            Ok(out)
+        }
         "read" => {
             let to = match arg("to").as_str() {
                 "" => me,
@@ -602,6 +645,18 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input
                 out["note"] = json!("저장된 캔버스가 아직 없어요 (캔버스를 한 번 열면 저장돼요)");
             }
             Ok(out)
+        }
+        // 대화 포크 (docs/features/agents/fork.md): who may, as merge-request; the fork is my worker
+        "fork" => {
+            let to = arg("to");
+            let from = if to.is_empty() { me.path.clone() } else { target(app, &state, &root, &to, &me)?.path };
+            let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
+            let mine = same(&from, &me.path) || me.workers.iter().any(|p| same(p, &from));
+            check_fork_caller(me.is_maestro && crate::is_root(&root, &me.path), mine)?;
+            let info = crate::fork_worktree(app, &state, root.clone(), &from, arg("branch"))?;
+            link(app, &root, &me.path, &info.path)?;
+            let _ = app.emit("maestro://worktrees", &root);
+            Ok(card(&info))
         }
         r if r == "merge-request" || r.starts_with("merge-request/") => {
             let key = merge_target(r, &arg("to"))?;
@@ -1072,9 +1127,61 @@ fn check_merge_caller(project_agent: bool, mine: bool, target_is_root: bool) -> 
     Ok(())
 }
 
+/// Who may fork whom (`maestro fork`): an agent itself and its workers (`mine`); the project folder's agent anyone.
+fn check_fork_caller(project_agent: bool, mine: bool) -> Result<(), String> {
+    if !project_agent && !mine {
+        return Err("fork는 나와 내가 만든 에이전트(whoami의 workers)에만 쓸 수 있어요".into());
+    }
+    Ok(())
+}
+
 /// Who may stop whom (`maestro stop`): an agent stops only its own workers, the ones in its `workers` (linked to it
 /// by `maestro worktree create` or on the canvas). Not itself, its parent or a sibling, and not a worker's worker:
 /// that one is its own parent's to stop.
+/// What `maestro answer-format` says when the agent is on: the format is in its brief, so it takes it on a restart.
+const FORMAT_RESTART: &str = "저장했어요. 켜져 있는 에이전트는 다시 시작하면 적용돼요";
+
+/// The 답변 형식 files: the 문서 category of that name (`~/.maestro/library/답변 형식`), by title.
+fn format_files(app: &AppHandle) -> Result<Vec<library::MdFile>, String> {
+    let mut files = library::scan(&library::docs_dir(&home(app)?).join(library::FORMATS_DIR));
+    files.sort_by(|a, b| a.title.cmp(&b.title));
+    Ok(files)
+}
+
+/// A format file's name as `--set` takes it: its file name without `.md`.
+fn format_name(path: &str) -> String {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    file.strip_suffix(".md").unwrap_or(file).to_string()
+}
+
+/// The file `--set` names among the formats: its name (with or without `.md`) or its title, any case; 기본 (or
+/// default, none) is no format. None of them: refused with the names there are.
+fn pick_format(files: &[library::MdFile], want: &str) -> Result<Option<String>, String> {
+    let w = want.trim().to_lowercase();
+    if matches!(w.as_str(), "기본" | "default" | "none") {
+        return Ok(None);
+    }
+    let w = w.strip_suffix(".md").unwrap_or(&w);
+    files
+        .iter()
+        .find(|f| format_name(&f.path).to_lowercase() == w || f.title.to_lowercase() == w)
+        .map(|f| Some(f.path.clone()))
+        .ok_or_else(|| {
+            let names: Vec<String> = files.iter().map(|f| format_name(&f.path)).collect();
+            format!("없는 답변 형식이에요: {want} (있는 것: {}, 기본)", names.join(", "))
+        })
+}
+
+/// Who may change an agent's 답변 형식 (`maestro answer-format --set`): the agent itself, the one that made it,
+/// and the project folder's agent for anyone in its project.
+fn check_format_target(me: &str, my_workers: &[String], me_lead: bool, target: &str, target_name: &str) -> Result<(), String> {
+    let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
+    if me_lead || same(me, target) || my_workers.iter().any(|w| same(w, target)) {
+        return Ok(());
+    }
+    Err(format!("'{target_name}'은(는) 내 에이전트가 아니에요. 답변 형식은 나와 내 에이전트(maestro whoami의 workers)만 바꿀 수 있어요"))
+}
+
 fn check_stop(me: &str, my_workers: &[String], target: &str, target_name: &str) -> Result<(), String> {
     let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
     if same(me, target) {
@@ -2268,6 +2375,32 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_format_is_picked_by_name_or_title_and_only_for_my_own() {
+        let f = |p: &str, t: &str| library::MdFile { path: p.into(), title: t.into(), summary: String::new() };
+        let files = vec![f("C:/h/.maestro/library/답변 형식/short-report.md", "짧은 보고"), f("/h/.maestro/library/답변 형식/question-or-instruction.md", "질문 또는 지시")];
+        assert_eq!(format_name("C:\\h\\x\\short-report.md"), "short-report");
+        // by its name, with or without .md, by its title, any case; 기본 is none
+        for want in ["short-report", " Short-Report.md ", "짧은 보고"] {
+            assert_eq!(pick_format(&files, want).unwrap().as_deref(), Some("C:/h/.maestro/library/답변 형식/short-report.md"), "{want}");
+        }
+        assert_eq!(pick_format(&files, "기본").unwrap(), None);
+        assert_eq!(pick_format(&files, "default").unwrap(), None);
+        let err = pick_format(&files, "long").unwrap_err();
+        assert!(err.contains("short-report, question-or-instruction, 기본"), "{err}");
+        // me, my workers; the project folder's agent anyone
+        let mine = vec!["C:/p/.wt/api".to_string()];
+        assert!(check_format_target("C:/p/.wt/web", &[], false, "c:\\p\\.wt\\web", "web").is_ok());
+        assert!(check_format_target("C:/p/.wt/web", &mine, false, "C:/p/.wt/API", "api").is_ok());
+        assert!(check_format_target("C:/p", &[], true, "C:/p/.wt/other", "other").is_ok());
+        let err = check_format_target("C:/p/.wt/web", &mine, false, "C:/p", "Lead").unwrap_err();
+        assert!(err.contains("'Lead'은(는) 내 에이전트가 아니에요"), "{err}");
+        // a drawing helper's token never reaches it; it is in the help
+        assert!(!helper_may("answer-format") && !helper_may("answer-format/list"));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "answer-format" && d.contains("--set") && d.contains("다시 시작")));
+        assert!(ROUTES.iter().any(|(r, _)| *r == "answer-format list"));
+    }
+
+    #[test]
     fn an_agent_stops_only_its_own_workers() {
         let lead = "C:/p";
         let mine = vec!["C:/p/.wt/api".to_string(), "c:\\p\\.wt\\web\\".to_string()];
@@ -2441,6 +2574,15 @@ mod tests {
         assert_eq!(path(pick_target(&all, "other", &all[1])), Some("C:/p/other".into()));
         assert_eq!(path(pick_target(&all, "nope", &all[1])), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fork_self_workers_or_project_agent() {
+        assert!(check_fork_caller(false, true).is_ok());
+        assert!(check_fork_caller(true, false).is_ok());
+        assert!(check_fork_caller(false, false).unwrap_err().contains("whoami의 workers"));
+        assert!(!helper_may("fork"));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "fork" && d.contains("--to") && d.contains("--branch")));
     }
 
     #[test]

@@ -18,6 +18,7 @@ files:
 related:
   - features/orchestration/merge-request.md
   - features/agents/auto-toggle.md
+  - features/agents/answer-format.md
   - features/agents/info-level.md
   - architecture/local-server.md
   - architecture/agent-runtime.md
@@ -48,12 +49,15 @@ updated: 2026-12-11
 | `maestro whoami` | 없음 | 프로젝트 경로, 내 워크트리, 상위(`parent`), 내 에이전트들, 같은 폴더의 다른 에이전트(`same_folder`: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, `--here` 에이전트 가운데 나와 닫힌 에이전트를 뺀 카드들, 혼자면 빈 배열), 나에게 연결된 참조 문서(`references`: path, title) |
 | `maestro worktree list` | 없음 | 프로젝트의 모든 에이전트 카드. 각 항목에 `role`(`"maestro"` 또는 `""`)과 `parent` 이름. `folder`가 같으면 한 워크트리의 에이전트들이에요. 그 폴더의 첫 에이전트가 아니면 카드에 `here: true`와 `folder`, 사용자가 더한 에이전트면 `peer: true`도 있어요 |
 | `maestro worktree create` | `--name`(필수) `--prompt` `--agent claude-code\|antigravity\|codex\|opencode\|pi\|copilot\|grok\|kimi\|mistral-vibe\|droid\|hermes` `--model` `--description` `--branch` `--base` `--checkout` `--here true` `--keep-open true` | 새 워크트리와 에이전트를 만들고 나의 에이전트로 연결. `--here true`면 워크트리 없이 내 폴더에 띄우는 같은 폴더 에이전트예요: 브랜치·준비·병합이 없고 보고하면 닫혀요(`--keep-open true`면 켜 둠) → [같은 폴더 에이전트](same-folder-workers.md). `--here`의 이름이 그 폴더에 사용자가 더한 에이전트의 이름과 겹치면 "이 폴더에 사용자가 더한 '<이름>' 에이전트가 있어요. 다른 --name 을 쓰세요"로 거절해요. 새 에이전트 창과 같은 `create_worktree`라 프로젝트의 워크트리 준비(로컬 파일 복사, 준비 명령)도 해요 → [워크트리 준비](../worktrees/worktree-setup.md). `--prompt`가 있으면 첫 지시로 보냄: 에이전트가 시작하기 전에 에이전트의 `.notes.json`에 보관하고, 터미널 방식의 Claude는 그것을 명령줄의 첫 메시지로 받아요(Claude가 자기 시작 창을 다 지난 뒤 보내요). 채팅 런타임이나 Antigravity는 입력창이 뜬 뒤 보내요. 결과는 카드에 `prompt: {delivered, error?, kept?}`가 붙어요. 지시를 못 보내도(신뢰 확인 필요, 로그인 필요, 시작 실패 등) 에이전트는 이미 있으니 성공(종료 코드 0)이고 `warning`이 붙어요. 그 지시는 새 에이전트의 `.notes.json`에 보관했다가 에이전트의 입력창이 뜨면 보내요: 늦게 끝난 시작이나 CLI 보기에서 마친 로그인·시작 창 답 뒤(에이전트가 켜져 있는 동안 지켜봐요. 터미널 방식은 신뢰 확인 뒤에도 입력창이 뜰 때까지 지켜봐요), 신뢰 확인 뒤, 다시 시작할 때. 그 전에 `maestro send`로 다른 지시를 보내면 보관한 지시가 먼저 가요 |
+| `maestro fork` | `--to` `--branch` | 그 에이전트(없으면 나)의 대화를 복사해 새 워크트리에서 이어 가는 에이전트를 만들고 나의 에이전트로 연결. 메뉴의 "대화 포크"와 같은 `fork_worktree`예요. `--branch`가 없으면 `<그 브랜치>-fork-N`. 나와 내 워커만(프로젝트 폴더 에이전트는 이 프로젝트의 누구든). Claude Code가 아니면 "포크는 Claude Code 대화만 돼요". 그리기 도우미 토큰으로는 못 써요. 답은 새 에이전트 카드 `{agent, branch, name, path, status}` → [대화 포크](../agents/fork.md) |
 | `maestro branch list` | 없음 | `base`(프로젝트 기준 브랜치)와 `branches`(name, remote, inUse) |
 | `maestro library list` | 없음 | Maestro 문서: 페르소나 폴더와 분류 폴더(`~/.maestro/library/<분류>`)의 마크다운 목록 |
 | `maestro ref list` | `--to` | 그 에이전트(기본은 나)의 참조 문서. 각 항목에 `persona` 여부 |
 | `maestro ref add` | `--path`(필수) `--to` | 마크다운 참조 연결. 그 에이전트 캔버스에 마크다운 블록이 생김 |
 | `maestro ref remove` | `--path`(필수) `--to` | 참조 해제 |
 | `maestro send` | `--to`(필수) `--text`(필수) | 다른 에이전트에게 지시 보내기. 꺼져 있으면 시작(재개)함. 같은 워크트리의 다른 에이전트에게도 이것으로 말해요(사용자가 더한 에이전트는 완료 메모를 보내지 않으니 답은 `maestro read`로 읽어요). 내가 `stop`으로 멈춘 에이전트면 멈춤 메모를 지시 앞에 붙여 한 메시지로 보내요 |
+| `maestro answer-format` | `--set 파일이름\|기본`(필수) `--to` | 그 에이전트(기본은 나)의 답변 형식을 골라요. 파일은 문서의 답변 형식 폴더에서 이름(`.md`는 빼도 됨)이나 제목으로, `기본`이면 형식 없음. 나와 내 에이전트만, 프로젝트 폴더 에이전트는 프로젝트의 누구든 바꿔요. 답 `{agent, answerFormat:{formats, current}, restart, note?}`: 켜져 있으면 `restart: true`, 다시 시작해야 적용돼요. 그리기 도우미 토큰은 못 써요. → [답변 형식](../agents/answer-format.md) |
+| `maestro answer-format list` | `--to` | 답변 형식 폴더의 파일 `formats:[{name, title, path}]`과 그 에이전트(기본은 나)가 지금 고른 것 `current`(없으면 null) |
 | `maestro read` | `--to` | 그 에이전트(기본은 나)의 상태와 마지막 답변(`lastAnswer`) |
 | `maestro stop` | `--to <에이전트>`(필수) | 내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼(`stop_agent`)과 같은 `Agent::interrupt`라서 에이전트는 켜진 채 남고 워크트리도 그대로예요. 내 에이전트(`whoami`의 `workers`, 나에게 바로 연결된 것)만 돼요: 나 자신, 상위, 형제, 에이전트의 에이전트는 `"'…'은(는) 내 에이전트가 아니에요 …"` 같은 오류예요. 일하는 중(`RUNNING`)이 아니면(쉼, 꺼짐) 오류 없이 `stopped: false`와 `note: "이미 쉬고 있었어요. 멈출 턴이 없어요"`로 답해요(꺼진 에이전트를 켜지 않아요). 멈췄으면 턴이 끝나기를 5초까지 기다린 뒤 `{ worker, stopped: true, before, now, note }`로 답해요. `before`·`now`는 `running`·`idle`·`off`이고 `worker.status`는 지금 상태예요. 그 안에 턴이 안 끝나면 `now: "running"`과 확인하라는 `note`예요. 멈춘 에이전트에게 줄 `[maestro] 상위 에이전트 '…'이(가) 하던 턴을 중단했어요 …` 메모를 보관했다가 내 다음 지시(`maestro send`) 앞에 붙여 한 메시지로 보내요. 보관하지 못하면 `warning`이 붙어요. 지우거나 폐기하는 명령이 아니에요 |
 | `maestro selection` | 없음 | 사용자가 내 캔버스에서 지금 선택한 블록들(`selected`): 에이전트(name, branch, path), 문서(title, path), 프롬프트 블록(name), 구조 블록(kind `block`: title, body, area, to), 영역(kind `area`: title, holds, to), 선(kind `line`: from, to, relation, label, body — "from —관계: 라벨→ to" 명제), 질문 블록(kind `question`: title, body, choices, multi, answer `{picked, text}`, 사용자가 직접 놓은 것은 `by: "user"`). 나 자신의 블록은 빠져요. → [구조 그리기](../canvas/structure-drawing.md) |
@@ -159,6 +163,7 @@ updated: 2026-12-11
 
 ## 결정 기록
 
+- 2026-12-11: 사람이 UI로 하는 일은 에이전트도 명령으로 할 수 있어야 해서 `maestro fork [--to] [--branch]`를 더했어요. 권한은 `merge-request`와 같은 범위(나·내 워커, 프로젝트 폴더 에이전트는 누구든)이고, 그리기 도우미에게는 열지 않아요(`helper_may`). → [대화 포크](../agents/fork.md)
 - 2026-12-11 (이슈 #74): 플레이리스트 기준을 CLI에 맞췄어요. `--play-end true`(열린 플레이 닫기), `erase --play "<제목>"`(낡은 플레이 제거), `ask`·`tidy`의 `--play` 거절, `enqueue`의 명령 시각 `at` 기록을 더하고 `ROUTES`의 `canvas`·`say`·`erase` 도움말을 갱신했어요. → [플레이리스트](../canvas/canvas-flows.md)
 
 - 2026-12-11 (사용자: "이거 허용만 잘 해두면 사람 클릭없이도 다 진행되는 흐름도 나오지?", 이미 있던 auto와 합칠지 묻자 "auto 하나로 합치기 (추천)", "응 만들어줘"): `maestro auto [--to 에이전트] --on true|false`와 `maestro task seen --id N`(auto가 닫은 작업을 봤다고 표시, 화면이 작업을 열 때 불러요)을 더했어요. auto가 켜져 있으면 `maestro ask`는 첫 보기로 바로 답하고, `task open --ask true`는 할 일이 돼요. → [auto](../agents/auto-toggle.md)
