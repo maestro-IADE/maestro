@@ -1,6 +1,6 @@
 // The 작업 board's pure parts (src/tasksModel.ts). Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { ago, agentFolder, issueRef, mainOfIssue, mainRows, mainTurn, mainWord, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
+import { ago, agentFolder, issueRef, mainBranch, mainPrompt, movedTo, mainOfIssue, mainRows, mainTurn, mainWord, subsWord, TURNS, boardRows, bundlePrompt, handOffStart, filterChips, parseQuery, queryText, filterStates, isIssueBranch, issueBranch, leadPrompt, mergeLabels, migrateQuery, newIssueUrl, peopleOf, pickAll, prsBySlug, repoName, stateWord, subParts, taskName, taskPr, taskPrompt, taskWorktree, turnOf, type AgentMain, type BoardRow, type TaskPr, type TaskRow, type TaskWt } from "../src/tasksModel.ts";
 import type { Branch } from "../src/types.ts";
 
 const row = (number: number, updatedAt: string, url = `https://github.com/o/r/issues/${number}`): TaskRow => ({
@@ -236,5 +236,17 @@ equal(mainTurn(main(1, "open", 1), look("running")).turn, "doing");
 equal(mainTurn(main(1, "open", 1), look("unread")).word, "새 응답");
 equal(mainTurn(main(1, "open", 1), look("idle")).word, "결과 확인");
 equal(mainTurn(main(1, "open", 1), null).turn, "mine");
+
+// a 작업 moved to another agent: off this board (it shows where it went), its new place read back
+const moved = { ...main(3, "todo", 1), status: "moved" as const, moved: "C:/w/a|b#7" };
+equal(mainRows([{ root: "r", files: [{ agent: "a", mains: [main(1, "open", 1), moved] }] }]).length, 1);
+deepStrictEqual(movedTo(moved), { agent: "C:/w/a|b", id: 7 });
+equal(movedTo(main(1, "open", 1)), null);
+equal(mainTurn(moved, null).word, "넘김");
+// handed over: its title, what and why, the subs left, and "it's already your task N"
+const handed = mainPrompt({ title: "색 정하기", now: "버튼 색이 제각각", subs: [{ id: 1, line: "주 버튼", done: true, result: "" }, { id: 2, line: "보조 버튼", done: false, result: "" }], doneWhen: "", issue: "" }, 4);
+ok(handed.startsWith("작업 4: 색 정하기\n\n버튼 색이 제각각\n\n세부:\n- 보조 버튼"));
+ok(handed.includes("이미 내 작업 4로 열려 있으니"));
+equal(mainBranch([{ name: "task-3" } as Branch], 3), "task-3-2");
 
 console.log("tasks-check: ok");

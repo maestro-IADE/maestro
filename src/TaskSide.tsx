@@ -11,8 +11,9 @@ import { ago, stateWord, type BoardRow, type TaskKind, type TaskView } from "./t
  * `board`: the board is on screen, so the panel shows this view only (no terminals, no web). `extra`: what the board
  * knows of the row beyond GitHub (its agent's state and its buttons), drawn under the head.
  */
-type TaskOpen = { board: boolean; kind: TaskKind; row: BoardRow | null; extra: ReactNode };
-export const useTaskOpen = create<TaskOpen>(() => ({ board: false, kind: "issue", row: null, extra: null }));
+/** `tab`: the board's 작업 tab (the panel reads a 작업 then, TaskMain.tsx) or its 이슈 · PR tabs */
+type TaskOpen = { board: boolean; tab: "task" | "gh"; kind: TaskKind; row: BoardRow | null; extra: ReactNode };
+export const useTaskOpen = create<TaskOpen>(() => ({ board: false, tab: "task", kind: "issue", row: null, extra: null }));
 
 // links in an issue open in the browser (a click would replace the app in its webview); pictures fit the column
 /** How the 작업 views draw an issue's markdown (the side view, 새 이슈's 미리보기). */

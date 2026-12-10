@@ -3,10 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import { useAttention, useStore } from "./store";
 import { Check, Ellipsis, ExternalLink, ListChecks } from "./icons";
-import { openMenu, type MenuItem } from "./ui/Menu";
 import { agentLabel } from "./agents";
 import { samePath } from "./attention";
 import { lookOf } from "./taskLook";
+import { useChatAsks } from "./chatAsks";
+import { useAsked } from "./asked";
+import { mainActs } from "./TaskMain";
+import { openMain, sameMain, startMain, useMainOpen } from "./taskOpen";
 import { ago, agentFolder, issueRef, mainRows, mainTurn, subsWord, TURNS, type MainRow, type TaskPr, type TaskRow } from "./tasksModel";
 
 /**
@@ -20,6 +23,10 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
   const select = useStore((s) => s.select);
   const worktrees = useStore((s) => s.worktrees);
   const attention = useAttention();
+  // the same as an issue handed to an agent: a question it put to the user is the user's move (확인 필요)
+  const asks = useChatAsks((s) => s.byAgent);
+  const asked = useAsked((s) => s.list);
+  const opened = useMainOpen((s) => s.open);
 
   const [mains, setMains] = useState<MainRow[] | null>(null);
   const run = useRef(0);
@@ -59,26 +66,24 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
   const groups = useMemo(() => {
     const view = (mains ?? []).map((m) => {
       const wt = worktrees.find((w) => samePath(w.path, m.agent)) ?? worktrees.find((w) => samePath(w.path, agentFolder(m.agent)));
-      const look = wt ? lookOf(wt, attention) : null;
+      const look = wt ? lookOf(wt, attention, asks, asked) : null;
       const on = wt ? gh.prs.filter((p) => p.headRefName === wt.branch) : [];
       const pr = on.find((p) => p.state === "OPEN") ?? on[0];
       const turn = mainTurn(m, look, { issueState: m.issue ? gh.issues[m.issue] : undefined, pr: wt && !wt.isMaestro ? pr : undefined });
       return { m, wt, turn, at: look?.at };
     });
     return TURNS.map(([turn, label]) => ({ turn, label, items: view.filter((v) => v.turn.turn === turn) }));
-  }, [mains, worktrees, attention, gh]);
+  }, [mains, worktrees, attention, asks, asked, gh]);
   type Item = (typeof groups)[number]["items"][number];
 
   const act = (m: MainRow, what: "done" | "cancel" | "reopen" | "share") =>
     void ipc.agentTaskAct(m.root, m.agent, what, String(m.id)).then(load, setError);
-  const menu = (at: Element, { m, turn }: Item) => {
-    const items: MenuItem[] = [];
-    if (turn.turn !== "done") items.push({ label: "완료", onSelect: () => act(m, "done") }, { label: "취소", onSelect: () => act(m, "cancel") });
-    else if (m.status === "done" || m.status === "cancelled") items.push({ label: "다시 열기", onSelect: () => act(m, "reopen") });
-    items.push("sep");
-    if (m.issue) items.push({ label: `이슈 ${issueRef(m.issue)} 열기`, onSelect: () => void ipc.openLink(m.issue).catch(setError) });
-    else items.push({ label: "이슈로 공유", onSelect: () => act(m, "share") });
-    openMenu(at, items, { minWidth: 200 });
+  // ⋯: the same menu the panel's 작업 has (수정, 다른 에이전트로 시작, 취소 / 다시 열기, 이슈, 등록 취소)
+  const menu = (at: Element, { m, turn }: Item) => mainActs(m, turn, undefined).more(at);
+  // a row opens its 작업 in the 유틸 panel, as an issue's row does (again: closes it)
+  const ref = (m: MainRow) => ({ root: m.root, agent: m.agent, id: m.id });
+  const openFrom = (e: React.MouseEvent, m: MainRow) => {
+    if (!(e.target as Element).closest("button, a")) openMain(ref(m));
   };
   const now = Date.now();
   const subLine = ({ m, wt, turn }: Item) => (
@@ -97,7 +102,12 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
   );
   const acts = (v: Item) => (
     <>
-      {(v.turn.act === "answer" || v.turn.act === "open") && (v.at || v.wt) && (
+      {v.m.status === "todo" && (
+        <button className="sys-btn tasks-start primary" onClick={() => startMain(ref(v.m))}>
+          시작
+        </button>
+      )}
+      {v.m.status !== "todo" && (v.turn.act === "answer" || v.turn.act === "open") && (v.at || v.wt) && (
         <button className={v.turn.act === "answer" ? "sys-btn tasks-start primary" : "sys-btn tasks-start"} onClick={() => select((v.at ?? v.wt?.path)!, true)}>
           {v.turn.act === "answer" ? "답하기" : "열기"}
         </button>
@@ -150,7 +160,7 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
             {head(g)}
             <div className="tasks-cards" role="list">
               {g.items.map((v) => (
-                <div key={v.m.key} className="tasks-card" role="listitem" data-cancelled={cancelled(v)}>
+                <div key={v.m.key} className="tasks-card" role="listitem" data-cancelled={cancelled(v)} data-open={sameMain(opened, ref(v.m)) || undefined} onClick={(e) => openFrom(e, v.m)}>
                   <div className="tasks-card-title">{v.m.title}</div>
                   {subs(v)}
                   <div className="tasks-sub">{subLine(v)}</div>
@@ -170,7 +180,7 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
           <section key={g.turn} className="tasks-group" data-turn={g.turn}>
             {head(g)}
             {g.items.map((v) => (
-              <div key={v.m.key} className="tasks-row" role="listitem" data-cancelled={cancelled(v)}>
+              <div key={v.m.key} className="tasks-row" role="listitem" data-cancelled={cancelled(v)} data-open={sameMain(opened, ref(v.m)) || undefined} onClick={(e) => openFrom(e, v.m)}>
                 <span className="tasks-pick" />
                 <span className="tasks-kind">
                   <ListChecks size={16} />

@@ -56,6 +56,9 @@ pub struct Main {
     /// the chat turn the safety net opened it in (the chat draws its block there); empty when the agent opened it
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub turn: String,
+    /// moved: started on another agent (`<agent key>#<its id there>`); its chat keeps a line, the board shows it there
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub moved: String,
     pub created: u64,
     pub updated: u64,
 }
@@ -69,6 +72,12 @@ pub struct Sub {
     pub done: bool,
     #[serde(default)]
     pub result: String,
+}
+
+/// The project's tasks no agent has yet (the user's 새 작업 left for later): its agent key and its file.
+pub const INBOX: &str = "_inbox";
+pub fn inbox_path(pdir: &Path) -> PathBuf {
+    pdir.join("agents").join("_inbox.tasks.json")
 }
 
 /// An agent's tasks file: beside its meta (`agents/x.json` → `agents/x.tasks.json`).
@@ -188,6 +197,59 @@ pub fn add_sub(f: &mut TaskFile, id: u32, line: &str, now: u64) -> Result<u32, S
     m.subs.push(Sub { id: n, line, ..Default::default() });
     m.updated = now;
     Ok(n)
+}
+
+/// A sub's line rewritten (the talk changed it).
+pub fn edit_sub(f: &mut TaskFile, id: u32, n: u32, line: &str, now: u64) -> Result<(), String> {
+    let line = clean_line(line, SUB_MAX, "세부 작업")?;
+    let m = main_mut(f, id)?;
+    let s = m.subs.iter_mut().find(|s| s.id == n).ok_or_else(|| format!("세부 작업 {id}.{n}이 없어요"))?;
+    s.line = line;
+    m.updated = now;
+    Ok(())
+}
+
+/// A sub taken off (the talk dropped it); the others keep their numbers.
+pub fn remove_sub(f: &mut TaskFile, id: u32, n: u32, now: u64) -> Result<(), String> {
+    let m = main_mut(f, id)?;
+    let before = m.subs.len();
+    m.subs.retain(|s| s.id != n);
+    if m.subs.len() == before {
+        return Err(format!("세부 작업 {id}.{n}이 없어요"));
+    }
+    m.updated = now;
+    Ok(())
+}
+
+/// A main taken out of its agent's file to start on another (`put`): a stub stays where a chat drew it
+/// (`stub`: the new place), else it is gone.
+pub fn take(f: &mut TaskFile, id: u32, stub: Option<&str>, now: u64) -> Result<Main, String> {
+    let m = main_mut(f, id)?;
+    if m.status == "moved" {
+        return Err(format!("작업 {id}은 이미 다른 에이전트로 넘어갔어요"));
+    }
+    let out = m.clone();
+    match stub {
+        Some(to) => {
+            m.status = "moved".into();
+            m.moved = to.to_string();
+            m.ask = false;
+            m.updated = now;
+        }
+        None => f.mains.retain(|m| m.id != id),
+    }
+    Ok(out)
+}
+
+/// A main brought in from another agent (`take`): a new number here; `start`: the current one (the one before done),
+/// else 할 일.
+pub fn put(f: &mut TaskFile, m: Main, start: bool, now: u64) -> u32 {
+    let id = f.mains.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+    if start {
+        close_open(f, now, id);
+    }
+    f.mains.push(Main { id, status: if start { "open" } else { "todo" }.into(), ask: false, turn: String::new(), moved: String::new(), updated: now, ..m });
+    id
 }
 
 /// What `done` changed: a sub (its line, to tick in a linked issue) or a main.
@@ -519,6 +581,39 @@ mod tests {
         assert_eq!(tick_body("- [ ] 간격 줄이기 (abc)\r\n- [ ] b", "간격 줄이기").as_deref(), Some("- [x] 간격 줄이기 (abc)\r\n- [ ] b"));
         assert_eq!(tick_body("  * [ ] b", "b").as_deref(), Some("  * [x] b"));
         assert_eq!(tick_body("- [ ] bc", "b"), None);
+    }
+
+    #[test]
+    fn subs_are_rewritten_or_dropped_in_talk() {
+        let mut f = TaskFile::default();
+        let a = open(&mut f, "a", &["x".into(), "y".into(), "z".into()], true, "", 1).unwrap();
+        edit_sub(&mut f, a, 2, "y2", 2).unwrap();
+        remove_sub(&mut f, a, 1, 3).unwrap();
+        assert_eq!(f.mains[0].subs.iter().map(|s| (s.id, s.line.as_str())).collect::<Vec<_>>(), [(2, "y2"), (3, "z")]);
+        assert!(remove_sub(&mut f, a, 1, 4).is_err());
+        assert_eq!(add_sub(&mut f, a, "w", 5).unwrap(), 4);
+    }
+
+    #[test]
+    fn a_task_moves_to_another_agent() {
+        let mut from = TaskFile::default();
+        let mut to = TaskFile::default();
+        let a = open(&mut from, "a", &["x".into()], true, "", 1).unwrap();
+        let cur = open(&mut to, "b", &[], false, "", 1).unwrap();
+        let m = take(&mut from, a, Some("w2#2"), 2).unwrap();
+        let n = put(&mut to, m, true, 2);
+        assert_eq!(n, cur + 1);
+        assert_eq!(to.mains[1].status, "open");
+        assert_eq!(to.mains[1].subs.len(), 1);
+        assert_eq!(to.mains[0].status, "done");
+        // the stub stays for the chat, and can't move twice
+        assert_eq!((from.mains[0].status.as_str(), from.mains[0].moved.as_str()), ("moved", "w2#2"));
+        assert!(take(&mut from, a, None, 3).is_err());
+        // no chat drew it (the inbox): gone
+        let mut inbox = TaskFile::default();
+        let i = open(&mut inbox, "c", &[], true, "", 1).unwrap();
+        take(&mut inbox, i, None, 2).unwrap();
+        assert!(inbox.mains.is_empty());
     }
 
     #[test]

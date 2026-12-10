@@ -1,7 +1,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { ChatAgent, taskFileOf, useAgentTaskFiles, wantTasks } from "../agentTaskStore";
-import { issueRef, mainTurn, subsWord, TURNS, type AgentMain } from "../tasksModel";
+import { issueRef, mainTurn, movedTo, subsWord, TURNS, type AgentMain } from "../tasksModel";
 import { lookOf } from "../taskLook";
+import { useChatAsks } from "../chatAsks";
+import { useAsked } from "../asked";
+import { samePath } from "../attention";
+import { MainBody } from "../TaskMain";
+import { openMain, startMain, writeMain, type MainRef } from "../taskOpen";
 import { drawnHere, type lastTaskPlaces } from "../chatTasks";
 import { ipc } from "../ipc";
 import { openMenu, type MenuItem } from "../ui/Menu";
@@ -26,10 +31,14 @@ function useChatTasks() {
   const file = useAgentTaskFiles((s) => (who ? taskFileOf(s, who.root, who.path) : undefined));
   const wt = useStore((s) => (who ? s.worktrees.find((w) => w.path === who.path) : undefined));
   const attention = useAttention();
-  const look = wt ? lookOf(wt, attention) : null;
+  // the same as an issue handed to an agent: a question it put to the user is the user's move (확인 필요)
+  const asks = useChatAsks((s) => s.byAgent);
+  const asked = useAsked((s) => s.list);
+  const look = wt ? lookOf(wt, attention, asks, asked) : null;
   const word = (m: AgentMain) => {
     const t = mainTurn(m, look);
     if (m.status === "cancelled") return "취소";
+    if (m.status === "moved") return "넘김";
     if (m.ask && m.status === "todo") return t.word;
     return TURNS.find(([k]) => k === t.turn)?.[1] ?? t.word;
   };
@@ -76,6 +85,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
   // the task's 내용 (why, its subs, when it's done, what it left), folded under the block or the finished line
   const [open, setOpen] = useState(false);
   const setError = useStore.getState().setError;
+  const ref: MainRef = { root: who.root, agent: who.path, id: m.id };
   // the board's buttons: the same as the agent's `maestro task <act>` (the block follows on maestro://tasks)
   const act = (what: "done" | "cancel" | "reopen" | "share" | "keep" | "remove") => {
     setBusy(what);
@@ -86,7 +96,7 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
   };
   const finished = m.status === "done" || m.status === "cancelled";
   // proposed: 등록 keeps it on the list as 할 일 (started later, like any), 아니요 cancels it; a 할 일 one's 시작 makes
-  // it current and tells the agent to go ahead (the user's message)
+  // it current and tells the agent to go ahead (the user's message), here where it was talked about
   const asking = !!m.ask && m.status === "todo";
   const todo = m.status === "todo" && !asking;
   const go = () => {
@@ -98,7 +108,8 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       .finally(() => setBusy(""));
   };
   const more = (at: HTMLElement) => {
-    const items: MenuItem[] = [];
+    const items: MenuItem[] = [{ label: "수정", onSelect: () => writeMain(ref) }];
+    if (m.status === "todo") items.push({ label: "다른 에이전트로 시작…", onSelect: () => startMain(ref) });
     if (!finished) items.push({ label: "취소", onSelect: () => act("cancel") });
     else {
       items.push({ label: "다시 열기", onSelect: () => act("reopen") });
@@ -114,45 +125,68 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
       },
     });
     // registered by the agent, the safety net or the user, it shouldn't have been a task: off the list altogether
-    items.push({ label: "등록 취소", danger: true, onSelect: () => act("remove") });
+    items.push("sep", { label: "등록 취소", danger: true, onSelect: () => act("remove") });
     openMenu(at, items, { minWidth: 180 });
   };
   const done = m.subs.filter((s) => s.done).length;
   const hasDetail = m.subs.length > 0 || !!m.now.trim() || !!m.doneWhen.trim() || m.results.length > 0;
   // the agent is on it now: a spinner in the block
   const working = !finished && word === "진행 중";
+  // its title opens it in the 유틸 panel, as an issue opens there
+  const title = (cls: string) => (
+    <button type="button" className={`${cls} task-open`} title="작업 열기" onClick={() => openMain(ref)}>
+      {m.title}
+    </button>
+  );
+  // started on another agent: one quiet line, to where it went
+  if (m.status === "moved") {
+    const to = movedTo(m);
+    const wt = to ? useStore.getState().worktrees.find((w) => samePath(w.path, to.agent)) : undefined;
+    return (
+      <div className="task-line-wrap">
+        <div className="task-line" data-status="moved">
+          <span className="tool-caret caret" />
+          <ListChecks size={14} className="task-line-icon" />
+          <span className="task-line-word">작업 넘김</span>
+          {to ? (
+            <button type="button" className="task-line-title task-open" title="넘긴 작업 열기" onClick={() => openMain({ root: who.root, agent: to.agent, id: to.id })}>
+              {m.title}
+            </button>
+          ) : (
+            <span className="task-line-title">{m.title}</span>
+          )}
+          {wt && <span className="task-line-to">→ {wt.name || wt.branch}</span>}
+        </div>
+      </div>
+    );
+  }
   // done or cancelled: one quiet line (what it was, how far), its buttons in ⋯
   if (finished)
     return (
       <div className="task-line-wrap">
-      <div className="task-line" data-status={m.status} data-open={open || undefined} onClick={() => hasDetail && setOpen(!open)} style={hasDetail ? { cursor: "pointer" } : undefined}>
-        <span className="tool-caret caret" data-open={open || undefined}>{hasDetail && <CaretIcon />}</span>
-        <ListChecks size={14} className="task-line-icon" />
-        <span className="task-line-word">{m.status === "cancelled" ? "작업 취소" : "작업 완료"}</span>
-        <span className="task-line-title">{m.title}</span>
-        {m.subs.length > 0 && (
-          <span className="task-block-count" title={subsWord(m)}>
-            {done}/{m.subs.length}
-          </span>
+        <div className="task-line" data-status={m.status} data-open={open || undefined} onClick={(e) => hasDetail && !(e.target as Element).closest("button") && setOpen(!open)} style={hasDetail ? { cursor: "pointer" } : undefined}>
+          <span className="tool-caret caret" data-open={open || undefined}>{hasDetail && <CaretIcon />}</span>
+          <ListChecks size={14} className="task-line-icon" />
+          <span className="task-line-word">{m.status === "cancelled" ? "작업 취소" : "작업 완료"}</span>
+          {title("task-line-title")}
+          {m.subs.length > 0 && (
+            <span className="task-block-count" title={subsWord(m)}>
+              {done}/{m.subs.length}
+            </span>
+          )}
+          <button className="icon" title="더 보기" aria-label="더 보기" disabled={!!busy} onClick={(e) => more(e.currentTarget)}>
+            <Ellipsis size={14} />
+          </button>
+        </div>
+        {open && (
+          <div className="task-detail">
+            <MainBody m={m} done={done} quiet />
+          </div>
         )}
-        <button
-          className="icon"
-          title="더 보기"
-          aria-label="더 보기"
-          disabled={!!busy}
-          onClick={(e) => {
-            e.stopPropagation();
-            more(e.currentTarget);
-          }}
-        >
-          <Ellipsis size={14} />
-        </button>
-      </div>
-      {open && <TaskDetail m={m} />}
       </div>
     );
   return (
-    <div className="approval choice-card task-block" data-status={m.status} data-finished={finished || undefined} data-ask={asking || undefined}>
+    <div className="approval choice-card task-block" data-status={m.status} data-ask={asking || undefined}>
       <div className="approval-head">
         <ListChecks size={14} className="task-block-icon" />
         <span className="approval-badge">{asking ? "작업 제안" : "작업"}</span>
@@ -164,46 +198,47 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
           </span>
         )}
       </div>
-      <div className="task-block-title">{m.title}</div>
-      {asking ? (
-        <div className="approval-actions">
-          <button className="primary" disabled={!!busy} onClick={() => act("keep")}>
-            {busy === "keep" ? "등록하는 중…" : "등록"}
-          </button>
-          <button disabled={!!busy} onClick={() => act("cancel")}>
-            아니요
-          </button>
-        </div>
-      ) : (
+      {title("task-block-title")}
       <div className="approval-actions">
-        {finished ? (
-          <button disabled={!!busy} onClick={() => act("reopen")}>{busy === "reopen" ? "여는 중…" : "다시 열기"}</button>
+        {asking ? (
+          <>
+            <button className="primary" disabled={!!busy} onClick={() => act("keep")}>
+              {busy === "keep" ? "등록하는 중…" : "등록"}
+            </button>
+            <button disabled={!!busy} onClick={() => act("cancel")}>
+              아니요
+            </button>
+          </>
         ) : todo ? (
-          <button className="primary" disabled={!!busy} onClick={go}>
-            {busy === "go" ? "시작하는 중…" : "시작"}
-          </button>
+          <>
+            <button className="primary" disabled={!!busy} onClick={go}>
+              {busy === "go" ? "시작하는 중…" : "시작"}
+            </button>
+            <button disabled={!!busy} onClick={() => act("remove")}>
+              {busy === "remove" ? "취소하는 중…" : "등록 취소"}
+            </button>
+          </>
         ) : (
-          <button className="primary" disabled={!!busy} onClick={() => act("done")}>
-            <Check size={12} />
-            {busy === "done" ? "완료하는 중…" : "완료"}
-          </button>
-        )}
-        {m.issue ? (
-          <button onClick={() => void ipc.openLink(m.issue).catch((e) => setError(String(e)))}>
-            <ExternalLink size={12} />
-            이슈 {issueRef(m.issue)}
-          </button>
-        ) : (
-          m.status !== "cancelled" && (
-            <button disabled={!!busy} onClick={() => act("share")}>{busy === "share" ? "공유하는 중…" : "이슈로 공유"}</button>
-          )
+          <>
+            <button className="primary" disabled={!!busy} onClick={() => act("done")}>
+              <Check size={12} />
+              {busy === "done" ? "완료하는 중…" : "완료"}
+            </button>
+            {m.issue ? (
+              <button onClick={() => void ipc.openLink(m.issue).catch((e) => setError(String(e)))}>
+                <ExternalLink size={12} />
+                이슈 {issueRef(m.issue)}
+              </button>
+            ) : (
+              <button disabled={!!busy} onClick={() => act("share")}>{busy === "share" ? "공유하는 중…" : "이슈로 공유"}</button>
+            )}
+          </>
         )}
         <span className="spacer" />
         <button className="icon" title="더 보기" aria-label="더 보기" onClick={(e) => more(e.currentTarget)}>
           <Ellipsis size={14} />
         </button>
       </div>
-      )}
       {/* the block is the task alone; what's in it folds under, at the bottom */}
       {hasDetail && (
         <button className="task-block-fold" data-open={open || undefined} onClick={() => setOpen(!open)}>
@@ -211,43 +246,10 @@ function Block({ who, m, word }: { who: Who; m: AgentMain; word: string }) {
           {m.subs.length > 0 ? `세부 ${m.subs.length}개` : "내용"}
         </button>
       )}
-      {open && <TaskDetail m={m} />}
-    </div>
-  );
-}
-
-/** What a task holds, as an issue would: why and where it stands, its subs (ticked as they finish), when it's done,
- *  what it left. */
-function TaskDetail({ m }: { m: AgentMain }) {
-  const setError = useStore.getState().setError;
-  return (
-    <div className="task-detail">
-      {m.now.trim() && <p className="task-detail-now">{m.now}</p>}
-      {m.subs.length > 0 && (
-        <div className="choice-list" role="list">
-          {m.subs.map((s) => (
-            <div key={s.id} className="task-block-item" role="listitem" data-done={s.done || undefined}>
-              <i>{s.done ? <Check size={12} /> : s.id}</i>
-              <span>{s.line}</span>
-            </div>
-          ))}
+      {open && (
+        <div className="task-detail">
+          <MainBody m={m} done={done} quiet />
         </div>
-      )}
-      {m.doneWhen.trim() && <p className="task-detail-row"><b>완료 기준</b> {m.doneWhen}</p>}
-      {m.results.length > 0 && (
-        <p className="task-detail-row">
-          <b>결과</b>{" "}
-          {m.results.map((r, i) => (
-            <span key={r}>
-              {i > 0 && ", "}
-              {/^https?:\/\//u.test(r) ? (
-                <a href={r} onClick={(e) => { e.preventDefault(); void ipc.openLink(r).catch((err) => setError(String(err))); }}>{r}</a>
-              ) : (
-                <code>{r}</code>
-              )}
-            </span>
-          ))}
-        </p>
       )}
     </div>
   );

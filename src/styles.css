@@ -1607,9 +1607,11 @@ button.icon:has(> .view-dot) { position: relative; }
 .task-block-fold:hover { color: var(--mae-text-2); background: var(--mae-hover, transparent); }
 .task-detail { display: grid; gap: 6px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--mae-border); }
 .task-line-wrap > .task-detail { margin: 2px 0 6px 20px; padding: 0 0 0 10px; border-top: 0; border-left: 2px solid var(--mae-border); }
-.task-detail-now { margin: 0; font-size: 13px; line-height: 20px; color: var(--mae-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.task-detail-row { margin: 0; font-size: 12px; line-height: 18px; color: var(--mae-text-2); overflow-wrap: anywhere; }
-.task-detail-row > b { font-weight: 500; color: var(--mae-muted); margin-right: 4px; }
+/* a title that opens the 작업 in the 유틸 panel: text, not a button to look at */
+.task-open { display: block; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.task-open:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--mae-line-strong); }
+.task-line > .task-open { display: block; }
+.task-line-to { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-block-state + .spinner { margin: 0; }
 .task-line { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; font-size: 12px; color: var(--mae-muted); }
 .task-line-icon { flex: none; }
@@ -3051,3 +3053,25 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 .app-tip-head { font-weight: 500; }
 .app-tip-more { margin-top: 2px; color: var(--mae-muted); font-size: var(--fs-meta); }
 @media (prefers-reduced-motion: reduce) { .app-tip { transition: none; transform: none; } }
+
+/* a 작업 read as an issue (TaskMain.tsx): Now, 세부, 완료 기준, 결과 */
+.main-body { display: grid; gap: 16px; min-width: 0; }
+.task-detail > .main-body { gap: 10px; font-size: 13px; }
+.main-body > section { display: grid; gap: 6px; min-width: 0; }
+.main-body-head { margin: 0; font-size: 12px; font-weight: 500; color: var(--mae-text-2); }
+.main-body-text { margin: 0; font-size: 13px; line-height: 20px; color: var(--mae-text); overflow-wrap: anywhere; }
+.main-body-subs { margin: 0; gap: 4px; font-size: 13px; color: var(--mae-text); }
+.main-body-subs > li { align-items: flex-start; line-height: 20px; }
+.main-body-subs .tasks-subs-box { margin-top: 4px; }
+.main-body-subs > li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.main-body-results { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
+/* the 유틸 panel's 작업 tab: the project's 작업 not done, the user's first */
+.util-tasks { height: 100%; overflow-y: auto; padding-bottom: 32px; }
+.util-tasks > .tasks-group > .tasks-group-head { padding: 14px 12px 6px; }
+.util-tasks > .tasks-group:first-child > .tasks-group-head { padding-top: 8px; }
+.util-task-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--mae-line); cursor: pointer; }
+.util-task-row:hover { background: var(--mae-hover); }
+.util-task-title { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mae-text); }
+.util-task-row > .tasks-sub { grid-column: 1; min-width: 0; }
+.util-task-acts { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 4px; }
+.new-task-subs { resize: vertical; min-height: 72px; font: inherit; }

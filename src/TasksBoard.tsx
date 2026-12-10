@@ -13,6 +13,7 @@ import { useChatAsks } from "./chatAsks";
 import { useAsked } from "./asked";
 import { lookOf } from "./taskLook";
 import { AgentTasks } from "./AgentTasks";
+import { writeMain } from "./taskOpen";
 import { useAgentTaskFiles, wantTasks } from "./agentTaskStore";
 import {
   boardRows,
@@ -278,6 +279,7 @@ export function TasksBoard() {
   useEffect(() => {
     if (useTaskOpen.getState().kind !== prefs.kind) useTaskOpen.setState({ kind: prefs.kind, row: null, extra: null });
   }, [prefs.kind]);
+  useEffect(() => useTaskOpen.setState({ tab: prefs.tab }), [prefs.tab]);
   /** a click on a row opens it in the panel (again: closes it), except on its buttons and its pick box */
   const openRow = (v: Item) => {
     if (openUrl === v.r.url) return useTaskOpen.setState({ row: null, extra: null });
@@ -391,7 +393,13 @@ export function TasksBoard() {
           <button type="button" role="radio" aria-checked={!board} data-on={!board || undefined} onClick={() => setPrefs({ view: "list" })}>목록</button>
           <button type="button" role="radio" aria-checked={board} data-on={board || undefined} onClick={() => setPrefs({ view: "board" })}>칸반</button>
         </span>
-        <button className="icon" title="새 이슈" aria-label="새 이슈" disabled={!repos.length} onClick={() => setWriting(true)}>
+        <button
+          className="icon"
+          title={tasksTab ? "새 작업" : "새 이슈"}
+          aria-label={tasksTab ? "새 작업" : "새 이슈"}
+          disabled={!repos.length}
+          onClick={() => (tasksTab ? writeMain({ root: project || repos[0].root, agent: "" }) : setWriting(true))}
+        >
           <Plus size={14} />
         </button>
         <button className="icon" title="다시 읽기" aria-label="다시 읽기" disabled={loading || tasksTab} onClick={load}>

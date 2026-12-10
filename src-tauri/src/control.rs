@@ -53,13 +53,14 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("relation define", "--name 이름 [--description 뜻] [--pattern solid|dashed|dotted] [--head one|both|none] [--color blue|green|amber|red|violet|teal] [--extends 관계]  (관계를 선언하거나 고쳐요. 모양은 이 고정된 값들 중에서만, 뜻은 자유. 내장 관계는 색만)"),
     ("draw-helper", "--brief \"무엇을 그릴지\"  (그리기 도우미에게 내 캔버스 그림을 맡겨요. 도우미는 보이지 않는 가벼운 모델로, 내 최근 대화와 캔버스(필요하면 내 폴더의 파일)를 읽고 내 캔버스에 내 이름으로 그린 뒤 lint까지 고쳐요. 답은 바로 오고 나는 하던 일을 계속해요. 끝나면 무엇을 그렸는지 [maestro] 그리기 도우미 메모로 와요: 그때 maestro canvas로 확인하고 고칠 것은 직접 고치거나 다시 맡겨요. brief는 무엇을, 어느 정도로 그릴지 짧게(2000자 안). 한 번에 하나만 그려요. 사용자에게 묻는 일(ask)과 단계별로 짚어 가는 설명은 직접 하세요)"),
     ("task open", "--title \"한 줄 제목\" [--sub \"세부 작업 한 줄\" …] [--now \"무엇을 왜, 한두 줄\"] [--later true | --ask true] [--issue 이슈주소]  (사용자의 지시에 작업으로 답해요: 메인 작업 하나와, 지시가 여러 가지면 그마다 세부 작업. --sub 는 여러 번 줘요. 세부는 사용자가 시킨 것만, 한 줄씩(내 진행 단계는 세부가 아니에요). 새 작업을 열면 지금 열린 작업은 완료로 넘어가요. --later true: 같은 메시지의 다른 작업이라 나중에 시작(할 일). --ask true: 할 일로 둘지 사용자에게 묻는 제안이에요(채팅 블록에 등록·아니요). 등록하면 할 일로 남고, 시작은 사용자가 따로 눌러요(작업 N 시작 메시지로 와요). 이슈에서 온 지시면 --issue 에 그 주소를 주고 세부는 그 이슈의 To do 줄로. 답: id)"),
-    ("task sub", "--id 번호 --line \"세부 작업 한 줄\"  (그 작업에 세부 작업을 더해요)"),
+    ("task sub", "--id 번호[.세부] --line \"세부 작업 한 줄\" [--remove true]  (--id N: 세부 작업을 더해요. --id N.M: 그 세부를 고쳐 써요, --remove true 면 빼요. 논의하며 할 일이 바뀌면 이렇게 맞춰요)"),
     ("task done", "--id 번호.세부 [--result 커밋|PR 주소]  (세부 작업을 끝냈다고 표시해요. 이슈와 이어진 작업이면 그 이슈의 체크박스도 체크돼요. --id 3 처럼 메인 번호만 주면 메인 작업을 완료해요: 메인은 보통 사용자가 닫거나, 다음 새 작업이나 PR 병합으로 닫혀요. 사용자가 시킬 때만 직접 닫아요)"),
     ("task start", "--id 번호  (할 일로 둔 작업을 시작해요: 지금 열린 작업은 완료로 넘어가요)"),
     ("task reopen", "--id 번호  (끝난 작업을 다시 열어요: 그 결과를 고치라는 말이 왔을 때. 새 일이면 새 작업을 여세요)"),
     ("task keep", "--id 번호  (제안한 작업을 할 일로 남겨요: 사용자가 등록이라고 했을 때)"),
     ("task cancel", "--id 번호  (작업을 취소해요: 완료 아래에 취소로 남아요)"),
-    ("task remove", "--id 번호  (작업을 목록에서 없애요: 작업이 아니었을 때. 사용자가 시킬 때만)"),
+    ("task remove", "--id 번호  (작업을 목록에서 없애요: 작업이 아니었을 때. 사용자가 시키거나, 논의하며 할 일로 올린 것을 그 논의가 접었을 때)"),
+    ("task move", "--id 번호 --to 에이전트|none [--start false]  (작업을 다른 에이전트에게 넘겨요: 거기서 새 번호로 시작돼요(--start false 면 할 일). none 은 아직 에이전트가 없는 프로젝트 작업. 답: id. 넘긴 뒤 그 에이전트에게 maestro send 로 시작하라고 알려요)"),
     ("task note", "--id 번호 [--title 제목] [--now 왜·지금 상태] [--done-when 끝난 기준] [--issue 이슈주소] [--result 커밋|PR 주소]  (작업의 설명을 고쳐요. 이슈로 공유하면 Now / Done when 이 돼요)"),
     ("task list", "[--all true]  (내 작업들. --all true: 이 프로젝트의 모든 에이전트 작업)"),
     ("task share", "--id 번호 [--labels \"라벨,라벨\"]  (작업을 GitHub 이슈로 공유해요: 제목, Now, To do(세부 작업 체크박스), Done when. 공개되는 일이라 사용자가 시킬 때만 해요. 답: issue 주소)"),
@@ -563,6 +564,13 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Resu
             Ok(out)
         }
         // 작업: my tasks (agent_tasks.rs), the same actions the board gives the user
+        // move: `--to` is a name for an agent (its key for the app), `none` the project's tasks with no agent
+        "task/move" => {
+            let mut input = input.clone();
+            let to = input["to"].as_str().unwrap_or("").trim().to_string();
+            input["to"] = json!(if to == "none" || to == crate::agent_tasks::INBOX { crate::agent_tasks::INBOX.to_string() } else { target(app, &state, &root, &to, &me)?.path });
+            task_route(app, &root, &me.path, "move", &input)
+        }
         r if r == "task" || r.starts_with("task/") => task_route(app, &root, &me.path, r.strip_prefix("task/").unwrap_or("list"), input),
         // 웹: the worktree's agent page (webagent.rs), the one the user sees in the 유틸 panel
         r if r.starts_with("web/") => crate::webagent::handle(app, &me.folder, &r[4..], input),
@@ -583,7 +591,16 @@ fn flag_list(input: &Value, k: &str) -> Vec<String> {
 pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, input: &Value) -> Result<Value, String> {
     use crate::agent_tasks as t;
     let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
-    let path = t::path_of(&files(app, root, me)?.meta);
+    let pdir = || -> Result<std::path::PathBuf, String> { Ok(worktree::project_dir(&home(app)?, root)) };
+    // the project's tasks with no agent yet (the user's 새 작업), else the agent's own file
+    let file_of = |agent: &str| -> Result<std::path::PathBuf, String> {
+        if agent == t::INBOX {
+            Ok(t::inbox_path(&pdir()?))
+        } else {
+            Ok(t::path_of(&files(app, root, agent)?.meta))
+        }
+    };
+    let path = file_of(me)?;
     let now = crate::merge::now_ms();
     let id = || t::parse_ref(&arg("id"));
     let main_id = || -> Result<u32, String> {
@@ -610,10 +627,36 @@ pub(crate) fn task_route(app: &AppHandle, root: &str, me: &str, what: &str, inpu
             }
             changed(json!({ "id": n, "note": "세부 작업을 끝낼 때마다 maestro task done --id N.M 으로 표시해요" }))
         }
-        "sub" => {
+        "sub" => match id()? {
+            // N.M: that sub rewritten, or taken off (`--remove true`)
+            (m, Some(n)) if arg("remove") == "true" => {
+                t::update(&path, me, |f| t::remove_sub(f, m, n, now))?;
+                changed(json!({ "removed": format!("{m}.{n}") }))
+            }
+            (m, Some(n)) => {
+                t::update(&path, me, |f| t::edit_sub(f, m, n, &arg("line"), now))?;
+                changed(json!({ "id": format!("{m}.{n}") }))
+            }
+            (m, None) => {
+                let n = t::update(&path, me, |f| t::add_sub(f, m, &arg("line"), now))?;
+                changed(json!({ "id": format!("{m}.{n}") }))
+            }
+        },
+        "move" => {
+            // to another agent (`--to`, its key; the CLI's name is turned into it first), started there unless
+            // `--start false`; a stub stays here for the chat that drew it
             let m = main_id()?;
-            let n = t::update(&path, me, |f| t::add_sub(f, m, &arg("line"), now))?;
-            changed(json!({ "id": format!("{m}.{n}") }))
+            let to = arg("to");
+            if to.is_empty() || to == me {
+                return Err("--to 로 다른 에이전트를 지정해 주세요".into());
+            }
+            let to_path = file_of(&to)?;
+            let start = arg("start") != "false";
+            let next = t::read(&to_path).mains.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+            let stub = (me != t::INBOX).then(|| format!("{to}#{next}"));
+            let main = t::update(&path, me, |f| t::take(f, m, stub.as_deref(), now))?;
+            let n = t::update(&to_path, &to, |f| Ok(t::put(f, main, start, now)))?;
+            changed(json!({ "moved": m, "to": to, "id": n }))
         }
         "done" => {
             let r = id()?;

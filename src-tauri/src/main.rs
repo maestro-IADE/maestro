@@ -2539,6 +2539,13 @@ fn agent_tasks(app: AppHandle, root: String) -> Result<Vec<agent_tasks::TaskFile
     Ok(agent_tasks::list(&worktree::project_dir(&home(&app)?, &root)))
 }
 
+/// Any task action with its flags (새 작업, 수정, 넘기기 …): `maestro task <what>` for agent `agent` (its key, or
+/// `_inbox` for the project's tasks with no agent).
+#[tauri::command]
+async fn agent_task_call(app: AppHandle, root: String, agent: String, what: String, input: serde_json::Value) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || control::task_route(&app, &root, &agent, &what, &input)).await.map_err(|e| e.to_string())?
+}
+
 /// The board's buttons on a task (done, cancel, reopen, share): the same route an agent's `maestro task …` takes.
 #[tauri::command]
 async fn agent_task_act(app: AppHandle, root: String, agent: String, act: String, id: String) -> Result<serde_json::Value, String> {
@@ -3626,6 +3633,7 @@ fn main() {
             task_detail,
             agent_tasks,
             agent_task_act,
+            agent_task_call,
             task_create,
             star_status,
             star_repo,
