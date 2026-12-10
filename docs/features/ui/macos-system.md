@@ -3,7 +3,7 @@ title: macOS 시스템 연동 (메뉴 막대, PATH, 휴지통)
 area: ui
 status: partial
 files: [src-tauri/src/macmenu.rs, src-tauri/src/main.rs, src-tauri/src/fileops.rs, src-tauri/Info.plist]
-related: [features/ui/window-frame.md, features/editor/file-explorer.md, features/agents/cli-install.md]
+related: [features/ui/macos.md, features/ui/window-frame.md, features/editor/file-explorer.md, features/agents/cli-install.md]
 updated: 2026-12-11
 ---
 
