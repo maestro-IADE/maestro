@@ -298,18 +298,45 @@ pub fn refuse_all(chain: &[Win]) -> Result<(), String> {
 
 /// `--text` typed as the card shows it: no control characters but the newline and the tab (a backspace would erase
 /// what the card shows, Esc closes a dialog), no invisible format characters (bidi reordering shows the
-/// text reversed, zero-width ones hide), so the card's text is exactly what goes in.
+/// text reversed, zero-width ones hide; the format characters (Cf) of Unicode 15 are all here), and no more than
+/// `MAX_MARKS` combining marks on one letter (a pile of them draws over the lines around), so the card's text is
+/// exactly what goes in.
 pub fn check_text(text: &str) -> Result<(), String> {
+    let mut marks = 0;
     for c in text.replace("\r\n", "\n").chars() {
         let u = c as u32;
         let hidden = (u < 0x20 && c != '\n' && c != '\t')
             || (0x7F..=0x9F).contains(&u)
-            || matches!(u, 0xAD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0xE0000..=0xE0FFF);
+            || matches!(u,
+                0xAD | 0x034F | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x115F | 0x1160
+                | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164
+                | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F
+                | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF);
         if hidden {
             return Err(format!("--text 에 제어하거나 보이지 않는 글자(U+{u:04X})가 있어서 쓰지 않았어요. 줄바꿈·탭 말고는 보이는 글자만 써요"));
         }
+        marks = if is_mark(u) { marks + 1 } else { 0 };
+        if marks > MAX_MARKS {
+            return Err(format!("--text 에 한 글자에 붙은 결합 문자가 {MAX_MARKS}개보다 많아서 쓰지 않았어요 (다른 줄을 덮어 가릴 수 있어서)"));
+        }
     }
     Ok(())
+}
+
+/// combining marks allowed on one letter (Thai, Vietnamese, Hebrew pointing need at most three)
+const MAX_MARKS: usize = 4;
+
+/// A combining mark (the common blocks of general categories Mn and Me)
+fn is_mark(u: u32) -> bool {
+    matches!(u,
+        0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7
+        | 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8
+        | 0x06EA..=0x06ED | 0x0711 | 0x0730..=0x074A | 0x0898..=0x089F | 0x08CA..=0x08E1 | 0x08E3..=0x0903
+        | 0x093A..=0x094F | 0x0951..=0x0957 | 0x0E31 | 0x0E34..=0x0E3A | 0x0E47..=0x0E4E | 0x0EB1 | 0x0EB4..=0x0EBC
+        | 0x0EC8..=0x0ECE | 0x0F18..=0x0F19 | 0x0F35 | 0x0F37 | 0x0F39 | 0x0F71..=0x0F84 | 0x1AB0..=0x1AFF
+        | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0x2CEF..=0x2CF1 | 0x2DE0..=0x2DFF | 0x302A..=0x302F | 0x3099..=0x309A
+        | 0xA66F..=0xA672 | 0xA674..=0xA67D | 0xA69E..=0xA69F | 0xA8E0..=0xA8F1 | 0xFE20..=0xFE2F | 0x1D165..=0x1D169
+        | 0x1D16D..=0x1D172 | 0x1D17B..=0x1D182 | 0x1D185..=0x1D18B | 0x1D1AA..=0x1D1AD)
 }
 
 /// Folders inside the trusted ones that users can write to (well known for slipping past AppLocker)
@@ -657,7 +684,12 @@ mod sys {
         let mut gi: GUITHREADINFO = unsafe { std::mem::zeroed() };
         gi.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
         // thread 0: the thread of the window in front
-        let focus = if unsafe { GetGUIThreadInfo(0, &mut gi) } != 0 && !gi.hwndFocus.is_null() { gi.hwndFocus } else { top.id as HWND };
+        // not known where the keys go: refused (a console set inside `top` could have the focus)
+        if unsafe { GetGUIThreadInfo(0, &mut gi) } == 0 {
+            return Err("글이 들어갈 곳을 알 수 없어서 쓰지 않았어요".into());
+        }
+        // no focus at all: keys go to the active window, `top`
+        let focus = if gi.hwndFocus.is_null() { top.id as HWND } else { gi.hwndFocus };
         let c = chain(focus)?;
         if c.last().map(|w| w.id) != Some(top.id) {
             return Err("글이 들어갈 곳이 그 창 안에 있지 않아서 쓰지 않았어요".into());
@@ -910,6 +942,16 @@ mod tests {
             assert!(e.contains("U+"), "{bad:?} {e}");
         }
         assert!(check_text("x\u{8}").unwrap_err().contains("U+0008"));
+        // every format character (Cf) of Unicode 15
+        for cf in [0xAD, 0x600, 0x605, 0x61C, 0x6DD, 0x70F, 0x890, 0x8E2, 0x180E, 0x2064, 0x206F, 0xFFF9, 0x110BD, 0x110CD, 0x13430, 0x1343F, 0x1BCA0, 0x1BCA3, 0x1D173, 0x1D17A, 0xE0001, 0xE007F] {
+            let c = char::from_u32(cf).unwrap();
+            assert!(check_text(&format!("a{c}b")).is_err(), "U+{cf:04X}");
+        }
+        // combining marks: a few on a letter are writing (Vietnamese, Thai), a pile is a cover
+        assert!(check_text("Tiếng Việt ệ̃ ภาษาไทย ก้ำ é").is_ok());
+        assert!(check_text("e\u{301}\u{302}\u{303}\u{304}").is_ok());
+        assert!(check_text("e\u{301}\u{302}\u{303}\u{304}\u{305}").unwrap_err().contains("결합 문자"));
+        assert!(check_text(&format!("z{}", "\u{0336}\u{1DC4}\u{20D2}".repeat(10))).is_err());
     }
 
     #[test]
