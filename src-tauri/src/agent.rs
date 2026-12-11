@@ -1132,6 +1132,9 @@ fn deliver_notes(app: &AppHandle, path: &str) {
     }
 }
 
+/// How long an agent's start waits for the app's first try to reach its daemon (`daemon_link::wait_first_try`).
+const FIRST_TRY_WAIT: Duration = Duration::from_secs(5);
+
 fn same_runtime(a: &Arc<dyn Runtime>, b: &dyn Runtime) -> bool {
     std::ptr::eq(Arc::as_ptr(a) as *const u8, b as *const dyn Runtime as *const u8)
 }
@@ -1143,6 +1146,9 @@ impl Agent {
     pub fn spawn(app: AppHandle, home: &Path, worktree_path: &str, files: &Files, meta: AgentMeta, want: Want) -> Result<Arc<Agent>, String> {
         // its terminal kept running in the daemon while the app was closed (#72 step 6): the CLI again, which takes
         // that terminal over instead of starting another on the same conversation
+        // a reopened app that starts an agent before it reaches its daemon would start it beside what it left there
+        // (a terminal, a chat runtime's host): the first try is waited for, briefly
+        crate::daemon_link::wait_first_try(FIRST_TRY_WAIT);
         let want = if crate::daemon_link::left_running(worktree_path) { Want::Cli } else { want };
         let def = catalog::require(&meta.adapter_id)?;
         if !def.launchable() {
@@ -1402,7 +1408,7 @@ impl Agent {
                 // in a host the daemon keeps, when that's on (#72 step 4b): it goes on working with the app closed
                 if let Some(host) = crate::runtime_host::connect(path) {
                     let (link, taken) = host.map_err(|e| format!("에이전트를 시작하지 못했어요: {e}"))?;
-                    let start = (!taken).then(|| crate::runtime_host::HostStart { worktree: path.into(), home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), meta: ctx.files.meta.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id.into() });
+                    let start = (!taken).then(|| self.host_start(reason, system_brief(&ctx.home, &meta, path), crate::runtime_host::HostRuntime::Acp { plan: plan.clone(), env, agent_id: def.id.into() }));
                     let hooks = crate::runtime_host::AppHooks { ask, on_commands, on_trust, on_queue, on_boot_failed: Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt.as_ref(), rt.agent_id(), why))), on_exit: Box::new(on_exit) };
                     let rt = crate::runtime_host::HostedRuntime::new(link, def.id, emitter, hooks);
                     return Ok((rt.clone(), Some(Boot::Hosted(rt, start))));
@@ -1429,6 +1435,12 @@ impl Agent {
                 let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
                     events.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
                 });
+                // in a host the daemon keeps, as ACP's
+                if let Some(host) = crate::runtime_host::connect(path) {
+                    let (link, taken) = host.map_err(|e| format!("에이전트를 시작하지 못했어요: {e}"))?;
+                    let start = (!taken).then(|| self.host_start(reason, system_brief(&ctx.home, &meta, path), crate::runtime_host::HostRuntime::Codex { exe, env }));
+                    return Ok(self.hosted(link, def.id, emitter, ask, on_queue, on_exit, start));
+                }
                 let rt = crate::codex_runtime::CodexRuntime::new(
                     crate::codex_runtime::CodexCtx { home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), exe, reason, env, brief: system_brief(&ctx.home, &meta, path), ask, on_queue },
                     emitter,
@@ -1443,6 +1455,13 @@ impl Agent {
                 let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
                     events.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
                 });
+                if let Some(host) = crate::runtime_host::connect(path) {
+                    let (link, taken) = host.map_err(|e| format!("에이전트를 시작하지 못했어요: {e}"))?;
+                    let start = (!taken).then(|| self.host_start(reason, String::new(), crate::runtime_host::HostRuntime::Pi { exe, env: maestro_env(&ctx.home, path, &approvals) }));
+                    // pi asks nothing (its tools run unasked)
+                    let ask: Ask = Arc::new(|_, _| None);
+                    return Ok(self.hosted(link, def.id, emitter, ask, on_queue, on_exit, start));
+                }
                 let rt = crate::pi_runtime::PiRuntime::new(
                     crate::pi_runtime::PiCtx { home: ctx.home.clone(), worktree: path.into(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), exe, reason, env: maestro_env(&ctx.home, path, &approvals), on_queue },
                     emitter,
@@ -1451,6 +1470,20 @@ impl Agent {
                 Ok((rt.clone(), Some(Boot::Pi(rt))))
             }
         }
+    }
+
+    /// What a runtime host needs to start `runtime` on this worktree (runtime_host.rs).
+    fn host_start(&self, reason: ResetReason, brief: String, runtime: crate::runtime_host::HostRuntime) -> crate::runtime_host::HostStart {
+        let ctx = self.ctx.as_ref().expect("an agent's context");
+        crate::runtime_host::HostStart { worktree: self.worktree_path.clone(), home: ctx.home.clone(), cwd: crate::util::folder_of(&self.worktree_path).into(), meta: ctx.files.meta.clone(), reason, brief, runtime }
+    }
+
+    /// Codex or pi in a host: no trust question, no command list, no fallback (as in the app).
+    #[allow(clippy::too_many_arguments)]
+    fn hosted(&self, link: crate::runtime_host::HostLink, id: &'static str, emitter: Arc<Emitter>, ask: Ask, on_queue: Box<dyn Fn(Vec<crate::runtime::QueuedPrompt>) + Send + Sync>, on_exit: impl Fn() + Send + Sync + 'static, start: Option<crate::runtime_host::HostStart>) -> (Arc<dyn Runtime>, Option<Boot>) {
+        let hooks = crate::runtime_host::AppHooks { ask, on_commands: Box::new(|| {}), on_trust: Box::new(|_| {}), on_queue, on_boot_failed: Box::new(|_, _| None), on_exit: Box::new(on_exit) };
+        let rt = crate::runtime_host::HostedRuntime::new(link, id, emitter, hooks);
+        (rt.clone(), Some(Boot::Hosted(rt, start)))
     }
 
     /// The new runtime owns the conversation (callers hold `switching`).

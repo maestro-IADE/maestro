@@ -781,12 +781,12 @@ mod tests {
 /// A stand-in pi (a node script speaking `--mode rpc` and writing a session file the way pi does): the runtime end to
 /// end without a provider. Skipped where node isn't installed.
 #[cfg(test)]
-mod fake {
+pub(crate) mod fake {
     use super::*;
     use crate::agent::AgentMeta;
     use crate::events::Envelope;
 
-    const FAKE_PI: &str = r#"
+    pub(crate) const FAKE_PI: &str = r#"
 const fs = require('fs'), path = require('path');
 const a = process.argv, file = a[a.indexOf('--session') + 1];
 fs.mkdirSync(path.dirname(file), { recursive: true });

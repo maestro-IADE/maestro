@@ -227,6 +227,31 @@ pub(crate) fn ensure_with(app: &AppHandle, state: &AppState, project_root: &str,
     Ok((a, true))
 }
 
+/// Chat runtimes an earlier run of the app left working in the daemon (`runtime_host`, hosting on) are taken over as
+/// soon as the app is connected, not when their agent is next opened: their permission prompts and state show at
+/// once. The agent's project is the one that has its settings.
+fn take_over_hosts(app: &AppHandle) {
+    if !runtime_host::enabled() {
+        return;
+    }
+    let state = app.state::<AppState>();
+    let Ok(repos) = read_repos(app) else { return };
+    for name in daemon_link::left() {
+        let Some(wt) = name.strip_prefix("host:") else { continue };
+        if state.get(wt).is_some_and(|a| a.alive()) {
+            continue;
+        }
+        let Some(root) = repos.iter().find(|r| files(app, r, wt).is_ok_and(|f| f.meta.is_file())) else { continue };
+        match ensure_with(app, &state, root, wt, Some(acp_setup::Want::Auto)) {
+            Ok(_) => {
+                daemon_link::log(&format!("{name}: taken over at start"));
+                let _ = app.emit("maestro://worktrees", root);
+            }
+            Err(e) => daemon_link::log(&format!("{name}: not taken over ({e})")),
+        }
+    }
+}
+
 /// The runtime a start runs on: the one asked for, else the app's default view's (the chat: ACP when it can).
 /// `AgentMeta::last_view` is never looked at.
 pub(crate) fn start_want(explicit: Option<acp_setup::Want>, default: agent::View) -> acp_setup::Want {
@@ -3810,7 +3835,10 @@ fn main() {
                 pr::start_poller(h);
             });
             agent::install_cli(&home(app.handle())?);
-            // the background daemon (#72): started if none runs, connected; agents stay in the app for now
+            // the background daemon (#72): started if none runs, connected; chat runtimes an earlier run left working
+            // there are taken over at once (runtime_host.rs)
+            let h = app.handle().clone();
+            daemon_link::on_connect(move || take_over_hosts(&h));
             daemon_link::start(&home(app.handle())?);
             workspace::warm_later(app.handle().clone());
             library::seed(&home(app.handle())?);
