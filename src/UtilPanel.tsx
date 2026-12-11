@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, CircleDot, Ellipsis, ExternalLink, GitPullRequest, Globe, ListChecks, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
+import { AppWindow, CircleDot, Ellipsis, ExternalLink, GitPullRequest, Globe, ListChecks, MessageSquare, PanelBottom, PanelRight, Plus, Power, SquareTerminal } from "./icons";
 import { TaskSide, useTaskOpen } from "./TaskSide";
 import { showBoard, UtilTasks } from "./TaskMain";
 import { writeMain } from "./taskOpen";
@@ -16,6 +16,7 @@ import { listen } from "@tauri-apps/api/event";
 import { TermFormHost } from "./TermForm";
 import { TermRows } from "./TermRows";
 import { TermView } from "./TermView";
+import { UtilChat } from "./UtilChat";
 
 const LIST_W = 220;
 const LIST_KEY = "maestro.utilListWidth";
@@ -119,9 +120,9 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
         ...(taskOn ? [] : ["sep" as const]),
         // the 작업 tab: the same 작업 on the board (and nothing about terminals)
         ...(!taskOn && tool === "tasks" && activeRoot ? [{ label: "작업 보드에서 보기", icon: <ListChecks size={14} />, onSelect: () => showBoard(activeRoot) }] : []),
-        ...(taskOn || tool === "tasks" ? [] : here ? [...newItems(here), "sep" as const] : []),
+        ...(taskOn || tool === "tasks" || tool === "chat" ? [] : here ? [...newItems(here), "sep" as const] : []),
         ...(shown && !taskOn && tool !== "tasks" ? [{ label: "탭으로 꺼내기", icon: <ExternalLink size={14} />, onSelect: () => useStore.getState().popOutSideTerm(shown.id) }] : []),
-        ...(taskOn || tool === "tasks"
+        ...(taskOn || tool === "tasks" || tool === "chat"
           ? []
           : [
               { label: "카드를 탭에서 열기", icon: <AppWindow size={14} />, checked: opensTab, onSelect: () => set({ termOpen: opensTab ? "util" : "tab" }) },
@@ -183,6 +184,12 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
               <ListChecks size={16} />
             </button>
           )}
+          {/* 채팅: the app's assistant (UtilChat.tsx), one for the whole app */}
+          {!taskOn && (
+            <button className="rp-tab" role="tab" aria-selected={tool === "chat"} aria-label="채팅" title="채팅" onClick={() => useTermList.getState().setTool("chat")}>
+              <MessageSquare size={16} />
+            </button>
+          )}
           {/* just the tabs and ⋯: what a tab shows (a terminal, its name, back to the cards) its hover list tells */}
           <span className="spacer" />
           {/* + : one more of what the panel shows — a terminal (made at once, as the hover list's 새 터미널) or a web tab */}
@@ -191,7 +198,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
               <Plus size={14} />
             </button>
           )}
-          {here && !taskOn && tool !== "tasks" && (
+          {here && !taskOn && tool !== "tasks" && tool !== "chat" && (
             <button className="icon rp-act" title={tool === "web" ? "새 탭" : "새 터미널"} aria-label={tool === "web" ? "새 탭" : "새 터미널"} onClick={() => (tool === "web" ? newTab(here) : add())}>
               <Plus size={14} />
             </button>
@@ -219,6 +226,7 @@ export function UtilPanel({ dock }: { dock: "right" | "bottom" }) {
                 )}
               </div>
             )}
+            <UtilChat active={!taskOn && tool === "chat"} />
             {terms.map((t) => (
               <TermView key={t.id} tab={t} active={!taskOn && tool === "term" && shown?.id === t.id} />
             ))}

@@ -87,3 +87,35 @@ mod tests {
         assert_ne!(unique_temp_dir("maestro-t"), unique_temp_dir("maestro-t"));
     }
 }
+
+/// A `maestro` route as the CLI sent it, its `%XX` escapes (maestro-cli.rs `escape`) turned back into characters.
+/// A `%` not followed by two hex digits stays as it is.
+pub fn unescape_route(route: &str) -> String {
+    let b = route.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| route.to_string())
+}
+
+#[cfg(test)]
+mod route_tests {
+    #[test]
+    fn unescapes_what_the_cli_escaped() {
+        assert_eq!(super::unescape_route("project/open/My%20App%25%3F"), "project/open/My App%?");
+        assert_eq!(super::unescape_route("agent/open/%EB%A1%9C%EA%B7%B8%EC%9D%B8%20%ED%99%94%EB%A9%B4"), "agent/open/로그인 화면");
+        assert_eq!(super::unescape_route("a/100%"), "a/100%");
+        assert_eq!(super::unescape_route("a/%zz"), "a/%zz");
+    }
+}
