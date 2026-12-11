@@ -252,11 +252,39 @@ fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value
     let body = body.map(Value::to_string).unwrap_or_default();
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
         .map_err(HttpError::Io)?;
-    let mut resp = String::new();
-    s.read_to_string(&mut resp).map_err(HttpError::Io)?;
-    let status = resp.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-    let body = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
-    Ok((status, serde_json::from_str(body).unwrap_or(Value::Null)))
+    // read to Content-Length, not to the end: a process started meanwhile may hold an inherited copy of the
+    // daemon's end of the socket (Windows), and waiting for it to close would end in a reset
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    r.read_line(&mut line).map_err(HttpError::Io)?;
+    let status = line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let mut len = None;
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).map_err(HttpError::Io)? == 0 {
+            break;
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                len = v.trim().parse::<usize>().ok();
+            }
+        }
+    }
+    let mut body = vec![];
+    match len {
+        Some(n) => {
+            body.resize(n, 0);
+            r.read_exact(&mut body).map_err(HttpError::Io)?;
+        }
+        None => {
+            r.read_to_end(&mut body).map_err(HttpError::Io)?;
+        }
+    }
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
 }
 
 // ---- WebSocket (RFC 6455, text frames only) -----------------------------------------------------------------
@@ -1090,21 +1118,34 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(d.hub.count(), 1);
+        // How much a client that doesn't read can take before it's dropped depends on the platform's socket
+        // buffers (Linux lets loopback buffers grow to megabytes), so this sends until it's dropped, by its full
+        // queue or by a write that times out (`WRITE_TIMEOUT`), and checks what must hold either way: no send waits
+        // on it, and others are answered meanwhile.
         let big = json!("x".repeat(64 * 1024));
-        let started = Instant::now();
-        for _ in 0..(QUEUE_MAX + 10) {
+        let deadline = Instant::now() + WRITE_TIMEOUT * 3;
+        let (mut slowest, mut sent) = (Duration::ZERO, 0);
+        while d.hub.count() > 0 && Instant::now() < deadline {
+            let t = Instant::now();
             d.emit("x://big", big.clone());
-            if d.hub.count() == 0 {
-                break;
+            slowest = slowest.max(t.elapsed());
+            sent += 1;
+            if sent == QUEUE_MAX / 2 {
+                // with it still connected (its writer stuck or not), status answers at once
+                let t = Instant::now();
+                let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+                assert!(matches!(got, Ok((200, _))), "{got:?}");
+                assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+            }
+            if sent >= QUEUE_MAX * 2 {
+                // its queue can't fill faster than its writer drains into the socket: let the write time out
+                thread::sleep(Duration::from_millis(50));
             }
         }
-        // its queue filled: it was dropped, and nothing waited on it
-        assert_eq!(d.hub.count(), 0);
-        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
-        let t = Instant::now();
+        assert_eq!(d.hub.count(), 0, "still connected after {sent} sends");
+        assert!(slowest < Duration::from_secs(1), "a send waited {slowest:?}");
         let got = request(d.info.port, &d.token, "GET", "/api/status", None);
         assert!(matches!(got, Ok((200, _))), "{got:?}");
-        assert!(t.elapsed() < Duration::from_secs(2));
         drop(s);
         d.shutdown();
         d.wait();
