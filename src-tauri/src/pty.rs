@@ -21,7 +21,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use crate::sink::{EmitExt as _, Sink};
 
 const BATCH_WINDOW: Duration = Duration::from_millis(16);
 const BATCH_MAX: usize = 64 * 1024;
@@ -751,7 +751,7 @@ impl PtyRuntime {
     /// `needs_prompt`: Claude Code (any permission mode), ready only once its prompt is drawn.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
-        app: AppHandle,
+        events: Sink,
         key: &str,
         argv: &[String],
         cwd: &Path,
@@ -802,7 +802,7 @@ impl PtyRuntime {
         let path = key.to_string();
         // a terminal already showing this key (the previous process) starts over
         let epoch = stream::bump_pty(key);
-        let _ = app.emit("pty://data", PtyData { worktree_path: path.clone(), data_b64: String::new(), seq: 0, epoch });
+        events.emit("pty://data", PtyData { worktree_path: path.clone(), data_b64: String::new(), seq: 0, epoch });
 
         // Blocking PTY reads on their own thread; a batcher turns them into one IPC event per 16 ms.
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
@@ -815,7 +815,7 @@ impl PtyRuntime {
             }
         });
         let writer = Arc::new(Mutex::new(writer));
-        let (sb, a, p, w) = (scrollback.clone(), app.clone(), path.clone(), writer.clone());
+        let (sb, a, p, w) = (scrollback.clone(), events.clone(), path.clone(), writer.clone());
         thread::spawn(move || {
             while let Ok(mut batch) = rx.recv() {
                 let deadline = Instant::now() + BATCH_WINDOW;
@@ -835,7 +835,7 @@ impl PtyRuntime {
                     s.push(&batch);
                     s.total
                 };
-                let _ = a.emit("pty://data", PtyData { worktree_path: p.clone(), data_b64: B64.encode(&batch), seq, epoch });
+                a.emit("pty://data", PtyData { worktree_path: p.clone(), data_b64: B64.encode(&batch), seq, epoch });
             }
         });
 
@@ -866,7 +866,7 @@ impl PtyRuntime {
         }
 
         // ConPTY may keep the read pipe open after the child exits, so poll the child instead of waiting for EOF.
-        let (ch, ex, l, a, p, cd) = (child.clone(), exited.clone(), live.clone(), app.clone(), path.clone(), code.clone());
+        let (ch, ex, l, a, p, cd) = (child.clone(), exited.clone(), live.clone(), events.clone(), path.clone(), code.clone());
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(500));
             let status = ch.lock().unwrap().try_wait();
@@ -877,7 +877,7 @@ impl PtyRuntime {
                     *cd.lock().unwrap() = Some(st.exit_code());
                     ex.store(true, Ordering::SeqCst);
                     // before `on_exit` (its "agent://state" TERMINATED), so a listener has the code when it hears the end
-                    let _ = a.emit("pty://exit", PtyExit { worktree_path: p, code: st.exit_code() });
+                    a.emit("pty://exit", PtyExit { worktree_path: p, code: st.exit_code() });
                     on_exit();
                     if let Some(l) = l {
                         l.lock().unwrap().exited();
@@ -1111,6 +1111,27 @@ impl Terminal for PtyRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_sends_its_output_and_exit_to_the_sink() {
+        let rec = crate::sink::Recorder::new();
+        let argv: Vec<String> = if cfg!(windows) { vec!["cmd".into(), "/c".into(), "echo sink-ok".into()] } else { vec!["sh".into(), "-c".into(), "echo sink-ok".into()] };
+        let (tx, rx) = mpsc::channel();
+        let rt = PtyRuntime::start(rec.clone(), "test://pty-sink", &argv, &std::env::temp_dir(), &[], None, &[], false, false, Box::new(move || { let _ = tx.send(()); }), None).unwrap();
+        rx.recv_timeout(Duration::from_secs(20)).expect("exits");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while rec.named("pty://exit").is_empty() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        drop(rt);
+        let data = rec.named("pty://data");
+        // the first event clears the view (empty, seq 0), then the output follows
+        assert_eq!(data[0]["dataB64"], "");
+        assert_eq!(data[0]["seq"], 0);
+        let out: Vec<u8> = data.iter().flat_map(|d| B64.decode(d["dataB64"].as_str().unwrap()).unwrap()).collect();
+        assert!(String::from_utf8_lossy(&out).contains("sink-ok"));
+        assert_eq!(rec.named("pty://exit")[0]["worktreePath"], "test://pty-sink");
+    }
 
     #[test]
     fn codex_startup_screens_are_dialogs() {

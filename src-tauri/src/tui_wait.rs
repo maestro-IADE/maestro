@@ -14,7 +14,7 @@ use crate::events::{NoticeKind, RuntimeEvent};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
+use crate::sink::{EmitExt as _, Sink};
 
 /// Why the TUI is waiting.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -90,7 +90,7 @@ pub fn step(path: &str, cur: &Option<TuiWait>, running: bool, sig: Signal) -> Op
 /// One agent's wait, as the backend enforces it and the UI shows it.
 pub struct Watch {
     /// None in tests
-    app: Option<AppHandle>,
+    events: Option<Sink>,
     path: String,
     state: Arc<Mutex<AgentState>>,
     cur: Mutex<Option<TuiWait>>,
@@ -99,8 +99,8 @@ pub struct Watch {
 }
 
 impl Watch {
-    pub fn new(app: Option<AppHandle>, path: &str, state: Arc<Mutex<AgentState>>) -> Arc<Watch> {
-        Arc::new(Watch { app, path: path.into(), state, cur: Mutex::new(None), rearm: AtomicBool::new(false) })
+    pub fn new(events: Option<Sink>, path: &str, state: Arc<Mutex<AgentState>>) -> Arc<Watch> {
+        Arc::new(Watch { events, path: path.into(), state, cur: Mutex::new(None), rearm: AtomicBool::new(false) })
     }
 
     /// Applies `sig`; a change goes out as "agent://tui-wait". True when this cleared a wait. Called from the event
@@ -114,8 +114,8 @@ impl Watch {
         if cleared {
             self.rearm.store(true, Ordering::SeqCst);
         }
-        if let Some(app) = &self.app {
-            let _ = app.emit("agent://tui-wait", serde_json::json!({ "worktreePath": self.path, "wait": *cur }));
+        if let Some(events) = &self.events {
+            events.emit("agent://tui-wait", serde_json::json!({ "worktreePath": self.path, "wait": *cur }));
         }
         cleared
     }
@@ -142,6 +142,19 @@ mod tests {
 
     fn watch(state: AgentState) -> Arc<Watch> {
         Watch::new(None, "C:/wt", Arc::new(Mutex::new(state)))
+    }
+
+    #[test]
+    fn a_wait_and_its_end_go_to_the_sink_once_each() {
+        let rec = crate::sink::Recorder::new();
+        let w = Watch::new(Some(rec.clone()), "C:/wt", Arc::new(Mutex::new(AgentState::Running)));
+        w.apply(asked(Source::Cli, Some("t1")));
+        w.apply(asked(Source::Cli, Some("t1")));
+        w.apply(Signal::Event(&finished("t1")));
+        let got = rec.named("agent://tui-wait");
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0]["wait"]["toolCallId"], "t1");
+        assert_eq!(got[1], json!({ "worktreePath": "C:/wt", "wait": null }));
     }
 
     fn text() -> RuntimeEvent {
