@@ -201,6 +201,11 @@ impl Ledger {
         Ok(e)
     }
 
+    /// Prompts up, answered or not (an answered one is still being taken down): work for daemon_update.rs.
+    pub fn waiting(&self) -> usize {
+        self.state.lock().unwrap().pending.len()
+    }
+
     /// `key`'s prompts not yet answered, by id, for a connection from `exe`.
     fn pending(&self, key: &str, exe: &str) -> Vec<Value> {
         let st = self.state.lock().unwrap();
