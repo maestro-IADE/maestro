@@ -2,9 +2,9 @@
 title: 백그라운드 데몬 (maestro daemon)
 area: architecture
 status: in-progress
-files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/pipeproc.rs, src-tauri/src/proctree.rs, src-tauri/src/acp.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
+files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/pipeproc.rs, src-tauri/src/proctree.rs, src-tauri/src/acp.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs, src-tauri/src/runtime_host.rs]
 related: [architecture/daemon-approvals.md, architecture/daemon-update.md, architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # 백그라운드 데몬 (maestro daemon)
@@ -23,6 +23,7 @@ updated: 2026-12-11
 | 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
 | 3 | PTY 터미널을 데몬으로 | 완료 |
 | 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 완료(프로세스) |
+| 4b | 채팅 런타임의 상태까지 데몬 쪽 호스트로: 닫아도 계속 일하고 다시 연 앱이 이어 받음 | ACP, `MAESTRO_HOSTED_RUNTIMES=1`일 때 |
 | 5 | 승인을 데몬으로: 장부는 데몬, 답은 물은 앱 실행 파일에서만, 묻는 쪽(런타임)은 아직 앱([daemon-approvals.md](daemon-approvals.md)) | 완료 |
 | 6 | 앱을 닫아도 데몬과 에이전트가 계속 돎, "Maestro 완전히 종료" | 완료(터미널) |
 | 7 | 업데이트: 데몬 바이너리를 앱과 따로 설치, 일하는 것이 없을 때만 데몬 교체([daemon-update.md](daemon-update.md)). 업데이트 뒤 옛 데몬의 터미널은 넘겨받지 못함(옛 데몬을 믿을 근거가 생기면), 묻는 창은 아직 | 완료(일부) |
@@ -297,3 +298,51 @@ updated: 2026-12-11
   - 앱 연결이 끊기고 11초가 지나도 터미널이 남아요.
   - 앱이 아닌 curl은 `/api/pty/left`와 `/api/pty/adopt`에서 403이에요.
   - 다시 연 앱이 같은 pid를 넘겨받아 닫히기 전 출력을 보여 줘요.
+
+## 단계 4b: 채팅 런타임을 데몬 쪽 호스트로
+
+### 무엇이 바뀌었나
+
+- **런타임 호스트(`runtime_host.rs`)**: 채팅 런타임(ACP)을 앱 안이 아니라, 데몬이 띄우고 들고 있는 별도 프로세스에서 돌려요. 그 프로세스는 앱 실행 파일을 `maestro-host --runtime-host`로 띄운 것이에요. `main`이 Tauri보다 먼저 이 인자를 보고, 앱은 하나도 띄우지 않은 채 호스트로만 돌아요.
+  - 설치된 앱 파일을 그대로 띄우지 않아요. `~/.maestro/daemon/<버전>/maestro-host(.exe)`에 복사본을 두고 그것을 띄워요(`host_exe`). 바이트가 앱과 같으면 다시 쓰고, 다르면(같은 버전의 다른 빌드) 바꿔요. 바꾸지 못했는데 그사이 같은 빌드의 다른 시작이 이미 둔 것이면 그것을 써요. 그 사본이 다른 빌드의 것이고 돌고 있어 바꿀 수 없으면, 이 빌드의 사본을 옆에 다른 이름(`maestro-host-<id>`)으로 둬요. 모두 버전 폴더 안이라 버전이 바뀌면 함께 정리돼요. 사본은 통째로 복사한 뒤 이름을 바꿔 넣어서, 반쯤 쓰인 파일을 띄울 일이 없어요.
+  - 호스트는 앱의 파사드가 하던 그대로 `AcpRuntime`을 만들고 시작해요(`make_acp`). 앱이 주던 콜백(권한 묻기, 명령 목록, 신뢰 대기, 큐, 시작 실패, 종료)은 호스트가 받아 앱으로 메시지를 보내요.
+  - 앱 쪽은 `HostedRuntime`이에요. `Runtime` 트레이트를 그대로 구현해서, 파사드(`Agent`)는 앱 안 런타임과 구별하지 않아요. 호출마다 호스트에 보내고 답을 기다려요.
+  - 둘 사이는 호스트의 stdin/stdout에 한 줄에 JSON 하나예요. 앱→호스트: `start`, `hello`, `call`, `answer`, `fellBack`. 호스트→앱: `emit`, `ask`, `askGone`, `commands`, `trust`, `queue`, `bootFailed`, `reply`, `synced`, `exited`.
+- **이벤트 스트림은 이미터 호출을 그대로 다시 해서**: 호스트의 이미터(`Emitter::with_record`)에 `tap`을 달아요. 이미터에 한 호출(`push`, `reset`, `reset_seeded`, `prime`, `flush`, 효과가 있었던 것만)을 `EmitterCall`로 앱에 보내고, 앱은 자기 이미터에 같은 호출을 해요(`Emitter::apply`). 그래서 seq 번호, epoch, 기록(`history`), 델타 묶기, 관찰자(상태 점, 작업 완료)가 앱 안 런타임과 똑같아요. UI와 `runtime::history`는 바뀐 것이 없어요.
+- **데몬이 호스트를 남겨요**: 호스트는 `host:<워크트리 경로>`라는 이름으로 `keep`을 켜고 띄워요(`daemon_link::spawn_kept_pipe`, `/api/proc/spawn {name, keep}`). 앱이 닫혀도 lease로 끝나지 않아요. 단계 6의 터미널과 같은 규칙이에요.
+- **다시 연 앱이 넘겨받기**: 에이전트를 열면 파사드가 ACP로 시작하기 전에 `runtime_host::connect`가 먼저 `/api/pty/adopt {name, pipe: true}`로 남은 호스트를 새 키로 넘겨받아요.
+  - 데몬은 넘겨줄 때 스트림마다 지금 위치(`at`)를 같이 알려 줘요. 앱은 그 위치부터 읽어요. 옛 앱에게 보냈던 줄을 다시 받지 않아요.
+  - 넘겨받은 앱은 `hello`를 보내요. 호스트는 지금까지의 기록을 `synced`로 보내요(`Emitter::told_history`). 그다음 신뢰 대기, 큐, 명령 목록, 아직 답을 못 받은 권한 요청을 보내요. 앱의 이미터는 그 기록으로 새 epoch를 시작하고(`reset_seeded`), 그 뒤의 호출을 이어서 해요.
+- **권한 요청은 호스트에서 기다려요**: 앱이 없는 동안 에이전트가 권한을 물으면, 호스트가 그 요청을 들고 기다려요. 다시 연 앱이 넘겨받으면 승인 카드로 떠요. 앱이 답 없이 사라진 것(앱 종료)은 답으로 치지 않아요. 에이전트가 더는 기다리지 않을 때(`still`이 거짓)만 `askGone`으로 내려요.
+- **끝내기**: `kill`은 호스트 트리 전체를 데몬에서 끝내요(그 안의 어댑터와 CLI까지). `shutdown`은 세션을 닫은 뒤 끝내요. 호스트의 입력이 닫히면(앱이 놓음) 런타임을 끝내고 호스트도 끝나요. 넘겨받기 전에 끝내기(`kill-left`)는 이름으로 끝낼 때 그 에이전트의 호스트(`host:<이름>`)도 같이 끝내요. 폴더로 끝낼 때는 호스트의 `cwd`(워크트리 폴더)로 걸려요. 에이전트가 터미널(PTY)로 시작할 때는 남은 호스트를 먼저 끝내요. 같은 대화에 둘이 쓰지 않게요.
+- **켜는 법**: 지금은 `MAESTRO_HOSTED_RUNTIMES=1`일 때만 써요. 끄면(기본) 단계 4·6과 똑같이 앱 안에서 돌고, 앱을 닫으면 끝나요. 데몬에 연결돼 있지 않거나(`MAESTRO_NO_DAEMON`, 상대를 알 수 없는 OS, `maestro-cli` 없음, 연결 끊김) 다른 앱을 섬기거나 호스트 사본을 두지 못하면(디스크, 백신), 켜도 앱 안에서 돌아요. 사본은 데몬 연결을 확인한 뒤에만 만들어요. 87765cc 뒤 사본을 먼저 만들던 동안에는 데몬이 없으면 채팅 에이전트가 아예 시작하지 못했어요(리뷰에서 찾음).
+
+### 결정 기록
+
+- **경계: 데몬 바이너리가 아니라 앱 실행 파일이 런타임을 돌려요**: 런타임을 `maestro-cli`(데몬) 안으로 옮기려면 이벤트, transcript, `stream::Emitter`, `acp_setup`, catalog, 승인, claude 설정 읽기까지 앱 크레이트의 절반을 데몬이 함께 빌드해야 해요. 그 대신 데몬은 "프로세스를 띄우고, 남기고, 넘겨주는 일"만 하고(단계 3·4·6의 장부 그대로), 런타임 코드는 앱 실행 파일 안에 그대로 둬요. 같은 실행 파일을 다른 모드로 띄울 뿐이라, 런타임 코드는 한 벌이고 앱과 호스트의 버전이 늘 같아요. Paseo 방식(데몬 쪽이 에이전트를 소유하고 앱은 클라이언트)은 지켜져요. 에이전트를 가진 것은 데몬이 소유한 호스트 프로세스이고, 앱은 그 클라이언트예요.
+- **최소 경계는 `Runtime` 트레이트와 이미터 호출**: 앱과 런타임이 만나는 곳은 이미 둘뿐이에요. 하나는 파사드가 부르는 `Runtime` 메서드이고, 다른 하나는 런타임이 이미터에 하는 호출이에요. 콜백 몇 개(묻기, 명령, 신뢰, 큐, 시작 실패, 종료)가 더 있어요. 이것들만 줄로 옮겼어요. 이벤트를 `Envelope`(seq가 붙은 것)로 보내지 않고 이미터 호출로 보내는 이유가 있어요. 그러면 번호와 기록을 앱 이미터가 앱 안 런타임 때와 같은 코드로 매겨요. 다시 연 앱의 새 epoch에서도 번호가 어긋날 일이 없어요.
+- **`tap`은 스트림 잠금 안에서**: 호출을 알리는 것과 기록에 넣는 것을 같은 잠금 안에서 해요. `told_history`도 그 잠금을 잡고 기록을 보내요. 그래서 넘겨받는 앱이 받는 것은 "기록 + 그 뒤의 호출"이고, 빠지는 것도 두 번 오는 것도 없어요. 넘겨받기 전 아직 묶이던 델타는 버려져요. 뒤따르는 확정 이벤트가 같은 글을 가져와요.
+- **호스트는 앱 파일의 사본에서(리뷰에서 찾음)**: 처음에는 설치된 `Maestro.exe`를 그대로 띄웠어요. 그런데 호스트는 앱을 닫아도 남기 때문에 업데이트와 부딪혀요. Tauri NSIS 설치기(아래)가 업데이트 때 그 파일을 쓰는 프로세스를 강제로 끝내요. passive 모드에서는 묻지도 않아요. 그러면 앱을 닫아 둔 동안 일하던 에이전트가 턴 한가운데서 끊겨요. 그래서 데몬처럼 버전 폴더의 사본에서 띄워요. 걸리는 것은 파일이지 이름이 아니에요(아래). 이름 `maestro-host`는 작업 관리자에서 구별하려고 붙였어요. 호스트는 소켓 없이 데몬이 쥔 파이프로만 말해서, 데몬처럼 앱이 그 실행 파일을 확인할 일은 없어요. 띄우는 명령은 앱만 보낼 수 있어요(`/api/proc/spawn`).
+- **NSIS 설치기는 이름이 아니라 파일로 찾아요(확인함)**: 이 레포가 잠근 `@tauri-apps/cli` 2.12.4(`package-lock.json`)의 NSIS 템플릿을 CLI 바이너리에서 꺼내 읽었어요. 설치와 제거 섹션의 `CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe"`는 프로세스 이름을 비교하지 않아요. Restart Manager 세션에 그 파일 경로를 등록하고(`RestartManager_RegisterFile`), 그 파일을 쓰는 프로세스를 찾아(`RmGetList`) `RmForceShutdown`으로 끝내요. 그래서 설치 폴더의 `Maestro.exe`로 뜬 프로세스만 끝나요. `~/.maestro/daemon/<버전>/maestro.exe`(데몬)와 `maestro-host.exe`(호스트)는 다른 파일이라, 이름이 대소문자만 다르게 같아도 걸리지 않아요. 그래서 데몬 사본의 이름은 바꾸지 않았어요. 이름을 바꾸면 설치·찾기·믿기(`trusted`의 파일 이름 확인)·옛 이름 정리가 모두 바뀌는데, 얻는 것이 없어요. CLI를 올리거나 내릴 때 템플릿이 이름 비교로 바뀌면 다시 봐야 해요(예전 템플릿은 이름으로 찾았다고 알고 있지만, 여기서는 확인하지 않았어요).
+- **기본은 끔**: 호스트를 거치면 `alive`, `settled`, `quiet_for` 같은 자주 부르는 호출도 왕복이 돼요(각 5초 제한). 그리고 아직 실제 어댑터로 앱을 닫았다 여는 경로를 사람이 확인하지 않았어요. 그래서 이번에는 켜는 법만 두고, 기본은 단계 6과 같아요.
+- **ACP부터**: Codex(`CodexRuntime`)와 pi(`PiRuntime`)도 같은 모양이에요(이미터, 묻기, 큐, 종료). `Make`에 그 둘을 더하고 `HostStart`에 그들의 시작 정보를 넣으면 돼요. 다음 PR의 일이에요.
+- **남은 일**:
+  - Codex·pi 호스트.
+  - 앱을 다시 열었을 때 에이전트를 열기 전까지는 넘겨받지 않아요. 그동안 묻는 권한 요청과 상태 점은 에이전트를 열어야 보여요. 앱이 시작할 때 `left`에서 `host:`를 찾아 바로 넘겨받는 일은 다음 단계예요.
+  - 호스트가 남은 채 어댑터가 사라진 경우처럼 ACP 계획을 세우지 못하면, 에이전트는 터미널로 시작하고 남은 호스트는 끝내요.
+  - 켜기를 기본으로 바꾸는 것은 실제 어댑터(Claude Code ACP)로 닫았다 여는 확인 뒤에 해요.
+  - 다시 연 앱에서 데몬 링크가 붙기 전에 채팅 에이전트가 시작되면, 앱 안 ACP로 돌아요. 그동안 남은 호스트는 같은 대화를 계속 쓰고, 넘겨받히지도 않아요. 단계 6 터미널의 `left_running`도 같은 모양이에요. 보통은 링크가 화면보다 먼저 붙어서 드물어요. 에이전트 시작이 링크를 잠깐 기다리게 하는 일은 앱 시작 때 넘겨받기와 같이 다뤄요(리뷰 참고).
+
+### 확인한 것
+
+- 호스트와 앱을 파이프로 잇고, 가짜 런타임으로 확인했어요(`runtime_host` 테스트).
+  - 호스트의 런타임이 앱 안 런타임처럼 보여요. `ready`, `pid`, `queued`, `prompt`가 호스트에서 답해요. 권한 요청은 앱이 답해요. 앱 이미터의 기록이 호스트의 것과 같고, seq는 시드 뒤에서 이어져요(2, 3, 4).
+  - 앱이 권한 요청에 답하지 않은 채 닫히면, 호스트의 에이전트는 계속 기다려요. 다시 연 앱은 `hello`로 지금까지의 기록(그 전 프롬프트 포함)과 열린 권한 요청을 받아요. 답하면 턴의 나머지가 기록 뒤 번호(3, 4)로 와요. 스트림은 `Reset`으로 다시 시작해요.
+  - 호스트의 입력이 닫히면 런타임이 끝나고 `exited`를 보내요.
+- 같은 프로세스 안 데몬(`a_reopened_app_takes_over_a_kept_runtime_host`):
+  - `keep`으로 띄운 파이프 프로세스는 앱이 닫히고 lease가 지나도 남고, `left`에 나와요.
+  - 같은 이름의 터미널 넘겨받기로는 잡히지 않아요.
+  - 다시 연 앱이 같은 pid를 넘겨받아요. 그 전에 쓴 줄은 다시 받지 않고, 새 입력에 답해요.
+  - 주인 앱이 붙어 있는 동안에는 다른 앱이 넘겨받지 못해요.
+- 실제 앱 실행 파일: `maestro --runtime-host`에 모르는 에이전트로 `start`를 보내면 Tauri를 띄우지 않고 `{"t":"exited","error":…}`를 내고 끝나요.
+- 확인하지 못한 것: 실제 Claude Code ACP 어댑터로 앱을 닫았다 여는 흐름(로그인과 네트워크가 필요해요).

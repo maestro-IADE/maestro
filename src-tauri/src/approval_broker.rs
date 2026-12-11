@@ -48,7 +48,8 @@ struct Done {
 }
 
 /// The user's answer to a permission prompt.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub enum Choice {
     Allow,
     /// allow, and add the rule the agent suggested

@@ -20,7 +20,7 @@ use std::time::Duration;
 
 /// Why an agent's TUI didn't come up, for the UI to say. A missing executable is caught before the start
 /// (`cli::command`), so it arrives as a plain start error instead.
-#[derive(Debug, Serialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, serde::Deserialize, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LaunchFailure {
     /// its startup output asks for a login or its first-run setup
@@ -69,7 +69,7 @@ pub struct LiveChange {
 
 /// A user's prompt waiting in a runtime's own queue (ACP sends one turn at a time): the chat shows it as a card
 /// above the composer, to take back, drop or put into the running turn. Worker notes are never listed.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedPrompt {
     pub n: u64,

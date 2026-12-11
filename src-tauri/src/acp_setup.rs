@@ -45,7 +45,7 @@ pub enum Pref {
 }
 
 /// Why the chat runs on the terminal (PTY) instead of ACP.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FallbackReason {
     /// the user forced the terminal in Settings
@@ -119,8 +119,9 @@ fn major(v: &str) -> &str {
     v.split('.').next().unwrap_or(v)
 }
 
-/// Everything needed to start the adapter.
-#[derive(Clone, Debug, PartialEq)]
+/// Everything needed to start the adapter (sent as is to a runtime host, runtime_host.rs).
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct AcpPlan {
     pub node: PathBuf,
     pub entry: PathBuf,

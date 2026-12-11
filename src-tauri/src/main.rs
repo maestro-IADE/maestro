@@ -58,6 +58,7 @@ mod project;
 mod pty;
 mod relations;
 mod runtime;
+mod runtime_host;
 mod screen;
 mod sink;
 mod stream;
@@ -3736,6 +3737,10 @@ fn single_instance() -> bool {
 }
 
 fn main() {
+    // a chat runtime's host, started by the daemon (runtime_host.rs): none of the app
+    if std::env::args().nth(1).as_deref() == Some(runtime_host::ARG) {
+        runtime_host::host_main();
+    }
     #[cfg(not(windows))]
     use_shell_path();
     let mut builder = tauri::Builder::default();

@@ -4,7 +4,7 @@ area: architecture
 status: done
 files: [src-tauri/src/agent.rs, src-tauri/src/runtime.rs, src-tauri/src/pty.rs, src-tauri/src/acp.rs, src-tauri/src/acp_runtime.rs, src-tauri/src/acp_setup.rs, src-tauri/src/proc.rs, src-tauri/src/control.rs, src-tauri/src/project.rs, src-tauri/src/commands.rs, src-tauri/src/transcript.rs, src-tauri/src/stream.rs, src-tauri/src/events.rs, src-tauri/src/claude.rs, src-tauri/src/antigravity.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/main.rs, src/chatFold.ts, scripts/chat-fold-parity.ts, scripts/chat-reduce-check.ts, src/nodes/XTerm.tsx, src/nodes/AgentNode.tsx, src/nodes/WorktreeCard.tsx]
 related: [architecture/runtime-events.md, architecture/acp-runtime-research.md, features/agents/chat-runtime.md, architecture/overview.md, architecture/local-server.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/agent-adapters.md, features/agents/approvals.md, features/agents/cli-install.md, reference/events.md, reference/storage-layout.md]
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 
 # 에이전트 실행 방식
@@ -376,6 +376,7 @@ main.rs와 control.rs가 부르는 API: `spawn`, `run`(설정의 설치 터미�
 - **스냅샷 원자성:** `runtime::snapshot`이 epoch를 읽고(e1) → meta에서 소스를 정하고 → 그 워크트리의 런타임을 `AppState`에서 **매번 새로** 찾아 `history()` → epoch를 다시 읽어요(e2). 다르면 한 번 더 해요. `{ epoch: e2, seq: events.len(), events }`. 아직 내보내지 않은 줄의 이벤트는 나중에 `seq ≤ 스냅샷 seq`로 와서 버려져요.
   - `Agent::spawn`은 새 런타임을 `AppState`에 넣기 전에 `reset(Restart)`를 보내요. 그 `reset`을 받고 다시 읽으면 아직 이전 실행이 보여요. 그래서 런타임의 기록은 자기 epoch가 e1과 같을 때만 쓰고, 아니면 한 번 더 찾고, 그래도 다르면 트랜스크립트를 읽어요. e1 ≠ e2로 끝났을 때도 런타임 기록은 e2로 찍지 않고 트랜스크립트로 바꿔요(`a_record_of_another_epoch_is_never_used`). PTY는 기록이 `None`이라 바뀌는 것이 없어요.
 - `push`는 durable 이벤트가 받은 seq를 돌려줘요(live-only이거나 버렸으면 `None`). `reset`은 새 epoch를 돌려주고(거절되면 `None`), `Emitter::epoch()`로 자기 epoch를 읽어요.
+- **다른 프로세스의 런타임(`tap`/`apply`)**: 데몬이 들고 있는 런타임 호스트(`runtime_host.rs`, [daemon.md](daemon.md)의 단계 4b)에서 도는 런타임은 호스트의 Emitter에 호출해요. 그 Emitter의 `tap`이 효과가 있었던 호출(`EmitterCall`: `push`, `reset`, `resetSeeded`, `prime`, `flush`)을 스트림 잠금 안에서 앱으로 알려요. 앱은 자기 Emitter에 `apply`로 같은 호출을 해요. 그래서 seq·epoch·기록·관찰자는 앱 안 런타임과 같은 코드로 정해져요. 넘겨받는 앱에는 `told_history`가 같은 잠금 안에서 기록을 줘요. 그 기록과 그 뒤의 호출 사이에 빠지거나 겹치는 것이 없어요.
 - 지난 실행의 `Emitter`는 아무것도 못 써요. `push`·`prime`은 epoch가 다르면 버리고, `reset`은 그 워크트리의 지금 Emitter(`Stream.emitter`)이면서 epoch도 같을 때만 해요. 그래서 이전 실행의 꼬리 루프가 새 실행의 `Emitter::new` 뒤에 한 번 더 돌아(최대 250ms) `truncated`·agy 채택·`/clear` 따라가기로 `reset`을 불러도, 새 실행의 스트림을 빼앗지 못해요(`an_older_emitter_cannot_reset`).
 
 ### 델타 묶기(~50ms)
