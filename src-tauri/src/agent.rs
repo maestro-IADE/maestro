@@ -474,7 +474,7 @@ pub fn summarize(conversation: &str, agent: &str, model: &str) -> Result<String,
 }
 
 /// The assistant model asked once: `system` says what to do with `input`.
-fn assist(system: &str, input: &str, agent: &str, model: &str) -> Result<String, String> {
+pub(crate) fn assist(system: &str, input: &str, agent: &str, model: &str) -> Result<String, String> {
     let Some((def, default)) = catalog::get(agent).and_then(|d| Some((d, d.features.assistant?))) else { return Err("보조 모델이 꺼져 있어요".into()) };
     let model = if model.is_empty() { default } else { model };
     check_model(model)?;

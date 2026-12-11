@@ -10,6 +10,10 @@ export const useVoice = create<VoicePrefs & { set: (p: Partial<VoicePrefs>) => v
   persist((set) => ({ ...VOICE_DEFAULTS, set }), { name: "maestro.voice", version: 1 }),
 );
 
+// another window changed them (설정 → 음성 there, or `maestro settings set` through the main window): read them
+// again, so this window's dictation uses them and its next change doesn't write its old values back
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => e.key === "maestro.voice" && void useVoice.persist.rehydrate());
+
 /** For `maestro settings get`: the voice values as `voice.<name>` keys (the cloud key is never among them). */
 export function voiceMirror(): Record<string, unknown> {
   const { set: _set, ...p } = useVoice.getState();
