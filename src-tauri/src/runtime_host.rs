@@ -1,7 +1,7 @@
 //! A chat runtime run outside the app, in a process the daemon keeps (#72 step 4b, `docs/architecture/daemon.md`):
 //! the app's own executable started as `maestro --runtime-host`. Closing the app leaves it working; the reopened
 //! app takes it over. Paseo's way: the daemon's side owns the agent, the app is a client of it.
-//! - The host runs the runtime as the app would (`make`, ACP today), with an emitter whose every call is told to
+//! - The host runs the runtime as the app would (`make_runtime`: ACP, Codex or pi), with an emitter whose every call is told to
 //!   the app (`Emitter::tap`) and made again on the app's own emitter (`Emitter::apply`): the app numbers, keeps,
 //!   sends and observes the stream exactly as for a runtime it runs itself.
 //! - The app's side, `HostedRuntime`, is a `Runtime`: each call goes to the host and waits for its reply.
@@ -46,7 +46,8 @@ pub fn name_of(worktree: &str) -> String {
     format!("host:{worktree}")
 }
 
-/// What the host needs to start the runtime: the app's `AcpCtx` without its callbacks.
+/// What the host needs to start the runtime: the app's context for it (`AcpCtx`, `CodexCtx`, `PiCtx`) without its
+/// callbacks.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostStart {
@@ -55,11 +56,22 @@ pub struct HostStart {
     pub home: PathBuf,
     pub cwd: String,
     pub meta: PathBuf,
-    pub plan: AcpPlan,
     pub reason: ResetReason,
-    pub env: (Vec<String>, Vec<(String, String)>),
+    /// the system brief (pi has none)
     pub brief: String,
-    pub agent_id: String,
+    pub runtime: HostRuntime,
+}
+
+/// Which chat runtime a host runs, and what only it needs.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum HostRuntime {
+    /// an ACP adapter: (vars removed, vars set) for it
+    Acp { plan: AcpPlan, env: (Vec<String>, Vec<(String, String)>), agent_id: String },
+    /// `codex app-server`
+    Codex { exe: Vec<String>, env: Vec<(String, String)> },
+    /// `pi --mode rpc`
+    Pi { exe: Vec<String>, env: Vec<(String, String)> },
 }
 
 /// A permission prompt on the wire (`ApprovalReq`).
@@ -214,15 +226,32 @@ pub struct Hooks {
 /// Starts the runtime a host runs (begun: it boots on its own).
 pub type Make = Box<dyn FnOnce(HostStart, Hooks) -> Result<Arc<dyn Runtime>, String> + Send>;
 
-/// The ACP runtime, as the app's facade starts it (agent.rs).
-pub fn make_acp() -> Make {
+/// The chat runtime `start` names, as the app's facade starts it (agent.rs), begun.
+pub fn make_runtime() -> Make {
     Box::new(|s: HostStart, h: Hooks| {
-        let agent_id = catalog::get(&s.agent_id).ok_or_else(|| format!("모르는 에이전트예요: {}", s.agent_id))?.id;
-        let ctx = AcpCtx { home: s.home, cwd: s.cwd, files: Files { meta: s.meta }, plan: s.plan, reason: s.reason, env: s.env, brief: s.brief, agent_id, ask: h.ask, on_commands: h.on_commands, on_trust: h.on_trust, on_queue: h.on_queue };
-        let fail = h.on_boot_failed;
-        let rt = AcpRuntime::new(ctx, h.emitter, Box::new(move |_, why| fail(why)), h.on_exit);
-        rt.begin();
-        Ok(rt as Arc<dyn Runtime>)
+        let files = Files { meta: s.meta };
+        match s.runtime {
+            HostRuntime::Acp { plan, env, agent_id } => {
+                let agent_id = catalog::get(&agent_id).ok_or_else(|| format!("모르는 에이전트예요: {agent_id}"))?.id;
+                let ctx = AcpCtx { home: s.home, cwd: s.cwd, files, plan, reason: s.reason, env, brief: s.brief, agent_id, ask: h.ask, on_commands: h.on_commands, on_trust: h.on_trust, on_queue: h.on_queue };
+                let fail = h.on_boot_failed;
+                let rt = AcpRuntime::new(ctx, h.emitter, Box::new(move |_, why| fail(why)), h.on_exit);
+                rt.begin();
+                Ok(rt as Arc<dyn Runtime>)
+            }
+            HostRuntime::Codex { exe, env } => {
+                let ctx = crate::codex_runtime::CodexCtx { home: s.home, cwd: s.cwd, files, exe, reason: s.reason, env, brief: s.brief, ask: h.ask, on_queue: h.on_queue };
+                let rt = crate::codex_runtime::CodexRuntime::new(ctx, h.emitter, h.on_exit);
+                rt.begin();
+                Ok(rt as Arc<dyn Runtime>)
+            }
+            HostRuntime::Pi { exe, env } => {
+                let ctx = crate::pi_runtime::PiCtx { home: s.home, worktree: s.worktree, cwd: s.cwd, files, exe, reason: s.reason, env, on_queue: h.on_queue };
+                let rt = crate::pi_runtime::PiRuntime::new(ctx, h.emitter, h.on_exit);
+                rt.begin();
+                Ok(rt as Arc<dyn Runtime>)
+            }
+        }
     })
 }
 
@@ -413,7 +442,7 @@ impl Host {
 
 /// `maestro --runtime-host`: a host on stdin and stdout, then the process ends.
 pub fn host_main() -> ! {
-    serve(std::io::stdin(), std::io::stdout(), make_acp());
+    serve(std::io::stdin(), std::io::stdout(), make_runtime());
     // replies still on their way
     thread::sleep(Duration::from_millis(200));
     std::process::exit(0)
@@ -882,7 +911,7 @@ mod tests {
 
     fn start(worktree: &str) -> HostStart {
         let plan = AcpPlan { node: PathBuf::new(), entry: PathBuf::new(), cli_exe: PathBuf::new(), adapter_version: "0".into(), dev: false, native: None };
-        HostStart { worktree: worktree.into(), home: PathBuf::new(), cwd: worktree.into(), meta: PathBuf::new(), plan, reason: ResetReason::Restart, env: (vec![], vec![]), brief: String::new(), agent_id: "claude-code".into() }
+        HostStart { worktree: worktree.into(), home: PathBuf::new(), cwd: worktree.into(), meta: PathBuf::new(), reason: ResetReason::Restart, brief: String::new(), runtime: HostRuntime::Acp { plan, env: (vec![], vec![]), agent_id: "claude-code".into() } }
     }
 
     struct App {
@@ -1011,6 +1040,55 @@ mod tests {
         assert!(host_exe(&file, &std::env::current_exe().unwrap()).is_err());
         assert!(connect_if(true, "C:/some/worktree", Some(file.clone())).is_none());
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// pi in a host, for real (its fake, on node): ready, a run's events in the app's record, then killed.
+    #[test]
+    fn pi_runs_in_a_host() {
+        if std::process::Command::new("node").arg("--version").output().is_err() {
+            eprintln!("node not found: skipped");
+            return;
+        }
+        let work = std::env::temp_dir().join(format!("maestro-host-pi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(work.join("repo")).unwrap();
+        let script = work.join("fake-pi.js");
+        std::fs::write(&script, crate::pi_runtime::fake::FAKE_PI).unwrap();
+        let files = Files { meta: work.join("agents").join("m.json") };
+        files.write_meta(&crate::agent::AgentMeta { adapter_id: crate::pi::ID.into(), permission_mode: "bypassPermissions".into(), ..Default::default() }).unwrap();
+        let cwd = crate::worktree::norm(&work.join("repo"));
+        let (down_r, down_w) = std::io::pipe().unwrap();
+        let (up_r, up_w) = std::io::pipe().unwrap();
+        let host = thread::spawn(move || serve(down_r, up_w, make_runtime()));
+        let a = app("C:/rh-app/pi", Box::new(down_w), Box::new(up_r), None);
+        let runtime = HostRuntime::Pi { exe: vec!["node".into(), script.to_string_lossy().into()], env: vec![] };
+        a.rt.begin(Some(HostStart { worktree: cwd.clone(), home: work.join("home"), cwd: cwd.clone(), meta: files.meta.clone(), reason: ResetReason::Restart, brief: String::new(), runtime }));
+        assert_eq!(a.rt.ready(), Ok(Readiness::Ready));
+        assert_eq!(a.rt.prompt(&Prompt { text: "ls 해 줘".into(), files: vec![], kept: vec![], steer: false }), Ok(Sent::Turn));
+        assert!(wait_for(|| ended(&a.got)));
+        let ours = a.rt.history().unwrap().1;
+        assert!(ours.iter().any(|e| matches!(e, RuntimeEvent::ToolFinished { tool_call_id, output, .. } if tool_call_id == "c1" && output == "a.txt")), "{ours:?}");
+        assert!(ours.iter().any(|e| matches!(e, RuntimeEvent::AgentText { text, .. } if text == "a.txt가 있어요")));
+        a.rt.kill();
+        assert!(a.exited.recv_timeout(Duration::from_secs(10)).is_ok());
+        host.join().unwrap();
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
+    /// Codex in a host: the runtime `start` names is the one started (here one whose program doesn't exist: it ends,
+    /// and the app hears it).
+    #[test]
+    fn codex_starts_in_a_host() {
+        let (down_r, down_w) = std::io::pipe().unwrap();
+        let (up_r, up_w) = std::io::pipe().unwrap();
+        let host = thread::spawn(move || serve(down_r, up_w, make_runtime()));
+        let a = app("C:/rh-app/codex", Box::new(down_w), Box::new(up_r), None);
+        let work = std::env::temp_dir().join(format!("maestro-host-codex-{}", std::process::id()));
+        let runtime = HostRuntime::Codex { exe: vec!["maestro-no-such-codex-xyz".into()], env: vec![] };
+        a.rt.begin(Some(HostStart { worktree: "C:/rh-host/codex".into(), home: work.join("home"), cwd: work.to_string_lossy().into(), meta: work.join("m.json"), reason: ResetReason::Restart, brief: String::new(), runtime }));
+        assert!(a.rt.ready().is_err());
+        assert!(a.exited.recv_timeout(Duration::from_secs(10)).is_ok());
+        host.join().unwrap();
     }
 
     /// Writes into one pipe from several apps in turn (the daemon keeps the host's stdin open across them).

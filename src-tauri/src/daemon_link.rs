@@ -31,6 +31,65 @@ const LOST_AFTER: Duration = Duration::from_secs(12);
 
 static LINK: OnceLock<Arc<Link>> = OnceLock::new();
 
+/// The app run's first try to reach its daemon is over (connected, or failed): what an agent's start waits on, so a
+/// reopened app doesn't start an agent beside the terminal or chat runtime it left in the daemon (`wait_first_try`).
+static FIRST_TRY: FirstTry = FirstTry { over: Mutex::new(false), cv: std::sync::Condvar::new() };
+
+/// Whether something has happened once yet, to wait on.
+struct FirstTry {
+    over: Mutex<bool>,
+    cv: std::sync::Condvar,
+}
+
+impl FirstTry {
+    fn end(&self) {
+        *self.over.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+
+    /// Until it's over, at most `max`.
+    fn wait(&self, max: Duration) {
+        let over = self.over.lock().unwrap();
+        let _ = self.cv.wait_timeout_while(over, max, |o| !*o);
+    }
+}
+/// The thread that started the link (Tauri's main one): never kept waiting.
+static STARTER: OnceLock<thread::ThreadId> = OnceLock::new();
+/// Called on every connect (main.rs: chat runtime hosts left by an earlier run are taken over then).
+static ON_CONNECT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+fn first_try_over() {
+    FIRST_TRY.end();
+}
+
+/// Waits (at most `max`) until the app run's first try to reach its daemon is over; at once when there's no daemon
+/// or it's over already, and never on the thread that started the link. Whether the app is connected then.
+pub fn wait_first_try(max: Duration) -> bool {
+    let Some(link) = LINK.get() else { return false };
+    if STARTER.get() != Some(&thread::current().id()) {
+        FIRST_TRY.wait(max);
+    }
+    link.conn.lock().unwrap().is_some()
+}
+
+/// `f` runs (on a thread of its own) each time the app connects to its daemon.
+pub fn on_connect(f: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_CONNECT.set(Box::new(f));
+}
+
+/// The names of processes left running in the daemon by app runs that are gone (terminals, runtime hosts): this run
+/// takes them over. Empty without a daemon.
+pub fn left() -> Vec<String> {
+    let Some(link) = LINK.get() else { return vec![] };
+    if link.conn.lock().unwrap().is_none() {
+        return vec![];
+    }
+    match link.request("/api/pty/left", &json!({})) {
+        Ok((200, v)) => v.as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect(),
+        _ => vec![],
+    }
+}
+
 /// The `maestro` CLI built next to this app: it's also the daemon, and the only one the app trusts.
 fn cli_exe() -> Option<PathBuf> {
     daemon::app_cli()
@@ -51,8 +110,12 @@ pub fn start(home: &Path) {
     };
     // the app run's one key: approvals (approval_daemon.rs) and processes alike
     let link = LINK.get_or_init(|| Link::with_key(Paths::of_home(home), crate::approval_daemon::run_key(), Some(exe.clone()))).clone();
+    let _ = STARTER.set(thread::current().id());
     // this app's executable: the daemon starts processes for it alone
-    let Ok(app) = std::env::current_exe() else { return };
+    let Ok(app) = std::env::current_exe() else {
+        first_try_over();
+        return;
+    };
     thread::spawn(move || {
         let mut wait = Duration::from_secs(2);
         // since when the link is down (None: up, or never was)
@@ -69,12 +132,19 @@ pub fn start(home: &Path) {
                             *link.conn.lock().unwrap() = Some(conn);
                             crate::pty::set_host(Some(Arc::new(DaemonPty(link.clone()))));
                             link.catch_up();
+                            first_try_over();
+                            if let Some(f) = ON_CONNECT.get() {
+                                thread::spawn(f);
+                            }
                             let l = link.clone();
                             if let Err(e) = reader.run(|m| l.on_message(&m)) {
                                 daemon::log(&link.p, &format!("app link dropped: {e}"));
                             }
                         }
-                        Err(e) => daemon::log(&link.p, &format!("app link failed: {e}")),
+                        Err(e) => {
+                            daemon::log(&link.p, &format!("app link failed: {e}"));
+                            first_try_over();
+                        }
                     }
                     // until it's back, new terminals start in the app
                     crate::pty::set_host(None);
@@ -82,6 +152,7 @@ pub fn start(home: &Path) {
                     lost.get_or_insert_with(Instant::now);
                 }
                 Err(e) => {
+                    first_try_over();
                     eprintln!("[maestro] daemon: {e}");
                     wait = (wait * 2).min(Duration::from_secs(60));
                     lost.get_or_insert_with(Instant::now);
@@ -1414,6 +1485,35 @@ Connection: close
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// An agent's start waits for the app's first try to reach its daemon: until it's over, not longer than asked, and
+    /// not at all once it is; with no daemon, not at all.
+    #[test]
+    fn a_start_waits_for_the_first_try_only_while_it_lasts() {
+        let t = Arc::new(FirstTry { over: Mutex::new(false), cv: std::sync::Condvar::new() });
+        // nobody ends it: the wait gives up
+        let t0 = Instant::now();
+        t.wait(Duration::from_millis(200));
+        assert!(t0.elapsed() >= Duration::from_millis(200));
+        // it ends meanwhile: the wait ends with it
+        let e = t.clone();
+        let ender = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            e.end();
+        });
+        let t0 = Instant::now();
+        t.wait(Duration::from_secs(10));
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        ender.join().unwrap();
+        // over: no wait
+        let t0 = Instant::now();
+        t.wait(Duration::from_secs(10));
+        assert!(t0.elapsed() < Duration::from_millis(100));
+        // no daemon in this process (`start` never ran): at once, not connected
+        let t0 = Instant::now();
+        assert!(!wait_first_try(Duration::from_secs(10)));
+        assert!(t0.elapsed() < Duration::from_millis(100));
     }
 
     /// A runtime host (a piped process kept when its app closes, runtime_host.rs) outlives its app, past the lease;
