@@ -46,6 +46,8 @@ mod pr;
 mod project_icon;
 mod prep;
 mod proc;
+mod pipeproc;
+mod proctree;
 mod ptyproc;
 mod project;
 mod pty;

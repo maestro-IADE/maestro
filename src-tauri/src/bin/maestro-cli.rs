@@ -14,6 +14,10 @@ mod daemon;
 mod daemon_pty;
 #[path = "../ptyproc.rs"]
 mod ptyproc;
+#[path = "../pipeproc.rs"]
+mod pipeproc;
+#[path = "../proctree.rs"]
+mod proctree;
 
 /// ["worktree", "create", "--name", "x", "--prompt", "y"] → ("worktree/create", {"name":"x","prompt":"y"})
 fn parse(args: &[String]) -> Result<(String, serde_json::Map<String, serde_json::Value>), String> {

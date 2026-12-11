@@ -19,6 +19,9 @@
 //! - Terminals (step 3, daemon_pty.rs): `/api/pty/spawn|kill|replay|kill-owner`, `GET /api/pty/list`; a client
 //!   writes and resizes over its WebSocket (`{"type": "pty.write", "id", "b64"}`, `{"type": "pty.resize", "id",
 //!   "cols", "rows"}`) so keys keep their order. A WebSocket says whose it is with `?client=<id>`.
+//! - Chat runtimes' processes (step 4, daemon_pty.rs): `/api/proc/spawn`, the same kill and replay (with a
+//!   `stream`: 0 stdout, 1 stderr); a client writes with `{"type": "proc.write", "id", "b64"}` and ends the input with
+//!   `{"type": "proc.close", "id"}`.
 
 #![allow(dead_code)]
 
@@ -39,7 +42,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped when a message changes shape; a client and a daemon on different protocols restart the daemon.
 pub const PROTOCOL: u64 = 1;
 /// What this daemon can do; a client missing one it needs asks for a restart (`needs_restart`).
-pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown", "pty"];
+pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown", "pty", "proc"];
 const LOG_MAX: u64 = 1024 * 1024;
 /// How often the daemon pings its WebSocket clients, and how long a client waits for any frame before it
 /// reconnects.
@@ -649,11 +652,11 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// A terminal message from a client's WebSocket: keys and sizes, in the order sent.
+/// A message from a client's WebSocket to one of its processes: input, sizes, the end of input, in the order sent.
 fn on_client_message(ptys: &crate::daemon_pty::Ptys, m: &Value) {
     let id = m["id"].as_str().unwrap_or("");
     match m["type"].as_str() {
-        Some("pty.write") => {
+        Some("pty.write") | Some("proc.write") => {
             if let Ok(data) = B64.decode(m["b64"].as_str().unwrap_or("")) {
                 let _ = ptys.write(id, &data);
             }
@@ -663,6 +666,9 @@ fn on_client_message(ptys: &crate::daemon_pty::Ptys, m: &Value) {
             if cols > 0 && rows > 0 {
                 let _ = ptys.resize(id, cols, rows);
             }
+        }
+        Some("proc.close") => {
+            let _ = ptys.close_input(id);
         }
         _ => {}
     }
@@ -719,12 +725,28 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Err(e) => respond(&mut s, 500, &json!({ "error": e })),
             }
         }
+        ("POST", "/api/proc/spawn") => {
+            let (Some(id), Some(owner)) = (body["id"].as_str(), body["owner"].as_str()) else { return respond(&mut s, 400, &json!({ "error": "id와 owner가 필요해요" })) };
+            let req: crate::pipeproc::PipeReq = match serde_json::from_value(body["req"].clone()) {
+                Ok(r) => r,
+                Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
+            };
+            let h = hub.clone();
+            match ptys.spawn_pipe(id, owner, &req, Arc::new(move |m: &Value| { h.broadcast(m); })) {
+                Ok(pid) => {
+                    log(p, &format!("proc {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
+                    respond(&mut s, 200, &json!({ "pid": pid }))
+                }
+                Err(e) => respond(&mut s, 500, &json!({ "error": e })),
+            }
+        }
+        ("POST", "/api/proc/tree-gone") => respond(&mut s, 200, &json!({ "gone": ptys.tree_gone(body["id"].as_str().unwrap_or("")) })),
         ("POST", "/api/pty/kill") => match ptys.kill(body["id"].as_str().unwrap_or("")) {
             Ok(()) => respond(&mut s, 200, &json!({ "ok": true })),
             Err(e) => respond(&mut s, 404, &json!({ "error": e })),
         },
         ("POST", "/api/pty/kill-owner") => respond(&mut s, 200, &json!({ "killed": ptys.kill_owner(body["owner"].as_str().unwrap_or("")) })),
-        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["from"].as_u64().unwrap_or(0)) {
+        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["stream"].as_u64().unwrap_or(0) as usize, body["from"].as_u64().unwrap_or(0)) {
             Some(v) => respond(&mut s, 200, &v),
             None => respond(&mut s, 404, &json!({ "error": "없는 터미널이에요" })),
         },

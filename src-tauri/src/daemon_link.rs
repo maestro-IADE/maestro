@@ -94,12 +94,30 @@ pub fn shutdown() {
     }
 }
 
-/// A terminal in the daemon, as the app sees it.
-struct Remote {
-    /// the byte offset of the next output expected
+/// One output stream of a process in the daemon: the byte offset of the next output expected, and where it goes.
+struct Stream {
     next: Mutex<u64>,
     on_data: Mutex<OnData>,
-    on_exit: Mutex<Option<OnExit>>,
+}
+
+/// How a process in the daemon ended: its exit code (None: killed by a signal).
+type OnEnd = Box<dyn FnOnce(Option<i64>) + Send>;
+
+/// A process in the daemon (a terminal: one stream; a runtime: stdout and stderr), as the app sees it.
+struct Remote {
+    streams: Vec<Stream>,
+    on_exit: Mutex<Option<OnEnd>>,
+}
+
+impl Remote {
+    fn new(on_data: Vec<OnData>, on_exit: OnEnd) -> Arc<Remote> {
+        Arc::new(Remote { streams: on_data.into_iter().map(|f| Stream { next: Mutex::new(0), on_data: Mutex::new(f) }).collect(), on_exit: Mutex::new(Some(on_exit)) })
+    }
+
+    /// A terminal's: its exit code as the terminal reports it (1 when there's none).
+    fn terminal(on_data: OnData, on_exit: OnExit) -> Arc<Remote> {
+        Remote::new(vec![on_data], Box::new(move |c| on_exit(c.unwrap_or(1) as u32)))
+    }
 }
 
 pub struct Link {
@@ -133,28 +151,31 @@ impl Link {
         let id = m["id"].as_str().unwrap_or("");
         let Some(r) = self.remotes.lock().unwrap().get(id).cloned() else { return };
         match m["type"].as_str() {
-            Some("pty.data") => {
+            Some("pty.data") | Some("proc.data") => {
+                let stream = m["stream"].as_u64().unwrap_or(0) as usize;
                 let (at, data) = (m["at"].as_u64().unwrap_or(0), B64.decode(m["b64"].as_str().unwrap_or("")).unwrap_or_default());
-                self.deliver(id, &r, at, data);
+                self.deliver(id, &r, stream, at, data);
             }
-            Some("pty.exit") => self.ended(id, &r, m["code"].as_u64().unwrap_or(1) as u32),
+            Some("pty.exit") | Some("proc.exit") => self.ended(id, &r, m["code"].as_i64()),
             _ => {}
         }
     }
 
-    /// Output at byte `at`: what was missed before it is asked for first, what was already had is dropped.
-    fn deliver(&self, id: &str, r: &Remote, at: u64, data: Vec<u8>) {
-        let mut next = r.next.lock().unwrap();
+    /// Output of `stream` at byte `at`: what was missed before it is asked for first, what was already had is
+    /// dropped.
+    fn deliver(&self, id: &str, r: &Remote, stream: usize, at: u64, data: Vec<u8>) {
+        let Some(st) = r.streams.get(stream) else { return };
+        let mut next = st.next.lock().unwrap();
         if at > *next {
-            if let Ok((200, v)) = self.request("/api/pty/replay", &json!({ "id": id, "from": *next })) {
+            if let Ok((200, v)) = self.request("/api/pty/replay", &json!({ "id": id, "stream": stream, "from": *next })) {
                 let (from, missed) = (v["at"].as_u64().unwrap_or(*next), B64.decode(v["b64"].as_str().unwrap_or("")).unwrap_or_default());
-                take(r, &mut next, from, missed);
+                take(st, &mut next, from, missed);
             }
         }
-        take(r, &mut next, at, data);
+        take(st, &mut next, at, data);
     }
 
-    fn ended(&self, id: &str, r: &Remote, code: u32) {
+    fn ended(&self, id: &str, r: &Remote, code: Option<i64>) {
         self.remotes.lock().unwrap().remove(id);
         if let Some(f) = r.on_exit.lock().unwrap().take() {
             // off the socket's thread: an exit runs the agent's own callbacks
@@ -177,7 +198,7 @@ impl Link {
         let all: Vec<(String, Arc<Remote>)> = self.remotes.lock().unwrap().drain().collect();
         daemon::log(&self.p, &format!("{} terminal(s) ended with the link ({})", all.len(), if gone { "the daemon is gone" } else { "away too long" }));
         for (id, r) in all {
-            self.ended(&id, &r, 1);
+            self.ended(&id, &r, Some(1));
         }
     }
 
@@ -185,21 +206,28 @@ impl Link {
     /// knows (it restarted) has ended.
     fn catch_up(&self) {
         let all: Vec<(String, Arc<Remote>)> = self.remotes.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        for (id, r) in all {
-            let from = *r.next.lock().unwrap();
-            match self.request("/api/pty/replay", &json!({ "id": id, "from": from })) {
-                Ok((200, v)) => {
-                    let (at, data) = (v["at"].as_u64().unwrap_or(from), B64.decode(v["b64"].as_str().unwrap_or("")).unwrap_or_default());
-                    take(&r, &mut r.next.lock().unwrap(), at, data);
-                    if let Some(code) = v["exit"].as_u64() {
-                        self.ended(&id, &r, code as u32);
+        'each: for (id, r) in all {
+            let mut ended = None;
+            for (stream, st) in r.streams.iter().enumerate() {
+                let from = *st.next.lock().unwrap();
+                match self.request("/api/pty/replay", &json!({ "id": id, "stream": stream, "from": from })) {
+                    Ok((200, v)) => {
+                        let (at, data) = (v["at"].as_u64().unwrap_or(from), B64.decode(v["b64"].as_str().unwrap_or("")).unwrap_or_default());
+                        take(st, &mut st.next.lock().unwrap(), at, data);
+                        if v["ended"].as_bool() == Some(true) {
+                            ended = Some(v["exit"].as_i64());
+                        }
                     }
+                    Ok((404, _)) => {
+                        daemon::log(&self.p, &format!("{id}: gone from the daemon"));
+                        self.ended(&id, &r, Some(1));
+                        continue 'each;
+                    }
+                    _ => continue 'each,
                 }
-                Ok((404, _)) => {
-                    daemon::log(&self.p, &format!("pty {id}: gone from the daemon"));
-                    self.ended(&id, &r, 1);
-                }
-                _ => {}
+            }
+            if let Some(code) = ended {
+                self.ended(&id, &r, code);
             }
         }
     }
@@ -207,7 +235,7 @@ impl Link {
 
 /// Passes on the part of `data` (output from byte `at`) past `next`, and moves `next` to its end. Bytes the daemon
 /// no longer keeps (`at` past `next` after a replay) are skipped.
-fn take(r: &Remote, next: &mut u64, at: u64, data: Vec<u8>) {
+fn take(r: &Stream, next: &mut u64, at: u64, data: Vec<u8>) {
     let end = at + data.len() as u64;
     if end <= *next {
         return;
@@ -228,12 +256,27 @@ impl PtyHost for DaemonPty {
         // the app's environment, not the daemon's (it may have been started from another one)
         req.base = Some(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect());
         // known before the request: output can come before its answer
-        link.remotes.lock().unwrap().insert(id.clone(), Arc::new(Remote { next: Mutex::new(0), on_data: Mutex::new(on_data), on_exit: Mutex::new(Some(on_exit)) }));
+        let (fallback_data, fallback_exit) = (Arc::new(Mutex::new(Some(on_data))), Arc::new(Mutex::new(Some(on_exit))));
+        let (fd, fe) = (fallback_data.clone(), fallback_exit.clone());
+        link.remotes.lock().unwrap().insert(
+            id.clone(),
+            Remote::terminal(
+                Box::new(move |b| {
+                    if let Some(f) = fd.lock().unwrap().as_mut() {
+                        f(b)
+                    }
+                }),
+                Box::new(move |c| {
+                    if let Some(f) = fe.lock().unwrap().take() {
+                        f(c)
+                    }
+                }),
+            ),
+        );
         let answer = match (daemon::read_info(&link.p), daemon::read_token(&link.p)) {
             (Some(info), Some(token)) => daemon::request(info.port, &token, "POST", "/api/pty/spawn", Some(&json!({ "id": id, "owner": link.owner, "req": req }))),
             _ => Err(HttpError::Connect(std::io::Error::other("daemon.json이 없어요"))),
         };
-        let remote = link.remotes.lock().unwrap().get(&id).cloned();
         match answer {
             Ok((200, v)) => Ok(Arc::new(RemoteProc { link: link.clone(), id, pid: v["pid"].as_u64().map(|p| p as u32) })),
             other => {
@@ -249,9 +292,8 @@ impl PtyHost for DaemonPty {
                     // the daemon can't be reached: in the app after all
                     Err(e @ HttpError::Connect(_)) => {
                         daemon::log(&link.p, &format!("pty {key}: the daemon can't be reached ({e}), started in the app"));
-                        let r = remote.ok_or("터미널을 시작하지 못했어요")?;
-                        let on_data = std::mem::replace(&mut *r.on_data.lock().unwrap(), Box::new(|_| {}));
-                        let on_exit = r.on_exit.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
+                        let on_data = fallback_data.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
+                        let on_exit = fallback_exit.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
                         req.base = None;
                         LocalPty.spawn(key, req, on_data, on_exit)
                     }
@@ -265,6 +307,138 @@ struct RemoteProc {
     link: Arc<Link>,
     id: String,
     pid: Option<u32>,
+}
+
+/// A chat runtime's process started in the daemon (step 4), for `acp::Client`: its stdout and stderr to read, its
+/// stdin to write, its exit to wait on, and what reaches it there.
+pub struct RemotePipe {
+    pub stdout: ChanReader,
+    pub stderr: ChanReader,
+    pub stdin: RemoteInput,
+    pub pid: Option<u32>,
+    pub exited: std::sync::mpsc::Receiver<Option<i32>>,
+    pub control: Arc<PipeControl>,
+}
+
+/// Bytes arriving from the daemon, read as a stream; it ends with the process.
+pub struct ChanReader {
+    rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+impl std::io::Read for ChanReader {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        while self.pos >= self.buf.len() {
+            match self.rx.recv() {
+                Ok(b) => {
+                    self.buf = b;
+                    self.pos = 0;
+                }
+                Err(_) => return Ok(0),
+            }
+        }
+        let n = out.len().min(self.buf.len() - self.pos);
+        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+/// The process's stdin, over the WebSocket (in order); dropping it ends the input.
+pub struct RemoteInput {
+    link: Arc<Link>,
+    id: String,
+}
+
+impl std::io::Write for RemoteInput {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.link.send(&json!({ "type": "proc.write", "id": self.id, "b64": B64.encode(buf) })).map_err(std::io::Error::other)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for RemoteInput {
+    fn drop(&mut self) {
+        let _ = self.link.send(&json!({ "type": "proc.close", "id": self.id }));
+    }
+}
+
+/// Reaches a runtime's process in the daemon: its whole tree killed there, whether any of it is left.
+pub struct PipeControl {
+    link: Arc<Link>,
+    id: String,
+}
+
+impl PipeControl {
+    pub fn kill(&self) {
+        let _ = self.link.request("/api/pty/kill", &json!({ "id": self.id }));
+    }
+
+    pub fn tree_gone(&self) -> Option<bool> {
+        self.link.request("/api/proc/tree-gone", &json!({ "id": self.id })).ok().and_then(|(_, v)| v["gone"].as_bool())
+    }
+}
+
+/// Starts `cmd` (a chat runtime) in the daemon while the app is connected to one. None: not connected, or the
+/// daemon can't be reached; the caller starts it itself, as before the daemon. An answer lost on the way is an
+/// error (it may be running there), not a second start.
+pub fn spawn_pipe(cmd: &std::process::Command) -> Option<std::io::Result<RemotePipe>> {
+    LINK.get()?.clone().spawn_pipe(cmd)
+}
+
+impl Link {
+    fn spawn_pipe(self: Arc<Self>, cmd: &std::process::Command) -> Option<std::io::Result<RemotePipe>> {
+    let link = self;
+    link.conn.lock().unwrap().as_ref()?;
+    let id = format!("{}-{}", link.owner, link.seq.fetch_add(1, Ordering::SeqCst));
+    let mut req = crate::pipeproc::PipeReq::of(cmd);
+    // the app's environment, not the daemon's
+    req.base = Some(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect());
+    let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (err_tx, err_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Option<i32>>();
+    // known before the request: output can come before its answer
+    link.remotes.lock().unwrap().insert(
+        id.clone(),
+        Remote::new(
+            vec![Box::new(move |b| { let _ = out_tx.send(b); }), Box::new(move |b| { let _ = err_tx.send(b); })],
+            Box::new(move |c| { let _ = exit_tx.send(c.map(|c| c as i32)); }),
+        ),
+    );
+    let answer = match (daemon::read_info(&link.p), daemon::read_token(&link.p)) {
+        (Some(info), Some(token)) => daemon::request(info.port, &token, "POST", "/api/proc/spawn", Some(&json!({ "id": id, "owner": link.owner, "req": req }))),
+        _ => Err(HttpError::Connect(std::io::Error::other("daemon.json이 없어요"))),
+    };
+    match answer {
+        Ok((200, v)) => Some(Ok(RemotePipe {
+            stdout: ChanReader { rx: out_rx, buf: vec![], pos: 0 },
+            stderr: ChanReader { rx: err_rx, buf: vec![], pos: 0 },
+            stdin: RemoteInput { link: link.clone(), id: id.clone() },
+            pid: v["pid"].as_u64().map(|p| p as u32),
+            exited: exit_rx,
+            control: Arc::new(PipeControl { link: link.clone(), id }),
+        })),
+        other => {
+            link.remotes.lock().unwrap().remove(&id);
+            match other {
+                Ok((_, v)) => Some(Err(std::io::Error::other(v["error"].as_str().unwrap_or("실행하지 못했어요").to_string()))),
+                Err(HttpError::Io(e)) => {
+                    let _ = link.request("/api/pty/kill", &json!({ "id": id }));
+                    Some(Err(e))
+                }
+                Err(e @ HttpError::Connect(_)) => {
+                    daemon::log(&link.p, &format!("{}: the daemon can't be reached ({e}), started in the app", req.argv.first().map(String::as_str).unwrap_or("")));
+                    None
+                }
+            }
+        }
+    }
+    }
 }
 
 impl PtyProc for RemoteProc {
@@ -384,7 +558,7 @@ mod tests {
         // nothing lost, nothing twice: the app has exactly what the terminal printed (the daemon keeps it all, under
         // 1 MB), whatever the terminal repaints
         let id = format!("{}-0", link.owner);
-        let printed = || B64.decode(d.ptys.replay(&id, 0).unwrap()["b64"].as_str().unwrap()).unwrap();
+        let printed = || B64.decode(d.ptys.replay(&id, 0, 0).unwrap()["b64"].as_str().unwrap()).unwrap();
         assert!(wait_for(|| *got.lock().unwrap() == printed()), "app {:?}\ndaemon {:?}", String::from_utf8_lossy(&got.lock().unwrap()), String::from_utf8_lossy(&printed()));
         proc.kill();
         d.shutdown();
@@ -421,7 +595,7 @@ mod tests {
         assert!(exited.recv_timeout(Duration::from_secs(15)).is_ok());
         // a terminal the daemon never heard of (it restarted): ended on reconnect
         let (_g, on_data, exited, on_exit) = collect();
-        link.remotes.lock().unwrap().insert("app-gone-9".into(), Arc::new(Remote { next: Mutex::new(0), on_data: Mutex::new(on_data), on_exit: Mutex::new(Some(on_exit)) }));
+        link.remotes.lock().unwrap().insert("app-gone-9".into(), Remote::terminal(on_data, on_exit));
         link.catch_up();
         assert_eq!(exited.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
         d.shutdown();
@@ -551,10 +725,125 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    fn pipe_cmd(script: &str) -> std::process::Command {
+        let mut c = if cfg!(windows) { std::process::Command::new("cmd") } else { std::process::Command::new("sh") };
+        if cfg!(windows) {
+            // delayed expansion: a variable `set` in the line reads as `!L!`
+            c.args(["/v:on", "/q", "/c", script]);
+        } else {
+            c.args(["-c", script]);
+        }
+        c.env("MAESTRO_PIPE_T", "from-the-app");
+        c
+    }
+
+    /// A chat runtime's process in the daemon: what it reads comes from the app's writes, its stdout and stderr
+    /// arrive apart, its exit code comes after them.
+    #[test]
+    fn a_runtime_process_in_the_daemon_talks_over_the_link() {
+        use std::io::{BufRead, Read, Write};
+        let p = temp("pipe");
+        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let script = if cfg!(windows) { "set /p L= & echo got !L! %MAESTRO_PIPE_T% & echo note 1>&2 & exit 4" } else { "read L; echo got $L $MAESTRO_PIPE_T; echo note 1>&2; exit 4" };
+        let mut rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
+        assert!(rp.pid.is_some());
+        rp.stdin.write_all(b"hello\n").unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&mut rp.stdout).read_line(&mut line).unwrap();
+        assert!(line.contains("got hello") && line.contains("from-the-app"), "{line:?}");
+        assert_eq!(rp.exited.recv_timeout(Duration::from_secs(15)).unwrap(), Some(4));
+        let mut err = String::new();
+        rp.stderr.read_to_string(&mut err).unwrap();
+        assert!(err.contains("note"));
+        // the process is gone, and so is its entry
+        assert!(link.remotes.lock().unwrap().is_empty());
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The JSON-RPC client the runtimes use, on a process in the daemon: a request answered, an exit seen.
+    #[test]
+    fn the_rpc_client_works_on_a_process_in_the_daemon() {
+        let p = temp("rpc");
+        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        // answers one request line with a result for id 1, then waits for its input to end (on Windows from a batch
+        // file: cmd's own quoting would mangle the JSON on its command line)
+        let reply = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}";
+        let cmd = if cfg!(windows) {
+            let bat = p.dir.with_extension("cmd");
+            std::fs::write(&bat, format!("@echo off\r\nset /p L=\r\necho {reply}\r\nset /p M=\r\n")).unwrap();
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/q", "/c"]).arg(&bat);
+            c
+        } else {
+            pipe_cmd(&format!("read L; echo '{reply}'; read M"))
+        };
+        let rp = link.clone().spawn_pipe(&cmd).expect("connected").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let client = crate::acp::Client::over_remote(rp, crate::acp::Wire::JsonRpc, |_, _| {}, move |info| { let _ = tx.send(info.code); });
+        let got = client.request("initialize", serde_json::json!({}), Some(Duration::from_secs(15))).unwrap();
+        assert_eq!(got["ok"], true);
+        assert!(client.alive());
+        // its input ends: it exits
+        client.close(Duration::from_secs(15));
+        rx.recv_timeout(Duration::from_secs(15)).unwrap();
+        assert!(!client.alive());
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+        let _ = std::fs::remove_file(p.dir.with_extension("cmd"));
+    }
+
+    /// Through a real daemon process: a runtime's process runs under it (its parent is the daemon) and talks over
+    /// the link. Needs `cargo build --bin maestro-cli` first: `cargo test --bin maestro daemon_link -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_runtime_process_runs_in_a_real_daemon_process() {
+        use std::io::{BufRead, Write};
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        assert!(exe.is_file(), "build maestro-cli first");
+        let p = temp("real-pipe");
+        let info = daemon::start(&p, &exe).unwrap();
+        let link = Link::new(p.clone());
+        let _reader = connect(&link);
+        let script = if cfg!(windows) { "set /p L= & echo got !L! %MAESTRO_PIPE_T%" } else { "read L; echo got $L $MAESTRO_PIPE_T" };
+        let mut rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
+        let pid = rp.pid.unwrap();
+        let parent = crate::agent::processes().unwrap_or_default().into_iter().find(|x| x.pid == pid).map(|x| x.ppid);
+        assert_eq!(parent, Some(info.pid), "the daemon starts it");
+        rp.stdin.write_all(b"via-daemon\n").unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&mut rp.stdout).read_line(&mut line).unwrap();
+        assert!(line.contains("got via-daemon") && line.contains("from-the-app"), "{line:?}");
+        assert_eq!(rp.exited.recv_timeout(Duration::from_secs(15)).unwrap(), Some(0));
+        assert!(daemon::stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A runtime whose daemon is gone ends in the app too (as terminals do).
+    #[test]
+    fn a_runtime_process_ends_when_its_daemon_is_gone() {
+        let p = temp("pipe-gone");
+        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let script = if cfg!(windows) { "set /p L=" } else { "read L" };
+        let rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
+        link.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        d.shutdown();
+        d.wait();
+        link.settle(Some(Instant::now()), LOST_AFTER);
+        assert_eq!(rp.exited.recv_timeout(Duration::from_secs(5)).unwrap(), Some(1));
+        // not connected: none is started there
+        assert!(link.clone().spawn_pipe(&pipe_cmd(script)).is_none());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     #[test]
     fn output_already_had_is_dropped_and_a_gap_past_what_is_kept_is_skipped() {
         let (got, on_data, _, on_exit) = collect();
-        let r = Remote { next: Mutex::new(0), on_data: Mutex::new(on_data), on_exit: Mutex::new(Some(on_exit)) };
+        let _ = on_exit;
+        let r = Stream { next: Mutex::new(0), on_data: Mutex::new(on_data) };
         let mut next = 0;
         take(&r, &mut next, 0, b"hello".to_vec());
         take(&r, &mut next, 3, b"lo world".to_vec());

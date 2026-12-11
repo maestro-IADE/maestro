@@ -2,7 +2,7 @@
 title: 백그라운드 데몬 (maestro daemon)
 area: architecture
 status: in-progress
-files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
+files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/pipeproc.rs, src-tauri/src/proctree.rs, src-tauri/src/acp.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
 related: [architecture/daemon-approvals.md, architecture/daemon-update.md, architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
 updated: 2026-12-11
 ---
@@ -22,7 +22,7 @@ updated: 2026-12-11
 | 1 | 이벤트 싱크 추상화: 에이전트 코드가 `AppHandle::emit` 대신 `EventSink`로 보냄 | 완료 |
 | 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
 | 3 | PTY 터미널을 데몬으로 | 완료 |
-| 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 예정 |
+| 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 완료(프로세스) |
 | 5 | 승인을 데몬으로 (준비: [daemon-approvals.md](daemon-approvals.md)) | 예정 |
 | 6 | 앱을 닫아도 데몬과 에이전트가 계속 돎, "Maestro 완전히 종료" | 예정 |
 | 7 | 업데이트: 데몬 바이너리를 앱과 따로 설치, 일하는 에이전트가 없을 때만 데몬 교체 (설계: [daemon-update.md](daemon-update.md)) | 예정 |
@@ -151,3 +151,44 @@ updated: 2026-12-11
   - 바이트 위치 중복·건너뜀
   - `PtyRuntime` 전체를 데몬 위에서 돌려도 같은 이벤트가 나옴(빈 시작, seq, 종료, 환경 변수 전달)
 - `a_terminal_runs_in_a_real_daemon_process`(`#[ignore]`): 실제 데몬 프로세스에서 셸이 돌고(부모 pid가 데몬), 출력이 오고, 콘솔 창이 뜨지 않음.
+
+## 단계 4: 채팅 런타임의 프로세스를 데몬으로
+
+### 무엇이 바뀌었나
+
+- **나눈 선(단계 3과 같음)**: ACP·Codex·pi 런타임은 모두 `acp::Client::spawn`/`spawn_wire`로 프로세스를 띄우고, 그 위의 JSON-RPC는 `Client::start(reader, writer)`로 이미 transport와 떨어져 있어요. 이번에 데몬으로 옮긴 것은 그 아래의 **프로세스**(파이프 stdin/stdout/stderr)예요. JSON-RPC 해석과 런타임 상태(`AcpRuntime`, `CodexRuntime`, `PiRuntime`)는 앱에 그대로 있어요.
+- **`pipeproc.rs`(공용)**: 파이프 프로세스를 띄우고(`PipeReq`: argv, cwd, 환경 변경 목록, 앱 환경 `base`), stdout·stderr를 바이트로 읽고, 두 스트림을 끝까지 읽은 뒤(종료 뒤 최대 1초) 종료 코드를 알려요. 창은 없고(CREATE_NO_WINDOW), 트리 전체를 job으로 묶어요.
+- **`proctree.rs`(공용)**: `proc::Tree`(job object / 프로세스 그룹)와 `contain`을 앱과 데몬이 같이 쓰도록 옮겼어요. `proc.rs`는 다시 내보내기만 해요.
+- **데몬 장부(`daemon_pty.rs`)**: 터미널과 런타임 프로세스를 같은 장부에서 다뤄요. 프로세스마다 스트림별 출력(터미널 1 MB, 런타임 stdout·stderr 각 8 MB)을 바이트 위치와 함께 들고 있어요.
+  - `POST /api/proc/spawn {id, owner, req}`, `POST /api/proc/tree-gone {id}`
+  - kill과 replay는 터미널과 같은 경로(`/api/pty/kill`, `/api/pty/replay`에 `stream`)를 써요.
+  - 출력은 `{"type":"proc.data","id","stream","at","b64"}`, 종료는 `{"type":"proc.exit","id","code"}`(시그널로 끝나면 `null`)예요.
+  - 입력은 WebSocket의 `proc.write`로 받고, 입력 끝은 `proc.close`로 받아요.
+  - 능력에 `proc`을 더했어요.
+- **앱(`daemon_link.rs`, `acp.rs`)**:
+  - 앱이 데몬에 연결돼 있으면 `Client::spawn_wire`가 `daemon_link::spawn_pipe`로 데몬에 띄우고, `Client::over_remote`로 그 스트림을 읽어요.
+  - stdout은 지금처럼 JSON 줄로 읽어요. stderr는 오류 메시지용 꼬리로 남겨요.
+  - 종료는 `proc.exit`을 받은 뒤 1초를 기다려 처리해요. 지금의 `watch`와 같은 동작이에요.
+  - kill(트리 전체)과 `tree_gone`은 데몬에 물어요.
+  - 연결이 안 돼 있으면(`MAESTRO_NO_DAEMON=1` 포함) 지금처럼 앱 안에서 띄워요.
+- **재연결·lease·데몬 사라짐**: 터미널과 같아요. 빠진 바이트는 스트림별로 replay로 받아요. 앱이 10초 동안 연결돼 있지 않으면 데몬이 kill해요. 데몬이 사라지면 앱에서 종료 코드 1로 끝내요.
+
+### 결정 기록
+
+- **프로토콜 상태는 아직 앱에**: `AcpRuntime` 등을 데몬으로 옮기려면 데몬 바이너리(`maestro-cli`)가 앱 크레이트의 절반(이벤트, transcript, `stream::Emitter`, `acp_setup`, catalog, 승인)을 함께 빌드해야 해요. 이번 단계에서는 프로세스 소유만 옮겼어요. 앱의 `Client`는 transport만 바꿔 같은 줄을 읽어요. 그래서 동작은 그대로이고, 되돌리기도 쉬워요.
+- **단계 6에 남는 일**: 앱을 닫아도 런타임이 살아 있게 하려면, 다시 연 앱이 진행 중인 JSON-RPC 세션에 다시 붙어야 해요. 방법은 둘이에요. 하나는 런타임 상태(세션 id, 기다리는 요청)를 데몬으로 옮기는 것이고, 다른 하나는 새 앱이 세션을 다시 불러오는(`session/load`, `thread/resume`) 것이에요. 단계 6에서 정해요. 데몬이 stdout을 8 MB까지 들고 있는 것은 그때 쓸 수 있어요.
+- **런타임 버퍼를 8 MB로**: 런타임의 stdout은 상태 그 자체라서 바이트가 빠지면 JSON 줄이 깨져요. 그래서 터미널(1 MB)보다 넉넉히 둬요. lease(10초) 안에 8 MB를 넘기는 일은 드물어요.
+- **std `Command`로 띄움(데몬 안)**: 파이프를 물려줘야 해서 std `Command`를 써요. 그래서 그 순간 accept 중이던 소켓 사본을 런타임 프로세스가 가질 수 있어요(단계 3의 경쟁 구간). 이 때문에 클라이언트가 리셋을 받는 경우는 이렇게 막혀 있어요.
+  - HTTP 응답은 Content-Length까지만 읽어요.
+  - WebSocket을 닫을 때는 `shutdown`을 써요. `shutdown`은 사본이 남아 있어도 연결 자체를 끊어요.
+  - 물려줄 핸들 목록을 좁히는 일(`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`)은 std가 지원하지 않아서 남겨 두었어요.
+- **`raw_arg` 없음**: `PipeReq::of`는 `Command`의 프로그램·인자·디렉터리·환경 변경을 읽어요. 런타임은 `raw_arg`를 쓰지 않아요. 쓰게 되면 그 인자는 데몬에서 다시 따옴표가 붙어요.
+
+### 확인한 것
+
+- `pipeproc`: 입력을 읽고, stdout·stderr를 따로 내고, 환경 변수가 전달되고, 종료 코드가 와요. `Command`가 `PipeReq`로 바뀌어요.
+- `daemon_link`:
+  - 런타임 프로세스가 링크로 입력을 받고 두 스트림을 내요.
+  - `acp::Client`가 데몬의 프로세스 위에서 요청에 답을 받고, 입력이 끝나면 프로세스가 끝나요.
+  - 데몬이 사라지면 끝나고, 연결이 없으면 데몬에 띄우지 않아요.
+- `a_runtime_process_runs_in_a_real_daemon_process`(`#[ignore]`): 실제 데몬 프로세스에서 런타임 프로세스의 부모가 데몬이고, 링크로 오가요.
