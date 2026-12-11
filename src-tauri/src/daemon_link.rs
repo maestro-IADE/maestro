@@ -520,6 +520,11 @@ pub fn spawn_kept_pipe(cmd: &std::process::Command, name: &str) -> Option<std::i
     LINK.get()?.clone().spawn_pipe_as(cmd, Some(name), true)
 }
 
+/// The folder the daemon keeps its files in (`~/.maestro`), while the app has a daemon.
+pub fn dir() -> Option<PathBuf> {
+    Some(LINK.get()?.p.dir.clone())
+}
+
 /// Takes over the piped process `name` an earlier run of the app left in the daemon (`spawn_kept_pipe`): its pipes
 /// from now on. What it wrote before isn't passed on (a runtime host says what it has when asked). None: no such
 /// process, or no daemon.

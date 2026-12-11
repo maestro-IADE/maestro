@@ -278,7 +278,7 @@ pub fn app_cli() -> Option<PathBuf> {
 }
 
 /// Whether two files hold the same bytes.
-fn same_content(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_content(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
     if ma.len() != mb.len() {
         return false;

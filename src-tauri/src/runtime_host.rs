@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -448,13 +448,49 @@ pub fn connect(worktree: &str) -> Option<std::io::Result<(HostLink, bool)>> {
     if let Some(rp) = crate::daemon_link::adopt_pipe(&name) {
         return Some(Ok((link(rp), true)));
     }
-    let exe = match std::env::current_exe() {
+    let exe = std::env::current_exe().map_err(|e| e.to_string()).and_then(|app| host_exe(&crate::daemon_link::dir().ok_or("데몬이 없어요")?, &app));
+    let exe = match exe {
         Ok(e) => e,
-        Err(e) => return Some(Err(e)),
+        Err(e) => return Some(Err(std::io::Error::other(e))),
     };
     let mut cmd = std::process::Command::new(exe);
     cmd.arg(ARG).current_dir(crate::util::folder_of(worktree));
     Some(crate::daemon_link::spawn_kept_pipe(&cmd, &name)?.map(|rp| (link(rp), false)))
+}
+
+/// The host's executable: a copy of the app's `app` under `<dir>/daemon/<version>/`, named `maestro-host(.exe)`. A
+/// host the daemon keeps never runs the installed app's own file: an update can replace that file (Windows locks a
+/// running image), and the installer's running-app check (by name) doesn't end a host mid-turn. Reused while its
+/// bytes are the app's; another build of the same version whose copy is running (locked) gets one of its own beside
+/// it.
+pub fn host_exe(dir: &Path, app: &Path) -> Result<PathBuf, String> {
+    let folder = dir.join("daemon").join(crate::daemon::VERSION);
+    let ext = if cfg!(windows) { ".exe" } else { "" };
+    let to = folder.join(format!("maestro-host{ext}"));
+    if to.is_file() && crate::daemon::same_content(app, &to) {
+        return Ok(to);
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    // copied whole beside it, then renamed in: a starter running it never sees half a file
+    let tmp = folder.join(format!("maestro-host.{}.{stamp:x}.tmp", std::process::id()));
+    std::fs::copy(app, &tmp).map_err(|e| format!("런타임 호스트를 두지 못했어요: {e}"))?;
+    if std::fs::rename(&tmp, &to).is_ok() {
+        return Ok(to);
+    }
+    // the copy there runs (another build of this version): this build's own, named by its size and time
+    let id = std::fs::metadata(app).map(|m| {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        BuildHasherDefault::<DefaultHasher>::default().hash_one((m.len(), m.modified().ok()))
+    });
+    let own = folder.join(format!("maestro-host-{:08x}{ext}", id.unwrap_or(0) as u32));
+    if own.is_file() && crate::daemon::same_content(app, &own) {
+        let _ = std::fs::remove_file(&tmp);
+        return Ok(own);
+    }
+    let put = std::fs::rename(&tmp, &own);
+    let _ = std::fs::remove_file(&tmp);
+    put.map(|_| own).map_err(|e| format!("런타임 호스트를 두지 못했어요: {e}"))
 }
 
 /// The app's callbacks for a hosted runtime (as `AcpCtx`'s).
@@ -913,6 +949,39 @@ mod tests {
         assert!(a.exited.recv_timeout(Duration::from_secs(5)).is_ok());
         assert!(!a.rt.alive());
         host.join().unwrap();
+    }
+
+    /// The host runs from a copy under `daemon/<version>/`, not the app's own file: made once, reused while its bytes
+    /// are the app's, replaced when they aren't; one that can't be replaced (running) gets a copy of this build beside.
+    #[test]
+    fn the_host_runs_from_a_copy_of_the_app() {
+        let dir = std::env::temp_dir().join(format!("maestro-host-exe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = dir.join("Maestro.exe");
+        std::fs::write(&app, b"build one").unwrap();
+        let folder = dir.join("daemon").join(crate::daemon::VERSION);
+        let canon = folder.join(if cfg!(windows) { "maestro-host.exe" } else { "maestro-host" });
+        let first = host_exe(&dir, &app).unwrap();
+        assert_eq!(first, canon);
+        assert_eq!(std::fs::read(&first).unwrap(), b"build one");
+        assert_eq!(host_exe(&dir, &app).unwrap(), canon);
+        // a rebuild of the same version replaces it
+        std::fs::write(&app, b"build two").unwrap();
+        assert_eq!(host_exe(&dir, &app).unwrap(), canon);
+        assert_eq!(std::fs::read(&canon).unwrap(), b"build two");
+        // one that can't be replaced: this build's own beside it, reused
+        std::fs::remove_file(&canon).unwrap();
+        std::fs::create_dir_all(canon.join("busy")).unwrap();
+        std::fs::write(&app, b"build three").unwrap();
+        let own = host_exe(&dir, &app).unwrap();
+        assert_ne!(own, canon);
+        assert_eq!(own.parent(), Some(folder.as_path()));
+        assert_eq!(std::fs::read(&own).unwrap(), b"build three");
+        assert_eq!(host_exe(&dir, &app).unwrap(), own);
+        // no copy left half-made
+        assert!(std::fs::read_dir(&folder).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Writes into one pipe from several apps in turn (the daemon keeps the host's stdin open across them).
