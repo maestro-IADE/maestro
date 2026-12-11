@@ -883,7 +883,10 @@ fn prune(p: &Paths, keep: &str) {
 pub fn stop(p: &Paths) -> Result<bool, String> {
     let Some((info, _)) = status(p) else { return Ok(false) };
     let token = read_token(p).ok_or("토큰이 없어요")?;
-    http(info.port, &token, "POST", "/api/shutdown", None)?;
+    // an answer lost on the way (a reset) may still mean it was asked: whether it stops is what's watched below
+    if let Err(e) = http(info.port, &token, "POST", "/api/shutdown", None) {
+        log(p, &format!("stop: no answer to shutdown ({e}), waiting for it to go anyway"));
+    }
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_millis(200)).is_err() || read_info(p).is_none_or(|i| i != info) {
@@ -1003,6 +1006,17 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
 mod tests {
     use super::*;
 
+    /// `request`, once more after a reset. Only in tests: other tests in this process start child processes, and
+    /// one started just as the daemon accepts may get a copy of that socket (std makes an accepted socket
+    /// non-inheritable right after `accept`, not atomically); when that child is killed, Windows resets the
+    /// connection. The daemon itself starts children without inheriting anything (`spawn_detached`).
+    fn req(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
+        match request(port, token, method, path, body) {
+            Err(HttpError::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => request(port, token, method, path, body),
+            other => other,
+        }
+    }
+
     fn temp(name: &str) -> Paths {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1046,12 +1060,12 @@ mod tests {
         assert_eq!(read_token(&p).unwrap(), d.token);
         assert!(std::fs::read_to_string(p.log()).unwrap().contains("started"));
         // a wrong token gets nothing
-        assert_eq!(http(d.info.port, "wrong", "GET", "/api/status", None).unwrap().0, 401);
+        assert_eq!(req(d.info.port, "wrong", "GET", "/api/status", None).unwrap().0, 401);
         // status and hello
         let (info, v) = status(&p).unwrap();
         assert_eq!(info.pid, std::process::id());
         assert_eq!(v["clients"], 0);
-        let h = hello(&p, "test").unwrap();
+        let h = hello(&p, "test").or_else(|_| hello(&p, "test")).unwrap();
         assert_eq!(h["version"], VERSION);
         assert!(!needs_restart(&h, &["events"]));
         // events reach a WebSocket client
@@ -1066,7 +1080,7 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(d.emit("agent://state", json!({ "worktreePath": "C:/wt" })), 1);
-        let (_, sent) = http(d.info.port, &d.token, "POST", "/api/emit", Some(&json!({ "event": "x://y", "payload": [1, 2] }))).unwrap();
+        let (_, sent) = req(d.info.port, &d.token, "POST", "/api/emit", Some(&json!({ "event": "x://y", "payload": [1, 2] }))).unwrap();
         assert_eq!(sent["sent"], 1);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), json!({ "type": "event", "event": "agent://state", "payload": { "worktreePath": "C:/wt" } }));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap()["payload"], json!([1, 2]));
@@ -1140,7 +1154,7 @@ mod tests {
             if sent == QUEUE_MAX / 2 {
                 // with it still connected (its writer stuck or not), status answers at once
                 let t = Instant::now();
-                let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+                let got = req(d.info.port, &d.token, "GET", "/api/status", None);
                 assert!(matches!(got, Ok((200, _))), "{got:?}");
                 assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
             }
@@ -1151,7 +1165,7 @@ mod tests {
         }
         assert_eq!(d.hub.count(), 0, "still connected after {sent} sends");
         assert!(slowest < Duration::from_secs(1), "a send waited {slowest:?}");
-        let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+        let got = req(d.info.port, &d.token, "GET", "/api/status", None);
         assert!(matches!(got, Ok((200, _))), "{got:?}");
         drop(s);
         d.shutdown();
