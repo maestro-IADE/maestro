@@ -5,5 +5,8 @@
 	<!-- macOS asks the user before Maestro asks Finder to move a file to the 휴지통 (fileops.rs `to_trash`) -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>지운 파일을 Finder 휴지통으로 옮겨서, Finder에서 되돌려 놓을 수 있게 해요.</string>
+	<!-- 음성 입력 (voice/mod.rs): dictation records through cpal; macOS asks once before the first recording -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>말로 받아써서 채팅 입력창이나 터미널에 넣어요. 소리는 이 컴퓨터 안에서 글로 바꿔요.</string>
 </dict>
 </plist>

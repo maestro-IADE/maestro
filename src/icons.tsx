@@ -95,6 +95,7 @@ import {
   Shrink as LShrink,
   Slash as LSlash,
   Square as LSquare,
+  Mic as LMic,
   SquareTerminal as LSquareTerminal,
   Puzzle as LPuzzle,
   Globe as LGlobe,
@@ -140,6 +141,7 @@ export const CloseIcon = icon(LX, 16);
 // By their Lucide names (docs/prd/ui-structure.md "공통 규칙 → 아이콘"), 16 unless given a size.
 export const Plus = icon(LPlus);
 export const X = icon(LX);
+export const Mic = icon(LMic);
 export const FolderPlus = icon(LFolderPlus);
 export const FilePlus = icon(LFilePlus);
 export const Frame = icon(LFrame);

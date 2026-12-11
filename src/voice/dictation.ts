@@ -1,0 +1,163 @@
+import { useEffect, useRef, type RefObject } from "react";
+import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useStore } from "../store";
+import { useVoice } from "./voiceSettings";
+import type { VoicePrefs } from "./voiceModel";
+
+// Dictation (docs/features/ui/voice-input.md): the backend (src-tauri/src/voice) listens and reads; here each phrase
+// goes into the place being typed in: a chat composer or a terminal that registered itself as a target. Nothing is
+// ever sent: Enter / 보내기 while dictating first waits for the last words (`finishAndWait`).
+
+export type VoiceModelRow = { id: string; label: string; langs: string[]; kind: string; archive: string; mb: number; files: string[]; installed: boolean; downloading: boolean };
+export type VoiceTest = { audio: string; text: string; fallback: boolean; error: string | null };
+
+const opts = (p: VoicePrefs) => ({ model: p.model, device: p.device, lang: p.lang, silenceSec: p.silence, cloudUrl: p.cloudUrl, cloudModel: p.cloudModel, vocab: p.vocab });
+
+export const voiceIpc = {
+  devices: () => invoke<{ name: string; default: boolean }[]>("voice_devices"),
+  models: () => invoke<{ dir: string; models: VoiceModelRow[] }>("voice_models"),
+  suggested: (lang: string) => invoke<string>("voice_suggested", { lang }),
+  download: (id: string) => invoke<void>("voice_model_download", { id }),
+  cancelDownload: (id: string) => invoke<void>("voice_model_cancel", { id }),
+  remove: (id: string) => invoke<void>("voice_model_remove", { id }),
+  setCloudKey: (key: string) => invoke<void>("voice_cloud_key_set", { key }),
+  hasCloudKey: () => invoke<boolean>("voice_cloud_key_has"),
+  /** `seconds` of recording, then what the model read; `withModel` false: the recording only (켜기's mic check) */
+  test: (p: VoicePrefs, seconds: number, withModel = true) => invoke<VoiceTest>("voice_test", { opts: { ...opts(p), model: withModel ? p.model : "" }, seconds }),
+};
+
+/** A place dictated words can go: `el` holds it (focus inside it makes it the target), `insert` puts a phrase in. */
+type Target = { el: HTMLElement; insert: (text: string) => void };
+const targets = new Set<Target>();
+let last: Target | null = null;
+
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const t = [...targets].find((t) => t.el.contains(e.target as Node));
+      if (t) last = t;
+    },
+    true,
+  );
+}
+
+/** Registers `ref`'s element as a dictation target for as long as it is mounted. */
+export function useDictationTarget(ref: RefObject<HTMLElement | null>, insert: (text: string) => void) {
+  const fn = useInsertRef(insert);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const t: Target = { el, insert: (s) => fn.current(s) };
+    targets.add(t);
+    return () => {
+      targets.delete(t);
+      if (last === t) last = null;
+    };
+  }, [ref]);
+}
+
+// (a ref that always holds the latest insert, without registering the target again each render)
+function useInsertRef<T>(v: T) {
+  const r = useRef(v);
+  r.current = v;
+  return r;
+}
+
+/** The target the focus is in now (or was in last), if it is still on screen. */
+function current(): Target | null {
+  const a = document.activeElement;
+  const t = [...targets].find((t) => a && t.el.contains(a)) ?? (last && targets.has(last) && last.el.isConnected ? last : null);
+  return t;
+}
+
+type State = "idle" | "loading" | "listening" | "finishing";
+
+export const useDictation = create<{
+  state: State;
+  /** a phrase is being spoken or read */
+  pending: boolean;
+  /** the phrases put in so far, this time */
+  said: string[];
+  /** the element dictation started for (its mic button shows on) */
+  for: HTMLElement | null;
+}>(() => ({ state: "idle", pending: false, said: [], for: null }));
+
+let target: Target | null = null;
+let waiters: (() => void)[] = [];
+let wired = false;
+
+function wire() {
+  if (wired) return;
+  wired = true;
+  void listen<{ state: string; reason?: string }>("voice://state", (e) => {
+    const s = e.payload.state;
+    if (s === "stopped") {
+      useDictation.setState({ state: "idle", pending: false, for: null });
+      target = null;
+      const w = waiters;
+      waiters = [];
+      w.forEach((f) => f());
+    } else if (s === "listening" && useDictation.getState().state !== "finishing") useDictation.setState({ state: "listening" });
+  });
+  void listen<{ on: boolean }>("voice://pending", (e) => useDictation.setState({ pending: e.payload.on }));
+  void listen<{ text: string }>("voice://phrase", (e) => {
+    const t = e.payload.text;
+    useDictation.setState((s) => ({ said: [...s.said, t] }));
+    const to = target && targets.has(target) ? target : current();
+    to?.insert(t);
+  });
+  void listen<{ error: string }>("voice://error", (e) => useStore.getState().setError(e.payload.error));
+}
+
+/** Start dictating into `into` (or the focused target). */
+export async function startDictation(into?: HTMLElement) {
+  wire();
+  const p = useVoice.getState();
+  if (!p.enabled || !p.model) {
+    useStore.getState().setError("받아쓰기를 먼저 켜 주세요 · 설정 → 음성");
+    return;
+  }
+  target = (into && [...targets].find((t) => t.el.contains(into))) || current();
+  useDictation.setState({ state: "loading", pending: false, said: [], for: target?.el ?? null });
+  try {
+    const fallback = await invoke<boolean>("voice_start", { opts: opts(p) });
+    if (fallback) useStore.getState().setError("고른 마이크가 없어서 기본 마이크로 들어요");
+    if (useDictation.getState().state === "loading") useDictation.setState({ state: "listening" });
+  } catch (e) {
+    useDictation.setState({ state: "idle", for: null });
+    useStore.getState().setError(e);
+  }
+}
+
+/** 끝내기: the last words go in, then it stops. */
+export function finishDictation() {
+  if (useDictation.getState().state === "idle") return;
+  useDictation.setState({ state: "finishing" });
+  void invoke("voice_stop");
+}
+
+/** 취소: stop now, the words not read yet are dropped (what went in stays). */
+export function cancelDictation() {
+  void invoke("voice_cancel");
+  useDictation.setState({ state: "idle", pending: false, for: null });
+  target = null;
+}
+
+export const dictating = () => useDictation.getState().state !== "idle";
+
+/** Finish and resolve once the last words are in (for Enter / 보내기 while dictating). */
+export function finishAndWait(): Promise<void> {
+  if (!dictating()) return Promise.resolve();
+  const p = new Promise<void>((r) => waiters.push(r));
+  finishDictation();
+  // (a stuck backend never holds the send forever)
+  return Promise.race([p, new Promise<void>((r) => setTimeout(r, 15000))]).then(() => new Promise((r) => setTimeout(r, 30)));
+}
+
+export function toggleDictation(into?: HTMLElement) {
+  if (dictating()) finishDictation();
+  else void startDictation(into);
+}

@@ -3139,3 +3139,18 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 @media (max-width: 720px) {
   .set-nav-start { margin: 0 6px 0 0; }
 }
+
+/* 음성 입력 (voice/DictationPill.tsx, settings/VoiceSection.tsx; docs/features/ui/voice-input.md): the pill floats above
+   the canvas's bottom composer, centred; the mic button in the composer's tool row lights while it listens */
+.voice-pill { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 61; display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; font-size: var(--fs-body); background: var(--mae-toast-bg); color: var(--mae-toast-text); border: 1px solid var(--mae-line-strong); border-radius: 999px; box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
+.voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mae-err); }
+.voice-pill[data-state="listening"] .voice-dot { animation: voice-pulse 1.2s ease-in-out infinite; }
+.voice-pill[data-state="loading"] .voice-dot, .voice-pill[data-state="finishing"] .voice-dot { background: var(--mae-muted); }
+@keyframes voice-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .voice-pill[data-state="listening"] .voice-dot { animation: none; } }
+.voice-words { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-done { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; }
+.composer-btn[data-kind="mic"][data-on] { color: var(--mae-err); }
+.voice-test { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
+.voice-test audio { width: 100%; height: 32px; }
+.voice-model-btns, .voice-key { display: inline-flex; align-items: center; gap: 6px; }

@@ -1,0 +1,98 @@
+// 음성 입력's settings and the pure parts of dictation (docs/features/ui/voice-input.md). No React, no Tauri, so
+// scripts/voice-check.ts can test it. The store itself is voiceSettings.ts.
+
+/** 침묵 후 멈춤, seconds (0 = 끔) */
+export const SILENCE = [
+  [30, "30초"],
+  [60, "1분"],
+  [120, "2분"],
+  [0, "끔"],
+] as const;
+export type Silence = (typeof SILENCE)[number][0];
+
+/** 모드: 토글 (press to start, again to finish), 누르고 있기 (talk while held), 자동 (held: hold; tapped: toggle) */
+export const MODES = [
+  ["toggle", "토글"],
+  ["hold", "누르고 있기"],
+  ["auto", "자동"],
+] as const;
+export type VoiceMode = (typeof MODES)[number][0];
+
+export const LANGS = [
+  ["ko", "한국어"],
+  ["en", "English"],
+  ["ja", "日本語"],
+  ["zh", "中文"],
+  ["auto", "자동 감지"],
+] as const;
+
+/** the dictation shortcut (free in shortcuts.ts and termKeys.ts) */
+export const VOICE_KEYS = "Ctrl+Shift+Space";
+export const isVoiceKey = (e: { code: string; key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }) =>
+  (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === "Space" || e.key === " ");
+/** 자동: a press held this long is a hold (release finishes); shorter is a tap (toggle) */
+export const HOLD_MS = 400;
+
+export type VoicePrefs = {
+  enabled: boolean;
+  /** the microphone's name; "" = the system default */
+  device: string;
+  silence: Silence;
+  mode: VoiceMode;
+  lang: string;
+  /** an on-device model id (voice/models.rs), or "cloud" */
+  model: string;
+  /** 어휘: words it should expect, one per line */
+  vocab: string;
+  cloudUrl: string;
+  cloudModel: string;
+};
+
+export const VOICE_DEFAULTS: VoicePrefs = { enabled: false, device: "", silence: 60, mode: "toggle", lang: "ko", model: "", vocab: "", cloudUrl: "", cloudModel: "" };
+
+/**
+ * The keys `maestro settings get|set` offers for 음성 (what a person sets in 설정 → 음성, an agent can set by
+ * command). `values` lists what a key takes; a key without it takes any text. The cloud key isn't one: it is never
+ * read back.
+ */
+export const VOICE_SETTING_KEYS: { key: `voice.${keyof VoicePrefs}`; label: string; values?: readonly (string | number | boolean)[] }[] = [
+  { key: "voice.enabled", label: "받아쓰기", values: [true, false] },
+  { key: "voice.device", label: "마이크" },
+  { key: "voice.silence", label: "침묵 후 멈춤 (초)", values: SILENCE.map(([v]) => v) },
+  { key: "voice.mode", label: "모드", values: MODES.map(([v]) => v) },
+  { key: "voice.lang", label: "언어", values: LANGS.map(([v]) => v) },
+  { key: "voice.model", label: "음성 모델", values: ["sensevoice", "whisper-tiny", "parakeet", "cloud"] },
+  { key: "voice.vocab", label: "어휘" },
+  { key: "voice.cloudUrl", label: "전사 주소" },
+  { key: "voice.cloudModel", label: "전사 모델" },
+];
+
+/**
+ * A phrase put into a text box's value at the caret (replacing a selection), a space between it and words around it
+ * (not before punctuation, not at a line's start). Answers the new value and where the caret goes.
+ */
+export function insertPhrase(value: string, start: number, end: number, phrase: string): { value: string; caret: number } {
+  const p = phrase.trim();
+  if (!p) return { value, caret: end };
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  const lead = before && !/\s$/.test(before) && !/^[.,!?;:)\]}…。，、！？]/.test(p) ? " " : "";
+  const trail = after && !/^\s/.test(after) && !/^[.,!?;:)\]}…。，、！？]/.test(after) ? " " : "";
+  const ins = lead + p + trail;
+  return { value: before + ins + after, caret: before.length + lead.length + p.length };
+}
+
+/** A download's progress as the model row shows it ("42%"); unknown size: "MB" received. */
+export function progressText(done: number, total: number): string {
+  if (total > 0) return `${Math.min(100, Math.floor((done / total) * 100))}%`;
+  return `${Math.round(done / 1e6)}MB`;
+}
+
+/** What the pill shows of the words so far: the last `max` characters, cut at a word. */
+export function tail(said: string[], max = 60): string {
+  const s = said.join(" ");
+  if (s.length <= max) return s;
+  const cut = s.slice(s.length - max);
+  const sp = cut.indexOf(" ");
+  return "…" + (sp > 0 && sp < 15 ? cut.slice(sp + 1) : cut);
+}
