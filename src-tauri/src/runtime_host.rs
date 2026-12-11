@@ -486,7 +486,10 @@ pub(crate) fn connect_with(on: bool, worktree: &str, dir: Option<PathBuf>, adopt
     // no daemon: in the app, before anything is copied
     let dir = dir?;
     let name = name_of(worktree);
-    if let Some(link) = adopt(&name) {
+    if let Some(mut link) = adopt(&name) {
+        // hosting off: taken over so it isn't run twice, but it ends with the app this time, as an app-run runtime
+        // does (closing asks about it while it works; the exit ends it)
+        link.kept = on;
         return Some(Ok((link, true)));
     }
     if !on {
@@ -1071,8 +1074,12 @@ mod tests {
             asked.lock().unwrap().push(name.to_string());
             Some(idle_link())
         };
-        let (_, taken) = connect_with(false, "C:/w/left", Some(std::env::temp_dir()), left, no_new).expect("taken over").unwrap();
+        let (link, taken) = connect_with(false, "C:/w/left", Some(std::env::temp_dir()), left, no_new).expect("taken over").unwrap();
         assert!(taken);
+        // not kept: it ends with this run of the app, as hosting off says
+        assert!(!link.kept);
+        let (link, _) = connect_with(true, "C:/w/left", Some(std::env::temp_dir()), |_| Some(idle_link()), no_new).unwrap().unwrap();
+        assert!(link.kept);
         assert_eq!(*asked.lock().unwrap(), ["host:C:/w/left"]);
         assert!(connect_with(false, "C:/w/none", Some(std::env::temp_dir()), |_| None, no_new).is_none());
         // on: a new one when none is left
