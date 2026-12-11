@@ -104,7 +104,14 @@ impl Child {
 }
 
 struct Term {
-    owner: String,
+    /// the key of the app run it belongs to: changes when a reopened app takes over a terminal (`adopt`)
+    owner: Arc<Mutex<String>>,
+    /// what the app calls it (a worktree's path, `term:<id>`): how a reopened app finds its terminal again
+    name: String,
+    /// where it runs: a folder's terminals left running go when the folder does (`kill_left`)
+    cwd: String,
+    /// stays when its app is gone, for the app to take over (an agent's CLI, a terminal tab); setup terminals don't
+    keep: bool,
     child: Child,
     outs: Vec<Arc<Mutex<Out>>>,
     ended: Arc<Mutex<Ended>>,
@@ -116,10 +123,29 @@ impl Term {
     fn running(&self) -> bool {
         self.ended.lock().unwrap().at.is_none()
     }
+
+    fn owned_by(&self, key: &str) -> bool {
+        same(&self.owner.lock().unwrap(), key)
+    }
+
+    fn is_pty(&self) -> bool {
+        matches!(self.child, Child::Pty(_))
+    }
+
+    /// Running, kept for its app, and its app gone (no WebSocket of its key among `connected`).
+    fn left(&self, connected: &[String]) -> bool {
+        self.keep && self.running() && !connected.iter().any(|k| self.owned_by(k))
+    }
 }
 
-/// Sends a message to every client (the hub's broadcast).
-pub type Broadcast = Arc<dyn Fn(&Value) + Send + Sync>;
+/// Sends a process's message to the clients of its owner (the hub's `send_to`): (owner key, message).
+pub type Broadcast = Arc<dyn Fn(&str, &Value) + Send + Sync>;
+
+/// `send` with the owner as it is now (a reopened app may have taken the process over).
+fn to_owner(send: &Broadcast, owner: &Mutex<String>, m: &Value) {
+    let o = owner.lock().unwrap().clone();
+    send(&o, m);
+}
 
 /// Keeps `batch` in `out` (at most `keep` bytes) and sends it on; under the lock, so offsets go out in order.
 fn keep_and_send(out: &Mutex<Out>, keep: usize, batch: &[u8], send: impl FnOnce(u64)) {
@@ -160,53 +186,108 @@ impl Ptys {
         Ok(())
     }
 
-    /// Starts `req` as terminal `id` for `owner`: its pid.
-    pub fn spawn(&self, id: &str, owner: &str, req: &SpawnReq, send: Broadcast) -> Result<Option<u32>, String> {
+    /// Starts `req` as terminal `id` (called `name` by the app) for `owner`, kept when its app is gone if `keep`: its
+    /// pid.
+    pub fn spawn(&self, id: &str, owner: &str, name: &str, keep: bool, req: &SpawnReq, send: Broadcast) -> Result<Option<u32>, String> {
         Ptys::check_key(owner)?;
         self.taken(id)?;
         let out: Arc<Mutex<Out>> = Arc::default();
         let ended: Arc<Mutex<Ended>> = Arc::default();
-        let (o, s, key) = (out.clone(), send.clone(), id.to_string());
-        let on_data = move |batch: Vec<u8>| keep_and_send(&o, KEEP, &batch, |at| s(&json!({ "type": "pty.data", "id": key, "at": at, "b64": B64.encode(&batch) })));
-        let (e, s, key) = (ended.clone(), send, id.to_string());
+        let owner_cell = Arc::new(Mutex::new(owner.to_string()));
+        let (o, s, key, w) = (out.clone(), send.clone(), id.to_string(), owner_cell.clone());
+        let on_data = move |batch: Vec<u8>| keep_and_send(&o, KEEP, &batch, |at| to_owner(&s, &w, &json!({ "type": "pty.data", "id": key, "at": at, "b64": B64.encode(&batch) })));
+        let (e, s, key, w) = (ended.clone(), send, id.to_string(), owner_cell.clone());
         let on_exit = move |code: u32| {
             mark_ended(&e, Some(code as i64));
-            s(&json!({ "type": "pty.exit", "id": key, "code": code }));
+            to_owner(&s, &w, &json!({ "type": "pty.exit", "id": key, "code": code }));
         };
         let proc = ptyproc::spawn(req, on_data, on_exit)?;
         let pid = proc.pid();
-        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner.into(), child: Child::Pty(proc), outs: vec![out], ended, orphan_since: Mutex::new(None) }));
+        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), cwd: req.cwd.clone(), keep, child: Child::Pty(proc), outs: vec![out], ended, orphan_since: Mutex::new(None) }));
         Ok(pid)
     }
 
-    /// Starts `req` as piped process `id` for `owner` (a chat runtime): its pid.
-    pub fn spawn_pipe(&self, id: &str, owner: &str, req: &PipeReq, send: Broadcast) -> Result<Option<u32>, String> {
+    /// Starts `req` as piped process `id` (called `name`) for `owner` (a chat runtime): its pid.
+    pub fn spawn_pipe(&self, id: &str, owner: &str, name: &str, req: &PipeReq, send: Broadcast) -> Result<Option<u32>, String> {
         Ptys::check_key(owner)?;
         self.taken(id)?;
         let outs: Vec<Arc<Mutex<Out>>> = vec![Arc::default(), Arc::default()];
         let ended: Arc<Mutex<Ended>> = Arc::default();
-        let (os, s, key) = (outs.clone(), send.clone(), id.to_string());
+        let owner_cell = Arc::new(Mutex::new(owner.to_string()));
+        let (os, s, key, w) = (outs.clone(), send.clone(), id.to_string(), owner_cell.clone());
         let on_out: pipeproc::OnOut = Arc::new(move |stream: usize, batch: Vec<u8>| {
-            keep_and_send(&os[stream], PIPE_KEEP, &batch, |at| s(&json!({ "type": "proc.data", "id": key, "stream": stream, "at": at, "b64": B64.encode(&batch) })))
+            keep_and_send(&os[stream], PIPE_KEEP, &batch, |at| to_owner(&s, &w, &json!({ "type": "proc.data", "id": key, "stream": stream, "at": at, "b64": B64.encode(&batch) })))
         });
-        let (e, s, key) = (ended.clone(), send, id.to_string());
+        let (e, s, key, w) = (ended.clone(), send, id.to_string(), owner_cell.clone());
         let on_exit = move |code: Option<i32>| {
             mark_ended(&e, code.map(i64::from));
-            s(&json!({ "type": "proc.exit", "id": key, "code": code }));
+            to_owner(&s, &w, &json!({ "type": "proc.exit", "id": key, "code": code }));
         };
         let pipe = pipeproc::spawn(req, on_out, on_exit)?;
         let pid = pipe.pid();
-        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner.into(), child: Child::Pipe(pipe), outs, ended, orphan_since: Mutex::new(None) }));
+        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), cwd: req.cwd.clone().unwrap_or_default(), keep: false, child: Child::Pipe(pipe), outs, ended, orphan_since: Mutex::new(None) }));
         Ok(pid)
     }
 
     /// Process `id`, for the holder of `key` only.
     fn get(&self, id: &str, key: &str) -> Result<Arc<Term>, Refused> {
         let t = self.terms.lock().unwrap().get(id).cloned().ok_or(Refused::Missing)?;
-        if !same(&t.owner, key) {
+        if !t.owned_by(key) {
             return Err(Refused::NotOwner);
         }
         Ok(t)
+    }
+
+    /// A reopened app (its new key `key`) takes over its terminal called `name`, left running by an app run that's
+    /// gone (no WebSocket of its key among `connected`): (id, pid). None: no such terminal, or another app that's
+    /// still here has it. Only for the app (the daemon checks who asks).
+    pub fn adopt(&self, name: &str, key: &str, connected: &[String]) -> Result<Option<(String, Option<u32>)>, Refused> {
+        if key.len() < KEY_MIN {
+            return Err(Refused::BadKey);
+        }
+        let terms = self.terms.lock().unwrap();
+        // only one left by an app run that's gone: not another app's that's still here, nor one of this very run
+        // (a second start of a name in one run starts a new terminal, as without the daemon)
+        let Some((id, t)) = terms.iter().find(|(_, t)| t.is_pty() && t.name == name && t.left(connected) && !t.owned_by(key)) else { return Ok(None) };
+        *t.owner.lock().unwrap() = key.to_string();
+        Ok(Some((id.clone(), t.child.pid())))
+    }
+
+    /// The names of terminals left running by app runs that are gone: a reopened app takes them over.
+    pub fn left(&self, connected: &[String]) -> Vec<String> {
+        let terms = self.terms.lock().unwrap();
+        terms.values().filter(|t| t.is_pty() && t.left(connected)).map(|t| t.name.clone()).collect()
+    }
+
+    /// Ends the terminals left running by app runs that are gone, named `name` or running in `under` or below (a
+    /// reopened app ending a terminal it hasn't taken over, a worktree discarded): how many.
+    pub fn kill_left(&self, name: Option<&str>, under: Option<&str>, connected: &[String]) -> usize {
+        let norm = |p: &str| {
+            let p = p.replace('\\', "/");
+            let p = p.trim_end_matches('/').to_string();
+            if cfg!(windows) { p.to_lowercase() } else { p }
+        };
+        let (name, under) = (name.map(norm), under.map(norm));
+        let doomed: Vec<Arc<Term>> = self
+            .terms
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|t| t.is_pty() && t.left(connected))
+            .filter(|t| {
+                let by_name = name.as_ref().is_some_and(|n| norm(&t.name) == *n);
+                let cwd = norm(&t.cwd);
+                let by_place = under.as_ref().is_some_and(|u| !u.is_empty() && (cwd == *u || cwd.starts_with(&format!("{u}/"))));
+                by_name || by_place
+            })
+            .cloned()
+            .collect();
+        std::thread::scope(|s| {
+            for t in &doomed {
+                s.spawn(move || t.child.kill());
+            }
+        });
+        doomed.len()
     }
 
     pub fn write(&self, id: &str, key: &str, data: &[u8]) -> Result<(), String> {
@@ -244,12 +325,13 @@ impl Ptys {
         })
     }
 
-    /// Kills every process of `owner` (the app quitting): how many.
-    pub fn kill_owner(&self, owner: &str) -> usize {
+    /// Kills every process of `owner` (the app quitting); with `keep_terminals`, its chat runtimes only (its
+    /// terminals stay for the app to take over when it's back): how many.
+    pub fn kill_owner(&self, owner: &str, keep_terminals: bool) -> usize {
         if owner.len() < KEY_MIN {
             return 0;
         }
-        let mine: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| same(&t.owner, owner) && t.running()).cloned().collect();
+        let mine: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| t.owned_by(owner) && t.running() && !(keep_terminals && t.keep)).cloned().collect();
         std::thread::scope(|s| {
             for t in &mine {
                 s.spawn(move || t.child.kill());
@@ -290,27 +372,29 @@ impl Ptys {
         Value::Array(
             terms
                 .iter()
-                .filter(|(_, t)| key.len() >= KEY_MIN && same(&t.owner, key))
+                .filter(|(_, t)| key.len() >= KEY_MIN && t.owned_by(key))
                 .map(|(id, t)| {
                     let e = t.ended.lock().unwrap();
-                    json!({ "id": id, "kind": match t.child { Child::Pty(_) => "pty", Child::Pipe(_) => "pipe" }, "pid": t.child.pid(), "ended": e.at.is_some(), "exit": e.code })
+                    json!({ "id": id, "name": t.name, "kind": match t.child { Child::Pty(_) => "pty", Child::Pipe(_) => "pipe" }, "pid": t.child.pid(), "ended": e.at.is_some(), "exit": e.code })
                 })
                 .collect(),
         )
     }
 
-    /// Once a second: kills the processes of owners gone for `lease`, forgets those ended for `KEEP_ENDED`.
+    /// Once a second: kills the chat runtimes of owners gone for `lease` (no one can talk to them again: their
+    /// state was the app's), forgets processes ended for `KEEP_ENDED`. Terminals stay: closing the app leaves them
+    /// running for the app to take over when it's back (`adopt`).
     pub fn tend(&self, connected: &[String], lease: Duration) -> Vec<String> {
         let now = Instant::now();
         let mut killed = vec![];
         let mut terms = self.terms.lock().unwrap();
         terms.retain(|_, t| t.ended.lock().unwrap().at.is_none_or(|e| now - e < KEEP_ENDED));
         for (id, t) in terms.iter() {
-            if !t.running() {
+            if !t.running() || t.keep {
                 continue;
             }
             let mut since = t.orphan_since.lock().unwrap();
-            if connected.iter().any(|k| same(k, &t.owner)) {
+            if connected.iter().any(|k| t.owned_by(k)) {
                 *since = None;
             } else if since.get_or_insert(now).elapsed() >= lease {
                 *since = None;
