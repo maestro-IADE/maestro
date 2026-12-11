@@ -195,12 +195,27 @@ pub fn kill_left(name: Option<&str>, under: Option<&str>) -> usize {
     if link.conn.lock().unwrap().is_none() {
         return 0;
     }
-    let killed = |name: Option<&str>, under: Option<&str>| match link.request("/api/pty/kill-left", &json!({ "name": name, "under": under })) {
-        Ok((200, v)) => v["killed"].as_u64().unwrap_or(0) as usize,
-        _ => 0,
-    };
     // an agent's chat runtime host (runtime_host.rs) goes with its terminal
-    killed(name, under) + name.map_or(0, |n| killed(Some(&crate::runtime_host::name_of(n)), None))
+    link.kill_left(name, under) + name.map_or(0, |n| link.kill_left(Some(&crate::runtime_host::name_of(n)), None))
+}
+
+/// Ends the chat runtime host an earlier run of the app left for `worktree` (an agent starting on its terminal
+/// instead), if there is one and this run hasn't taken it over.
+pub fn kill_left_host(worktree: &str) {
+    let Some(link) = LINK.get() else { return };
+    if link.conn.lock().unwrap().is_none() {
+        return;
+    }
+    link.kill_left(Some(&crate::runtime_host::name_of(worktree)), None);
+}
+
+impl Link {
+    fn kill_left(&self, name: Option<&str>, under: Option<&str>) -> usize {
+        match self.request("/api/pty/kill-left", &json!({ "name": name, "under": under })) {
+            Ok((200, v)) => v["killed"].as_u64().unwrap_or(0) as usize,
+            _ => 0,
+        }
+    }
 }
 
 /// Whether the daemon has a terminal called `name` left running by an app run that's gone (this app closed and
@@ -1514,6 +1529,38 @@ Connection: close
         let t0 = Instant::now();
         assert!(!wait_first_try(Duration::from_secs(10)));
         assert!(t0.elapsed() < Duration::from_millis(100));
+    }
+
+    /// An app reopened with hosting off (`MAESTRO_HOSTED_RUNTIMES` unset) takes over the host the last run left, as
+    /// `runtime_host::connect` does: the same process answers, and no second runtime starts in the app.
+    #[test]
+    fn an_app_with_hosting_off_takes_over_the_host_left() {
+        use std::io::{BufRead, Write};
+        let p = temp("left-host-off");
+        let Some((d, first, reader)) = linked(&p, Duration::from_millis(600)) else { return };
+        let script = if cfg!(windows) { "set /p L=& echo got !L!" } else { "read L; echo got $L" };
+        let _host = first.clone().spawn_pipe_as(&pipe_cmd(script), Some("host:C:/w-off"), true).expect("connected").unwrap();
+        first.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        thread::sleep(Duration::from_millis(1200));
+        let again = Link::new(p.clone());
+        let _r2 = connect(&again);
+        let got = crate::runtime_host::connect_with(false, "C:/w-off", Some(p.dir.clone()), |n| again.adopt_pipe(n).map(crate::runtime_host::host_link), |_, _, _| panic!("a second runtime"));
+        let (mut link, taken) = got.expect("taken over").unwrap();
+        assert!(taken);
+        // ends with this run (hosting off): the app's exit ends it
+        assert!(!link.kept);
+        // the one left, not a new one
+        assert_eq!(d.ptys.live(), 1);
+        link.input.write_all(b"hello\n").unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&mut link.output).read_line(&mut line).unwrap();
+        assert!(line.contains("got hello"), "{line:?}");
+        (link.kill)();
+        assert!(wait_for(|| d.ptys.live() == 0));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     /// A runtime host (a piped process kept when its app closes, runtime_host.rs) outlives its app, past the lease;

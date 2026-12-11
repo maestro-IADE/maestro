@@ -461,29 +461,45 @@ pub struct HostLink {
 /// A host in the daemon for `worktree`: the one an earlier run of the app left there (taken over: true), or a new
 /// one. None: hosting is off, no daemon connected, or the host's executable couldn't be put in place (the runtime
 /// runs in the app, as before).
+///
+/// A host an earlier run left is taken over even with hosting off: `MAESTRO_HOSTED_RUNTIMES` only decides whether a
+/// new start runs in a host. Else an app reopened without it would run the agent's runtime in the app beside the
+/// host still working on the same conversation.
 pub fn connect(worktree: &str) -> Option<std::io::Result<(HostLink, bool)>> {
-    connect_if(enabled(), worktree, crate::daemon_link::connected_dir())
+    connect_with(enabled(), worktree, crate::daemon_link::connected_dir(), |name| crate::daemon_link::adopt_pipe(name).map(host_link), spawn_host)
 }
 
-fn connect_if(on: bool, worktree: &str, dir: Option<PathBuf>) -> Option<std::io::Result<(HostLink, bool)>> {
-    if !on {
-        return None;
-    }
+/// The pipes of a host in the daemon, as the app reaches it.
+pub(crate) fn host_link(rp: crate::daemon_link::RemotePipe) -> HostLink {
+    let (c1, c2) = (rp.control.clone(), rp.control);
+    // stderr is the host's log: drained so it never blocks
+    let mut err = rp.stderr;
+    thread::spawn(move || {
+        let _ = std::io::copy(&mut err, &mut std::io::sink());
+    });
+    HostLink { input: Box::new(rp.stdin), output: Box::new(rp.stdout), kill: Box::new(move || c1.kill()), tree_gone: Box::new(move || c2.tree_gone()), kept: true }
+}
+
+/// `connect`, with hosting on or off (`on`), the daemon's folder while connected (`dir`), how a left host is taken
+/// over (`adopt`) and how a new one starts (`spawn`).
+pub(crate) fn connect_with(on: bool, worktree: &str, dir: Option<PathBuf>, adopt: impl FnOnce(&str) -> Option<HostLink>, spawn: impl FnOnce(&Path, &str, &str) -> Option<std::io::Result<HostLink>>) -> Option<std::io::Result<(HostLink, bool)>> {
     // no daemon: in the app, before anything is copied
     let dir = dir?;
     let name = name_of(worktree);
-    let link = |rp: crate::daemon_link::RemotePipe| {
-        let (c1, c2) = (rp.control.clone(), rp.control);
-        // stderr is the host's log: drained so it never blocks
-        let mut err = rp.stderr;
-        thread::spawn(move || {
-            let _ = std::io::copy(&mut err, &mut std::io::sink());
-        });
-        HostLink { input: Box::new(rp.stdin), output: Box::new(rp.stdout), kill: Box::new(move || c1.kill()), tree_gone: Box::new(move || c2.tree_gone()), kept: true }
-    };
-    if let Some(rp) = crate::daemon_link::adopt_pipe(&name) {
-        return Some(Ok((link(rp), true)));
+    if let Some(mut link) = adopt(&name) {
+        // hosting off: taken over so it isn't run twice, but it ends with the app this time, as an app-run runtime
+        // does (closing asks about it while it works; the exit ends it)
+        link.kept = on;
+        return Some(Ok((link, true)));
     }
+    if !on {
+        return None;
+    }
+    Some(spawn(&dir, &name, worktree)?.map(|link| (link, false)))
+}
+
+/// A new host for `worktree`, called `name`, run from the app's copy under `dir`. None: in the app after all.
+fn spawn_host(dir: &Path, name: &str, worktree: &str) -> Option<std::io::Result<HostLink>> {
     let exe = match std::env::current_exe().map_err(|e| e.to_string()).and_then(|app| host_exe(&dir, &app)) {
         Ok(e) => e,
         // the copy couldn't be made (disk, an antivirus holding it): in the app
@@ -494,13 +510,13 @@ fn connect_if(on: bool, worktree: &str, dir: Option<PathBuf>) -> Option<std::io:
     };
     let mut cmd = std::process::Command::new(exe);
     cmd.arg(ARG).current_dir(crate::util::folder_of(worktree));
-    Some(crate::daemon_link::spawn_kept_pipe(&cmd, &name)?.map(|rp| (link(rp), false)))
+    Some(crate::daemon_link::spawn_kept_pipe(&cmd, name)?.map(host_link))
 }
 
 /// The host's executable: a copy of the app's `app` under `<dir>/daemon/<version>/`, named `maestro-host(.exe)`. A
 /// host the daemon keeps never runs the installed app's own file: an update can replace that file (Windows locks a
-/// running image), and the installer's running-app check (Restart Manager, by that file) doesn't end a host mid-turn. Reused while its
-/// bytes are the app's; another build of the same version whose copy is running (locked) gets one of its own beside
+/// running image), and the installer's running-app check (Restart Manager, by that file) doesn't end a host mid-turn.
+/// Reused while its bytes are the app's; another build of the same version whose copy is running (locked) gets one of its own beside
 /// it.
 pub fn host_exe(dir: &Path, app: &Path) -> Result<PathBuf, String> {
     let folder = dir.join("daemon").join(crate::daemon::VERSION);
@@ -1028,18 +1044,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Pipes that go nowhere: a host's link for tests that never talk to it.
+    fn idle_link() -> HostLink {
+        HostLink { input: Box::new(std::io::sink()), output: Box::new(std::io::empty()), kill: Box::new(|| {}), tree_gone: Box::new(|| None), kept: true }
+    }
+
     /// Hosting on, but no daemon connected (`MAESTRO_NO_DAEMON`, an OS that can't tell peers, no `maestro-cli`, the
     /// link down): the runtime runs in the app, and no copy is made.
     #[test]
     fn with_no_daemon_the_runtime_runs_in_the_app() {
-        assert!(connect_if(true, "C:/some/worktree", None).is_none());
-        assert!(connect_if(false, "C:/some/worktree", Some(std::env::temp_dir())).is_none());
+        let no_new = |_: &Path, _: &str, _: &str| -> Option<std::io::Result<HostLink>> { panic!("no host starts") };
+        let none_left = |_: &str| -> Option<HostLink> { panic!("nothing asked of a daemon that isn't there") };
+        assert!(connect_with(true, "C:/some/worktree", None, none_left, no_new).is_none());
         // the host's executable can't be put in place (here: its folder would be under a file): in the app too
         let file = std::env::temp_dir().join(format!("maestro-host-blocked-{}", std::process::id()));
         std::fs::write(&file, b"not a folder").unwrap();
         assert!(host_exe(&file, &std::env::current_exe().unwrap()).is_err());
-        assert!(connect_if(true, "C:/some/worktree", Some(file.clone())).is_none());
+        assert!(spawn_host(&file, "host:C:/some/worktree", "C:/some/worktree").is_none());
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// Hosting off: a host an earlier run left is taken over all the same (the agent's runtime isn't started a second
+    /// time in the app beside it); with none left, the runtime runs in the app and no host starts.
+    #[test]
+    fn with_hosting_off_a_left_host_is_still_taken_over() {
+        let no_new = |_: &Path, _: &str, _: &str| -> Option<std::io::Result<HostLink>> { panic!("hosting is off: no new host") };
+        let asked = Mutex::new(vec![]);
+        let left = |name: &str| {
+            asked.lock().unwrap().push(name.to_string());
+            Some(idle_link())
+        };
+        let (link, taken) = connect_with(false, "C:/w/left", Some(std::env::temp_dir()), left, no_new).expect("taken over").unwrap();
+        assert!(taken);
+        // not kept: it ends with this run of the app, as hosting off says
+        assert!(!link.kept);
+        let (link, _) = connect_with(true, "C:/w/left", Some(std::env::temp_dir()), |_| Some(idle_link()), no_new).unwrap().unwrap();
+        assert!(link.kept);
+        assert_eq!(*asked.lock().unwrap(), ["host:C:/w/left"]);
+        assert!(connect_with(false, "C:/w/none", Some(std::env::temp_dir()), |_| None, no_new).is_none());
+        // on: a new one when none is left
+        let started = connect_with(true, "C:/w/new", Some(std::env::temp_dir()), |_| None, |_, name, _| {
+            assert_eq!(name, "host:C:/w/new");
+            Some(Ok(idle_link()))
+        });
+        assert!(matches!(started, Some(Ok((_, false)))));
     }
 
     /// pi in a host, for real (its fake, on node): ready, a run's events in the app's record, then killed.
