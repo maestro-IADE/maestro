@@ -116,17 +116,19 @@ pub fn keepable(name: &str) -> bool {
     !name.starts_with("setup:") && !name.starts_with("term:setup-")
 }
 
-/// Ends terminals left running by an earlier run of the app that this one hasn't taken over: called `name`, or
-/// running in `under` or below (a worktree discarded). How many.
+/// Ends terminals left running by an earlier run of the app that this one hasn't taken over: called `name` (and its
+/// chat runtime's host), or running in `under` or below (a worktree discarded). How many.
 pub fn kill_left(name: Option<&str>, under: Option<&str>) -> usize {
     let Some(link) = LINK.get() else { return 0 };
     if link.conn.lock().unwrap().is_none() {
         return 0;
     }
-    match link.request("/api/pty/kill-left", &json!({ "name": name, "under": under })) {
+    let killed = |name: Option<&str>, under: Option<&str>| match link.request("/api/pty/kill-left", &json!({ "name": name, "under": under })) {
         Ok((200, v)) => v["killed"].as_u64().unwrap_or(0) as usize,
         _ => 0,
-    }
+    };
+    // an agent's chat runtime host (runtime_host.rs) goes with its terminal
+    killed(name, under) + name.map_or(0, |n| killed(Some(&crate::runtime_host::name_of(n)), None))
 }
 
 /// Whether the daemon has a terminal called `name` left running by an app run that's gone (this app closed and
@@ -512,35 +514,77 @@ pub fn spawn_pipe(cmd: &std::process::Command) -> Option<std::io::Result<RemoteP
     LINK.get()?.clone().spawn_pipe(cmd)
 }
 
+/// Like `spawn_pipe`, as `name`, kept when the app closes (a runtime host, runtime_host.rs): a reopened app takes
+/// it over (`adopt_pipe`).
+pub fn spawn_kept_pipe(cmd: &std::process::Command, name: &str) -> Option<std::io::Result<RemotePipe>> {
+    LINK.get()?.clone().spawn_pipe_as(cmd, Some(name), true)
+}
+
+/// Takes over the piped process `name` an earlier run of the app left in the daemon (`spawn_kept_pipe`): its pipes
+/// from now on. What it wrote before isn't passed on (a runtime host says what it has when asked). None: no such
+/// process, or no daemon.
+pub fn adopt_pipe(name: &str) -> Option<RemotePipe> {
+    LINK.get()?.adopt_pipe(name)
+}
+
 impl Link {
     fn spawn_pipe(self: Arc<Self>, cmd: &std::process::Command) -> Option<std::io::Result<RemotePipe>> {
+        self.spawn_pipe_as(cmd, None, false)
+    }
+
+    /// Its stdout and stderr as streams, its exit as a channel: the `Remote` to register for process `id`.
+    fn pipe_ends(self: &Arc<Self>, id: &str, pid: Option<u32>) -> (Arc<Remote>, RemotePipe) {
+        let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (err_tx, err_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Option<i32>>();
+        let r = Remote::new(
+            vec![Box::new(move |b| { let _ = out_tx.send(b); }), Box::new(move |b| { let _ = err_tx.send(b); })],
+            Box::new(move |c| { let _ = exit_tx.send(c.map(|c| c as i32)); }),
+        );
+        let rp = RemotePipe {
+            stdout: ChanReader { rx: out_rx, buf: vec![], pos: 0 },
+            stderr: ChanReader { rx: err_rx, buf: vec![], pos: 0 },
+            stdin: RemoteInput { link: self.clone(), id: id.into() },
+            pid,
+            exited: exit_rx,
+            control: Arc::new(PipeControl { link: self.clone(), id: id.into() }),
+        };
+        (r, rp)
+    }
+
+    fn adopt_pipe(self: &Arc<Self>, name: &str) -> Option<RemotePipe> {
+        self.conn.lock().unwrap().as_ref()?;
+        let Ok((200, v)) = self.request("/api/pty/adopt", &json!({ "name": name, "pipe": true })) else { return None };
+        let id = v["id"].as_str()?.to_string();
+        let (r, rp) = self.pipe_ends(&id, v["pid"].as_u64().map(|p| p as u32));
+        // from where each stream was when it changed hands
+        for (st, at) in r.streams.iter().zip(v["at"].as_array().into_iter().flatten()) {
+            *st.next.lock().unwrap() = at.as_u64().unwrap_or(0);
+        }
+        self.remotes.lock().unwrap().insert(id.clone(), r);
+        // what it wrote between the hand-over and the line above (live output after a gap asks for it too)
+        let (l, i) = (self.clone(), id);
+        thread::spawn(move || l.catch_up_one(&i));
+        daemon::log(&self.p, &format!("{name}: taken over from the daemon"));
+        Some(rp)
+    }
+
+    fn spawn_pipe_as(self: Arc<Self>, cmd: &std::process::Command, name: Option<&str>, keep: bool) -> Option<std::io::Result<RemotePipe>> {
     let link = self;
     link.conn.lock().unwrap().as_ref()?;
     let id = format!("{}-{}", link.tag, link.seq.fetch_add(1, Ordering::SeqCst));
     let mut req = crate::pipeproc::PipeReq::of(cmd);
     // the app's environment, not the daemon's
     req.base = Some(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect());
-    let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let (err_tx, err_rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Option<i32>>();
+    let (r, mut rp) = link.pipe_ends(&id, None);
     // known before the request: output can come before its answer
-    link.remotes.lock().unwrap().insert(
-        id.clone(),
-        Remote::new(
-            vec![Box::new(move |b| { let _ = out_tx.send(b); }), Box::new(move |b| { let _ = err_tx.send(b); })],
-            Box::new(move |c| { let _ = exit_tx.send(c.map(|c| c as i32)); }),
-        ),
-    );
-    let answer = link.secure("/api/proc/spawn", &json!({ "id": id, "req": req }));
+    link.remotes.lock().unwrap().insert(id.clone(), r);
+    let answer = link.secure("/api/proc/spawn", &json!({ "id": id, "name": name.unwrap_or(&id), "keep": keep, "req": req }));
     match answer {
-        Ok((200, v)) => Some(Ok(RemotePipe {
-            stdout: ChanReader { rx: out_rx, buf: vec![], pos: 0 },
-            stderr: ChanReader { rx: err_rx, buf: vec![], pos: 0 },
-            stdin: RemoteInput { link: link.clone(), id: id.clone() },
-            pid: v["pid"].as_u64().map(|p| p as u32),
-            exited: exit_rx,
-            control: Arc::new(PipeControl { link: link.clone(), id }),
-        })),
+        Ok((200, v)) => {
+            rp.pid = v["pid"].as_u64().map(|p| p as u32);
+            Some(Ok(rp))
+        }
         other => {
             link.remotes.lock().unwrap().remove(&id);
             match other {
@@ -1328,6 +1372,47 @@ Connection: close
         let (_, left) = second.request("/api/pty/left", &json!({})).unwrap();
         assert_eq!(left, json!([]));
         again.kill();
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A runtime host (a piped process kept when its app closes, runtime_host.rs) outlives its app, past the lease;
+    /// the reopened app takes it over by name from where its output was then (not what it wrote before), and talks
+    /// to it. An app that's still here keeps it from another.
+    #[test]
+    fn a_reopened_app_takes_over_a_kept_runtime_host() {
+        use std::io::{BufRead, Write};
+        let p = temp("keep-pipe");
+        let Some((d, first, reader)) = linked(&p, Duration::from_millis(600)) else { return };
+        let script = if cfg!(windows) { "echo before& set /p L=& echo got !L!" } else { "echo before; read L; echo got $L" };
+        let mut rp = first.clone().spawn_pipe_as(&pipe_cmd(script), Some("host:C:/w"), true).expect("connected").unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&mut rp.stdout).read_line(&mut line).unwrap();
+        assert!(line.contains("before"), "{line:?}");
+        // not while its app is here
+        let other = Link::new(p.clone());
+        let _r2 = connect(&other);
+        assert!(other.adopt_pipe("host:C:/w").is_none());
+        // the app closes: the host stays, past the lease too
+        let (_, v) = first.request("/api/pty/kill-owner", &json!({ "keepTerminals": true })).unwrap();
+        assert_eq!(v["killed"], 0);
+        first.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        thread::sleep(Duration::from_millis(1500));
+        assert_eq!(d.ptys.live(), 1);
+        let (_, left) = other.request("/api/pty/left", &json!({})).unwrap();
+        assert_eq!(left, json!(["host:C:/w"]));
+        // a terminal of that name isn't it
+        let (_g, on_data, _x, on_exit) = collect();
+        assert!(other.adopt("host:C:/w", &mut Some(on_data), &mut Some(on_exit)).is_none());
+        let mut again = other.adopt_pipe("host:C:/w").expect("taken over");
+        assert_eq!(again.pid, rp.pid);
+        again.stdin.write_all(b"hello\n").unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&mut again.stdout).read_line(&mut line).unwrap();
+        assert!(line.contains("got hello"), "{line:?}");
+        assert_eq!(again.exited.recv_timeout(Duration::from_secs(15)).unwrap(), Some(0));
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);

@@ -929,7 +929,7 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
             };
             let h = hub.clone();
-            match ptys.spawn_pipe(id, owner, body["name"].as_str().unwrap_or(id), &req, Arc::new(move |o: &str, m: &Value| h.send_to(o, m))) {
+            match ptys.spawn_pipe(id, owner, body["name"].as_str().unwrap_or(id), body["keep"].as_bool().unwrap_or(false), &req, Arc::new(move |o: &str, m: &Value| h.send_to(o, m))) {
                 Ok(pid) => {
                     log(p, &format!("proc {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
                     respond(&mut s, 200, &json!({ "pid": pid }))
@@ -947,10 +947,10 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
         },
         ("POST", "/api/pty/kill-owner") => respond(&mut s, 200, &json!({ "killed": ptys.kill_owner(body["owner"].as_str().unwrap_or(""), body["keepTerminals"].as_bool().unwrap_or(false)) })),
         // a reopened app takes over its terminal left running (the app's only: checked above)
-        ("POST", "/api/pty/adopt") => match ptys.adopt(body["name"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or(""), &hub.owners()) {
-            Ok(Some((id, pid))) => {
-                log(p, &format!("pty {id} taken over by a reopened app"));
-                respond(&mut s, 200, &json!({ "id": id, "pid": pid }))
+        ("POST", "/api/pty/adopt") => match ptys.adopt(body["name"].as_str().unwrap_or(""), body["pipe"].as_bool().unwrap_or(false), body["owner"].as_str().unwrap_or(""), &hub.owners()) {
+            Ok(Some((id, pid, at))) => {
+                log(p, &format!("{id} taken over by a reopened app"));
+                respond(&mut s, 200, &json!({ "id": id, "pid": pid, "at": at }))
             }
             Ok(None) => respond(&mut s, 404, &json!({ "error": "넘겨받을 터미널이 없어요" })),
             Err(e) => refuse(&mut s, e),

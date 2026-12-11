@@ -947,6 +947,8 @@ enum Target {
 /// A chat runtime started by `start`, to `begin` once it is registered.
 enum Boot {
     Acp(Arc<AcpRuntime>),
+    /// in a host the daemon keeps (runtime_host.rs): started there, or (None) taken over from an earlier run
+    Hosted(Arc<crate::runtime_host::HostedRuntime>, Option<crate::runtime_host::HostStart>),
     Codex(Arc<crate::codex_runtime::CodexRuntime>),
     Pi(Arc<crate::pi_runtime::PiRuntime>),
 }
@@ -955,6 +957,7 @@ impl Boot {
     fn begin(&self) {
         match self {
             Boot::Acp(a) => a.begin(),
+            Boot::Hosted(h, start) => h.begin(start.clone()),
             Boot::Codex(c) => c.begin(),
             Boot::Pi(p) => p.begin(),
         }
@@ -1129,8 +1132,8 @@ fn deliver_notes(app: &AppHandle, path: &str) {
     }
 }
 
-fn same_runtime(a: &Arc<dyn Runtime>, b: &Arc<AcpRuntime>) -> bool {
-    std::ptr::eq(Arc::as_ptr(a) as *const u8, Arc::as_ptr(b) as *const u8)
+fn same_runtime(a: &Arc<dyn Runtime>, b: &dyn Runtime) -> bool {
+    std::ptr::eq(Arc::as_ptr(a) as *const u8, b as *const dyn Runtime as *const u8)
 }
 
 impl Agent {
@@ -1157,6 +1160,10 @@ impl Agent {
                 Err(r) => (Target::Pty, catalog::Runtime::Pty, Some(r)),
             }
         };
+        // its chat runtime's host left running (runtime_host.rs) mustn't write the same conversation as a terminal
+        if matches!(target, Target::Pty) && crate::runtime_host::enabled() {
+            crate::daemon_link::kill_left(Some(&crate::runtime_host::name_of(worktree_path)), None);
+        }
         let state = Arc::new(Mutex::new(AgentState::Idle));
         let events = crate::sink::of_app(&app);
         let agent = Arc::new(Agent {
@@ -1392,10 +1399,18 @@ impl Agent {
                         }
                     }
                 });
+                // in a host the daemon keeps, when that's on (#72 step 4b): it goes on working with the app closed
+                if let Some(host) = crate::runtime_host::connect(path) {
+                    let (link, taken) = host.map_err(|e| format!("에이전트를 시작하지 못했어요: {e}"))?;
+                    let start = (!taken).then(|| crate::runtime_host::HostStart { worktree: path.into(), home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), meta: ctx.files.meta.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id.into() });
+                    let hooks = crate::runtime_host::AppHooks { ask, on_commands, on_trust, on_queue, on_boot_failed: Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt.as_ref(), rt.agent_id(), why))), on_exit: Box::new(on_exit) };
+                    let rt = crate::runtime_host::HostedRuntime::new(link, def.id, emitter, hooks);
+                    return Ok((rt.clone(), Some(Boot::Hosted(rt, start))));
+                }
                 let acp = AcpRuntime::new(
                     AcpCtx { home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), plan: plan.clone(), reason, env, brief: system_brief(&ctx.home, &meta, path), agent_id: def.id, ask, on_commands, on_trust, on_queue },
                     emitter,
-                    Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt, why))),
+                    Box::new(move |rt, why| weak.upgrade().and_then(|a| a.fallback(rt.as_ref(), rt.agent_id(), why))),
                     Box::new(on_exit),
                 );
                 Ok((acp.clone(), Some(Boot::Acp(acp))))
@@ -1455,14 +1470,14 @@ impl Agent {
 
     /// The ACP runtime didn't come up: the terminal takes over, on the same conversation. Runs on its boot thread.
     /// Some(error) when the terminal didn't start either (the agent is off then).
-    fn fallback(self: &Arc<Self>, acp: &Arc<AcpRuntime>, reason: FallbackReason) -> Option<String> {
+    fn fallback(self: &Arc<Self>, acp: &dyn Runtime, agent_id: &str, reason: FallbackReason) -> Option<String> {
         let _one = self.switching.lock().unwrap_or_else(|e| e.into_inner());
         if self.retired.load(Ordering::SeqCst) || !same_runtime(&self.rt(), acp) {
             return None;
         }
         self.gen.fetch_add(1, Ordering::SeqCst);
         acp.kill();
-        acp_setup::record(acp.agent_id(), &reason);
+        acp_setup::record(agent_id, &reason);
         match self.start(&Target::Pty, ResetReason::Fallback) {
             Ok((rt, _)) => {
                 self.swap(rt, catalog::Runtime::Pty, Some(reason));

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 /// One step of an agent conversation, the same for every runtime (PTY transcript now, ACP in R4).
 /// Turn-scoped variants always carry turn_id; only session-level ones (Exited, Reset, an approval or error
 /// with no open turn, Unknown outside a turn) may have None.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[allow(dead_code)] // ToolUpdated: for a runtime without a transcript (agy acp, Codex); ACP Claude reads the file
 pub enum RuntimeEvent {
@@ -51,7 +51,7 @@ pub enum RuntimeEvent {
     Reset { reason: ResetReason },
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TurnOutcome {
     /// end_turn, max_tokens, … ; ACP stopReason
@@ -66,7 +66,7 @@ pub enum TurnOutcome {
     Replaced,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Initiator {
     User,
@@ -74,7 +74,7 @@ pub enum Initiator {
     Agent,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UserKind {
     Prompt,
@@ -84,7 +84,7 @@ pub enum UserKind {
     Shell,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoticeKind {
     LocalCommand,
@@ -93,7 +93,7 @@ pub enum NoticeKind {
     Failed,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // ACP tool_call_update (R4)
 pub enum ToolStatus {
@@ -103,7 +103,7 @@ pub enum ToolStatus {
     Failed,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // ToolOutput: not streamed yet
 pub enum DeltaChannel {
@@ -112,7 +112,7 @@ pub enum DeltaChannel {
     ToolOutput,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Resolution {
     Allow,
@@ -125,7 +125,7 @@ pub enum Resolution {
     Withdrawn,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum ResetReason {
     /// the runtime (re)started: spawn, resume after an away stop, retry

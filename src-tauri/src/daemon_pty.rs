@@ -207,8 +207,9 @@ impl Ptys {
         Ok(pid)
     }
 
-    /// Starts `req` as piped process `id` (called `name`) for `owner` (a chat runtime): its pid.
-    pub fn spawn_pipe(&self, id: &str, owner: &str, name: &str, req: &PipeReq, send: Broadcast) -> Result<Option<u32>, String> {
+    /// Starts `req` as piped process `id` (called `name`) for `owner` (a chat runtime), kept when its app is gone if
+    /// `keep` (a runtime host, runtime_host.rs): its pid.
+    pub fn spawn_pipe(&self, id: &str, owner: &str, name: &str, keep: bool, req: &PipeReq, send: Broadcast) -> Result<Option<u32>, String> {
         Ptys::check_key(owner)?;
         self.taken(id)?;
         let outs: Vec<Arc<Mutex<Out>>> = vec![Arc::default(), Arc::default()];
@@ -225,7 +226,7 @@ impl Ptys {
         };
         let pipe = pipeproc::spawn(req, on_out, on_exit)?;
         let pid = pipe.pid();
-        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), cwd: req.cwd.clone().unwrap_or_default(), keep: false, child: Child::Pipe(pipe), outs, ended, orphan_since: Mutex::new(None) }));
+        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), cwd: req.cwd.clone().unwrap_or_default(), keep, child: Child::Pipe(pipe), outs, ended, orphan_since: Mutex::new(None) }));
         Ok(pid)
     }
 
@@ -238,25 +239,30 @@ impl Ptys {
         Ok(t)
     }
 
-    /// A reopened app (its new key `key`) takes over its terminal called `name`, left running by an app run that's
-    /// gone (no WebSocket of its key among `connected`): (id, pid). None: no such terminal, or another app that's
-    /// still here has it. Only for the app (the daemon checks who asks).
-    pub fn adopt(&self, name: &str, key: &str, connected: &[String]) -> Result<Option<(String, Option<u32>)>, Refused> {
+    /// A reopened app (its new key `key`) takes over its terminal (or, `pipe`, its runtime host) called `name`, left
+    /// running by an app run that's gone (no WebSocket of its key among `connected`): (id, pid, the offset each of its
+    /// streams is at). None: no such process, or another app that's still here has it. Only for the app (the daemon
+    /// checks who asks).
+    pub fn adopt(&self, name: &str, pipe: bool, key: &str, connected: &[String]) -> Result<Option<(String, Option<u32>, Vec<u64>)>, Refused> {
         if key.len() < KEY_MIN {
             return Err(Refused::BadKey);
         }
         let terms = self.terms.lock().unwrap();
         // only one left by an app run that's gone: not another app's that's still here, nor one of this very run
         // (a second start of a name in one run starts a new terminal, as without the daemon)
-        let Some((id, t)) = terms.iter().find(|(_, t)| t.is_pty() && t.name == name && t.left(connected) && !t.owned_by(key)) else { return Ok(None) };
+        let Some((id, t)) = terms.iter().find(|(_, t)| t.is_pty() != pipe && t.name == name && t.left(connected) && !t.owned_by(key)) else { return Ok(None) };
+        // under each stream's lock: nothing sent to the old owner after the offset read, none to the new before it
+        let outs: Vec<_> = t.outs.iter().map(|o| o.lock().unwrap()).collect();
         *t.owner.lock().unwrap() = key.to_string();
-        Ok(Some((id.clone(), t.child.pid())))
+        let at = outs.iter().map(|o| o.start + o.data.len() as u64).collect();
+        Ok(Some((id.clone(), t.child.pid(), at)))
     }
 
-    /// The names of terminals left running by app runs that are gone: a reopened app takes them over.
+    /// The names of terminals (and runtime hosts) left running by app runs that are gone: a reopened app takes them
+    /// over.
     pub fn left(&self, connected: &[String]) -> Vec<String> {
         let terms = self.terms.lock().unwrap();
-        terms.values().filter(|t| t.is_pty() && t.left(connected)).map(|t| t.name.clone()).collect()
+        terms.values().filter(|t| t.left(connected)).map(|t| t.name.clone()).collect()
     }
 
     /// Ends the terminals left running by app runs that are gone, named `name` or running in `under` or below (a
@@ -273,7 +279,7 @@ impl Ptys {
             .lock()
             .unwrap()
             .values()
-            .filter(|t| t.is_pty() && t.left(connected))
+            .filter(|t| t.left(connected))
             .filter(|t| {
                 let by_name = name.as_ref().is_some_and(|n| norm(&t.name) == *n);
                 let cwd = norm(&t.cwd);

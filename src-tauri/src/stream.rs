@@ -92,6 +92,20 @@ pub struct Emitter {
     flusher: OnceLock<mpsc::Sender<()>>,
     /// keeps what it sends in `Stream.record` (`with_record`)
     record: bool,
+    /// told of every call made on it (`tap`): a runtime run elsewhere (its host process, #72) has its calls made again
+    /// on the app's emitter (`apply`), which then sends, numbers, keeps and observes exactly as for a runtime in the app
+    tap: OnceLock<Box<dyn Fn(&EmitterCall) + Send + Sync>>,
+}
+
+/// One call made on an emitter, to make again on another (`Emitter::tap`, `Emitter::apply`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "call", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum EmitterCall {
+    Push { event: RuntimeEvent },
+    Reset { reason: ResetReason },
+    ResetSeeded { reason: ResetReason, events: Vec<RuntimeEvent> },
+    Prime { n: u64 },
+    Flush,
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -127,10 +141,39 @@ impl Emitter {
         let stream = stream(path);
         let mut s = stream.lock().unwrap();
         let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-        let e = Arc::new(Emitter { id, path: path.into(), stream: stream.clone(), epoch: AtomicU64::new(s.epoch), sink, observer, flusher: OnceLock::new(), record });
+        let e = Arc::new(Emitter { id, path: path.into(), stream: stream.clone(), epoch: AtomicU64::new(s.epoch), sink, observer, flusher: OnceLock::new(), record, tap: OnceLock::new() });
         s.emitter = Arc::downgrade(&e);
         drop(s);
         e
+    }
+
+    /// Tells `tap` of every call made on this emitter from now on that takes effect (once: a second tap is ignored).
+    /// Told under the stream's lock, in the order made, so `told_history` splits them cleanly.
+    pub fn tap(&self, tap: impl Fn(&EmitterCall) + Send + Sync + 'static) {
+        let _ = self.tap.set(Box::new(tap));
+    }
+
+    fn tell(&self, call: impl FnOnce() -> EmitterCall) {
+        if let Some(t) = self.tap.get() {
+            t(&call());
+        }
+    }
+
+    /// Makes a call made on another emitter (its `tap`) on this one.
+    pub fn apply(&self, call: EmitterCall) {
+        match call {
+            EmitterCall::Push { event } => {
+                self.push(event);
+            }
+            EmitterCall::Reset { reason } => {
+                self.reset(reason);
+            }
+            EmitterCall::ResetSeeded { reason, events } => {
+                self.reset_seeded(reason, events);
+            }
+            EmitterCall::Prime { n } => self.prime(n),
+            EmitterCall::Flush => self.flush(),
+        }
     }
 
     /// The seq a durable event went out with; None for a live-only event, or when nothing went out (a stale
@@ -140,6 +183,7 @@ impl Emitter {
         if s.epoch != self.epoch.load(Ordering::SeqCst) {
             return None;
         }
+        self.tell(|| EmitterCall::Push { event: ev.clone() });
         match ev {
             RuntimeEvent::Delta { turn_id, item_id, channel, offset, text } => {
                 let n = text.len();
@@ -197,6 +241,14 @@ impl Emitter {
         mine.then(|| (s.epoch, s.record.clone()))
     }
 
+    /// Calls `f` with `history()` while no call on this emitter can be made or told: every call told before is in
+    /// it, none in it is told after (a runtime host answering an app that takes it over, runtime_host.rs).
+    pub fn told_history<R>(&self, f: impl FnOnce(Option<(u64, Vec<RuntimeEvent>)>) -> R) -> R {
+        let s = self.stream.lock().unwrap();
+        let mine = self.record && s.epoch == self.epoch.load(Ordering::SeqCst) && s.record_owner == self.id && s.record.len() as u64 == s.seq;
+        f(mine.then(|| (s.epoch, s.record.clone())))
+    }
+
     /// Wakes the flusher, started on the first delta (a runtime that never sends deltas never starts one).
     fn arm(&self) {
         let tx = self.flusher.get_or_init(|| {
@@ -246,6 +298,7 @@ impl Emitter {
         if !std::ptr::eq(s.emitter.as_ptr(), self) || s.epoch != self.epoch.load(Ordering::SeqCst) {
             return None;
         }
+        self.tell(|| EmitterCall::Reset { reason });
         s.pending.clear();
         s.pending_len = 0;
         s.first_delta = None;
@@ -267,6 +320,7 @@ impl Emitter {
         if !self.record || !std::ptr::eq(s.emitter.as_ptr(), self) || s.epoch != self.epoch.load(Ordering::SeqCst) {
             return None;
         }
+        self.tell(|| EmitterCall::ResetSeeded { reason, events: events.clone() });
         s.pending.clear();
         s.pending_len = 0;
         s.first_delta = None;
@@ -289,6 +343,7 @@ impl Emitter {
     pub fn prime(&self, n: u64) {
         let mut s = self.stream.lock().unwrap();
         if s.epoch == self.epoch.load(Ordering::SeqCst) {
+            self.tell(|| EmitterCall::Prime { n });
             s.seq = n;
         }
     }
@@ -297,6 +352,7 @@ impl Emitter {
     #[allow(dead_code)] // tests
     pub fn flush(&self) {
         let mut s = self.stream.lock().unwrap();
+        self.tell(|| EmitterCall::Flush);
         flush(&mut s, &self.path, &self.sink);
     }
 }
