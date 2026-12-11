@@ -45,6 +45,7 @@ mod pty;
 mod relations;
 mod runtime;
 mod screen;
+mod sink;
 mod stream;
 mod term;
 mod termio;

@@ -22,7 +22,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter as _, Manager};
+use crate::sink::{EmitExt as _, Sink};
+use tauri::{AppHandle, Manager};
 
 pub use crate::runtime::LaunchFailure;
 
@@ -430,13 +431,13 @@ struct AgentStateEvent {
     state: AgentState,
 }
 
-fn emit_state(app: &AppHandle, path: &str, cur: &Mutex<AgentState>, next: AgentState) {
+fn emit_state(events: &Sink, path: &str, cur: &Mutex<AgentState>, next: AgentState) {
     let mut cur = cur.lock().unwrap();
     if *cur == AgentState::Terminated || *cur == next {
         return;
     }
     *cur = next.clone();
-    let _ = app.emit("agent://state", AgentStateEvent { worktree_path: path.into(), state: next });
+    events.emit("agent://state", AgentStateEvent { worktree_path: path.into(), state: next });
 }
 
 /// When Maestro itself runs inside a Claude Code session (e.g. `tauri dev` started from one), that host's
@@ -885,6 +886,8 @@ pub struct Agent {
     pub state: Arc<Mutex<AgentState>>,
     /// swapped only while `switching` is held: the chat ↔ CLI switch, the ACP → PTY fallback
     runtime: RwLock<Arc<dyn Runtime>>,
+    /// where everything the UI shows goes (sink.rs); `app` stays only for the app's state and approvals
+    events: Sink,
     app: AppHandle,
     /// `Files::notes` for an agent; None for setup terminals
     pub notes: Option<PathBuf>,
@@ -1148,12 +1151,14 @@ impl Agent {
             }
         };
         let state = Arc::new(Mutex::new(AgentState::Idle));
+        let events = crate::sink::of_app(&app);
         let agent = Arc::new(Agent {
             worktree_path: worktree_path.into(),
-            tui: tui_wait::Watch::new(Some(app.clone()), worktree_path, state.clone()),
+            tui: tui_wait::Watch::new(Some(events.clone()), worktree_path, state.clone()),
             trust_wait: Arc::default(),
             state,
             runtime: RwLock::new(Arc::new(Off)),
+            events: events.clone(),
             app: app.clone(),
             notes: Some(files.notes()),
             sending: Mutex::new(()),
@@ -1176,22 +1181,24 @@ impl Agent {
             }
         }
         // a restart (after an exit or an away stop) would otherwise still read "off" until its first turn
-        let _ = app.emit("agent://state", AgentStateEvent { worktree_path: worktree_path.into(), state: AgentState::Idle });
+        events.emit("agent://state", AgentStateEvent { worktree_path: worktree_path.into(), state: AgentState::Idle });
         Ok(agent)
     }
 
     /// A CLI in a terminal with no transcript behind it: settings' setup terminals (install / login).
     pub fn run(app: AppHandle, key: &str, argv: &[String], cwd: &Path, env: &[(String, String)]) -> Result<Agent, String> {
         let state = Arc::new(Mutex::new(AgentState::Idle));
-        let (a, p, st) = (app.clone(), key.to_string(), state.clone());
+        let events = crate::sink::of_app(&app);
+        let (a, p, st) = (events.clone(), key.to_string(), state.clone());
         let on_exit = Box::new(move || emit_state(&a, &p, &st, AgentState::Terminated));
-        let rt = PtyRuntime::start(app.clone(), key, argv, cwd, env, None, &[], false, false, on_exit, None)?;
+        let rt = PtyRuntime::start(events.clone(), key, argv, cwd, env, None, &[], false, false, on_exit, None)?;
         Ok(Agent {
             worktree_path: key.into(),
-            tui: tui_wait::Watch::new(Some(app.clone()), key, state.clone()),
+            tui: tui_wait::Watch::new(Some(events.clone()), key, state.clone()),
             trust_wait: Arc::default(),
             state,
             runtime: RwLock::new(Arc::new(rt)),
+            events,
             app,
             notes: None,
             sending: Mutex::new(()),
@@ -1219,6 +1226,7 @@ impl Agent {
         // the 작업 safety net (agent_tasks.rs): the agent's tasks file, and what it remembers of the turn
         let tasks = self.ctx.as_ref().map(|c| crate::agent_tasks::path_of(&c.files.meta));
         let net = Arc::new(Mutex::new(crate::agent_tasks::Net::default()));
+        let events = self.events.clone();
         move |ev| {
             seen.fetch_add(1, Ordering::SeqCst);
             if let Some(tasks) = &tasks {
@@ -1226,11 +1234,11 @@ impl Agent {
                     RuntimeEvent::UserMessage { turn_id, kind: events::UserKind::Prompt, text, .. } => net.lock().unwrap().message(turn_id, text, now_ms()),
                     RuntimeEvent::ToolStarted { turn_id, name, .. } if crate::agent_tasks::edits_files(name) => {
                         if let Some((title, since)) = net.lock().unwrap().edit(turn_id, now_ms()) {
-                            let (a, tasks, key, turn) = (a.clone(), tasks.clone(), p.clone(), turn_id.clone());
+                            let (events, tasks, key, turn) = (events.clone(), tasks.clone(), p.clone(), turn_id.clone());
                             // off the stream: a file read and write
                             thread::spawn(move || match crate::agent_tasks::open_if_none(&tasks, &key, &title, &turn, since, now_ms()) {
                                 Ok(Some(_)) => {
-                                    let _ = a.emit("maestro://tasks", serde_json::json!({ "root": "" }));
+                                    events.emit("maestro://tasks", serde_json::json!({ "root": "" }));
                                 }
                                 Ok(None) => {}
                                 Err(e) => eprintln!("[maestro] task net: {e}"),
@@ -1254,7 +1262,7 @@ impl Agent {
             }
             if let Some(next) = events::status_after(ev) {
                 let done = events::finishes_turn(&st.lock().unwrap(), ev);
-                emit_state(&a, &p, &st, next);
+                emit_state(&events, &p, &st, next);
                 // `finishes_turn` is true only for a TurnEnded: the note reads that turn and says how it ended
                 if let (true, RuntimeEvent::TurnEnded { turn_id, outcome }) = (done, ev) {
                     let (a, p, turn, outcome) = (a.clone(), p.clone(), turn_id.clone(), outcome.clone());
@@ -1269,21 +1277,21 @@ impl Agent {
     }
 
     fn sink(&self) -> impl Fn(&events::Envelope) + Send + Sync + 'static {
-        let app = self.app.clone();
+        let events = self.events.clone();
         move |env| {
-            let _ = app.emit("agent://event", env);
+            events.emit("agent://event", env);
         }
     }
 
     /// The agent is off when a runtime of generation `my` exits; a runtime replaced or stopped since says nothing.
     fn exit_cb(&self, my: u64) -> impl Fn() + Send + Sync + Clone + 'static {
-        let (gen, exited, a, p, st, tui) = (self.gen.clone(), self.exited.clone(), self.app.clone(), self.worktree_path.clone(), self.state.clone(), self.tui.clone());
+        let (gen, exited, a, p, st, tui) = (self.gen.clone(), self.exited.clone(), self.events.clone(), self.worktree_path.clone(), self.state.clone(), self.tui.clone());
         let trust = self.trust_wait.clone();
         move || {
             tui.apply(Signal::Gone);
             // its question went with it
             if gen.load(Ordering::SeqCst) == my && trust.swap(false, Ordering::SeqCst) {
-                let _ = a.emit("agent://trust-wait", serde_json::json!({ "worktreePath": p, "wait": false }));
+                a.emit("agent://trust-wait", serde_json::json!({ "worktreePath": p, "wait": false }));
             }
             // first: a switch that puts this generation back after it was hidden reads it (`restore_gen`)
             exited.store(my, Ordering::SeqCst);
@@ -1335,7 +1343,7 @@ impl Agent {
                 // Claude Code may draw a startup dialog after a pause with input up (the bypass warning, an MCP server
                 // to approve): ready only once its own prompt is up, in any permission mode
                 let needs_prompt = def.id == "claude-code";
-                let rt = PtyRuntime::start(self.app.clone(), path, &launch.argv, Path::new(crate::util::folder_of(path)), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui);
+                let rt = PtyRuntime::start(self.events.clone(), path, &launch.argv, Path::new(crate::util::folder_of(path)), &env, Some(live), def.login_hints, launch.resumed, needs_prompt, Box::new(on_exit), tui);
                 if let (Ok(rt), true) = (&rt, def.id == crate::codex::ID) {
                     rt.codex_screens();
                 }
@@ -1358,13 +1366,13 @@ impl Agent {
                 let ask: Ask = Arc::new(move |req, still| app.state::<Approvals>().request(&app, &cwd, req, still).1);
                 let weak = Arc::downgrade(self);
                 // the composer's `/` menu asks again: the list comes after the session is up, and may change
-                let (app, cwd) = (self.app.clone(), path.to_string());
+                let (events, cwd) = (self.events.clone(), path.to_string());
                 let on_commands = Box::new(move || {
-                    let _ = app.emit("agent://commands", serde_json::json!({ "worktreePath": cwd }));
+                    events.emit("agent://commands", serde_json::json!({ "worktreePath": cwd }));
                 });
-                let (app, cwd) = (self.app.clone(), path.to_string());
+                let (events, cwd) = (self.events.clone(), path.to_string());
                 let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
-                    let _ = app.emit("agent://queue", serde_json::json!({ "worktreePath": cwd, "items": items }));
+                    events.emit("agent://queue", serde_json::json!({ "worktreePath": cwd, "items": items }));
                 });
                 let me = Arc::downgrade(self);
                 let on_trust = Box::new(move |wait| {
@@ -1395,9 +1403,9 @@ impl Agent {
                 env.extend(path_var);
                 let (app, key) = (self.app.clone(), path.to_string());
                 let ask: Ask = Arc::new(move |req, still| app.state::<Approvals>().request(&app, &key, req, still).1);
-                let (app, key) = (self.app.clone(), path.to_string());
+                let (events, key) = (self.events.clone(), path.to_string());
                 let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
-                    let _ = app.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
+                    events.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
                 });
                 let rt = crate::codex_runtime::CodexRuntime::new(
                     crate::codex_runtime::CodexCtx { home: ctx.home.clone(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), exe, reason, env, brief: system_brief(&ctx.home, &meta, path), ask, on_queue },
@@ -1409,9 +1417,9 @@ impl Agent {
             Target::Pi => {
                 let exe = crate::cli::command(def)?;
                 let emitter = Emitter::with_record(path, self.sink(), self.observer());
-                let (app, key) = (self.app.clone(), path.to_string());
+                let (events, key) = (self.events.clone(), path.to_string());
                 let on_queue = Box::new(move |items: Vec<crate::runtime::QueuedPrompt>| {
-                    let _ = app.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
+                    events.emit("agent://queue", serde_json::json!({ "worktreePath": key, "items": items }));
                 });
                 let rt = crate::pi_runtime::PiRuntime::new(
                     crate::pi_runtime::PiCtx { home: ctx.home.clone(), worktree: path.into(), cwd: crate::util::folder_of(path).into(), files: ctx.files.clone(), exe, reason, env: maestro_env(&ctx.home, path, &approvals), on_queue },
@@ -1435,7 +1443,7 @@ impl Agent {
 
     fn emit_runtime(&self) {
         let o = self.owner();
-        let _ = self.app.emit("agent://runtime", serde_json::json!({ "worktreePath": self.worktree_path, "runtime": o.kind, "note": o.note.map(|n| n.view()) }));
+        self.events.emit("agent://runtime", serde_json::json!({ "worktreePath": self.worktree_path, "runtime": o.kind, "note": o.note.map(|n| n.view()) }));
     }
 
     /// The ACP runtime didn't come up: the terminal takes over, on the same conversation. Runs on its boot thread.
@@ -1456,7 +1464,7 @@ impl Agent {
             Err(e) => {
                 *self.owner.lock().unwrap() = Owner { kind: catalog::Runtime::Pty, note: Some(reason) };
                 self.emit_runtime();
-                emit_state(&self.app, &self.worktree_path, &self.state, AgentState::Terminated);
+                emit_state(&self.events, &self.worktree_path, &self.state, AgentState::Terminated);
                 Some(e)
             }
         }
@@ -1548,7 +1556,7 @@ impl Agent {
     /// Tells every window when the trust question begins or stops waiting ("agent://trust-wait"), once per change.
     fn note_trust(&self, wait: bool) {
         if self.trust_wait.swap(wait, Ordering::SeqCst) != wait {
-            let _ = self.app.emit("agent://trust-wait", serde_json::json!({ "worktreePath": self.worktree_path, "wait": wait }));
+            self.events.emit("agent://trust-wait", serde_json::json!({ "worktreePath": self.worktree_path, "wait": wait }));
         }
     }
 
@@ -1640,7 +1648,7 @@ impl Agent {
             }
             self.sent_at.store(self.activity.load(Ordering::SeqCst), Ordering::SeqCst);
             if rt.prompt(&p)? == Sent::Turn {
-                emit_state(&self.app, &self.worktree_path, &self.state, AgentState::Running);
+                emit_state(&self.events, &self.worktree_path, &self.state, AgentState::Running);
             }
             return Ok(());
         }
@@ -1716,7 +1724,7 @@ impl Agent {
             thread::sleep(Duration::from_millis(300));
             let untouched = me.activity.load(Ordering::SeqCst) == me.sent_at.load(Ordering::SeqCst);
             if untouched && *me.state.lock().unwrap() == AgentState::Running {
-                emit_state(&me.app, &me.worktree_path, &me.state, AgentState::Idle);
+                emit_state(&me.events, &me.worktree_path, &me.state, AgentState::Idle);
             }
         });
         Ok(())
@@ -1823,7 +1831,7 @@ impl Agent {
                 Ok(())
             }
             Err(e) => {
-                emit_state(&self.app, &self.worktree_path, &self.state, AgentState::Terminated);
+                emit_state(&self.events, &self.worktree_path, &self.state, AgentState::Terminated);
                 Err(e)
             }
         }
@@ -1882,7 +1890,7 @@ impl Agent {
     fn restore_gen(&self, prev: u64) {
         self.gen.store(prev, Ordering::SeqCst);
         if self.exited.load(Ordering::SeqCst) == prev {
-            emit_state(&self.app, &self.worktree_path, &self.state, AgentState::Terminated);
+            emit_state(&self.events, &self.worktree_path, &self.state, AgentState::Terminated);
         }
     }
 
@@ -2003,7 +2011,7 @@ impl Agent {
                 Step::Wait => {
                     if !announced.on {
                         let pending = if view == View::Cli { "cli" } else { "chat" };
-                        let _ = self.app.emit("agent://switch", serde_json::json!({ "worktreePath": self.worktree_path, "pending": pending }));
+                        self.events.emit("agent://switch", serde_json::json!({ "worktreePath": self.worktree_path, "pending": pending }));
                         announced.on = true;
                     }
                     if started.elapsed() > wait_limit(when) {
@@ -2073,7 +2081,7 @@ impl Agent {
                     Ok(self.result("done", None))
                 }
                 Err(e) => {
-                    emit_state(&self.app, &self.worktree_path, &self.state, AgentState::Terminated);
+                    emit_state(&self.events, &self.worktree_path, &self.state, AgentState::Terminated);
                     Err(e)
                 }
             };
@@ -2135,7 +2143,7 @@ impl Agent {
             }
             Err(e) => {
                 // the old one is killed: off, so the next mount starts the copy
-                emit_state(&self.app, &self.worktree_path, &self.state, AgentState::Terminated);
+                emit_state(&self.events, &self.worktree_path, &self.state, AgentState::Terminated);
                 Err(e)
             }
         }
@@ -2151,7 +2159,7 @@ struct Announced<'a> {
 impl Drop for Announced<'_> {
     fn drop(&mut self) {
         if self.on {
-            let _ = self.agent.app.emit("agent://switch", serde_json::json!({ "worktreePath": self.agent.worktree_path, "pending": null }));
+            self.agent.events.emit("agent://switch", serde_json::json!({ "worktreePath": self.agent.worktree_path, "pending": null }));
         }
     }
 }
@@ -2159,6 +2167,21 @@ impl Drop for Announced<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_state_change_goes_to_the_sink_once_and_nothing_after_terminated() {
+        let rec = crate::sink::Recorder::new();
+        let events: Sink = rec.clone();
+        let st = Mutex::new(AgentState::Idle);
+        emit_state(&events, "C:/wt", &st, AgentState::Running);
+        emit_state(&events, "C:/wt", &st, AgentState::Running);
+        emit_state(&events, "C:/wt", &st, AgentState::Terminated);
+        emit_state(&events, "C:/wt", &st, AgentState::Idle);
+        let got = rec.named("agent://state");
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0]["worktreePath"], "C:/wt");
+        assert_eq!(got[1], serde_json::json!({ "worktreePath": "C:/wt", "state": serde_json::to_value(AgentState::Terminated).unwrap() }));
+    }
 
     #[test]
     fn the_reported_transcript_is_kept_in_meta() {
