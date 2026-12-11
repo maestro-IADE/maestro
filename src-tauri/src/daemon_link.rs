@@ -1138,6 +1138,35 @@ Connection: close
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    /// A Python server that took `daemon.json`'s place (as a process of the user could): the app hands it nothing,
+    /// not the key on a WebSocket or a request, not the environment, not a spawn; terminals start in the app.
+    #[test]
+    #[ignore = "starts Python"]
+    fn a_fake_daemon_gets_no_key_environment_or_input() {
+        let p = temp("fake-py");
+        let me = std::env::current_exe().unwrap();
+        let Some((fake, log)) = daemon::fake_daemon(&p, &me) else { panic!("needs Python") };
+        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let link = Link::with_key(p.clone(), "z".repeat(64), Some(cli.clone()));
+        // it answers like a daemon, but isn't one: ensure refuses it
+        assert!(daemon::status(&p).is_some());
+        let e = daemon::ensure(&p, &cli, &["events"], &me).unwrap_err();
+        assert!(e.contains("데몬이 아니에요"), "{e}");
+        assert!(daemon::connect_as(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT, Some(&cli)).is_err());
+        assert!(matches!(link.secure("/api/pty/list", &json!({})), Err(HttpError::Untrusted(_))));
+        let (got, on_data, exited, on_exit) = collect();
+        let _t = DaemonPty(link.clone()).spawn("test://fake-py", echo_req("in-the-app"), on_data, on_exit).unwrap();
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+        // what it heard: no key, no environment, no spawn
+        let heard = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(!heard.contains(&link.owner), "the key went to it: {heard}");
+        assert!(!heard.contains("/api/pty/spawn") && !heard.contains("/api/proc/spawn"), "{heard}");
+        assert!(!heard.contains("X-Maestro-Client"), "{heard}");
+        drop(fake);
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     #[test]
     fn output_already_had_is_dropped_and_a_gap_past_what_is_kept_is_skipped() {
         let (got, on_data, _, on_exit) = collect();

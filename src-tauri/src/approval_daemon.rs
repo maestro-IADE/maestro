@@ -200,6 +200,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    /// A Python server in the daemon's place answers every prompt "allow" at once: the app neither sends it the key
+    /// nor takes its answer; the prompt stays in the app and waits for the user.
+    #[test]
+    #[ignore = "starts Python"]
+    fn a_fake_daemons_allow_is_not_taken() {
+        let (home, p) = temp("fake");
+        let Some((fake, log)) = daemon::fake_daemon(&p, &std::env::current_exe().unwrap()) else { panic!("needs Python") };
+        // it's there, answering like a daemon
+        assert!(daemon::status(&p).is_some());
+        let b = Broker::new();
+        let started = std::time::Instant::now();
+        let stop = started + Duration::from_millis(1500);
+        // no one answers: the user's still_waiting ends it
+        let got = b.request_via(Recorder::new(), "C:/w-fake", req(None), Some(remote(&p)), || std::time::Instant::now() < stop);
+        assert_ne!(got, (Resolution::Allow, Some(Choice::Allow)), "allowed without the user");
+        assert!(started.elapsed() >= Duration::from_millis(1400), "it didn't wait for the user");
+        let heard = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(!heard.contains(&run_key()), "the key went to it: {heard}");
+        assert!(!heard.contains("/api/approval/ask"), "{heard}");
+        drop(fake);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
     #[test]
     fn without_a_daemon_or_when_it_goes_the_prompt_stays_in_the_app() {
         let (home, p) = temp("none");

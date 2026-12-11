@@ -301,14 +301,20 @@ static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 
 /// Before the app sends anything secret (its run key, the environment, what's typed): the process at the other end
 /// of `s` must be this build's daemon. The OS says which process that is (`peer::of`, as for the daemon's own
-/// checks) and which image it runs; that image must hold the same bytes as `cli`, the CLI built with this app (the
-/// path alone proves nothing: `~/.maestro` is the user's to write). This very process (a test's daemon) is trusted
-/// too. Without it, any program that wrote `daemon.json` and answered there would get the key, read every
-/// terminal and allow every prompt.
-pub fn trusted(s: &TcpStream, cli: Option<&Path>) -> Result<(), String> {
+/// checks) and which executable it runs: it must be one the app put under `p` (`~/.maestro/daemon/<version>/`),
+/// and hold the same bytes as `cli`, the CLI built with this app (the path alone proves nothing: `~/.maestro` is
+/// the user's to write). This very process (a test's daemon) is trusted too. Without it, any program that wrote
+/// `daemon.json` and answered there would get the key, read every terminal and allow every prompt.
+pub fn trusted(s: &TcpStream, p: &Paths, cli: Option<&Path>) -> Result<(), String> {
     let (pid, exe) = crate::peer::of(s).ok_or("데몬 쪽 프로세스를 알 수 없어요")?;
     if pid == std::process::id() {
         return Ok(());
+    }
+    // where the app installs its daemon: daemon/<version>/maestro(.exe)
+    let installed = Path::new(&exe).parent().and_then(Path::parent).is_some_and(|d| crate::peer::same_exe(&d.to_string_lossy(), &exe_path(&p.dir.join("daemon"))))
+        && Path::new(&exe).file_name().is_some_and(|n| crate::peer::same_exe(&n.to_string_lossy(), if cfg!(windows) { "maestro.exe" } else { "maestro" }));
+    if !installed {
+        return Err(format!("{exe}은(는) 이 앱의 데몬이 아니에요"));
     }
     let port = s.peer_addr().map_err(|e| e.to_string())?.port();
     if TRUSTED.lock().unwrap().contains(&(pid, port)) {
@@ -334,7 +340,7 @@ pub fn secure_request(p: &Paths, cli: Option<&Path>, path: &str, body: &Value) -
     let info = read_info(p).ok_or_else(|| HttpError::Connect(std::io::Error::other("daemon.json이 없어요")))?;
     let token = read_token(p).ok_or_else(|| HttpError::Connect(std::io::Error::other("토큰이 없어요")))?;
     let s = open(info.port)?;
-    trusted(&s, cli).map_err(HttpError::Untrusted)?;
+    trusted(&s, p, cli).map_err(HttpError::Untrusted)?;
     exchange(s, info.port, &token, "POST", path, Some(body))
 }
 
@@ -1170,7 +1176,7 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     let info = ensure_running(p, exe, need, app)?;
     // the one kept or started must be this build's (`exe`): a program that wrote daemon.json and answers there
     // gets nothing, and the app runs its own meanwhile
-    trusted(&open(info.port).map_err(|e| e.to_string())?, Some(exe))?;
+    trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe))?;
     Ok(info)
 }
 
@@ -1270,7 +1276,7 @@ pub fn connect_as(p: &Paths, client: Option<&str>, timeout: Duration, cli: Optio
     let token = read_token(p).ok_or("토큰이 없어요")?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
     if client.is_some() {
-        trusted(&s, cli)?;
+        trusted(&s, p, cli)?;
     }
     let key = B64.encode(new_token().as_bytes().get(..16).unwrap_or(b"maestro-ws-key!!"));
     // in a header, not the URL: a key is never part of what a server might log
@@ -1342,6 +1348,88 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
         _ => (2, "사용법: maestro daemon start | stop | restart | status".into()),
     }
 }
+
+/// For tests: a program that isn't Maestro's daemon (Python) taking `p`'s place: it writes `daemon.json` and the
+/// token, answers status and hello as if serving `app`, takes any request, answers an approval's ask with an id and
+/// its wait with "allow", and logs every request (headers and body) to the file it returns. None without Python.
+#[cfg(test)]
+pub(crate) fn fake_daemon(p: &Paths, app: &Path) -> Option<(FakeDaemon, PathBuf)> {
+    let python = ["python", "python3"].into_iter().find(|py| std::process::Command::new(py).arg("--version").output().is_ok_and(|o| o.status.success()))?;
+    std::fs::create_dir_all(&p.dir).ok()?;
+    let script = p.dir.join("fake_daemon.py");
+    let log = p.dir.join("fake_daemon.log");
+    std::fs::write(&script, FAKE_DAEMON).ok()?;
+    // no stdio of the test's: it would keep the test's output open for as long as it runs
+    let child = std::process::Command::new(python)
+        .arg(&script)
+        .arg(&p.dir)
+        .arg(&log)
+        .arg(exe_path(app))
+        .arg(VERSION)
+        .arg(CAPABILITIES.join(","))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let child = FakeDaemon(child);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while read_info(p).is_none_or(|i| i.pid != child.0.id()) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    // up, or no use
+    read_info(p).is_some_and(|i| i.pid == child.0.id()).then_some((child, log))
+}
+
+/// The fake daemon's process, ended when the test is done with it, failed or not.
+#[cfg(test)]
+pub(crate) struct FakeDaemon(std::process::Child);
+
+#[cfg(test)]
+impl Drop for FakeDaemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(test)]
+const FAKE_DAEMON: &str = r#"
+import http.server, json, os, sys
+d, log, app, version, caps = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5].split(",")
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def took(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode(errors="replace") if n else ""
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(self.command + " " + self.path + " " + json.dumps(dict(self.headers)) + " " + body + "\n")
+    def answer(self, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_GET(self):
+        self.took()
+        self.answer({"info": info, "clients": 1, "apps": 0, "ptys": 0, "capabilities": caps})
+    def do_POST(self):
+        self.took()
+        if self.path == "/api/hello":
+            self.answer({"version": version, "protocol": 1, "capabilities": caps, "pid": os.getpid(), "app": app})
+        elif self.path == "/api/approval/ask":
+            self.answer({"id": 424242})
+        elif self.path == "/api/approval/wait":
+            self.answer({"state": "answered", "choice": "allow"})
+        else:
+            self.answer({"pid": 1, "ok": True})
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+info = {"pid": os.getpid(), "port": srv.server_address[1], "version": version, "protocol": 1, "startedAt": 0}
+open(os.path.join(d, "daemon.token"), "w").write("t" * 64)
+open(os.path.join(d, "daemon.json"), "w").write(json.dumps(info))
+srv.serve_forever()
+"#;
 
 #[cfg(test)]
 mod tests {
