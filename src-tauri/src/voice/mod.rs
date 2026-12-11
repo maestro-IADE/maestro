@@ -179,9 +179,14 @@ fn save_key(f: &std::path::Path, key: &str) -> Result<(), String> {
         o.mode(0o600);
     }
     let mut file = o.open(&tmp).map_err(|e| e.to_string())?;
-    std::io::Write::write_all(&mut file, key.as_bytes()).map_err(|e| e.to_string())?;
+    let written = std::io::Write::write_all(&mut file, key.as_bytes());
     drop(file);
-    std::fs::rename(&tmp, f).map_err(|e| e.to_string())
+    // (a failed write or rename, a full disk: no half-written key left behind)
+    let r = written.map_err(|e| e.to_string()).and_then(|_| std::fs::rename(&tmp, f).map_err(|e| e.to_string()));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
 }
 
 #[tauri::command]
