@@ -8,6 +8,11 @@
 //! - One listener on `127.0.0.1` (a free port): HTTP for commands (`/api/status`, `/api/hello`, `/api/emit`,
 //!   `/api/shutdown`) and a WebSocket (`/ws`) for events. Every request carries the token (`X-Maestro-Token`,
 //!   `Authorization: Bearer`, or `?token=` for a WebSocket that can't set headers).
+//! - One daemon per `~/.maestro`: it holds `daemon.lock` (an OS file lock, gone with the process) for its life; a
+//!   second one started meanwhile exits and its starter waits for the first.
+//! - A client that doesn't read never holds the others up: each has its own bounded queue and writer thread, and
+//!   is dropped when its queue fills or a write times out. The daemon pings every `PING_EVERY`; a client hearing
+//!   nothing for `CLIENT_TIMEOUT` reconnects.
 //! - Step 2 holds no agents yet: the app connects and that's all.
 
 #![allow(dead_code)]
@@ -20,6 +25,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -30,6 +36,13 @@ pub const PROTOCOL: u64 = 1;
 /// What this daemon can do; a client missing one it needs asks for a restart (`needs_restart`).
 pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown"];
 const LOG_MAX: u64 = 1024 * 1024;
+/// How often the daemon pings its WebSocket clients, and how long a client waits for any frame before it
+/// reconnects.
+const PING_EVERY: Duration = Duration::from_secs(30);
+pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(90);
+/// Messages a client may have waiting before it's dropped, and how long one write may take.
+const QUEUE_MAX: usize = 256;
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Where the daemon keeps its files: `<home>/.maestro`.
 #[derive(Clone, Debug)]
@@ -49,6 +62,9 @@ impl Paths {
     }
     pub fn log(&self) -> PathBuf {
         self.dir.join("daemon.log")
+    }
+    pub fn lock(&self) -> PathBuf {
+        self.dir.join("daemon.lock")
     }
     /// The binary a daemon of `version` runs from.
     pub fn exe(&self, version: &str) -> PathBuf {
@@ -77,7 +93,9 @@ fn new_token() -> String {
 
 /// Writes through a temporary file and a rename, so a reader never sees half of it.
 fn write_atomic(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
+    // its own name per file and process: two writers never share (or remove) one temporary file
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tmp = path.with_file_name(format!("{name}.{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
@@ -197,16 +215,37 @@ fn respond(s: &mut TcpStream, status: u16, body: &Value) {
     let _ = write!(s, "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
 }
 
+/// Why a request got no answer: nothing listens on the port, or what listens didn't answer in time.
+#[derive(Debug)]
+pub enum HttpError {
+    Connect(std::io::Error),
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            HttpError::Connect(e) => write!(f, "연결하지 못했어요: {e}"),
+            HttpError::Io(e) => write!(f, "답이 없어요: {e}"),
+        }
+    }
+}
+
 /// One request to the daemon on `port`: (status, JSON body).
 pub fn http(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+    request(port, token, method, path, body).map_err(|e| e.to_string())
+}
+
+fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(HttpError::Connect)?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    s.set_write_timeout(Some(Duration::from_secs(10))).ok();
     let body = body.map(Value::to_string).unwrap_or_default();
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
-        .map_err(|e| e.to_string())?;
+        .map_err(HttpError::Io)?;
     let mut resp = String::new();
-    s.read_to_string(&mut resp).map_err(|e| e.to_string())?;
+    s.read_to_string(&mut resp).map_err(HttpError::Io)?;
     let status = resp.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
     let body = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
     Ok((status, serde_json::from_str(body).unwrap_or(Value::Null)))
@@ -321,34 +360,64 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
     Ok((h[0] & 0x0F, p))
 }
 
-/// The WebSocket clients events go out to.
+/// A WebSocket client: its queue (its writer thread sends from it) and its socket, to close it.
+struct Client {
+    id: u64,
+    queue: SyncSender<Arc<Vec<u8>>>,
+    socket: TcpStream,
+}
+
+/// The WebSocket clients events go out to. The lock is held only to queue frames, never to write them.
 #[derive(Default)]
 struct Hub {
     next: AtomicU64,
-    clients: Mutex<Vec<(u64, Arc<Mutex<TcpStream>>)>>,
+    clients: Mutex<Vec<Client>>,
 }
 
 impl Hub {
-    fn add(&self, s: Arc<Mutex<TcpStream>>) -> u64 {
+    /// A new client on `s`: frames queued for it are written by its own thread, each write bounded by
+    /// `WRITE_TIMEOUT`; a write that fails closes the socket (its reader then ends and removes it).
+    fn add(&self, s: &TcpStream) -> Option<(u64, SyncSender<Arc<Vec<u8>>>)> {
+        let (mut out, socket) = (s.try_clone().ok()?, s.try_clone().ok()?);
+        out.set_write_timeout(Some(WRITE_TIMEOUT)).ok()?;
+        let (tx, rx) = sync_channel::<Arc<Vec<u8>>>(QUEUE_MAX);
+        thread::spawn(move || {
+            for f in rx {
+                if out.write_all(&f).is_err() {
+                    let _ = out.shutdown(Shutdown::Both);
+                    break;
+                }
+            }
+        });
         let id = self.next.fetch_add(1, Ordering::SeqCst);
-        self.clients.lock().unwrap().push((id, s));
-        id
+        self.clients.lock().unwrap().push(Client { id, queue: tx.clone(), socket });
+        Some((id, tx))
     }
 
     fn remove(&self, id: u64) {
-        self.clients.lock().unwrap().retain(|(i, _)| *i != id);
+        self.clients.lock().unwrap().retain(|c| c.id != id);
     }
 
     fn count(&self) -> usize {
         self.clients.lock().unwrap().len()
     }
 
-    /// Sends `msg` to every client; one that can't take it is dropped.
-    fn broadcast(&self, msg: &Value) -> usize {
-        let f = frame(0x1, msg.to_string().as_bytes(), None);
+    /// Queues `f` for every client; one whose queue is full (it isn't reading) is closed and dropped.
+    fn send_frame(&self, f: Vec<u8>) -> usize {
+        let f = Arc::new(f);
         let mut clients = self.clients.lock().unwrap();
-        clients.retain(|(_, s)| s.lock().unwrap().write_all(&f).is_ok());
+        clients.retain(|c| match c.queue.try_send(f.clone()) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
+                let _ = c.socket.shutdown(Shutdown::Both);
+                false
+            }
+        });
         clients.len()
+    }
+
+    fn broadcast(&self, msg: &Value) -> usize {
+        self.send_frame(frame(0x1, msg.to_string().as_bytes(), None))
     }
 }
 
@@ -362,6 +431,8 @@ pub struct Daemon {
     stop: Arc<AtomicBool>,
     hub: Arc<Hub>,
     accept: Option<thread::JoinHandle<()>>,
+    /// `daemon.lock`, held while this daemon lives
+    _lock: std::fs::File,
 }
 
 impl Daemon {
@@ -392,6 +463,7 @@ fn shut(stop: &AtomicBool, port: u16) {
 /// Starts serving: a new token, `daemon.json` written once the port is open.
 pub fn serve(p: &Paths) -> Result<Daemon, String> {
     std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
+    let lock = take_lock(p)?;
     rotate_log(p);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -401,6 +473,16 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
     write_atomic(&p.info(), serde_json::to_string_pretty(&info).unwrap().as_bytes(), false).map_err(|e| e.to_string())?;
     log(p, &format!("started pid={} port={port} version={VERSION}", info.pid));
     let (stop, hub) = (Arc::new(AtomicBool::new(false)), Arc::new(Hub::default()));
+    {
+        // pings: a client that hears nothing for `CLIENT_TIMEOUT` knows the daemon is gone or stuck
+        let (stop, hub) = (stop.clone(), hub.clone());
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                thread::sleep(PING_EVERY);
+                hub.send_frame(frame(0x9, b"", None));
+            }
+        });
+    }
     let accept = {
         let (stop, hub, p, token, info) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone());
         thread::spawn(move || {
@@ -419,7 +501,20 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
             log(&p, "stopped");
         })
     };
-    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept) })
+    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept), _lock: lock })
+}
+
+const ALREADY: &str = "다른 데몬이 이미 떠 있어요";
+
+/// `daemon.lock`, exclusively: the OS lets it go when the process ends, so a crashed daemon leaves nothing to
+/// clean up.
+fn take_lock(p: &Paths) -> Result<std::fs::File, String> {
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.lock()).map_err(|e| format!("daemon.lock: {e}"))?;
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(std::fs::TryLockError::WouldBlock) => Err(ALREADY.into()),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("daemon.lock: {e}")),
+    }
 }
 
 /// `maestro daemon run`: serves until asked to stop.
@@ -435,6 +530,8 @@ fn same(a: &str, b: &str) -> bool {
 fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &str, info: &Info) {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let Ok(read) = s.try_clone() else { return };
+    // the request's read is bounded on the handle it reads from (a clone's timeout isn't shared on Windows)
+    read.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut r = BufReader::new(read);
     let mut s = s;
     let Some(req) = read_request(&mut r) else { return };
@@ -447,25 +544,22 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));
-            s.set_read_timeout(None).ok();
-            let w = Arc::new(Mutex::new(s));
+            r.get_ref().set_read_timeout(None).ok();
+            let Some((id, out)) = hub.add(&s) else { return };
             let hello = json!({ "type": "hello", "daemon": hello_body() });
-            if w.lock().unwrap().write_all(&frame(0x1, hello.to_string().as_bytes(), None)).is_err() {
-                return;
-            }
-            let id = hub.add(w.clone());
+            let _ = out.try_send(Arc::new(frame(0x1, hello.to_string().as_bytes(), None)));
             // the client's frames: a ping is answered, a close (or a dropped connection) ends it
             loop {
                 match read_frame(&mut r) {
                     Ok((0x9, data)) => {
-                        let _ = w.lock().unwrap().write_all(&frame(0xA, &data, None));
+                        let _ = out.try_send(Arc::new(frame(0xA, &data, None)));
                     }
                     Ok((0x8, _)) | Err(_) => break,
                     Ok(_) => {}
                 }
             }
             hub.remove(id);
-            let _ = w.lock().unwrap().shutdown(Shutdown::Both);
+            let _ = s.shutdown(Shutdown::Both);
         }
         ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "capabilities": CAPABILITIES })),
         ("POST", "/api/hello") => {
@@ -493,8 +587,11 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
 pub fn status(p: &Paths) -> Option<(Info, Value)> {
     let info = read_info(p)?;
     let token = read_token(p)?;
-    match http(info.port, &token, "GET", "/api/status", None) {
+    match request(info.port, &token, "GET", "/api/status", None) {
         Ok((200, v)) if v["info"]["pid"].as_u64() == Some(info.pid as u64) => Some((info, v)),
+        // slow to answer: still the daemon (and it holds the lock), so its file stays
+        Err(HttpError::Io(_)) => None,
+        // nothing listens, or something else does
         _ => {
             if read_info(p).is_some_and(|i| i == info) {
                 let _ = std::fs::remove_file(p.info());
@@ -549,16 +646,37 @@ pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
     }
     let mut child = cmd.spawn().map_err(|e| format!("데몬을 띄우지 못했어요: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(10);
+    let mut ended = None;
     while Instant::now() < deadline {
         if let Some((info, _)) = status(p) {
+            prune(p, &info.version);
             return Ok(info);
         }
-        if let Ok(Some(code)) = child.try_wait() {
-            return Err(format!("데몬이 바로 끝났어요 ({code}). {}", p.log().display()));
+        // ours may have ended because another start took the lock first: that one answers soon
+        if ended.is_none() {
+            ended = child.try_wait().ok().flatten();
         }
         thread::sleep(Duration::from_millis(50));
     }
-    Err("데몬이 10초 안에 답하지 않았어요".into())
+    if ended.is_none() {
+        // no orphan left behind
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    Err(match ended {
+        Some(code) => format!("데몬이 끝났어요 ({code}). {}", p.log().display()),
+        None => "데몬이 10초 안에 답하지 않았어요".into(),
+    })
+}
+
+/// Removes the binaries of other versions (`daemon/<version>/`); one still running (locked on Windows) stays.
+fn prune(p: &Paths, keep: &str) {
+    let Ok(dirs) = std::fs::read_dir(p.dir.join("daemon")) else { return };
+    for d in dirs.flatten() {
+        if d.file_name() != keep && d.path().is_dir() {
+            let _ = std::fs::remove_dir_all(d.path());
+        }
+    }
 }
 
 /// Asks the running daemon to stop and waits until it's gone. Ok(false): none was running.
@@ -596,7 +714,12 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
 }
 
 /// Connects to the daemon's event socket and calls `on_message` with each message until the connection ends.
-pub fn listen(p: &Paths, mut on_message: impl FnMut(Value)) -> Result<(), String> {
+pub fn listen(p: &Paths, on_message: impl FnMut(Value)) -> Result<(), String> {
+    listen_with(p, CLIENT_TIMEOUT, on_message)
+}
+
+/// `listen`, giving up when no frame (not even a ping) comes for `timeout`.
+fn listen_with(p: &Paths, timeout: Duration, mut on_message: impl FnMut(Value)) -> Result<(), String> {
     let info = read_info(p).ok_or("데몬이 없어요")?;
     let token = read_token(p).ok_or("토큰이 없어요")?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
@@ -604,6 +727,8 @@ pub fn listen(p: &Paths, mut on_message: impl FnMut(Value)) -> Result<(), String
     write!(s, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n\r\n", info.port)
         .map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s.try_clone().map_err(|e| e.to_string())?);
+    // on the handle it reads from (a cloned socket's timeout isn't shared on Windows)
+    r.get_ref().set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
     let mut line = String::new();
     r.read_line(&mut line).map_err(|e| e.to_string())?;
     if line.split_whitespace().nth(1) != Some("101") {
@@ -628,6 +753,7 @@ pub fn listen(p: &Paths, mut on_message: impl FnMut(Value)) -> Result<(), String
     if accept.as_deref() != Some(accept_key(&key).as_str()) {
         return Err("WebSocket 응답 키가 맞지 않아요".into());
     }
+    s.set_write_timeout(Some(WRITE_TIMEOUT)).ok();
     loop {
         match read_frame(&mut r).map_err(|e| e.to_string())? {
             (0x1, data) => on_message(serde_json::from_slice(&data).unwrap_or(Value::Null)),
@@ -764,6 +890,102 @@ mod tests {
         std::fs::write(p.token(), "t").unwrap();
         assert!(status(&p).is_none());
         assert!(!p.info().exists());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn a_second_daemon_cannot_serve_while_one_holds_the_lock() {
+        let p = temp("lock");
+        let d = serve(&p).unwrap();
+        let info = read_info(&p).unwrap();
+        assert_eq!(serve(&p).err().as_deref(), Some(ALREADY));
+        // the loser touched nothing
+        assert_eq!(read_info(&p).unwrap(), info);
+        assert_eq!(read_token(&p).unwrap(), d.token);
+        assert_eq!(std::fs::read_to_string(p.log()).unwrap().matches("started").count(), 1);
+        d.shutdown();
+        d.wait();
+        // let go with the daemon
+        let again = serve(&p).unwrap();
+        again.shutdown();
+        again.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn a_client_that_never_reads_holds_no_one_up_and_is_dropped() {
+        let p = temp("slow");
+        let d = serve(&p).unwrap();
+        // a WebSocket client that never reads
+        let mut s = TcpStream::connect(("127.0.0.1", d.info.port)).unwrap();
+        write!(s, "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {}\r\n\r\n", d.token).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while d.hub.count() == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(d.hub.count(), 1);
+        let big = json!("x".repeat(64 * 1024));
+        let started = Instant::now();
+        for _ in 0..(QUEUE_MAX + 10) {
+            d.emit("x://big", big.clone());
+            if d.hub.count() == 0 {
+                break;
+            }
+        }
+        // its queue filled: it was dropped, and nothing waited on it
+        assert_eq!(d.hub.count(), 0);
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        let t = Instant::now();
+        assert!(status(&p).is_some());
+        assert!(t.elapsed() < Duration::from_secs(2));
+        drop(s);
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn a_client_hearing_nothing_gives_up() {
+        let p = temp("quiet");
+        let d = serve(&p).unwrap();
+        let t = Instant::now();
+        let mut got = vec![];
+        // the hello, then silence (the first ping is 30 s away)
+        assert!(listen_with(&p, Duration::from_millis(300), |m| got.push(m)).is_err());
+        assert_eq!(got.len(), 1);
+        assert!(t.elapsed() < Duration::from_secs(5));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn other_versions_binaries_are_removed() {
+        let p = temp("prune");
+        for v in ["0.0.1", VERSION] {
+            std::fs::create_dir_all(p.dir.join("daemon").join(v)).unwrap();
+            std::fs::write(p.dir.join("daemon").join(v).join("maestro"), "x").unwrap();
+        }
+        prune(&p, VERSION);
+        assert!(!p.dir.join("daemon").join("0.0.1").exists());
+        assert!(p.dir.join("daemon").join(VERSION).join("maestro").exists());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// Needs `cargo build --bin maestro-cli` first: `cargo test --bin maestro daemon -- --ignored`.
+    #[test]
+    #[ignore]
+    fn starts_at_once_leave_one_daemon() {
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        assert!(exe.is_file(), "build maestro-cli first");
+        let p = temp("race");
+        let all: Vec<_> = (0..4).map(|_| { let (p, exe) = (p.clone(), exe.clone()); thread::spawn(move || start(&p, &exe)) }).collect();
+        let infos: Vec<Info> = all.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
+        assert!(infos.iter().all(|i| *i == infos[0]));
+        // only one ever started (the others found the lock taken before writing anything)
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(std::fs::read_to_string(p.log()).unwrap().matches("started").count(), 1);
+        assert!(stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
