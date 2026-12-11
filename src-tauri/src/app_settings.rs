@@ -100,7 +100,7 @@ const EDITOR: &[Setting] = &[
 /// in `get`.
 const VOICE: &[Setting] = &[
     s("voice.enabled", Bool, "받아쓰기"),
-    s("voice.device", Text, "마이크 이름 (비우면 기본 마이크)"),
+    s("voice.device", Text, "마이크 이름 (--value \"\"로 비우면 기본 마이크)"),
     s("voice.silence", Number(&[30, 60, 120, 0]), "침묵 후 멈춤 (초, 0 끔)"),
     s("voice.mode", Choice(&["toggle", "hold", "auto"]), "단축키 모드 (toggle 토글, hold 누르고 있기, auto 자동)"),
     s("voice.lang", Choice(&["ko", "en", "ja", "zh", "auto"]), "받아쓰기 언어"),
@@ -108,7 +108,7 @@ const VOICE: &[Setting] = &[
     s("voice.cleanup", Bool, "AI 정리 (받아쓴 말을 보조 모델에 보내 다듬어요)"),
     s("voice.vocab", Text, "어휘 (줄마다 하나, 클라우드 전사의 힌트)"),
     s("voice.cloudUrl", Text, "OpenAI 호환 전사 주소"),
-    s("voice.cloudModel", Text, "전사 모델 (비우면 whisper-1)"),
+    s("voice.cloudModel", Text, "전사 모델 (--value \"\"로 비우면 whisper-1)"),
 ];
 
 /// Every key `maestro settings` knows, in the order `--help` lists them.
@@ -156,10 +156,10 @@ pub fn check(key: &str, value: &str) -> Result<(&'static str, Value), String> {
 /// Keys that decide what new agents may do (their kind, their permission, auto answering for the user): set only by the 유틸 채팅's assistant,
 /// which the user drives, never by a project agent (it could raise the permission of the agents made after it).
 /// Also the voice keys that send the user's words or voice off this computer (AI 정리 to the assistant model, the
-/// cloud transcription server and its model): a project agent could otherwise turn them on, or point them at its
+/// model — "cloud" sends the voice and the cloud key —, the cloud transcription server and its model): a project agent could otherwise turn them on, or point them at its
 /// own server, without the user knowing (docs/features/ui/voice-input.md).
 pub fn only_assistant(key: &str) -> bool {
-    matches!(key, "defaultAgent" | "defaultPermission" | "defaultAuto" | "voice.cleanup" | "voice.cloudUrl" | "voice.cloudModel")
+    matches!(key, "defaultAgent" | "defaultPermission" | "defaultAuto" | "voice.cleanup" | "voice.model" | "voice.cloudUrl" | "voice.cloudModel")
 }
 
 /// The agents that can run as one (catalog.rs), by id.
@@ -231,7 +231,7 @@ mod tests {
         assert!(!get(None).unwrap().to_string().contains("sk-secret"));
         assert!(get(Some("voice.cloudKey")).is_err());
         // what sends the user's words away is the assistant's to set, not a project agent's
-        assert!(only_assistant("voice.cleanup") && only_assistant("voice.cloudUrl") && only_assistant("voice.cloudModel") && !only_assistant("voice.lang"));
+        assert!(only_assistant("voice.cleanup") && only_assistant("voice.cloudUrl") && only_assistant("voice.cloudModel") && only_assistant("voice.model") && !only_assistant("voice.lang"));
     }
 
     #[test]

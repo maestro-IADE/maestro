@@ -45,7 +45,8 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Opti
     let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
     let first = route.split('/').next().unwrap_or("");
     let out = match first {
-        "settings" => settings(app, route, &arg, is_assistant(app, caller)),
+        // (`--value ""` given: an empty value, which only a text setting takes, e.g. voice.device back to the default)
+        "settings" => settings(app, route, &arg, is_assistant(app, caller), input["value"].is_string()),
         "project" => project(app, route, &arg),
         "agent" if matches!(route.split('/').nth(1), Some("list" | "open")) => agent(app, route, &arg),
         // a project agent has `worktree create` (its own permission at most, its worker): this one makes an agent with
@@ -59,7 +60,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Opti
     Some(out)
 }
 
-fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String, assistant: bool) -> Result<Value, String> {
+fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String, assistant: bool, value_given: bool) -> Result<Value, String> {
     let sub = route.split('/').nth(1).unwrap_or("get");
     match sub {
         "get" => {
@@ -68,7 +69,7 @@ fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String, assistan
             app_settings::get(Some(key.as_str()).filter(|k| !k.is_empty()))
         }
         "set" => {
-            let (key, value) = set_args(route, &arg("key"), &arg("value"))?;
+            let (key, value) = set_args(route, &arg("key"), &arg("value"), value_given)?;
             // a palette of the user's by its name
             let value = if key.eq_ignore_ascii_case("theme") && !value.starts_with("custom:") && app_settings::check(&key, &value).is_err() {
                 app_settings::palette_by_name(&app_settings::raw("customThemes")?, &value).unwrap_or(value)
@@ -131,15 +132,16 @@ fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String, assistan
 
 /// `settings set`'s key and value: from the words (`settings/set/<key>/<value…>`, the value everything after the key,
 /// `/` and all: a URL stays whole), the flags first (`--key`, `--value`: a value with spaces is safest there).
-pub fn set_args(route: &str, key_flag: &str, value_flag: &str) -> Result<(String, String), String> {
+/// `value_given`: `--value` was passed, so an empty value is meant (only a text setting takes one: `check`).
+pub fn set_args(route: &str, key_flag: &str, value_flag: &str, value_given: bool) -> Result<(String, String), String> {
     let rest = route.strip_prefix("settings/set").unwrap_or("").trim_start_matches('/');
     let (key, value) = match rest.split_once('/') {
         Some((k, v)) => (k.to_string(), v.to_string()),
         None => (rest.to_string(), String::new()),
     };
     let key = Some(key_flag.to_string()).filter(|k| !k.is_empty()).unwrap_or(key);
-    let value = Some(value_flag.to_string()).filter(|v| !v.is_empty()).unwrap_or(value);
-    if key.is_empty() || value.is_empty() {
+    let value = Some(value_flag.to_string()).filter(|v| !v.is_empty() || value_given).unwrap_or(value);
+    if key.is_empty() || (value.is_empty() && !value_given) {
         return Err("maestro settings set <키> <값> (`maestro settings --help`)".into());
     }
     Ok((key, value))
@@ -348,7 +350,7 @@ mod tests {
 
     #[test]
     fn set_takes_the_value_whole() {
-        let s = |r: &str| set_args(r, "", "").unwrap();
+        let s = |r: &str| set_args(r, "", "", false).unwrap();
         // a URL: `//` and a trailing `/` kept (words() would drop the empty pieces)
         assert_eq!(s("settings/set/voice.cloudUrl/https://api.openai.com/v1/"), ("voice.cloudUrl".into(), "https://api.openai.com/v1/".into()));
         assert_eq!(s("settings/set/theme/light"), ("theme".into(), "light".into()));
@@ -356,9 +358,12 @@ mod tests {
         let r = crate::util::unescape_route("settings/set/voice.device/Mic%20(Realtek%20Audio)");
         assert_eq!(s(&r).1, "Mic (Realtek Audio)");
         // flags win; a key alone needs one
-        assert_eq!(set_args("settings/set/theme", "", "ivory").unwrap(), ("theme".into(), "ivory".into()));
-        assert_eq!(set_args("settings/set", "theme", "a b").unwrap(), ("theme".into(), "a b".into()));
-        assert!(set_args("settings/set/theme", "", "").is_err());
+        assert_eq!(set_args("settings/set/theme", "", "ivory", true).unwrap(), ("theme".into(), "ivory".into()));
+        assert_eq!(set_args("settings/set", "theme", "a b", true).unwrap(), ("theme".into(), "a b".into()));
+        assert!(set_args("settings/set/theme", "", "", false).is_err());
+        // `--value ""`: an empty value on purpose (a text setting cleared); without it, still the usage
+        assert_eq!(set_args("settings/set/voice.device", "", "", true).unwrap(), ("voice.device".into(), String::new()));
+        assert!(crate::app_settings::check("voice.device", "").is_ok() && crate::app_settings::check("theme", "").is_err());
     }
 
 }
