@@ -51,7 +51,7 @@ pub fn start(home: &Path) {
         // since when the link is down (None: up, or never was)
         let mut lost: Option<Instant> = None;
         loop {
-            match daemon::ensure(&link.p, &exe, NEED) {
+            match crate::daemon_update::ensure(&link.p, &exe, NEED) {
                 Ok(info) => {
                     wait = Duration::from_secs(2);
                     match daemon::connect(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT) {

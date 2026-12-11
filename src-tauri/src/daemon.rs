@@ -689,6 +689,23 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             let (code, v) = crate::daemon_approval::ledger(info.port).route(m, path, &body, &peer);
             respond(&mut s, code, &v);
         }
+        // another version's app (daemon_update.rs, step 7): how busy, restart when idle
+        (m, path) if crate::daemon_update::is_route(path) => {
+            let (h, pt) = (hub.clone(), ptys.clone());
+            let here = crate::daemon_update::Here {
+                paths: p.clone(),
+                port: info.port,
+                token: token.to_string(),
+                terminals: Arc::new(move || pt.live()),
+                announce: Arc::new(move |m: &Value| {
+                    h.broadcast(m);
+                }),
+            };
+            let (code, v) = crate::daemon_update::route(m, path, &body, here);
+            respond(&mut s, code, &v);
+        }
+        // about to restart: nothing new starts in it
+        (_, path) if crate::daemon_update::refuses(info.port, path) => respond(&mut s, 503, &json!({ "error": crate::daemon_update::DRAINING })),
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));

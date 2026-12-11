@@ -31,7 +31,12 @@ impl Harness {
     /// `maestro daemon <cmd> --dir <dir>`: (exit code, its JSON output). Read through a pipe: the daemon `start`
     /// leaves running inherits no handles, so the pipe ends when the CLI does.
     fn cli(&self, cmd: &str) -> (i32, Value) {
-        let out = Command::new(CLI).args(["daemon", cmd, "--dir"]).arg(&self.dir).output().expect("maestro-cli runs");
+        self.cli_with(&[cmd], &[])
+    }
+
+    /// `maestro daemon <args…> --dir <dir>` with `env` set (a daemon it starts inherits it).
+    fn cli_with(&self, args: &[&str], env: &[(&str, &str)]) -> (i32, Value) {
+        let out = Command::new(CLI).arg("daemon").args(args).arg("--dir").arg(&self.dir).envs(env.iter().copied()).output().expect("maestro-cli runs");
         let text = String::from_utf8_lossy(&out.stdout);
         (out.status.code().unwrap_or(-1), serde_json::from_str(text.trim()).unwrap_or(Value::Null))
     }
@@ -315,4 +320,61 @@ fn a_prompt_in_the_daemon_is_answered_only_by_its_asker_and_never_broadcast() {
     assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key })).0, 404);
     // and the token is still required
     assert_eq!(http(port, "wrong", "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow", "key": key }))).0, 401);
+}
+
+/// Step 7: a busy daemon isn't restarted from the CLI without `--force` (exit 4); `--when-idle` arms it, it keeps
+/// serving while the work lasts, and once idle it tells its clients and stops (the app's link then starts the new
+/// version).
+#[test]
+fn a_busy_daemon_restarts_only_once_idle() {
+    let h = Harness::new("update");
+    // looks every 100 ms instead of 5 s
+    assert_eq!(h.cli_with(&["start"], &[("MAESTRO_DAEMON_CHECK_MS", "100")]).0, 0);
+    let (port, token) = (h.port(), h.token());
+    let pid = h.info()["pid"].clone();
+    let post = |route: &str, body: Value| http(port, &token, "POST", route, Some(&body));
+    let mut ws = Ws::connect(port, &token).unwrap();
+    assert_eq!(ws.next().unwrap()["type"], "hello");
+
+    // idle: nothing to wait for
+    let (code, st) = http(port, &token, "GET", "/api/update", None);
+    assert_eq!(code, 200, "{st}");
+    assert_eq!(st["busy"]["total"], 0);
+    assert_eq!(st["restartWhenIdle"], false);
+
+    // work: a prompt waiting for an answer
+    let key = "the-asking-apps-own-key";
+    let id = post("/api/approval/ask", json!({ "worktreePath": "C:/w", "toolName": "Bash", "key": key })).1["id"].clone();
+    assert_eq!(http(port, &token, "GET", "/api/update", None).1["busy"]["approvals"], 1);
+    let (code, busy) = h.cli("restart");
+    assert_eq!((code, &busy["busy"]), (4, &json!(1)), "{busy}");
+    assert_eq!(h.info()["pid"], pid, "not restarted");
+
+    // restart when idle: armed, and it waits while the work lasts
+    let (code, armed) = h.cli_with(&["restart", "--when-idle"], &[]);
+    assert_eq!((code, &armed["armed"]), (0, &json!(true)), "{armed}");
+    assert_eq!(http(port, &token, "GET", "/api/update", None).1["restartWhenIdle"], true);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(alive(port));
+    assert_eq!(h.info()["pid"], pid);
+
+    // the work ends: it says so to its clients and stops
+    post("/api/approval/done", json!({ "id": id, "key": key }));
+    let said = loop {
+        let m = ws.next().expect("a message before it stops");
+        if m["type"] == "restarting" {
+            break m;
+        }
+    };
+    assert!(said["version"].is_string());
+    wait_until("the port to close", || !alive(port));
+    assert!(!h.dir.join("daemon.json").exists());
+    assert_eq!(h.cli("status").0, 3);
+    let log = std::fs::read_to_string(h.dir.join("daemon.log")).unwrap_or_default();
+    assert!(log.contains("restart when idle: armed") && log.contains("restarting"), "{log}");
+
+    // a start (what the app's link does next) runs the new one
+    let (code, again) = h.cli("start");
+    assert_eq!(code, 0);
+    assert_ne!(again["pid"], pid);
 }

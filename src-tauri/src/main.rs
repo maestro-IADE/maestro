@@ -14,6 +14,8 @@ mod approval;
 mod approval_broker;
 mod approval_daemon;
 mod daemon_approval;
+mod daemon_update;
+mod daemon_info;
 mod peer;
 mod webview;
 mod webagent;
@@ -3790,6 +3792,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_routes::settings_mirror,
             app_routes::assistant_ensure,
+            daemon_info::daemon_state,
+            daemon_info::daemon_restart_now,
             list_repos,
             project_icon,
             project_owner,

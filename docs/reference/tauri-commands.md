@@ -2,9 +2,9 @@
 title: Tauri 명령 목록
 area: reference
 status: done
-files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs, src-tauri/src/openin.rs]
+files: [src-tauri/src/main.rs, src/ipc.ts, src-tauri/src/daemon_info.rs, src-tauri/src/worktree.rs, src-tauri/src/agent.rs, src-tauri/src/tui_wait.rs, src-tauri/src/approval.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/commands.rs, src-tauri/src/library.rs, src-tauri/src/antigravity.rs, src-tauri/src/runtime.rs, src-tauri/src/pr.rs, src-tauri/src/github.rs, src-tauri/src/project.rs, src-tauri/src/prep.rs, src-tauri/src/newproject.rs, src-tauri/src/openin.rs]
 related: [architecture/overview.md, reference/events.md, reference/storage-layout.md, architecture/runtime-events.md]
-updated: 2026-12-04
+updated: 2026-12-11
 ---
 
 # Tauri 명령 목록
@@ -201,6 +201,13 @@ updated: 2026-12-04
 | `turn_off_agent` | `turnOffAgent` | `worktreePath` | 없음 | 에이전트 메뉴의 슬립. 프로세스 트리를 끝내요(`Agent::kill`). 대화는 남고 다음 시작에 이어서 켜져요 |
 | `turn_off_idle` | `turnOffIdle` | 없음 | `number` | 메모리 경고의 쉬는 에이전트 슬립. 쉬고(`Idle`), 승인 대기·전환·백그라운드 셸이 없는 에이전트를 모두 끄고 몇 개인지 돌려줘요. `spawn_blocking` |
 | `memory_report` | `memoryReport` | 없음 | `MemoryReport` | 마지막 메모리 측정(10초마다, memory.rs). 다음 것은 `maestro://memory` → [에이전트 끄기](../features/agents/away-stop.md) |
+
+## 데몬
+
+| Rust 명령 | `ipc.*` | 인자 | 반환 | 용도 |
+|---|---|---|---|---|
+| `daemon_state` | 없음(`AboutSection.tsx`가 `invoke`) | 없음 | `{ app, off? , running?, version?, busy?, terminals?, approvals?, restartWhenIdle?, waitingMs? }` | 설정 → 정보의 데몬 줄. 꺼져 있으면(`MAESTRO_NO_DAEMON=1`) `off`, 없으면 `running: false`. 단계 7 전 데몬은 `busy`가 `null`이에요. `spawn_blocking` → [데몬 업데이트](../architecture/daemon-update.md) |
+| `daemon_restart_now` | 없음(같음) | 없음 | `daemon_state`와 같음 | 사용자의 "지금 다시 시작": 데몬을 멈추고(그 안의 터미널도) 앱 옆 `maestro-cli`로 이 버전의 데몬을 띄워요. 앱의 연결은 스스로 다시 붙어요. 일하는 것이 있으면 화면이 한 번 더 누르게 해요. `spawn_blocking` |
 
 ## 제약과 알려진 문제
 
