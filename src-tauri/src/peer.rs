@@ -102,13 +102,23 @@ fn tcp_row(line: &str) -> Option<(SocketAddr, SocketAddr, u64)> {
     Some((addr(f.get(1)?)?, addr(f.get(2)?)?, f.get(9)?.parse().ok()?))
 }
 
+/// The socket inode of the connection `local` → `remote` in `/proc/net/tcp`'s text. One still waiting in a
+/// listener's accept queue (a client asking right after its connect, before the server took it) belongs to no
+/// process yet (inode 0): then the listening socket on `local`'s is the one, its owner being the server.
+#[cfg(any(target_os = "linux", test))]
+fn tcp_inode(table: &str, local: SocketAddr, remote: SocketAddr) -> Option<u64> {
+    let rows: Vec<(SocketAddr, SocketAddr, u64)> = table.lines().skip(1).filter_map(tcp_row).collect();
+    let exact = rows.iter().find(|(l, r, _)| *l == local && *r == remote).map(|(_, _, i)| *i)?;
+    if exact != 0 {
+        return Some(exact);
+    }
+    rows.iter().find(|(l, r, i)| *l == local && r.port() == 0 && r.ip().is_unspecified() && *i != 0).map(|(_, _, i)| *i)
+}
+
 #[cfg(target_os = "linux")]
 fn owner(local: SocketAddr, remote: SocketAddr) -> Option<u32> {
     let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
-    let inode = table.lines().skip(1).filter_map(tcp_row).find(|(l, r, _)| *l == local && *r == remote).map(|(_, _, i)| i)?;
-    if inode == 0 {
-        return None;
-    }
+    let inode = tcp_inode(&table, local, remote)?;
     let want = format!("socket:[{inode}]");
     for p in std::fs::read_dir("/proc").ok()?.flatten() {
         let Some(pid) = p.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
@@ -174,6 +184,9 @@ fn owner(local: SocketAddr, remote: SocketAddr) -> Option<u32> {
     let i32_at = |b: &[u8], at: usize| i32::from_ne_bytes(b[at..at + 4].try_into().unwrap());
     let ip_at = |b: &[u8], at: usize| std::net::Ipv4Addr::new(b[at], b[at + 1], b[at + 2], b[at + 3]);
     let mut info = vec![0u8; 2048];
+    // a connection still in a listener's accept queue is in no process's fds yet (a client asking right after its
+    // connect): then the process listening on `local` is the one
+    let mut listener = None;
     for pid in pids {
         // the process's fds: proc_fdinfo { int32 proc_fd; uint32 proc_fdtype }
         let mut fds = vec![0u32; 2 * 1024];
@@ -198,9 +211,12 @@ fn owner(local: SocketAddr, remote: SocketAddr) -> Option<u32> {
             if port(INSI_LPORT) == local.port() && port(INSI_FPORT) == remote.port() && ip_at(b, INSI_LADDR4) == *local.ip() && ip_at(b, INSI_FADDR4) == *remote.ip() {
                 return Some(pid as u32);
             }
+            if listener.is_none() && port(INSI_LPORT) == local.port() && port(INSI_FPORT) == 0 && (ip_at(b, INSI_LADDR4) == *local.ip() || ip_at(b, INSI_LADDR4).is_unspecified()) {
+                listener = Some(pid as u32);
+            }
         }
     }
-    None
+    listener
 }
 
 #[cfg(target_os = "macos")]
@@ -223,6 +239,28 @@ fn owner(_: SocketAddr, _: SocketAddr) -> Option<u32> {
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn exe(_: u32) -> Option<PathBuf> {
     None
+}
+
+#[cfg(test)]
+mod linux_table_tests {
+    use super::*;
+
+    /// A connection to a listener on 127.0.0.1:45000 not accepted yet: its row has inode 0, the listener's is the one.
+    #[test]
+    fn a_connection_not_yet_accepted_is_the_listeners() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+   0: 0100007F:AFC8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 111 1 0 100 0 0 10 0\n\
+   1: 0100007F:AFC8 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1000        0 0 1 0 20 4 30 10 -1\n\
+   2: 0100007F:D431 0100007F:AFC8 01 00000000:00000000 00:00000000 00000000  1000        0 333 1 0 20 4 30 10 -1\n";
+        let server = SocketAddr::from(([127, 0, 0, 1], 45000));
+        let client = SocketAddr::from(([127, 0, 0, 1], 54321));
+        // the client asking who the server is: the listener's inode
+        assert_eq!(tcp_inode(table, server, client), Some(111));
+        // the server asking who the client is: the client's own socket
+        assert_eq!(tcp_inode(table, client, server), Some(333));
+        // no such connection: none (not the listener's)
+        assert_eq!(tcp_inode(table, server, SocketAddr::from(([127, 0, 0, 1], 1))), None);
+    }
 }
 
 #[cfg(test)]

@@ -143,7 +143,7 @@ impl Link {
     fn new(p: Paths) -> Arc<Link> {
         // std's RandomState is seeded randomly per instance (no crate needed); four of them make 256 bits
         let part = |i: u64| std::collections::hash_map::RandomState::new().hash_one((i, std::process::id(), std::time::SystemTime::now()));
-        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let cli = crate::daemon::built_cli();
         Link::with_key(p, (0..4).map(|i| format!("{:016x}", part(i))).collect(), Some(cli))
     }
 
@@ -644,7 +644,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_terminal_runs_in_a_real_daemon_process() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real");
         let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
@@ -836,7 +836,7 @@ mod tests {
     #[ignore]
     fn a_runtime_process_runs_in_a_real_daemon_process() {
         use std::io::{BufRead, Write};
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real-pipe");
         let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
@@ -993,7 +993,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_real_daemon_refuses_the_token_alone() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real-key");
         let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
@@ -1099,7 +1099,7 @@ Connection: close
     #[test]
     #[ignore]
     fn a_daemon_that_isnt_this_builds_gets_no_secret() {
-        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let cli = crate::daemon::built_cli();
         assert!(cli.is_file(), "build maestro-cli first");
         let p = temp("look-alike");
         std::fs::create_dir_all(&p.dir).unwrap();
@@ -1152,7 +1152,7 @@ Connection: close
         let p = temp("fake-py");
         let me = std::env::current_exe().unwrap();
         let Some((fake, log)) = daemon::fake_daemon(&p, &me) else { panic!("needs Python") };
-        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let cli = crate::daemon::built_cli();
         let link = Link::with_key(p.clone(), "z".repeat(64), Some(cli.clone()));
         // it answers like a daemon, but isn't one: ensure won't use it, and it won't stop when told (an idle daemon
         // that isn't this build's is replaced), so the app runs its own

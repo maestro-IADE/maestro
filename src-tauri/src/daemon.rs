@@ -1132,14 +1132,20 @@ fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned,
     if let Some(app) = app {
         cmd.arg("--app").arg(exe_path(app));
     }
-    let child = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(Spawned { child })
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).process_group(0);
+    // "text file busy" (ETXTBSY): a process forked elsewhere in this one, not yet at its exec, may still hold the
+    // write handle of the binary `install` just put there; it lets go in a moment
+    let mut tries = 0;
+    loop {
+        match cmd.spawn() {
+            Ok(child) => return Ok(Spawned { child }),
+            Err(e) if e.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
 }
 
 /// Removes the binaries of other versions (`daemon/<version>/`); one still running (locked on Windows) stays.
@@ -1359,6 +1365,16 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
     }
 }
 
+/// For tests: the `maestro-cli` cargo built beside the test binary, found up its folders (`target/debug/deps/…`, or
+/// `target/debug/build/<crate>/<hash>/out/…` with newer cargo). Its path whether there or not (tests that need it say
+/// so when it isn't).
+#[cfg(test)]
+pub(crate) fn built_cli() -> PathBuf {
+    let name = if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" };
+    let me = std::env::current_exe().unwrap();
+    me.ancestors().skip(1).map(|d| d.join(name)).find(|c| c.is_file()).unwrap_or_else(|| me.parent().unwrap().parent().unwrap().join(name))
+}
+
 /// For tests: a program that isn't Maestro's daemon (Python) taking `p`'s place: it writes `daemon.json` and the
 /// token, answers status and hello as if serving `app`, takes any request, answers an approval's ask with an id and
 /// its wait with "allow", and logs every request (headers and body) to the file it returns. None without Python.
@@ -1460,6 +1476,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Paths { dir }
+    }
+
+    /// The app asks who the daemon is right after connecting, before the daemon has accepted (Linux, macOS: such a
+    /// connection belongs to no process yet): the listener's owner answers. Many times, so a race shows.
+    #[test]
+    fn the_daemon_is_known_right_after_connecting() {
+        let p = temp("known");
+        let d = serve(&p).unwrap();
+        for _ in 0..50 {
+            let s = open(d.info.port).unwrap();
+            assert_eq!(crate::peer::of(&s).map(|(pid, _)| pid), Some(std::process::id()));
+            trusted(&s, &p, None).unwrap();
+        }
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     #[test]
@@ -1737,7 +1769,7 @@ mod tests {
     }
 
     fn cli_exe() -> PathBuf {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         exe
     }
