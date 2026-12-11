@@ -106,6 +106,9 @@ fn argv(exe: Vec<String>, meta: &AgentMeta, session_id: &str, resume: bool, sett
     a
 }
 
+/// The longest one assistant call may take (a summary takes a few seconds).
+const ASSIST_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// One cheap Claude call: no tools, MCP, slash commands or settings hooks, a tiny system prompt,
 /// nothing saved to disk (≈700 tokens with Haiku, well under a cent).
 fn summarize_with_claude(exe: Vec<String>, system: &str, conversation: &str, model: &str) -> Result<String, String> {
@@ -124,8 +127,24 @@ fn summarize_with_claude(exe: Vec<String>, system: &str, conversation: &str, mod
     }
     let mut child = cmd.spawn().map_err(|e| format!("요약 실행 실패: {e}"))?;
     child.stdin.take().unwrap().write_all(conversation.as_bytes()).map_err(|e| e.to_string())?; // dropped → EOF
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "요약 응답을 읽지 못했어요".to_string())?;
+    // (a CLI that hangs is stopped, so calls that gave up waiting, as 음성's AI 정리 does, don't pile up processes)
+    let mut stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdout, &mut buf);
+        let _ = tx.send(buf);
+    });
+    let out = match rx.recv_timeout(ASSIST_LIMIT) {
+        Ok(b) => b,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("보조 모델이 답하지 않아 그만뒀어요".into());
+        }
+    };
+    let _ = child.wait();
+    let v: Value = serde_json::from_slice(&out).map_err(|_| "요약 응답을 읽지 못했어요".to_string())?;
     match v["result"].as_str() {
         Some(s) if v["is_error"] != true => Ok(s.trim().to_string()),
         _ => Err("요약 실패".into()),

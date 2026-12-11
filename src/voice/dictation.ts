@@ -201,12 +201,16 @@ export function cancelDictation() {
 export const dictating = () => useDictation.getState().state !== "idle";
 
 /** Finish and resolve once the last words are in (for Enter / 보내기 while dictating). */
-export function finishAndWait(): Promise<void> {
-  if (!dictating()) return Promise.resolve();
+export async function finishAndWait(): Promise<void> {
+  if (!dictating()) return;
   const p = new Promise<void>((r) => waiters.push(r));
   finishDictation();
-  // (a stuck backend never holds the send forever)
-  return Promise.race([p, new Promise<void>((r) => setTimeout(r, 15000))]).then(() => new Promise((r) => setTimeout(r, 30)));
+  // the backend's last words (a stuck backend never holds the send forever)
+  await Promise.race([p, new Promise<void>((r) => setTimeout(r, 15000))]);
+  // then every phrase still being put in (AI 정리: each gives up after CLEANUP_MS), however many there are: none of
+  // them may land in the box after it was sent
+  await queue;
+  await new Promise((r) => setTimeout(r, 30));
 }
 
 export function toggleDictation(into?: HTMLElement) {

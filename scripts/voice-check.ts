@@ -36,6 +36,15 @@ equal(applyVocab("type script config", "TypeScript\nconfig"), "TypeScript config
 equal(applyVocab("a b c", "a"), "a b c");
 equal(applyVocab("아무 말", ""), "아무 말");
 equal(applyVocab("use  effect  끝", "useEffect"), "useEffect  끝");
+equal(applyVocab("pr 열어 줘", "PR"), "PR 열어 줘");
+equal(applyVocab("useeffect 고쳐", "useEffect"), "useEffect 고쳐");
+// terms spelled like ordinary words: an English phrase keeps its own words
+equal(applyVocab("can you set up the server", "setup"), "can you set up the server");
+equal(applyVocab("please log in to the site", "login"), "please log in to the site");
+equal(applyVocab("check out the main branch", "checkout"), "check out the main branch");
+equal(applyVocab("back up the database first", "backup"), "back up the database first");
+equal(applyVocab("let's go home and fix it", "Go\nIT"), "let's go home and fix it");
+equal(applyVocab("open a pr please", "PR"), "open a pr please");
 
 equal(progressText(50, 200), "25%");
 equal(progressText(300, 200), "100%");

@@ -89,14 +89,22 @@ const fold = (s: string) => s.toLowerCase().replace(/[\s\-_.]/g, "");
 const TRAIL = /[.,!?;:)\]}…。，、！？]+$/;
 const HANGUL_TAIL = /^[가-힣]*$/;
 
+/** An identifier: lower case and an upper case letter past the first (useEffect, TypeScript, GitHub, iOS). */
+const isIdent = (w: string) => /[a-z]/.test(w) && /[A-Z]/.test(w.slice(1));
+
 /**
- * 어휘 for every model: words the phrase heard apart or in another case, written as given ("use effect" →
- * "useEffect", "pr을" → "PR을"). Up to four heard words make one, matched without case, spaces, - _ or .; a
- * Korean particle right after it stays. Words of one letter are left alone.
+ * 어휘 for every model: words heard apart or in another case, written as given. Careful with ordinary words, since
+ * many terms are spelled like them (setup / set up, login / log in, Go / go, IT / it):
+ * - several heard words become one (up to four, matched without case, spaces, - _ or .) only for an identifier:
+ *   "use effect" → "useEffect", "type script" → "TypeScript"; "set up" stays.
+ * - one heard word is respelled when it is an identifier ("useeffect"), carries a Korean particle ("pr을" →
+ *   "PR을"), or sits in a Korean phrase ("pr 열어 줘" → "PR 열어 줘"); in an English phrase "go" and "it" stay.
+ * A Korean particle right after it stays. Words of one letter are left alone.
  */
 export function applyVocab(text: string, vocab: string): string {
   const words = vocab.split("\n").map((w) => w.trim()).filter((w) => fold(w).length >= 2);
   if (!words.length || !text.trim()) return text;
+  const korean = /[가-힣]/.test(text);
   const toks = text.split(/(\s+)/); // words at even places, the spaces between at odd
   for (let i = 0; i < toks.length; i += 2) {
     let done = false;
@@ -112,6 +120,7 @@ export function applyVocab(text: string, vocab: string): string {
         const f = fold(w);
         if (before.length >= f.length || !heard.startsWith(f) || !HANGUL_TAIL.test(heard.slice(f.length))) continue;
         const tail = heard.slice(f.length);
+        if (n > 1 ? !isIdent(w) : !(isIdent(w) || tail || korean)) continue;
         toks.splice(i, end - i + 1, w + tail + trail);
         done = true;
         break;
