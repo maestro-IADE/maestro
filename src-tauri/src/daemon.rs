@@ -1123,7 +1123,8 @@ mod tests {
         // queue or by a write that times out (`WRITE_TIMEOUT`), and checks what must hold either way: no send waits
         // on it, and others are answered meanwhile.
         let big = json!("x".repeat(64 * 1024));
-        let deadline = Instant::now() + WRITE_TIMEOUT * 3;
+        // (Linux lets a blocked write trickle on as its buffers grow, so a timeout can take a few times WRITE_TIMEOUT)
+        let deadline = Instant::now() + WRITE_TIMEOUT * 6;
         let (mut slowest, mut sent) = (Duration::ZERO, 0);
         while d.hub.count() > 0 && Instant::now() < deadline {
             let t = Instant::now();
