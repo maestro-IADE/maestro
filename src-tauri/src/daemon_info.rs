@@ -4,17 +4,11 @@
 use crate::daemon::{self, Paths, VERSION};
 use crate::daemon_update;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tauri::AppHandle;
 
 fn off() -> bool {
     std::env::var_os("MAESTRO_NO_DAEMON").is_some_and(|v| v == "1")
-}
-
-/// The `maestro` CLI next to this app: it's also the daemon (as daemon_link.rs finds it).
-fn cli_exe() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.with_file_name(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" })).filter(|p| p.is_file())
 }
 
 /// `{app, off}`, or `{app, running: false}`, or `{app, running, version, busy, restartWhenIdle, waitingMs}`.
@@ -49,11 +43,13 @@ pub async fn daemon_state(app: AppHandle) -> Result<Value, String> {
 pub async fn daemon_restart_now(app: AppHandle) -> Result<Value, String> {
     let home = crate::home(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let exe = cli_exe().ok_or("maestro-cli가 앱 옆에 없어요")?;
+        let exe = daemon::app_cli().ok_or("maestro-cli가 앱 옆에 없어요")?;
+        // serving this app: it starts processes for it alone
+        let app = std::env::current_exe().map_err(|e| e.to_string())?;
         let p = Paths::of_home(&home);
         daemon::log(&p, &format!("restart now: asked in Settings (app {VERSION})"));
         daemon::stop(&p)?;
-        daemon::start(&p, &exe)?;
+        daemon::start(&p, &exe, Some(&app))?;
         Ok(state_of(&home))
     })
     .await
