@@ -1612,6 +1612,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const box = useRef<HTMLTextAreaElement>(null);
   // 음성 입력: dictated phrases go in at the caret (voice/dictation.ts); never sent by themselves
   const shell = useRef<HTMLDivElement>(null);
+  const voiceWait = useRef(false);
   const voiceOn = useVoice((v) => v.enabled);
   const listening = useDictation((d) => d.state !== "idle" && !!d.for && !!shell.current?.contains(d.for));
   useDictationTarget(shell, (phrase) => {
@@ -1756,9 +1757,17 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const queued = useQueued(path, acp);
   const send = async (t = text, steer = false): Promise<void> => {
     // dictating: the last words first, then what the box holds by then
+    // (a second Enter or 보내기 while waiting does nothing: one send, not two)
+    if (voiceWait.current) return;
     if (dictating() && useDictation.getState().for && shell.current?.contains(useDictation.getState().for)) {
-      await finishAndWait();
-      return send(box.current?.value ?? t, steer);
+      voiceWait.current = true;
+      try {
+        await finishAndWait();
+      } finally {
+        voiceWait.current = false;
+      }
+      // the box's words (the last phrase came in meanwhile); a message given apart from the box (`/model X`) as it was
+      return send(t === text ? (box.current?.value ?? t) : t, steer);
     }
     // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
     // nothing of this agent's goes along (its runbook line, its canvas selection), and its own terminal waiting

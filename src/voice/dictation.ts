@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useStore } from "../store";
 import { useVoice } from "./voiceSettings";
 import type { VoicePrefs } from "./voiceModel";
@@ -88,28 +88,41 @@ export const useDictation = create<{
 let target: Target | null = null;
 let waiters: (() => void)[] = [];
 let wired = false;
+/** this window's dictation now (its events carry it); null: none, and any late event is dropped */
+let session: string | null = null;
+let seq = 0;
+
+function settle() {
+  const w = waiters;
+  waiters = [];
+  w.forEach((f) => f());
+}
 
 function wire() {
   if (wired) return;
   wired = true;
-  void listen<{ state: string; reason?: string }>("voice://state", (e) => {
+  // this window's events only (the backend sends a dictation's events to the window that started it)
+  const win = getCurrentWebviewWindow();
+  const mine = (p: { id?: string }) => !!session && p.id === session;
+  void win.listen<{ id: string; state: string }>("voice://state", (e) => {
+    if (!mine(e.payload)) return;
     const s = e.payload.state;
     if (s === "stopped") {
-      useDictation.setState({ state: "idle", pending: false, for: null });
+      session = null;
       target = null;
-      const w = waiters;
-      waiters = [];
-      w.forEach((f) => f());
-    } else if (s === "listening" && useDictation.getState().state !== "finishing") useDictation.setState({ state: "listening" });
+      useDictation.setState({ state: "idle", pending: false, for: null });
+      settle();
+    } else if (s === "listening" && useDictation.getState().state === "loading") useDictation.setState({ state: "listening" });
   });
-  void listen<{ on: boolean }>("voice://pending", (e) => useDictation.setState({ pending: e.payload.on }));
-  void listen<{ text: string }>("voice://phrase", (e) => {
+  void win.listen<{ id: string; on: boolean }>("voice://pending", (e) => mine(e.payload) && useDictation.setState({ pending: e.payload.on }));
+  void win.listen<{ id: string; text: string }>("voice://phrase", (e) => {
+    if (!mine(e.payload)) return;
     const t = e.payload.text;
     useDictation.setState((s) => ({ said: [...s.said, t] }));
     const to = target && targets.has(target) ? target : current();
     to?.insert(t);
   });
-  void listen<{ error: string }>("voice://error", (e) => useStore.getState().setError(e.payload.error));
+  void win.listen<{ id: string; error: string }>("voice://error", (e) => mine(e.payload) && useStore.getState().setError(e.payload.error));
 }
 
 /** Start dictating into `into` (or the focused target). */
@@ -120,14 +133,22 @@ export async function startDictation(into?: HTMLElement) {
     useStore.getState().setError("받아쓰기를 먼저 켜 주세요 · 설정 → 음성");
     return;
   }
+  const id = `${Date.now().toString(36)}-${++seq}`;
+  session = id;
   target = (into && [...targets].find((t) => t.el.contains(into))) || current();
   useDictation.setState({ state: "loading", pending: false, said: [], for: target?.el ?? null });
   try {
-    const fallback = await invoke<boolean>("voice_start", { opts: opts(p) });
+    const fallback = await invoke<boolean>("voice_start", { id, opts: opts(p) });
+    if (session !== id) return;
     if (fallback) useStore.getState().setError("고른 마이크가 없어서 기본 마이크로 들어요");
     if (useDictation.getState().state === "loading") useDictation.setState({ state: "listening" });
   } catch (e) {
+    // (cancelled or started again meanwhile: nothing to say)
+    if (session !== id) return;
+    session = null;
+    target = null;
     useDictation.setState({ state: "idle", for: null });
+    settle();
     useStore.getState().setError(e);
   }
 }
@@ -139,11 +160,13 @@ export function finishDictation() {
   void invoke("voice_stop");
 }
 
-/** 취소: stop now, the words not read yet are dropped (what went in stays). */
+/** 취소: stop now; the words not read yet, or being read, are dropped (what went in stays). */
 export function cancelDictation() {
   void invoke("voice_cancel");
-  useDictation.setState({ state: "idle", pending: false, for: null });
+  session = null;
   target = null;
+  useDictation.setState({ state: "idle", pending: false, for: null });
+  settle();
 }
 
 export const dictating = () => useDictation.getState().state !== "idle";

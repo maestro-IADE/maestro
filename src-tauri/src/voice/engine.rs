@@ -5,9 +5,10 @@ use super::models::{self, Kind, Model};
 use super::vad;
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub enum Engine {
-    Local(OfflineRecognizer),
+    Local(Arc<OfflineRecognizer>),
     Cloud(Cloud),
 }
 
@@ -23,6 +24,34 @@ pub struct Cloud {
 
 fn path(dir: &Path, f: &str) -> Option<String> {
     Some(dir.join(f).to_string_lossy().into_owned())
+}
+
+/// The last recognizer opened, by model and language: reading a model takes seconds (SenseVoice ~230MB), so the
+/// next dictation with the same one starts at once.
+fn cache() -> &'static Mutex<Option<(String, Arc<OfflineRecognizer>)>> {
+    static C: OnceLock<Mutex<Option<(String, Arc<OfflineRecognizer>)>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// `local`, kept for next time (a removed model is dropped from the cache by `forget`).
+pub fn local_cached(root: &Path, m: &Model, lang: &str) -> Result<Arc<OfflineRecognizer>, String> {
+    let key = format!("{}|{lang}", m.id);
+    let mut c = cache().lock().unwrap();
+    if let Some((k, r)) = c.as_ref() {
+        if *k == key && models::installed(root, m) {
+            return Ok(r.clone());
+        }
+    }
+    let r = Arc::new(local(root, m, lang)?);
+    *c = Some((key, r.clone()));
+    Ok(r)
+}
+
+pub fn forget(id: &str) {
+    let mut c = cache().lock().unwrap();
+    if c.as_ref().is_some_and(|(k, _)| k.split('|').next() == Some(id)) {
+        *c = None;
+    }
 }
 
 /// The recognizer for an installed model. `lang` is the dictation language ("auto" lets the model pick).

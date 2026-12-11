@@ -152,12 +152,18 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
       ipc.ptyWrite(path, d).catch(() => {});
     });
     termObj.current = term;
+    let voiceWait = false;
     term.attachCustomKeyEventHandler((e) => {
       const d = useDictation.getState().for;
-      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && dictating() && d && host.current?.contains(d)) {
-        if (e.type === "keydown") {
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && (voiceWait || (dictating() && d && host.current?.contains(d)))) {
+        // (one Enter goes, however many are pressed while waiting)
+        if (e.type === "keydown" && !voiceWait) {
           e.preventDefault();
-          void finishAndWait().then(() => ipc.ptyWrite(path, "\r").catch(() => {}));
+          voiceWait = true;
+          void finishAndWait().then(() => {
+            voiceWait = false;
+            return ipc.ptyWrite(path, "\r").catch(() => {});
+          });
         }
         return false;
       }

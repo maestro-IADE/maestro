@@ -119,16 +119,28 @@ pub fn install_archive(root: &Path, m: &Model, archive: &Path) -> Result<(), Str
         fs::remove_dir_all(&part).map_err(|e| e.to_string())?;
     }
     fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+    let r = unpack_into(root, m, archive, &part);
+    // (a failed unpack can leave gigabytes behind; a half-filled model folder is not kept either)
+    let _ = fs::remove_dir_all(&part);
+    if r.is_err() {
+        let _ = fs::remove_dir_all(dir(root, m));
+    }
+    r
+}
+
+fn unpack_into(root: &Path, m: &Model, archive: &Path, part: &Path) -> Result<(), String> {
     let f = fs::File::open(archive).map_err(|e| e.to_string())?;
-    tar::Archive::new(bzip2::read::BzDecoder::new(f)).unpack(&part).map_err(|e| format!("압축을 풀지 못했어요: {e}"))?;
+    tar::Archive::new(bzip2::read::BzDecoder::new(f)).unpack(part).map_err(|e| format!("압축을 풀지 못했어요: {e}"))?;
     let out = dir(root, m);
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     for name in m.files {
-        let src = find_file(&part, name).ok_or_else(|| format!("받은 파일에 {name}이 없어요"))?;
-        fs::rename(&src, out.join(name)).or_else(|_| fs::copy(&src, out.join(name)).map(|_| ())).map_err(|e| e.to_string())?;
+        let src = find_file(part, name).ok_or_else(|| format!("받은 파일에 {name}이 없어요"))?;
+        if let Err(e) = fs::rename(&src, out.join(name)).or_else(|_| fs::copy(&src, out.join(name)).map(|_| ())) {
+            let _ = fs::remove_dir_all(&out);
+            return Err(e.to_string());
+        }
     }
-    let _ = fs::remove_dir_all(&part);
     if !installed(root, m) {
         let _ = fs::remove_dir_all(&out);
         return Err("받은 모델이 온전하지 않아요".into());
@@ -244,6 +256,13 @@ mod tests {
         let a = archive(&d, &[("model.int8.onnx", b"onnx")]);
         assert!(install_archive(&root, &FAKE, &a).is_err());
         assert!(!installed(&root, &FAKE));
+        assert!(!root.join(".part-fake").exists());
+        assert!(!dir(&root, &FAKE).exists());
+        // not an archive at all
+        let junk = d.join("junk.tar.bz2");
+        fs::write(&junk, b"not bzip2").unwrap();
+        assert!(install_archive(&root, &FAKE, &junk).is_err());
+        assert!(!root.join(".part-fake").exists());
         let a = archive(&d, &[("model.int8.onnx", b"onnx"), ("tokens.txt", b"")]);
         assert!(install_archive(&root, &FAKE, &a).is_err());
         assert!(!dir(&root, &FAKE).exists());

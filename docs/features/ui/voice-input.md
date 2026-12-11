@@ -19,28 +19,31 @@ updated: 2026-12-11
 - 받아쓰기 **켜기**: 1초 녹음으로 OS 마이크 권한을 묻게 하고(macOS는 `NSMicrophoneUsageDescription`), 언어에 맞는 추천 모델을 받아요(한국어·중국어·일본어 → SenseVoice, 영어 → Parakeet, 나머지 → Whisper tiny). 켠 뒤에는 스위치로 끌 수 있어요.
 - **마이크**: 기본 마이크 또는 장치 하나. 고른 장치가 없어지면 기본 마이크를 쓰고 행 설명과 시작할 때 토스트로 알려요.
 - **테스트**: 4초 녹음 → 재생기와 받아쓴 글.
-- **침묵 후 멈춤**: 30초 / 1분(기본) / 2분 / 끔. 그동안 말이 없으면 받아쓰기가 저절로 끝나요.
+- **침묵 후 멈춤**: 30초 / 1분(기본) / 2분 / 끔. 그동안 말이 없으면 받아쓰기가 저절로 끝나요(시계로 재요).
 - **모드**(단축키): 토글(누르면 시작, 다시 누르면 끝) / 누르고 있기(누르는 동안만) / 자동(400ms 넘게 누르면 누르고 있기, 짧게 누르면 토글). 마이크 버튼은 모드와 상관없이 토글이에요.
 - **언어**: 한국어(기본) / English / 日本語 / 中文 / 자동 감지.
 - **음성 모델**: 모델마다 받기(진행률 · 취소) · 고르기 · 내리기. 맨 아래 "클라우드"는 전사 주소를 넣으면 고를 수 있어요.
 - **어휘**: 한 줄에 하나. 클라우드 전사의 `prompt`로 보내요(기기 안 모델은 아직 쓰지 않아요).
-- **클라우드 전사**: OpenAI 호환 주소(`…/v1` 또는 `…/audio/transcriptions`), 모델(비우면 `whisper-1`), 키. 키는 `~/.maestro/voice/cloud-key`에만 저장하고 화면으로 다시 읽어 오지 않아요.
+- **클라우드 전사**: OpenAI 호환 주소(`…/v1` 또는 `…/audio/transcriptions`), 모델(비우면 `whisper-1`), 키. 키는 `~/.maestro/voice/cloud-key`에만 저장하고(macOS·Linux는 0600) 화면으로 다시 읽어 오지 않아요. 주소가 https가 아니면 행 설명이 경고해요.
 
 **받아쓰는 동안**
-- 화면 아래 가운데 알약: 빨간 점(듣는 중 깜박임), 지금까지 넣은 말(끝 60자), 말하는 중이거나 읽는 중인 구절은 "…", **끝내기**(마지막 말까지 넣고 끝), **취소**(X: 아직 안 읽은 말은 버려요. 이미 넣은 말은 남아요).
+- 화면 아래 가운데 알약: 빨간 점(듣는 중 깜박임), 지금까지 넣은 말(끝 60자), 말하는 중이거나 읽는 중인 구절은 "…", **끝내기**(마지막 말까지 넣고 끝), **취소**(X: 아직 안 읽은 말과 읽는 중인 말은 버려요. 이미 넣은 말은 남아요).
 - 구절은 시작할 때 포커스가 있던 곳(없으면 마지막으로 포커스됐던 곳)에 들어가요.
   - 채팅 입력창: 커서 자리에(선택은 바꿔요), 앞뒤 낱말과 붙으면 띄어 써요. 받아쓰는 동안 그 입력창의 마이크 버튼이 빨개요.
   - 터미널: `term.paste`(괄호 붙여넣기)로 넣고 구절 뒤에 한 칸 띄워요. Enter를 누르면 마지막 말을 기다렸다가 Enter를 보내요.
+- 끝내기·Enter·보내기: 마이크를 끄고, 그때까지 들어온 소리를 모두(앞 구절을 읽는 동안 쌓인 것, 한 프레임이 안 되는 끝부분까지) 읽어 넣은 뒤 끝나요. 기다리는 동안 Enter나 보내기를 또 눌러도 한 번만 보내요.
+- 마이크가 빠지거나(cpal 오류) 3초 동안 소리가 전혀 안 오면 토스트("마이크가 끊겼어요" / "마이크에서 소리가 오지 않아요")와 함께 끝나요. 마이크가 30초 안에 안 열리면 포기하고, 늦게 열린 스트림은 바로 닫아요.
+- 받아쓰기는 시작한 창의 것이에요. 다른 창에는 알약도 말도 가지 않아요.
 
-**설정 키**: `maestro settings get|set`이 `voice.*` 키(`VOICE_SETTING_KEYS`: enabled, device, silence, mode, lang, model, vocab, cloudUrl, cloudModel)를 다뤄요. 클라우드 키는 목록에 없어요.
+**설정 키**: `maestro settings get|set`이 `voice.*` 키(`VOICE_SETTING_KEYS`: enabled, device, silence, mode, lang, model, vocab, cloudUrl, cloudModel)를 다룰 거예요(util-chat #40의 레지스트리가 들어온 뒤 연결). 띄어쓰기나 `/`가 든 값은 `--value "…"`로 넣어요. 클라우드 키는 목록에 없어요.
 
 ## 구현
 
 - 엔진(`src-tauri/src/voice/`)
-  - `mod.rs`: 명령 `voice_devices`, `voice_models`, `voice_suggested`, `voice_model_download|cancel|remove`, `voice_cloud_key_set|has`, `voice_start`(기본 마이크로 바꿨는지 돌려줌), `voice_stop`(끝내기), `voice_cancel`, `voice_test`. 이벤트 `voice://state`(loading/listening/stopped + 이유 done·cancel·silence·error), `voice://pending`, `voice://phrase`, `voice://error`, `voice://download`. cpal 스트림은 스레드를 못 옮겨서 자기 스레드에서 열어요.
+  - `mod.rs`: 명령 `voice_devices`, `voice_models`, `voice_suggested`, `voice_model_download|cancel|remove`, `voice_cloud_key_set|has`, `voice_start`(기본 마이크로 바꿨는지 돌려줌), `voice_stop`(끝내기), `voice_cancel`, `voice_test`. `voice_start`·`voice_test`는 async + `spawn_blocking`이라 모델·마이크를 여는 몇 초 동안 메인 스레드를 막지 않아요. 이벤트 `voice://state`(loading/listening/stopped + 이유 done·cancel·silence·error), `voice://pending`, `voice://phrase`, `voice://error`는 시작한 창에만(`emit_to` 창 label) 가고 화면이 정한 세션 id를 실어요. 화면은 자기 창 리스너(`getCurrentWebviewWindow().listen`)로 받고 지금 id가 아닌 것은 버려요. `voice://download`는 모든 창에 가요. cpal 스트림은 스레드를 못 옮겨서 자기 스레드에서 열어요.
   - `vad.rs`: 30ms 프레임 에너지 게이트(방 소음 바닥의 3배, 최소 0.012). 700ms 조용하면 구절 끝, 20초면 강제로 끊어요. 시작 전 240ms를 붙여 첫소리를 안 잘라요. 모노 섞기, 16kHz 선형 리샘플, WAV.
-  - `models.rs`: 모델 목록과 `~/.maestro/voice/models/<id>`. `<id>.download` → `.part-<id>`에 풀기 → 필요한 파일만 `<id>`로. 모든 파일이 있고 비어 있지 않아야 "받음".
-  - `engine.rs`: SenseVoice(`use_itn`), Whisper(`transcribe`), NeMo transducer(Parakeet) 설정, 클라우드 multipart POST.
+  - `models.rs`: 모델 목록과 `~/.maestro/voice/models/<id>`. `<id>.download` → `.part-<id>`에 풀기 → 필요한 파일만 `<id>`로. 실패하면 `.part-<id>`와 반쯤 찬 `<id>`를 지워요. 모든 파일이 있고 비어 있지 않아야 "받음".
+  - `engine.rs`: 마지막으로 연 recognizer를 모델+언어로 캐시해요(`local_cached`, 내리면 `forget`). SenseVoice(`use_itn`), Whisper(`transcribe`), NeMo transducer(Parakeet) 설정, 클라우드 multipart POST.
 - 화면: `voiceSettings.ts`(`maestro.voice` localStorage), `dictation.ts`(이벤트 · 대상 등록 `useDictationTarget` · `finishAndWait`), `DictationPill.tsx`(알약 + 단축키 리스너, Workspace에 한 번), `VoiceSection.tsx`.
 - 테스트: `cargo test voice::`(가짜 `.tar.bz2`로 받기·검증·내리기, VAD, 리샘플, multipart), `scripts/voice-check.ts`(넣기 띄어쓰기, 단축키, 설정 키).
 
@@ -50,6 +53,8 @@ updated: 2026-12-11
 - sherpa-onnx는 k2-fsa 공식 크레이트 `sherpa-onnx` 2.0.4를 **정적 링크**(`static`)로 써요. 빌드 스크립트가 대상에 맞는 미리 빌드된 정적 라이브러리(Windows는 `win-x64-static-MT-Release`, macOS는 `osx-arm64/x64-static`)를 GitHub 릴리스에서 받아 링크해서, exe 옆에 DLL을 둘 일도, 설치 파일에 리소스를 더할 일도 없어요. Windows에서 `cargo build`와 실행까지 확인했어요. 동적 링크는 DLL을 번들에 넣어야 해서 고르지 않았어요. 빌드에 네트워크가 필요해요(CI도). `SHERPA_ONNX_LIB_DIR`로 미리 받은 라이브러리를 줄 수 있어요.
 - 모델은 실행 중에 ureq로 `~/.maestro/voice/models`에 받아요(다른 Maestro 데이터처럼 `~/.maestro`). sherpa-onnx `asr-models` 릴리스의 `.tar.bz2`를 받고, int8 파일과 tokens만 남겨요. SenseVoice 2024-07-17(약 1GB 받고 약 230MB 남김), Whisper tiny(약 116MB), Parakeet TDT 0.6B v2 int8(약 482MB).
 - 구절 나누기는 Silero VAD 대신 에너지 게이트: 모델을 하나 더 받지 않아도 되고 테스트하기 쉬워요. 시끄러운 곳에서 부족하면 sherpa-onnx의 VAD로 바꿀 자리예요.
+- 리뷰(2026-12-11) 반영: 취소 뒤 늦게 들어오던 구절, 앞 세션의 늦은 stopped, 끝내기 때 버려지던 소리, 두 번 보내기, 다른 창으로 새던 말, 열린 채 남던 마이크, 빠진 마이크에서 끝나지 않던 듣기, 메인 스레드를 막던 시작을 고쳤어요. 세션 id는 화면이 정해요(시작 응답보다 먼저 오는 loading 이벤트도 알아보려고).
+- Linux 빌드: cpal이 ALSA(`alsa-sys`)를 써서 CI와 릴리스의 apt 목록에 `libasound2-dev`를 더했어요.
 - 기기 안 모델은 스트리밍이 아니라서 "대기 중인 말"은 글자가 아니라 "…"로 보여요.
 - 음성 설정은 `maestro.settings`가 아니라 자기 저장소 `maestro.voice`: 다른 작업(util-chat #40의 설정 키 레지스트리)과 같은 줄을 건드리지 않게.
 - 단축키는 `shortcuts.ts`의 표가 아니라 알약의 캡처 리스너에서 받아요: 누르고 있기·자동 모드는 keyup이 필요하고, 터미널 안에서도 먼저 받아야 해서요. Ctrl+Shift+Space는 `shortcuts.ts`·`termKeys.ts`에서 비어 있어요.

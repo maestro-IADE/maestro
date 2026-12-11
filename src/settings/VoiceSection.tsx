@@ -152,7 +152,7 @@ export function VoiceSection() {
       </Group>
 
       <Group title="클라우드 전사">
-        <Row label="주소" desc="예: https://api.openai.com/v1">
+        <Row label="주소" desc={v.cloudUrl.trim() && !/^https:\/\//i.test(v.cloudUrl.trim()) ? "https가 아니면 키와 소리가 암호화 없이 가요" : "예: https://api.openai.com/v1"}>
           <input aria-label="전사 주소" value={v.cloudUrl} onChange={(e) => v.set({ cloudUrl: e.target.value })} />
         </Row>
         <Row label="모델" desc="비우면 whisper-1">

@@ -1,8 +1,10 @@
 //! 음성 입력 (docs/features/ui/voice-input.md): dictation. The microphone is read here through cpal (not the webview,
 //! so no WebView2 / WKWebView permission quirks), cut into phrases by `vad`, and each phrase turned into words by
 //! `engine` (sherpa-onnx on the device, or an OpenAI-compatible endpoint). The page gets events:
-//! `voice://state` {state: loading | listening | stopped, reason?, error?}, `voice://pending` {on} while a phrase is
-//! being spoken or read, `voice://phrase` {text} for each phrase, `voice://download` for a model being fetched.
+//! `voice://state` {id, state: loading | listening | stopped, reason?}, `voice://pending` {id, on} while a phrase is
+//! being spoken or read, `voice://phrase` {id, text} for each phrase, `voice://error` {id, error}; `voice://download`
+//! for a model being fetched. A dictation's events go only to the window that started it and carry the id that
+//! window gave it, so a late event of an earlier dictation is told apart.
 //! Nothing here types or sends anything: the page puts the words where the focus is.
 
 pub mod engine;
@@ -22,6 +24,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 struct Session {
+    id: String,
     /// true: take the last words, then stop
     finish: Arc<AtomicBool>,
     /// true: stop now, drop what is pending
@@ -146,6 +149,7 @@ pub fn voice_model_cancel(id: String) {
 #[tauri::command]
 pub fn voice_model_remove(app: AppHandle, id: String) -> Result<(), String> {
     let m = models::find(&id).ok_or("모르는 모델이에요")?;
+    engine::forget(m.id);
     models::remove(&root(&app)?, m)
 }
 
@@ -158,7 +162,14 @@ pub fn voice_cloud_key_set(app: AppHandle, key: String) -> Result<(), String> {
         return Ok(());
     }
     std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&f, key.trim()).map_err(|e| e.to_string())
+    std::fs::write(&f, key.trim()).map_err(|e| e.to_string())?;
+    // only this user may read it
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -195,15 +206,24 @@ fn engine(app: &AppHandle, o: &Opts) -> Result<engine::Engine, String> {
         return Ok(engine::Engine::Cloud(engine::Cloud { url: o.cloud_url.clone(), key, model: o.cloud_model.clone(), lang: o.lang.clone(), prompt }));
     }
     let m = models::find(&o.model).ok_or("음성 모델을 골라 주세요")?;
-    Ok(engine::Engine::Local(engine::local(&root(app)?, m, &o.lang)?))
+    Ok(engine::Engine::Local(engine::local_cached(&root(app)?, m, &o.lang)?))
 }
 
+/// How long the microphone may take to open (macOS's first permission prompt waits on the user).
+const OPEN_WAIT: Duration = Duration::from_secs(30);
+/// No sound at all for this long while listening: the microphone is gone.
+const DEAD_AFTER: Duration = Duration::from_secs(3);
+
 /// The microphone, opened on its own thread (a cpal stream may not move between threads), sending 16 kHz mono
-/// chunks until `stop`. Answers whether the asked device was missing and the default was used instead.
+/// chunks until `stop` (the stream and its sender go with it, so the receiver sees the end). A device error
+/// (unplugged) sets `stop` too. Answers whether the asked device was missing and the default was used instead.
+/// Given up on (too slow), `stop` is set, so a stream that opens late closes at once.
 fn capture(device: &str, tx: mpsc::Sender<Vec<f32>>, stop: Arc<AtomicBool>) -> Result<bool, String> {
     let (ready_tx, ready_rx) = mpsc::channel::<Result<bool, String>>();
     let device = device.to_string();
+    let stop_t = stop.clone();
     std::thread::spawn(move || {
+        let stop = stop_t;
         let host = cpal::default_host();
         let named = (!device.is_empty())
             .then(|| host.input_devices().ok()?.find(|d| d.description().is_ok_and(|x| x.name() == device)))
@@ -217,7 +237,11 @@ fn capture(device: &str, tx: mpsc::Sender<Vec<f32>>, stop: Arc<AtomicBool>) -> R
             let cfg = dev.default_input_config().map_err(|e| format!("마이크를 열지 못했어요: {e}"))?;
             let ch = cfg.channels() as usize;
             let mut rs = vad::Resampler::new(cfg.sample_rate());
-            let err = |e| eprintln!("[voice] {e}");
+            let dead = stop.clone();
+            let err = move |e| {
+                eprintln!("[voice] {e}");
+                dead.store(true, Ordering::Relaxed);
+            };
             let sc: cpal::StreamConfig = cfg.config();
             let s = match cfg.sample_format() {
                 cpal::SampleFormat::F32 => dev.build_input_stream(sc, move |d: &[f32], _: &_| { let _ = tx.send(rs.run(&vad::mono(d, ch))); }, err, None),
@@ -235,7 +259,7 @@ fn capture(device: &str, tx: mpsc::Sender<Vec<f32>>, stop: Arc<AtomicBool>) -> R
             Ok(stream) => {
                 let _ = ready_tx.send(Ok(fallback));
                 while !stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(50));
+                    std::thread::sleep(Duration::from_millis(30));
                 }
                 drop(stream);
             }
@@ -244,78 +268,135 @@ fn capture(device: &str, tx: mpsc::Sender<Vec<f32>>, stop: Arc<AtomicBool>) -> R
             }
         }
     });
-    ready_rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "마이크가 답하지 않아요".to_string())?
+    let r = ready_rx.recv_timeout(OPEN_WAIT).unwrap_or_else(|_| Err("마이크가 답하지 않아요".to_string()));
+    if r.is_err() {
+        stop.store(true, Ordering::Relaxed);
+    }
+    r
 }
 
-/// Start dictating (stopping any dictation already going). Answers whether the default microphone was used
-/// because the chosen one is gone.
+fn live(id: &str) -> bool {
+    session().lock().unwrap().as_ref().is_some_and(|s| s.id == id)
+}
+
+/// Start dictating (stopping any dictation already going) for the calling window; `id` is the page's name for this
+/// dictation, carried by every event. Answers whether the default microphone was used because the chosen one is
+/// gone. Off the main thread: opening a model and the microphone take seconds.
 #[tauri::command]
-pub fn voice_start(app: AppHandle, opts: Opts) -> Result<bool, String> {
+pub async fn voice_start(app: AppHandle, window: tauri::Window, id: String, opts: Opts) -> Result<bool, String> {
+    let label = window.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || start(app, label, id, opts)).await.map_err(|e| e.to_string())?
+}
+
+fn start(app: AppHandle, label: String, id: String, opts: Opts) -> Result<bool, String> {
     voice_cancel();
     let finish = Arc::new(AtomicBool::new(false));
     let cancel = Arc::new(AtomicBool::new(false));
-    *session().lock().unwrap() = Some(Session { finish: finish.clone(), cancel: cancel.clone() });
-    let _ = app.emit("voice://state", json!({ "state": "loading" }));
-    let eng = match engine(&app, &opts) {
-        Ok(e) => e,
-        Err(e) => {
-            *session().lock().unwrap() = None;
-            return Err(e);
+    *session().lock().unwrap() = Some(Session { id: id.clone(), finish: finish.clone(), cancel: cancel.clone() });
+    let emit = {
+        let (app, label, id) = (app.clone(), label.clone(), id.clone());
+        move |ev: &str, mut v: serde_json::Value| {
+            v["id"] = json!(id);
+            let _ = app.emit_to(label.as_str(), ev, v);
         }
     };
+    let fail = |e: String| -> Result<bool, String> {
+        let mut s = session().lock().unwrap();
+        if s.as_ref().is_some_and(|s| s.id == id) {
+            *s = None;
+        }
+        Err(e)
+    };
+    emit("voice://state", json!({ "state": "loading" }));
+    let eng = match engine(&app, &opts) {
+        Ok(e) => e,
+        Err(e) => return fail(e),
+    };
+    // cancelled (or started again) while the model was opening
+    if !live(&id) {
+        return Err("취소했어요".into());
+    }
     let (tx, rx) = mpsc::channel();
     let mic_stop = Arc::new(AtomicBool::new(false));
     let fallback = match capture(&opts.device, tx, mic_stop.clone()) {
         Ok(f) => f,
-        Err(e) => {
-            *session().lock().unwrap() = None;
-            return Err(e);
-        }
+        Err(e) => return fail(e),
     };
-    let _ = app.emit("voice://state", json!({ "state": "listening" }));
+    emit("voice://state", json!({ "state": "listening" }));
     std::thread::spawn(move || {
         let mut seg = vad::Segmenter::default();
         let mut buf: Vec<f32> = vec![];
+        // a phrase read and put in, unless cancelled meanwhile (its words are then dropped)
         let say = |samples: Vec<f32>| {
-            let _ = app.emit("voice://pending", json!({ "on": true }));
-            match eng.transcribe(&samples) {
-                Ok(t) if !t.is_empty() => {
-                    let _ = app.emit("voice://phrase", json!({ "text": t }));
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    let _ = app.emit("voice://error", json!({ "error": e }));
-                }
+            if cancel.load(Ordering::Relaxed) {
+                return;
             }
-            let _ = app.emit("voice://pending", json!({ "on": false }));
+            emit("voice://pending", json!({ "on": true }));
+            let r = eng.transcribe(&samples);
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            match r {
+                Ok(t) if !t.is_empty() => emit("voice://phrase", json!({ "text": t })),
+                Ok(_) => {}
+                Err(e) => emit("voice://error", json!({ "error": e })),
+            }
+            emit("voice://pending", json!({ "on": false }));
         };
+        // 침묵 후 멈춤 by the clock, so no frames coming in counts as quiet too
+        let mut heard = Instant::now();
+        let mut last_sound = Instant::now();
         let reason = loop {
             if cancel.load(Ordering::Relaxed) {
                 break "cancel";
             }
             if finish.load(Ordering::Relaxed) {
-                if let Some(p) = seg.flush() {
+                // the microphone off, then everything it already gave: what queued up while a phrase was being
+                // read, and the last bit short of a frame
+                mic_stop.store(true, Ordering::Relaxed);
+                let until = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < until {
+                    match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(c) => buf.extend(c),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                }
+                let (_, phrases) = vad::cut(&mut seg, &mut buf, true);
+                for p in phrases {
                     say(p);
                 }
-                break "done";
+                break if cancel.load(Ordering::Relaxed) { "cancel" } else { "done" };
             }
-            if opts.silence_sec > 0 && seg.idle_ms() >= opts.silence_sec * 1000 {
+            if opts.silence_sec > 0 && !seg.speaking() && heard.elapsed() >= Duration::from_secs(opts.silence_sec as u64) {
                 break "silence";
             }
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(chunk) => buf.extend(chunk),
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => break "error",
-            }
-            while buf.len() >= vad::FRAME {
-                let f: Vec<f32> = buf.drain(..vad::FRAME).collect();
-                match seg.push(&f) {
-                    Some(vad::Ev::Start) => {
-                        let _ = app.emit("voice://pending", json!({ "on": true }));
-                    }
-                    Some(vad::Ev::Phrase(p)) => say(p),
-                    None => {}
+                Ok(chunk) => {
+                    last_sound = Instant::now();
+                    buf.extend(chunk);
                 }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if last_sound.elapsed() >= DEAD_AFTER {
+                        emit("voice://error", json!({ "error": "마이크에서 소리가 오지 않아요" }));
+                        break "error";
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    emit("voice://error", json!({ "error": "마이크가 끊겼어요" }));
+                    break "error";
+                }
+            }
+            let (began, phrases) = vad::cut(&mut seg, &mut buf, false);
+            if began || seg.speaking() {
+                heard = Instant::now();
+            }
+            if began {
+                emit("voice://pending", json!({ "on": true }));
+            }
+            for p in phrases {
+                say(p);
             }
         };
         mic_stop.store(true, Ordering::Relaxed);
@@ -324,8 +405,8 @@ pub fn voice_start(app: AppHandle, opts: Opts) -> Result<bool, String> {
             *s = None;
         }
         drop(s);
-        let _ = app.emit("voice://pending", json!({ "on": false }));
-        let _ = app.emit("voice://state", json!({ "state": "stopped", "reason": reason }));
+        emit("voice://pending", json!({ "on": false }));
+        emit("voice://state", json!({ "state": "stopped", "reason": reason }));
     });
     Ok(fallback)
 }
@@ -338,7 +419,7 @@ pub fn voice_stop() {
     }
 }
 
-/// 취소: stop now; what wasn't read yet is dropped.
+/// 취소: stop now; what wasn't read yet, or is being read, is dropped.
 #[tauri::command]
 pub fn voice_cancel() {
     if let Some(s) = session().lock().unwrap().take() {

@@ -44,10 +44,10 @@ pub fn rms(f: &[f32]) -> f32 {
 }
 
 impl Segmenter {
+    #[cfg(test)]
     pub fn idle_ms(&self) -> u32 {
         self.idle_ms
     }
-    #[cfg(test)]
     pub fn speaking(&self) -> bool {
         self.on
     }
@@ -96,6 +96,28 @@ impl Segmenter {
         let s = std::mem::take(&mut self.speech);
         (was && !s.is_empty()).then_some(s)
     }
+}
+
+/// `buf`'s whole frames through `seg` (what is left stays in `buf`). `last` (끝내기): also the rest, padded with
+/// quiet, and the phrase still being spoken. Answers whether speech began and the phrases ready.
+pub fn cut(seg: &mut Segmenter, buf: &mut Vec<f32>, last: bool) -> (bool, Vec<Vec<f32>>) {
+    let mut began = false;
+    let mut out = vec![];
+    if last && buf.len() % FRAME != 0 {
+        buf.resize(buf.len() + FRAME - buf.len() % FRAME, 0.0);
+    }
+    while buf.len() >= FRAME {
+        let f: Vec<f32> = buf.drain(..FRAME).collect();
+        match seg.push(&f) {
+            Some(Ev::Start) => began = true,
+            Some(Ev::Phrase(p)) => out.push(p),
+            None => {}
+        }
+    }
+    if last {
+        out.extend(seg.flush());
+    }
+    (began, out)
 }
 
 /// Interleaved samples to mono.
@@ -200,6 +222,26 @@ mod tests {
         let mut s = Segmenter::default();
         let ev = feed(&mut s, &tone(MAX_MS as usize + 500, 0.3));
         assert!(ev.iter().any(|e| matches!(e, Ev::Phrase(_))));
+    }
+
+    #[test]
+    fn the_last_cut_keeps_every_sample() {
+        // "A (pause) B" all still queued when 끝내기 comes: both phrases, and B's tail that is less than a frame
+        let mut s = Segmenter::default();
+        let mut buf = tone(300, 0.0005);
+        buf.extend(tone(600, 0.3));
+        buf.extend(tone(900, 0.0005));
+        buf.extend(tone(500, 0.3));
+        buf.extend(vec![0.3; FRAME / 2]);
+        let (began, ps) = cut(&mut s, &mut buf, true);
+        assert!(began);
+        assert_eq!(ps.len(), 2);
+        assert!(buf.is_empty());
+        assert!(!s.speaking());
+        // not the last: whole frames only, the rest waits
+        let mut buf = vec![0.0; FRAME + 5];
+        cut(&mut Segmenter::default(), &mut buf, false);
+        assert_eq!(buf.len(), 5);
     }
 
     #[test]
