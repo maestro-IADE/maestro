@@ -5,20 +5,25 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import { useStore } from "./store";
-import { dueOnFocus, makeOnScreen, rereadAll } from "./taskFresh";
+import { dueOnFocus, keyOf, makeOnScreen, rereadAll, type ReadInfo } from "./taskFresh";
 import type { AgentTaskFile } from "./tasksModel";
 
 /** whose chat this is, for its task cards (the task file is the agent's); here, not in the card's file, so the
  * card keeps Fast Refresh */
 export const ChatAgent = createContext<{ root: string; path: string } | null>(null);
 
-const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 /** `show`: a project the board should open on, in its 작업 tab (a chat's task block asked); the board takes it once */
-export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]>; show: string | null }>(() => ({ byRoot: {}, show: null }));
+/** `readOf`: what each project's latest read could vouch for (`isGone` decides with it) */
+export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]>; readOf: Record<string, ReadInfo>; show: string | null }>(() => ({
+  byRoot: {},
+  readOf: {},
+  show: null,
+}));
 
 const asked = new Set<string>();
-const put = (root: string, files: AgentTaskFile[]) => useAgentTaskFiles.setState((s) => ({ byRoot: { ...s.byRoot, [root]: files } }));
+const put = (root: string, files: AgentTaskFile[], read: ReadInfo) =>
+  useAgentTaskFiles.setState((s) => ({ byRoot: { ...s.byRoot, [root]: files }, readOf: { ...s.readOf, [root]: read } }));
 const old = (root: string) => useAgentTaskFiles.getState().byRoot[root];
 const readNow = (root: string) => rereadAll([root], ipc.agentTasks, old, put).then((w) => w.get(root) === true);
 const read = (root: string) => void readNow(root);

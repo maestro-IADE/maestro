@@ -23,7 +23,7 @@ export async function rereadAll<F extends Listed>(
   roots: Iterable<string>,
   fetch: (root: string) => Promise<F[]>,
   old: (root: string) => readonly F[] | undefined,
-  put: (root: string, files: F[]) => void,
+  put: (root: string, files: F[], read: ReadInfo) => void,
 ): Promise<Map<string, boolean>> {
   const out = new Map<string, boolean>();
   await Promise.all(
@@ -31,21 +31,33 @@ export async function rereadAll<F extends Listed>(
       fetch(root).then(
         (list) => {
           const { files, whole } = mergeRead(old(root), list);
-          put(root, files);
+          put(root, files, { whole, agents: list.filter((f) => !f.unreadable).map((f) => keyOf(f.agent)) });
           out.set(root, whole);
         },
-        () => void out.set(root, false),
+        () => {
+          const files = old(root);
+          if (files) put(root, [...files], { whole: false, agents: [] });
+          out.set(root, false);
+        },
       ),
     ),
   );
   return out;
 }
 
+/** An agent key as compared (slashes, case, a trailing `/`). */
+export const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/** What the latest read of a project could vouch for: all of it (`whole`), or these agents' files (keys, `keyOf`). */
+export type ReadInfo = { whole: boolean; agents: string[] };
+
 /**
- * Whether an open 작업 is gone: only when a whole read made after it was opened (`fresh`) still lacks it. A copy read
- * before the task was made elsewhere, a failed read or one with an unreadable file must not close it.
+ * Whether an open 작업 is gone: only when a read made since it was opened (`read`, undefined before one finished)
+ * read its agent's file and the task isn't in it. A stale copy, a failed read, or that agent's file being unreadable
+ * must not close it; another agent's broken file doesn't keep it open.
  */
-export const isGone = (fresh: boolean, found: boolean) => fresh && !found;
+export const isGone = (read: ReadInfo | undefined, agent: string, found: boolean) =>
+  !found && !!read && (read.whole || read.agents.includes(keyOf(agent)));
 
 /** Roots due for a read on window focus: not read on focus in the last `gap` ms (alt-tab shouldn't spawn git N times). */
 export function dueOnFocus(roots: Iterable<string>, last: Map<string, number>, now: number, gap = 30_000): string[] {

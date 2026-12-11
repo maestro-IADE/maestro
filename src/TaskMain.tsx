@@ -151,31 +151,26 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
   useEffect(() => wantTasks(at.root), [at.root]);
   const m = useAgentTaskFiles((s) => taskFileOf(s, at.root, at.agent)?.mains.find((x) => x.id === at.id));
   // the cached copy may be older than the task (made or changed by another process): read again on open, and only
-  // a read made since then may say it is gone
-  // `fresh`: a whole read since opening; `partial`: that read failed or had an unreadable file (kept the old copy)
-  const [fresh, setFresh] = useState(false);
-  const [partial, setPartial] = useState(false);
+  // a read made since then (`opened`), one that read this agent's file, may say it is gone
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
     let live = true;
-    setFresh(false);
-    setPartial(false);
-    void refreshTasks(at.root).then((whole) => {
-      if (!live) return;
-      setFresh(whole);
-      setPartial(!whole);
-    });
+    setOpened(false);
+    void refreshTasks(at.root).then(() => live && setOpened(true));
     return () => {
       live = false;
     };
   }, [at.root, at.agent, at.id]);
-  const loaded = fresh;
+  const read = useAgentTaskFiles((s) => (opened ? s.readOf[at.root] : undefined));
+  const gone = isGone(read, at.agent, !!m);
+  const loaded = gone;
   const lookAt = useMainLook();
   const select = useStore((s) => s.select);
   const close = () => useMainOpen.setState({ open: null });
   // taken off the list (등록 취소) while open: back to where it was opened from
   useEffect(() => {
-    if (isGone(fresh, !!m)) close();
-  }, [fresh, !m]);
+    if (gone) close();
+  }, [gone]);
   // what auto closed, looked at now: out of 확인 필요
   const unseen = !!m?.check;
   useEffect(() => {
@@ -186,7 +181,7 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
       <div className="tasks-side">
         <header className="tasks-side-head">
           {back && <BackButton />}
-          <h3 className="muted">{loaded ? "없는 작업이에요" : partial ? "작업 파일을 읽을 수 없어요" : "읽는 중…"}</h3>
+          <h3 className="muted">{loaded ? "없는 작업이에요" : read ? "작업 파일을 읽을 수 없어요" : "읽는 중…"}</h3>
           {!back && <CloseButton onClick={close} />}
         </header>
       </div>
