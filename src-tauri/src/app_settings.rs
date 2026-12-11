@@ -17,6 +17,8 @@ pub enum Kind {
     Number(&'static [i64]),
     /// any text (a device's name, a URL, words one per line); may be empty
     Text,
+    /// "auto" or an agent id of the catalog (catalog.rs)
+    Agent,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -29,7 +31,7 @@ pub struct Setting {
 const fn s(key: &'static str, kind: Kind, help: &'static str) -> Setting {
     Setting { key, kind, help }
 }
-use Kind::{Bool, Choice, Number, Text};
+use Kind::{Agent, Bool, Choice, Number, Text};
 
 /// 설정 → 모양
 const LOOK: &[Setting] = &[
@@ -68,6 +70,8 @@ const AGENTS: &[Setting] = &[
     s("agentView", Choice(&["chat", "cli"]), "에이전트 보기 (chat 채팅, cli 터미널)"),
     s("agentLayout", Choice(&["full", "canvas"]), "에이전트 탭이 여는 화면"),
     s("maestroLayout", Choice(&["full", "canvas"]), "Maestro 탭이 여는 화면"),
+    s("defaultAgent", Agent, "새 에이전트의 기본 에이전트 (auto: 쓸 수 있는 첫 에이전트). 유틸 채팅 도우미도 이걸로 돌아요"),
+    s("defaultPermission", Choice(&["default", "acceptEdits", "auto", "bypassPermissions", "plan"]), "새 에이전트의 권한 (default 매번 묻기, acceptEdits 파일 수정 자동 허용, auto 자동 판단, bypassPermissions 모두 허용, plan 계획만)"),
     s("defaultAuto", Bool, "새 에이전트의 auto"),
     s("awayMinutes", Number(&[0, 5, 15, 60]), "떠난 프로젝트의 쉬는 에이전트 끄기 (분, 0 끄지 않음)"),
     s("osNotify", Choice(&["all", "waiting", "off"]), "OS 알림"),
@@ -123,6 +127,7 @@ pub fn usage(s: &Setting) -> String {
         Bool => "true|false".into(),
         Number(v) => v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join("|"),
         Text => "<글>".into(),
+        Agent => std::iter::once("auto").chain(agent_ids()).collect::<Vec<_>>().join("|"),
     };
     format!("{values}  {}", s.help)
 }
@@ -143,8 +148,23 @@ pub fn check(key: &str, value: &str) -> Result<(&'static str, Value), String> {
         }),
         Number(ns) => json!(value.parse::<i64>().ok().filter(|n| ns.contains(n)).ok_or_else(bad)?),
         Text => json!(value),
+        Agent => json!(std::iter::once("auto").chain(agent_ids()).find(|v| v.eq_ignore_ascii_case(value)).ok_or_else(bad)?),
     };
     Ok((s.key, v))
+}
+
+/// Keys that decide what new agents may do (their kind, their permission, auto answering for the user): set only by the 유틸 채팅's assistant,
+/// which the user drives, never by a project agent (it could raise the permission of the agents made after it).
+/// Also the voice keys that send the user's words or voice off this computer (AI 정리 to the assistant model, the
+/// cloud transcription server and its model): a project agent could otherwise turn them on, or point them at its
+/// own server, without the user knowing (docs/features/ui/voice-input.md).
+pub fn only_assistant(key: &str) -> bool {
+    matches!(key, "defaultAgent" | "defaultPermission" | "defaultAuto" | "voice.cleanup" | "voice.cloudUrl" | "voice.cloudModel")
+}
+
+/// The agents that can run as one (catalog.rs), by id.
+pub fn agent_ids() -> impl Iterator<Item = &'static str> {
+    crate::catalog::AGENTS.iter().filter(|d| d.launchable()).map(|d| d.id)
 }
 
 /// The window's settings as it last sent them (`settings_mirror`): what `get` reads.
@@ -167,6 +187,24 @@ pub fn get(key: Option<&str>) -> Result<Value, String> {
     }
 }
 
+/// Any field of the window's settings as it last sent them (also ones `maestro settings` has no key for:
+/// `agentModels`, `customThemes`, `projectIcons`); Err before the window sent any.
+pub fn raw(field: &str) -> Result<Value, String> {
+    let m = MIRROR.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(m.as_ref().ok_or("앱 창이 아직 설정을 보내지 않았어요. 잠시 뒤 다시 해 보세요")?[field].clone())
+}
+
+/// `theme` by one of the user's palettes' names (`customThemes`): its `custom:<id>`. None: no palette by that name.
+pub fn palette_by_name(themes: &Value, name: &str) -> Option<String> {
+    themes.as_array()?.iter().find(|t| t["name"].as_str().is_some_and(|n| n.trim().eq_ignore_ascii_case(name.trim()))).and_then(|t| t["id"].as_str()).map(|id| format!("custom:{id}"))
+}
+
+/// A `#rrggbb` colour, lower-cased; Err otherwise.
+pub fn hex(s: &str) -> Result<String, String> {
+    let ok = s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if ok { Ok(s.to_ascii_lowercase()) } else { Err(format!("색은 #rrggbb 로 써요: {s}")) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,9 +222,7 @@ mod tests {
 
     #[test]
     fn voice_keys_take_text_and_never_the_cloud_key() {
-        assert_eq!(check("voice.vocab", " useEffect
-PR ").unwrap(), ("voice.vocab", json!("useEffect
-PR")));
+        assert_eq!(check("voice.vocab", " useEffect\nPR ").unwrap(), ("voice.vocab", json!("useEffect\nPR")));
         assert_eq!(check("VOICE.cloudUrl", "https://x/v1").unwrap().0, "voice.cloudUrl");
         assert_eq!(check("voice.silence", "0").unwrap().1, json!(0));
         assert!(check("voice.mode", "push").is_err());
@@ -194,6 +230,21 @@ PR")));
         mirror(json!({ "voice.lang": "ko", "voice.cloudKey": "sk-secret" }));
         assert!(!get(None).unwrap().to_string().contains("sk-secret"));
         assert!(get(Some("voice.cloudKey")).is_err());
+        // what sends the user's words away is the assistant's to set, not a project agent's
+        assert!(only_assistant("voice.cleanup") && only_assistant("voice.cloudUrl") && only_assistant("voice.cloudModel") && !only_assistant("voice.lang"));
+    }
+
+    #[test]
+    fn agents_palettes_and_colours() {
+        assert_eq!(check("defaultAgent", "Codex").unwrap().1, json!("codex"));
+        assert_eq!(check("defaultAgent", "auto").unwrap().1, json!("auto"));
+        assert!(only_assistant("defaultPermission") && only_assistant("defaultAgent") && only_assistant("defaultAuto") && !only_assistant("theme"));
+        assert!(check("defaultAgent", "nope").is_err());
+        let themes = json!([{ "id": "a1", "name": "바다" }, { "id": "b2", "name": "Forest" }]);
+        assert_eq!(palette_by_name(&themes, "forest").as_deref(), Some("custom:b2"));
+        assert_eq!(palette_by_name(&themes, "숲"), None);
+        assert_eq!(hex("#A0b1C2").unwrap(), "#a0b1c2");
+        assert!(hex("a0b1c2").is_err() && hex("#a0b1cz").is_err());
     }
 
     #[test]

@@ -3778,7 +3778,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app_routes::settings_mirror,
-            app_routes::assistant_start,
+            app_routes::assistant_ensure,
             list_repos,
             project_icon,
             project_owner,

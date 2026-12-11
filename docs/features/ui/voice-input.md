@@ -58,7 +58,8 @@ updated: 2026-12-11
 - 기다린 뒤 보내는 글: 입력창 글은 늘 기다린 뒤의 입력창 값을 다시 읽어요(한글 조합 직후 Enter처럼 state가 한 박자 늦어도). 입력창 밖에서 온 글(`/model X` 고르기)만 `send`의 `apart` 표시로 그대로 보내요. 값 비교로 가르면 마지막 음절이 state에 아직 없을 때 마지막 받아쓴 말이 빠지고 지워졌어요(재리뷰).
 - Linux 빌드: cpal이 ALSA(`alsa-sys`)를 써서 CI와 릴리스의 apt 목록에 `libasound2-dev`를 더했어요.
 - 기기 안 모델의 어휘는 sherpa-onnx 핫워드가 아니라 받아쓴 뒤 철자 고치기(`applyVocab`)로 했어요. 핫워드는 transducer(Parakeet)만 되고 modified_beam_search와 BPE 어휘 파일이 더 필요해요. SenseVoice·Whisper는 아예 안 돼요. 고치기는 모든 모델에 같게 되고, 테스트하기 쉽고, 되돌리기도 쉬워요.
-- AI 정리는 새 연결 없이 답변 요약과 같은 보조 모델(`agent::assist`)을 써요. 켜는 확인은 화면에서만 받아요. `maestro settings set voice.cleanup true`는 확인 없이 켜요(사람이 시킨 에이전트의 명령이라서요).
+- AI 정리는 새 연결 없이 답변 요약과 같은 보조 모델(`agent::assist`)을 써요. 켜는 확인은 화면에서 받아요.
+- 2026-12-11 (지휘, 보안): `voice.cleanup`, `voice.cloudUrl`, `voice.cloudModel`은 `app_settings::only_assistant`에 넣었어요. 사용자가 직접 시키는 유틸 채팅 도우미만 `maestro settings set`으로 바꿀 수 있고, 프로젝트 에이전트가 바꾸려 하면 거절돼요. 그러지 않으면 프로젝트 에이전트가 AI 정리를 켜거나 전사 주소를 자기 서버로 바꿔, 사용자의 말(글이나 소리)이 확인 없이 밖으로 나갈 수 있어요. 나머지 `voice.*` 키는 누구나 바꿔요.
 - 단축키는 설정 → 단축키 표 맨 아래에 "받아쓰기"로 보여요. 표(`SHORTCUTS`)에는 넣지 않았어요: 누르고 있기·자동 모드는 키를 뗄 때도 알아야 해서 알약이 직접 받아요.
 - 기기 안 모델은 스트리밍이 아니라서 "대기 중인 말"은 글자가 아니라 "…"로 보여요.
 - 음성 설정은 `maestro.settings`가 아니라 자기 저장소 `maestro.voice`: 다른 작업(util-chat #40의 설정 키 레지스트리)과 같은 줄을 건드리지 않게.

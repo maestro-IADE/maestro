@@ -555,11 +555,13 @@ export function AgentBar({ path, picked, onUnpick, onClose, onFull, cards = true
  * `viewOverride`), the same in every place it shows. The view switch moves the conversation (`useRuntimeSwitch`) and
  * then sets this agent's exception only.
  */
-export function AgentPanel({ path, lod = false, inTab = false, extra, rows, className }: {
+export function AgentPanel({ path, lod = false, inTab = false, bare = false, extra, rows, className }: {
   path: string;
   lod?: boolean;
   /** filling a tab (full screen): the tab already shows its name and state */
   inTab?: boolean;
+  /** not an agent of a project (the 유틸 채팅's assistant, UtilChat.tsx): no agent menu (discard, merge, fork…) */
+  bare?: boolean;
   extra?: React.ReactNode; // header, before the ⋯ menu
   /** right under the header: the agents of the Lead's folder, on its own canvas (AgentRows.tsx) */
   rows?: React.ReactNode;
@@ -621,9 +623,11 @@ export function AgentPanel({ path, lod = false, inTab = false, extra, rows, clas
         )}
         {extra}
         {busy && <span className="muted small discard-busy">{busyNote(busy)}</span>}
-        <button className="icon nodrag" title="에이전트 메뉴" aria-label="에이전트 메뉴" onClick={(e) => menu(e.currentTarget)}>
-          <Ellipsis size={14} />
-        </button>
+        {!bare && (
+          <button className="icon nodrag" title="에이전트 메뉴" aria-label="에이전트 메뉴" onClick={(e) => menu(e.currentTarget)}>
+            <Ellipsis size={14} />
+          </button>
+        )}
     </>
   );
 
