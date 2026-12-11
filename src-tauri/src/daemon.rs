@@ -865,7 +865,7 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
     }
     let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
     // starting a process, or ending all of a key's, is the app's alone (the OS says who's asking)
-    if matches!(req.path.as_str(), "/api/pty/spawn" | "/api/proc/spawn" | "/api/pty/kill-owner" | "/api/pty/adopt" | "/api/pty/left") && !from_app(&s, app) {
+    if matches!(req.path.as_str(), "/api/pty/spawn" | "/api/proc/spawn" | "/api/pty/kill-owner" | "/api/pty/adopt" | "/api/pty/left" | "/api/pty/kill-left") && !from_app(&s, app) {
         log(p, &format!("{} refused: not from the app", req.path));
         return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
     }
@@ -914,7 +914,7 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
             };
             let h = hub.clone();
-            match ptys.spawn(id, owner, body["name"].as_str().unwrap_or(id), &req, Arc::new(move |o: &str, m: &Value| h.send_to(o, m))) {
+            match ptys.spawn(id, owner, body["name"].as_str().unwrap_or(id), body["keep"].as_bool().unwrap_or(false), &req, Arc::new(move |o: &str, m: &Value| h.send_to(o, m))) {
                 Ok(pid) => {
                     log(p, &format!("pty {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
                     respond(&mut s, 200, &json!({ "pid": pid }))
@@ -956,6 +956,8 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             Err(e) => refuse(&mut s, e),
         },
         ("POST", "/api/pty/left") => respond(&mut s, 200, &json!(ptys.left(&hub.owners()))),
+        // a reopened app ending terminals it hasn't taken over (by name, or all in a folder going away)
+        ("POST", "/api/pty/kill-left") => respond(&mut s, 200, &json!({ "killed": ptys.kill_left(body["name"].as_str(), body["under"].as_str(), &hub.owners()) })),
         ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or(""), body["stream"].as_u64().unwrap_or(0) as usize, body["from"].as_u64().unwrap_or(0)) {
             Ok(v) => respond(&mut s, 200, &v),
             Err(e) => refuse(&mut s, e),

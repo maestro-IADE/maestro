@@ -108,6 +108,10 @@ struct Term {
     owner: Arc<Mutex<String>>,
     /// what the app calls it (a worktree's path, `term:<id>`): how a reopened app finds its terminal again
     name: String,
+    /// where it runs: a folder's terminals left running go when the folder does (`kill_left`)
+    cwd: String,
+    /// stays when its app is gone, for the app to take over (an agent's CLI, a terminal tab); setup terminals don't
+    keep: bool,
     child: Child,
     outs: Vec<Arc<Mutex<Out>>>,
     ended: Arc<Mutex<Ended>>,
@@ -126,6 +130,11 @@ impl Term {
 
     fn is_pty(&self) -> bool {
         matches!(self.child, Child::Pty(_))
+    }
+
+    /// Running, kept for its app, and its app gone (no WebSocket of its key among `connected`).
+    fn left(&self, connected: &[String]) -> bool {
+        self.keep && self.running() && !connected.iter().any(|k| self.owned_by(k))
     }
 }
 
@@ -177,8 +186,9 @@ impl Ptys {
         Ok(())
     }
 
-    /// Starts `req` as terminal `id` (called `name` by the app) for `owner`: its pid.
-    pub fn spawn(&self, id: &str, owner: &str, name: &str, req: &SpawnReq, send: Broadcast) -> Result<Option<u32>, String> {
+    /// Starts `req` as terminal `id` (called `name` by the app) for `owner`, kept when its app is gone if `keep`: its
+    /// pid.
+    pub fn spawn(&self, id: &str, owner: &str, name: &str, keep: bool, req: &SpawnReq, send: Broadcast) -> Result<Option<u32>, String> {
         Ptys::check_key(owner)?;
         self.taken(id)?;
         let out: Arc<Mutex<Out>> = Arc::default();
@@ -193,7 +203,7 @@ impl Ptys {
         };
         let proc = ptyproc::spawn(req, on_data, on_exit)?;
         let pid = proc.pid();
-        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), child: Child::Pty(proc), outs: vec![out], ended, orphan_since: Mutex::new(None) }));
+        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), cwd: req.cwd.clone(), keep, child: Child::Pty(proc), outs: vec![out], ended, orphan_since: Mutex::new(None) }));
         Ok(pid)
     }
 
@@ -215,7 +225,7 @@ impl Ptys {
         };
         let pipe = pipeproc::spawn(req, on_out, on_exit)?;
         let pid = pipe.pid();
-        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), child: Child::Pipe(pipe), outs, ended, orphan_since: Mutex::new(None) }));
+        self.terms.lock().unwrap().insert(id.into(), Arc::new(Term { owner: owner_cell, name: name.into(), cwd: req.cwd.clone().unwrap_or_default(), keep: false, child: Child::Pipe(pipe), outs, ended, orphan_since: Mutex::new(None) }));
         Ok(pid)
     }
 
@@ -236,21 +246,48 @@ impl Ptys {
             return Err(Refused::BadKey);
         }
         let terms = self.terms.lock().unwrap();
-        let Some((id, t)) = terms.iter().find(|(_, t)| t.is_pty() && t.running() && t.name == name) else { return Ok(None) };
-        let mut owner = t.owner.lock().unwrap();
-        if !same(&owner, key) {
-            if connected.iter().any(|k| same(k, &owner)) {
-                return Ok(None);
-            }
-            *owner = key.to_string();
-        }
+        // only one left by an app run that's gone: not another app's that's still here, nor one of this very run
+        // (a second start of a name in one run starts a new terminal, as without the daemon)
+        let Some((id, t)) = terms.iter().find(|(_, t)| t.is_pty() && t.name == name && t.left(connected) && !t.owned_by(key)) else { return Ok(None) };
+        *t.owner.lock().unwrap() = key.to_string();
         Ok(Some((id.clone(), t.child.pid())))
     }
 
     /// The names of terminals left running by app runs that are gone: a reopened app takes them over.
     pub fn left(&self, connected: &[String]) -> Vec<String> {
         let terms = self.terms.lock().unwrap();
-        terms.values().filter(|t| t.is_pty() && t.running() && !connected.iter().any(|k| t.owned_by(k))).map(|t| t.name.clone()).collect()
+        terms.values().filter(|t| t.is_pty() && t.left(connected)).map(|t| t.name.clone()).collect()
+    }
+
+    /// Ends the terminals left running by app runs that are gone, named `name` or running in `under` or below (a
+    /// reopened app ending a terminal it hasn't taken over, a worktree discarded): how many.
+    pub fn kill_left(&self, name: Option<&str>, under: Option<&str>, connected: &[String]) -> usize {
+        let norm = |p: &str| {
+            let p = p.replace('\\', "/");
+            let p = p.trim_end_matches('/').to_string();
+            if cfg!(windows) { p.to_lowercase() } else { p }
+        };
+        let (name, under) = (name.map(norm), under.map(norm));
+        let doomed: Vec<Arc<Term>> = self
+            .terms
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|t| t.is_pty() && t.left(connected))
+            .filter(|t| {
+                let by_name = name.as_ref().is_some_and(|n| norm(&t.name) == *n);
+                let cwd = norm(&t.cwd);
+                let by_place = under.as_ref().is_some_and(|u| !u.is_empty() && (cwd == *u || cwd.starts_with(&format!("{u}/"))));
+                by_name || by_place
+            })
+            .cloned()
+            .collect();
+        std::thread::scope(|s| {
+            for t in &doomed {
+                s.spawn(move || t.child.kill());
+            }
+        });
+        doomed.len()
     }
 
     pub fn write(&self, id: &str, key: &str, data: &[u8]) -> Result<(), String> {
@@ -294,7 +331,7 @@ impl Ptys {
         if owner.len() < KEY_MIN {
             return 0;
         }
-        let mine: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| t.owned_by(owner) && t.running() && !(keep_terminals && t.is_pty())).cloned().collect();
+        let mine: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| t.owned_by(owner) && t.running() && !(keep_terminals && t.keep)).cloned().collect();
         std::thread::scope(|s| {
             for t in &mine {
                 s.spawn(move || t.child.kill());
@@ -353,7 +390,7 @@ impl Ptys {
         let mut terms = self.terms.lock().unwrap();
         terms.retain(|_, t| t.ended.lock().unwrap().at.is_none_or(|e| now - e < KEEP_ENDED));
         for (id, t) in terms.iter() {
-            if !t.running() || t.is_pty() {
+            if !t.running() || t.keep {
                 continue;
             }
             let mut since = t.orphan_since.lock().unwrap();

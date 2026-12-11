@@ -2403,8 +2403,12 @@ async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String>
     let key = term::key(&id);
     state.terms.lock().unwrap().remove(&key);
     let gone = state.agents.lock().unwrap().remove(&key);
-    if let Some(a) = gone {
-        a.kill();
+    match gone {
+        Some(a) => a.kill(),
+        // not taken over yet: one an earlier run of the app left running in the daemon (#72 step 6)
+        None => {
+            daemon_link::kill_left(Some(&key), None);
+        }
     }
     let _ = std::fs::remove_file(term::done_file(&id));
     Ok(())
@@ -2524,7 +2528,9 @@ fn stop_terms_under(state: &AppState, folder: &str) -> bool {
             a.kill();
         }
     }
-    !keys.is_empty()
+    // and those an earlier run of the app left running in the daemon there, not taken over yet (#72 step 6)
+    let left = daemon_link::kill_left(None, Some(folder));
+    !keys.is_empty() || left > 0
 }
 
 #[tauri::command]
@@ -2945,6 +2951,8 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         }
     }
     let gone = state.agents.lock().unwrap().remove(&worktree_path.to_lowercase());
+    // its agent's terminal an earlier run of the app left running in the daemon, not taken over yet (#72 step 6)
+    let left = daemon_link::kill_left(Some(&worktree_path), None);
     // a setup command still running there (워크트리 준비) is stopped, and its note never sent
     let setup_stopped = prep::forget(&worktree_path);
     if let Some(a) = &gone {
@@ -2958,7 +2966,7 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
     // stopped now (they hold the folder), forgotten only once the folder is gone (below)
     stop_agents(&state, &with);
     let helpers = with.len();
-    if gone.is_some() || setup_stopped || helpers > 0 {
+    if gone.is_some() || setup_stopped || helpers > 0 || left > 0 {
         std::thread::sleep(Duration::from_millis(300)); // let the processes release file handles (Windows)
     }
     let mut saved = None;

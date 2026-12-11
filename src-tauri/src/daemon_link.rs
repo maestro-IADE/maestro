@@ -110,6 +110,25 @@ pub fn quit_all() {
     }
 }
 
+/// Whether a terminal called `name` stays in the daemon when the app closes: an agent's CLI and a terminal tab do;
+/// setup terminals (설정's install and login, a worktree's '준비') don't: they're for this run's work.
+pub fn keepable(name: &str) -> bool {
+    !name.starts_with("setup:") && !name.starts_with("term:setup-")
+}
+
+/// Ends terminals left running by an earlier run of the app that this one hasn't taken over: called `name`, or
+/// running in `under` or below (a worktree discarded). How many.
+pub fn kill_left(name: Option<&str>, under: Option<&str>) -> usize {
+    let Some(link) = LINK.get() else { return 0 };
+    if link.conn.lock().unwrap().is_none() {
+        return 0;
+    }
+    match link.request("/api/pty/kill-left", &json!({ "name": name, "under": under })) {
+        Ok((200, v)) => v["killed"].as_u64().unwrap_or(0) as usize,
+        _ => 0,
+    }
+}
+
 /// Whether the daemon has a terminal called `name` left running by an app run that's gone (this app closed and
 /// reopened): starting `name` again takes it over.
 pub fn left_running(name: &str) -> bool {
@@ -320,8 +339,10 @@ impl PtyHost for DaemonPty {
     /// comes first); else a new one starts.
     fn spawn(&self, key: &str, req: SpawnReq, on_data: OnData, on_exit: OnExit) -> Result<Arc<dyn PtyProc>, String> {
         let (mut d, mut e) = (Some(on_data), Some(on_exit));
-        if let Some(proc) = self.0.adopt(key, &mut d, &mut e) {
-            return proc;
+        if keepable(key) {
+            if let Some(proc) = self.0.adopt(key, &mut d, &mut e) {
+                return proc;
+            }
         }
         self.spawn_new(key, req, d.ok_or("터미널을 시작하지 못했어요")?, e.ok_or("터미널을 시작하지 못했어요")?)
     }
@@ -337,7 +358,7 @@ impl Link {
         let (l, i) = (self.clone(), id.clone());
         thread::spawn(move || l.catch_up_one(&i));
         daemon::log(&self.p, &format!("pty {name}: taken over from the daemon"));
-        Some(Ok(Arc::new(RemoteProc { link: self.clone(), id, pid: v["pid"].as_u64().map(|p| p as u32) })))
+        Some(Ok(Arc::new(RemoteProc { link: self.clone(), id, pid: v["pid"].as_u64().map(|p| p as u32), keep: true })))
     }
 }
 
@@ -365,9 +386,10 @@ impl DaemonPty {
                 }),
             ),
         );
-        let answer = link.secure("/api/pty/spawn", &json!({ "id": id, "name": key, "req": req }));
+        let keep = keepable(key);
+        let answer = link.secure("/api/pty/spawn", &json!({ "id": id, "name": key, "keep": keep, "req": req }));
         match answer {
-            Ok((200, v)) => Ok(Arc::new(RemoteProc { link: link.clone(), id, pid: v["pid"].as_u64().map(|p| p as u32) })),
+            Ok((200, v)) => Ok(Arc::new(RemoteProc { link: link.clone(), id, pid: v["pid"].as_u64().map(|p| p as u32), keep })),
             other => {
                 link.remotes.lock().unwrap().remove(&id);
                 match other {
@@ -404,6 +426,8 @@ struct RemoteProc {
     link: Arc<Link>,
     id: String,
     pid: Option<u32>,
+    /// stays when the app closes (`keepable`)
+    keep: bool,
 }
 
 /// A chat runtime's process started in the daemon (step 4), for `acp::Client`: its stdout and stderr to read, its
@@ -559,7 +583,7 @@ impl PtyProc for RemoteProc {
     }
 
     fn kept(&self) -> bool {
-        true
+        self.keep
     }
 }
 
@@ -1333,7 +1357,7 @@ Connection: close
         assert_eq!(daemon::status(&p).unwrap().1["ptys"], 1);
         // not for a program that isn't the app
         let token = daemon::read_token(&p).unwrap();
-        for path in ["/api/pty/left", "/api/pty/adopt"] {
+        for path in ["/api/pty/left", "/api/pty/adopt", "/api/pty/kill-left"] {
             let out = std::process::Command::new("curl")
                 .args(["-s", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{http_code}", "-X", "POST", "-H", &format!("X-Maestro-Token: {token}"), "--data-binary", &json!({ "name": "term:real-keep", "owner": "q".repeat(64) }).to_string()])
                 .arg(format!("http://127.0.0.1:{}{path}", info.port))
@@ -1350,6 +1374,88 @@ Connection: close
         assert!(wait_for(|| String::from_utf8_lossy(&got2.lock().unwrap()).contains("kept-by-daemon")));
         again.kill();
         assert!(daemon::stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A shell in folder `dir`.
+    fn shell_in(dir: &std::path::Path) -> SpawnReq {
+        std::fs::create_dir_all(dir).unwrap();
+        SpawnReq { cwd: dir.to_string_lossy().into_owned(), ..shell_req() }
+    }
+
+    /// A reopened app ends terminals it hasn't taken over: by name (a tab closed from its list, an agent whose
+    /// worktree goes), or all under a folder going away. Not another app's that's still here.
+    #[test]
+    fn a_reopened_app_ends_the_terminals_left_by_name_or_folder() {
+        let p = temp("kill-left");
+        let Some((d, first, reader)) = linked(&p, Duration::from_millis(600)) else { return };
+        let wt = p.dir.join("wt");
+        let (_g1, d1, _x1, e1) = collect();
+        let _tab = DaemonPty(first.clone()).spawn("term:tab", shell_in(&p.dir.join("elsewhere")), d1, e1).unwrap();
+        let (_g2, d2, _x2, e2) = collect();
+        let _cli = DaemonPty(first.clone()).spawn(&wt.to_string_lossy(), shell_in(&wt), d2, e2).unwrap();
+        let (_g3, d3, _x3, e3) = collect();
+        let _under = DaemonPty(first.clone()).spawn("term:in-wt", shell_in(&wt.join("sub")), d3, e3).unwrap();
+        // still here: nothing of it is "left"
+        let other = Link::new(p.clone());
+        let _r2 = connect(&other);
+        assert_eq!(other.request("/api/pty/kill-left", &json!({ "name": "term:tab" })).unwrap().1["killed"], 0);
+        // gone
+        first.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        thread::sleep(Duration::from_millis(1200));
+        assert_eq!(d.ptys.live(), 3);
+        assert_eq!(other.request("/api/pty/kill-left", &json!({ "name": "term:tab" })).unwrap().1["killed"], 1);
+        assert_eq!(other.request("/api/pty/kill-left", &json!({ "under": wt.to_string_lossy() })).unwrap().1["killed"], 2);
+        assert!(wait_for(|| d.ptys.live() == 0));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// Setup terminals (설정's install and login, a worktree's '준비') don't stay for a reopened app: they end with
+    /// their app like runtimes, and are never "left".
+    #[test]
+    fn setup_terminals_are_not_kept() {
+        let p = temp("setup-not-kept");
+        let Some((d, first, reader)) = linked(&p, Duration::from_millis(600)) else { return };
+        for name in ["setup:install-x", "term:setup-prep-1"] {
+            let (_g, on_data, _x, on_exit) = collect();
+            let t = DaemonPty(first.clone()).spawn(name, shell_req(), on_data, on_exit).unwrap();
+            assert!(!t.kept(), "{name}");
+        }
+        let (_g, on_data, _x, on_exit) = collect();
+        let tab = DaemonPty(first.clone()).spawn("term:tab", shell_req(), on_data, on_exit).unwrap();
+        assert!(tab.kept());
+        first.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        // the lease ends the setup terminals; the tab stays
+        assert!(wait_for(|| d.ptys.live() == 1));
+        let other = Link::new(p.clone());
+        let _r2 = connect(&other);
+        assert_eq!(other.request("/api/pty/left", &json!({})).unwrap().1, json!(["term:tab"]));
+        tab.kill();
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The same name started twice in one run of the app: a new terminal (not the one it already has), as without
+    /// the daemon.
+    #[test]
+    fn the_same_name_twice_in_one_run_starts_a_new_terminal() {
+        let p = temp("same-run");
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
+        let (_g, on_data, _x, on_exit) = collect();
+        let a = DaemonPty(link.clone()).spawn("term:twice", shell_req(), on_data, on_exit).unwrap();
+        let (_g2, on_data2, _x2, on_exit2) = collect();
+        let b = DaemonPty(link.clone()).spawn("term:twice", shell_req(), on_data2, on_exit2).unwrap();
+        assert_ne!(a.pid(), b.pid());
+        assert_eq!(d.ptys.live(), 2);
+        a.kill();
+        b.kill();
+        d.shutdown();
+        d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
