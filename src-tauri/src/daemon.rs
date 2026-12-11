@@ -1176,6 +1176,16 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     let info = ensure_running(p, exe, need, app)?;
     // the one kept or started must be this build's (`exe`): a program that wrote daemon.json and answers there
     // gets nothing, and the app runs its own meanwhile
+    let Err(why) = trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe)) else { return Ok(info) };
+    // not this build's: another build of the same version (a dev build rebuilt) is replaced like an older one, when
+    // it's idle and no other app is on it; a fake that won't stop fails the stop, and the app runs its own
+    match status(p) {
+        Some((_, st)) if st["ptys"].as_u64().unwrap_or(0) == 0 && st["apps"].as_u64().unwrap_or(0) == 0 => {}
+        _ => return Err(why),
+    }
+    log(p, &format!("restart: {why}"));
+    stop(p)?;
+    let info = start(p, exe, Some(app))?;
     trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe))?;
     Ok(info)
 }

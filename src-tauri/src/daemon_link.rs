@@ -1115,9 +1115,6 @@ Connection: close
         let me = std::env::current_exe().unwrap();
         let info = daemon::start(&p, &fake, Some(&me)).unwrap();
         assert_ne!(info.pid, std::process::id());
-        // the app won't take it as its daemon
-        let e = daemon::ensure(&p, &cli, &["events"], &me).unwrap_err();
-        assert!(e.contains("데몬이 아니에요"), "{e}");
         // nothing secret goes there
         let link = Link::with_key(p.clone(), "s".repeat(64), Some(cli.clone()));
         assert!(daemon::connect_as(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT, Some(&cli)).is_err());
@@ -1129,10 +1126,19 @@ Connection: close
         assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("not-there")));
         assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
         assert_eq!(daemon::status(&p).unwrap().1["ptys"], 0);
-        // the real build is trusted (and the same checks pass)
-        assert!(daemon::stop(&p).unwrap());
-        let info = daemon::start(&p, &cli, Some(&me)).unwrap();
-        assert_eq!(daemon::ensure(&p, &cli, &["events"], &me).unwrap(), info);
+        // while it's busy (a terminal of its own), the app leaves it and runs its own
+        let token = daemon::read_token(&p).unwrap();
+        let other_key = "o".repeat(64);
+        let shell = json!({ "id": "busy", "owner": other_key, "req": shell_req() });
+        assert_eq!(daemon::request(info.port, &token, "POST", "/api/pty/spawn", Some(&shell)).unwrap().0, 200);
+        let e = daemon::ensure(&p, &cli, &["events"], &me).unwrap_err();
+        assert!(e.contains("데몬이 아니에요"), "{e}");
+        assert_eq!(daemon::status(&p).unwrap().0, info);
+        // idle again: replaced by this build (a dev build rebuilt is the same case), which the app trusts
+        daemon::request(info.port, &token, "POST", "/api/pty/kill", Some(&json!({ "id": "busy", "owner": other_key }))).unwrap();
+        assert!(wait_for(|| daemon::status(&p).is_some_and(|(_, v)| v["ptys"] == 0)));
+        let ours = daemon::ensure(&p, &cli, &["events"], &me).unwrap();
+        assert_ne!(ours.pid, info.pid);
         assert!(daemon::connect_as(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT, Some(&cli)).is_ok());
         assert!(daemon::stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);
@@ -1148,10 +1154,11 @@ Connection: close
         let Some((fake, log)) = daemon::fake_daemon(&p, &me) else { panic!("needs Python") };
         let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
         let link = Link::with_key(p.clone(), "z".repeat(64), Some(cli.clone()));
-        // it answers like a daemon, but isn't one: ensure refuses it
-        assert!(daemon::status(&p).is_some());
-        let e = daemon::ensure(&p, &cli, &["events"], &me).unwrap_err();
-        assert!(e.contains("데몬이 아니에요"), "{e}");
+        // it answers like a daemon, but isn't one: ensure won't use it, and it won't stop when told (an idle daemon
+        // that isn't this build's is replaced), so the app runs its own
+        let fake_info = daemon::status(&p).unwrap().0;
+        assert!(daemon::ensure(&p, &cli, &["events"], &me).is_err());
+        assert_eq!(daemon::read_info(&p).unwrap(), fake_info);
         assert!(daemon::connect_as(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT, Some(&cli)).is_err());
         assert!(matches!(link.secure("/api/pty/list", &json!({})), Err(HttpError::Untrusted(_))));
         let (got, on_data, exited, on_exit) = collect();
