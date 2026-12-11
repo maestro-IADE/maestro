@@ -252,7 +252,12 @@ equal(holdMs({}, 4), 0);
   // empty say is ignored; long title cut; rename, empty-rename, without, withoutTitle
   equal(record(fl, st("  "), 9e9, "x"), fl);
   equal(record([], st("가"), 0, "l", "가".repeat(60))[0].title.length, 40);
-  const two = closeOpen(both);
+  const two = closeOpen(record(both, st("다음 화면"), 1002, "x"));
+  // a play needs steps (criterion ②): one that closes with a single step is dropped, by any close
+  equal(closeOpen(record([], st("하나뿐"), 0, "one", "한 걸음")).length, 0);
+  deepStrictEqual(record([], st("하나뿐"), 0, "one", "한 걸음", [], { end: true }), []);
+  deepStrictEqual(record(record([], st("하나뿐"), 0, "one", "한 걸음"), st("늦음"), FLOW_GAP, "x"), []);
+  deepStrictEqual(record(record([], st("하나뿐"), 0, "one", "한 걸음"), st("새"), 1, "n", "다른 플레이").map((f) => f.id), ["n"]);
   equal(retitle(two, "p", " 배포 흐름 ")[1].title, "배포 흐름");
   equal(retitle(retitle(two, "p", "x"), "p", "")[1].title, "첫 화면");
   deepStrictEqual(without(two, "f1").map((f) => f.id), ["p"]);
@@ -278,7 +283,8 @@ equal(holdMs({}, 4), 0);
   // A's own follow-up `--say` still attaches cleanly; peer B can open and close its own play independently
   owned = record(owned, st("2단계", "b"), 1030, "x", undefined, [], { by: "c:/w/wt" });
   owned = record(owned, st("리뷰1", "r1"), 1040, "pB", "리뷰 요약", [], { by: B });
-  deepStrictEqual(owned.map((f) => [f.id, f.open, f.by, f.steps.length]), [["pA", true, "c:/w/wt", 2], ["pB", true, "c:/w/wt|리뷰", 1]]);
+  owned = record(owned, st("리뷰2", "r2"), 1045, "x", undefined, [], { by: B });
+  deepStrictEqual(owned.map((f) => [f.id, f.open, f.by, f.steps.length]), [["pA", true, "c:/w/wt", 2], ["pB", true, "c:/w/wt|리뷰", 2]]);
   // closing B's play (e.g. B's turn ends) closes ONLY B, leaving A open; `by` survives reload while open
   const afterB = closeOpen(owned, B);
   deepStrictEqual(afterB.map((f) => [f.id, f.open, f.by]), [["pA", true, "c:/w/wt"], ["pB", undefined, undefined]]);
@@ -319,7 +325,10 @@ equal(holdMs({}, 4), 0);
   equal(dedupeNear(sErr, "s2"), sErr);
   // the oldest go past the most kept
   let many: ReturnType<typeof record> = [];
-  for (let i = 0; i < FLOWS_MAX + 3; i++) many = record(many, st(`s${i}`), i * FLOW_GAP * 2, `f${i}`, `플레이 ${i}`, [], { end: true });
+  for (let i = 0; i < FLOWS_MAX + 3; i++) {
+    many = record(many, st(`s${i}`), i * FLOW_GAP * 2, `f${i}`, `플레이 ${i}`);
+    many = record(many, st(`t${i}`), i * FLOW_GAP * 2 + 1, "x", undefined, [], { end: true });
+  }
   deepStrictEqual([many.length, many[0].id], [FLOWS_MAX, "f3"]);
   // read back from a file: what isn't a flow is left out
   deepStrictEqual(flowsFrom(JSON.parse(JSON.stringify(two))), two);
