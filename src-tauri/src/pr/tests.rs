@@ -1712,7 +1712,10 @@ fn a_commit_hook_past_the_time_limit_leaves_no_index_lock() {
     let id = fx.request(None);
     let hooks = fx.dir.join("hooks");
     std::fs::create_dir_all(&hooks).unwrap();
-    std::fs::write(hooks.join("pre-commit"), "#!/bin/sh\nsleep 30\n").unwrap();
+    // git takes index.lock before it runs pre-commit: the mark says the lock was there when the app killed it (a slow
+    // machine may reach the time limit before git gets that far)
+    let ran = fx.dir.join("hook-ran");
+    std::fs::write(hooks.join("pre-commit"), format!("#!/bin/sh\n: > '{}'\nsleep 30\n", worktree::norm(&ran))).unwrap();
     if !cfg!(windows) {
         Command::new("chmod").args(["+x", &hooks.join("pre-commit").to_string_lossy()]).output().unwrap();
     }
@@ -1721,8 +1724,9 @@ fn a_commit_hook_past_the_time_limit_leaves_no_index_lock() {
     let o = PrOptions { commit_message: Some("m".into()), ..opts("t") };
     let e = fx.approve(id, o).unwrap_err();
     assert!(e.contains("시간 제한") && !e.contains("index.lock이 남아") && !e.contains("index.lock을 지우지 못했어요"), "{e}");
-    // on Windows the killed git leaves index.lock and the app removes it; on Unix git removes it itself when signalled
-    if cfg!(windows) {
+    // on Windows the killed git leaves index.lock and the app removes it (when git got as far as taking it); on Unix
+    // git removes it itself when signalled
+    if cfg!(windows) && ran.exists() {
         assert!(e.contains("index.lock은 지웠어요"), "{e}");
     }
     let lock = g(&fx.wt, &["rev-parse", "--git-path", "index.lock"]);
