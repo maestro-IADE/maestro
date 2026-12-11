@@ -870,6 +870,8 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
         return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
     }
     match (req.method.as_str(), req.path.as_str()) {
+        // about to restart (daemon_update.rs, step 7): nothing new starts in it, a prompt included
+        (_, path) if crate::daemon_update::refuses(info.port, path) => respond(&mut s, 503, &json!({ "error": crate::daemon_update::DRAINING })),
         // permission prompts (daemon_approval.rs, step 5)
         (m, path) if crate::daemon_approval::is_route(path) => {
             // who is asking or answering, as the OS tells it (peer.rs): the token alone says nothing
@@ -892,8 +894,6 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             let (code, v) = crate::daemon_update::route(m, path, &body, here);
             respond(&mut s, code, &v);
         }
-        // about to restart: nothing new starts in it
-        (_, path) if crate::daemon_update::refuses(info.port, path) => respond(&mut s, 503, &json!({ "error": crate::daemon_update::DRAINING })),
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
             // a connection that names an owner key gets its processes' output and types into them: the app's only
             // (the OS says who's at the other end); one without a key gets the daemon's general events alone

@@ -2,12 +2,11 @@
 //!
 //! Shared by both binaries like daemon.rs (std + serde_json only).
 //!
-//! - **Client side** (`ensure`, the app's link): a new app that meets an older daemon decides with `plan`:
-//!   - `Keep`: same or newer daemon, same protocol, every needed capability: used as it is.
-//!   - `Later`: an older daemon with the same protocol and every needed capability: restarted at once when it's idle,
-//!     else used as it is and asked to restart itself when idle (`POST /api/restart-when-idle`).
-//!   - `Now`: another protocol or a needed capability missing: restarted at once when idle; else the app runs
-//!     without it (its own terminals and approvals, as with `MAESTRO_NO_DAEMON=1`) and asks it to restart when idle.
+//! - **Client side** (`ensure`, the app's link): a new app that meets a daemon it can't use as it is (older, another
+//!   protocol, a needed capability missing: `daemon::needs_restart`; or serving another app) restarts it at once
+//!   when it's idle; else the app runs without it (its own terminals and approvals, as with `MAESTRO_NO_DAEMON=1`)
+//!   and asks it to restart itself when idle (`POST /api/restart-when-idle`). An older daemon can't be used
+//!   meanwhile anyway: the app trusts only its own build's bytes (`daemon::trusted`).
 //!   - Working things are never stopped without the user: idle means no terminal (`ptys.live()`) and no prompt
 //!     waiting (`daemon_approval`). "지금 다시 시작" in Settings → 정보 is the user's own way.
 //! - **Daemon side** (`route`, from daemon.rs `handle`):
@@ -45,32 +44,7 @@ fn check_every() -> Duration {
     std::env::var("MAESTRO_DAEMON_CHECK_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(CHECK_EVERY)
 }
 
-fn parse_version(v: &str) -> Vec<u64> {
-    v.split(['.', '-', '+']).take(3).map(|n| n.parse().unwrap_or(0)).collect()
-}
-
 // ---- client side ----------------------------------------------------------------------------------------------
-
-/// What a client of `VERSION` does with a daemon that answered `hello` with `theirs`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Plan {
-    Keep,
-    /// older but able: swap it when it's idle, use it meanwhile
-    Later,
-    /// unable (another protocol, a needed capability missing): swap it when it's idle, don't use it meanwhile
-    Now,
-}
-
-pub fn plan(theirs: &Value, need: &[&str]) -> Plan {
-    let caps: Vec<&str> = theirs["capabilities"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    if theirs["protocol"].as_u64() != Some(PROTOCOL) || need.iter().any(|n| !caps.contains(n)) {
-        Plan::Now
-    } else if parse_version(theirs["version"].as_str().unwrap_or("0")) < parse_version(VERSION) {
-        Plan::Later
-    } else {
-        Plan::Keep
-    }
-}
 
 /// An HTTP request to the running daemon.
 fn call(p: &Paths, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
@@ -87,17 +61,11 @@ pub fn state(p: &Paths) -> Option<Value> {
     }
 }
 
-/// Whether the daemon on `info`'s port is this build's (`daemon::trusted`, against `exe`): before the app uses it.
-fn trusted(p: &Paths, exe: &Path, info: &Info) -> Result<(), String> {
-    let s = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
-    daemon::trusted(&s, p, Some(exe))
-}
-
 /// For the app: the daemon to use, started when none runs. One of another version, or serving another app, is
-/// swapped when it's idle (`plan`); a busy one is asked to restart itself once idle, and meanwhile used (`Later`) or
-/// not (`Now`: Err, and the app works without it until its link tries again). What the app sends it in secret (its
-/// key, the environment, what's typed) waits for `daemon::trusted`: an untrusted daemon gets only requests without
-/// a secret (`/api/update`, `/api/restart-when-idle`: the token in `~/.maestro` is anyone's of this user).
+/// swapped when it's idle; a busy one is asked to restart itself once idle, and meanwhile not used (Err: the app
+/// works without it until its link tries again). It gets only requests without a secret (`/api/update`,
+/// `/api/restart-when-idle`: the token in `~/.maestro` is anyone's of this user); the app's key, environment and
+/// input wait for `daemon::trusted`.
 /// Everything else is `daemon::ensure`'s (step 4): starting one, restarting one that won't say hello, keeping one
 /// another app uses, replacing another build of this version.
 pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
@@ -107,8 +75,7 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     let Ok(theirs) = daemon::hello(p, "app") else { return daemon::ensure(p, exe, need, app) };
     // a daemon serving another app (or none: started from the CLI) starts nothing for this one: as if it couldn't
     let ours = theirs["app"].as_str().is_some_and(|a| crate::peer::same_exe(a, &daemon::exe_path(app)));
-    let plan = if ours { plan(&theirs, need) } else { Plan::Now };
-    if plan == Plan::Keep {
+    if ours && !daemon::needs_restart(&theirs, need) {
         return daemon::ensure(p, exe, need, app);
     }
     let Some((_, status)) = daemon::status(p) else { return daemon::ensure(p, exe, need, app) };
@@ -120,22 +87,15 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     // a daemon from before step 7 can't wait: as step 4 does (restart unless terminals run)
     let Some(st) = state(p) else { return daemon::ensure(p, exe, need, app) };
     let busy = st["busy"]["total"].as_u64().unwrap_or(0);
-    // idle: `daemon::ensure` restarts it (older, unable or another app's: all `needs_restart` or not ours there)
+    // idle: `daemon::ensure` restarts it (`needs_restart` or not ours there too)
     if busy == 0 {
         return daemon::ensure(p, exe, need, app);
     }
     if st["restartWhenIdle"] != true {
-        daemon::log(p, &format!("restart when idle asked: daemon {version} {plan:?}, busy {busy} (client {VERSION})"));
+        daemon::log(p, &format!("restart when idle asked: daemon {version} (ours: {ours}), busy {busy} (client {VERSION})"));
         let _ = call(p, "POST", "/api/restart-when-idle", Some(&json!({ "by": VERSION })));
     }
-    match plan {
-        Plan::Later => {
-            let info = daemon::read_info(p).ok_or("daemon.json이 없어요")?;
-            trusted(p, exe, &info)?;
-            Ok(info)
-        }
-        _ => Err(format!("데몬 {version}을 다시 시작해야 해요. 일이 끝나면 바뀌어요 ({busy}개 진행 중)")),
-    }
+    Err(format!("데몬 {version}을 다시 시작해야 해요. 일이 끝나면 바뀌어요 ({busy}개 진행 중)"))
 }
 
 // ---- daemon side ----------------------------------------------------------------------------------------------
@@ -286,23 +246,6 @@ pub fn cli(args: &[String], home: &Path) -> Option<(u8, String)> {
 mod tests {
     use super::*;
 
-    fn hello(version: &str, protocol: u64, caps: &[&str]) -> Value {
-        json!({ "version": version, "protocol": protocol, "capabilities": caps })
-    }
-
-    #[test]
-    fn an_older_able_daemon_waits_an_unable_one_is_swapped_a_newer_one_kept() {
-        let need = ["events", "status"];
-        assert_eq!(plan(&hello(VERSION, PROTOCOL, &need), &need), Plan::Keep);
-        assert_eq!(plan(&hello("999.0.0", PROTOCOL, &need), &need), Plan::Keep);
-        assert_eq!(plan(&hello("0.0.1", PROTOCOL, &need), &need), Plan::Later);
-        assert_eq!(plan(&hello("0.0.1", PROTOCOL + 1, &need), &need), Plan::Now);
-        assert_eq!(plan(&hello(VERSION, PROTOCOL, &["events"]), &need), Plan::Now);
-        // a newer one that lacks what's needed is no use either
-        assert_eq!(plan(&hello("999.0.0", PROTOCOL, &["events"]), &need), Plan::Now);
-        assert_eq!(plan(&json!({}), &need), Plan::Now);
-    }
-
     fn temp(name: &str) -> Paths {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-update-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -357,6 +300,24 @@ mod tests {
         assert_eq!(said.lock().unwrap()[0]["type"], "restarting");
         d.wait();
         assert!(daemon::read_info(&p).is_none(), "daemon.json goes with it");
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// While it's about to restart, a new prompt is refused too (the app then asks in its own window), before the
+    /// approval routes take it.
+    #[test]
+    fn a_draining_daemon_refuses_a_new_prompt() {
+        let p = temp("drain-ask");
+        let d = daemon::serve(&p).unwrap();
+        let ask = json!({ "worktreePath": "C:/w", "toolName": "Bash", "key": "the-asking-apps-own-key" });
+        drain(d.info.port, true);
+        let (code, v) = daemon::http(d.info.port, &d.token, "POST", "/api/approval/ask", Some(&ask)).unwrap();
+        assert_eq!((code, v["error"].as_str()), (503, Some(DRAINING)));
+        assert_eq!(crate::daemon_approval::ledger(d.info.port).waiting(), 0);
+        drain(d.info.port, false);
+        assert_eq!(daemon::http(d.info.port, &d.token, "POST", "/api/approval/ask", Some(&ask)).unwrap().0, 200);
+        d.shutdown();
+        d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
@@ -456,17 +417,22 @@ mod tests {
 
     const NEED: &[&str] = &["events", "status"];
 
-    /// A busy older daemon that can do what's needed: used, and asked once to restart when idle.
+    /// A busy older daemon: not used (another build's bytes are never trusted), asked once to restart when idle, and
+    /// sent nothing secret.
     #[test]
-    fn a_busy_older_daemon_is_used_and_asked_to_restart_when_idle() {
-        let f = fake("later", "0.0.1", NEED, Some(2), 2);
-        let info = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).expect("the old daemon is used meanwhile");
-        assert_eq!(info.version, "0.0.1");
+    fn a_busy_older_daemon_is_not_used_and_asked_to_restart_when_idle() {
+        let f = fake("older", "0.0.1", NEED, Some(2), 2);
+        let e = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap_err();
+        assert!(e.contains("다시 시작"), "{e}");
         assert_eq!(f.asked("POST /api/restart-when-idle"), 1);
         assert_eq!(f.asked("POST /api/shutdown"), 0, "nothing working is stopped");
         // asked again (the link reconnecting): not armed twice
-        ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap();
+        assert!(ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).is_err());
         assert_eq!(f.asked("POST /api/restart-when-idle"), 1);
+        // only requests with no secret in them (no key, environment or input)
+        let only = ["GET /api/status", "POST /api/hello", "GET /api/update", "POST /api/restart-when-idle"];
+        let asked = f.asked.lock().unwrap().clone();
+        assert!(asked.iter().all(|r| only.contains(&r.as_str())), "{asked:?}");
         let _ = std::fs::remove_dir_all(&f.p.dir);
     }
 
@@ -520,20 +486,6 @@ mod tests {
         let e = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap_err();
         assert!(e.contains("다른 Maestro"), "{e}");
         assert_eq!(f.asked("POST /api/restart-when-idle"), 0);
-        assert_eq!(f.asked("POST /api/shutdown"), 0);
-        let _ = std::fs::remove_dir_all(&f.p.dir);
-    }
-
-    /// An older daemon that isn't this build's (here: the OS won't say who it is) gets the requests with no secret in
-    /// them, asking it to restart when idle, but isn't used.
-    #[test]
-    fn an_untrusted_daemon_is_only_asked_to_restart_when_idle() {
-        let f = fake("untrusted", "0.0.1", NEED, Some(1), 1);
-        daemon::NO_PEER.with(|n| n.set(true));
-        let e = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap_err();
-        daemon::NO_PEER.with(|n| n.set(false));
-        assert_eq!(e, daemon::UNKNOWN_PEER);
-        assert_eq!(f.asked("POST /api/restart-when-idle"), 1);
         assert_eq!(f.asked("POST /api/shutdown"), 0);
         let _ = std::fs::remove_dir_all(&f.p.dir);
     }
