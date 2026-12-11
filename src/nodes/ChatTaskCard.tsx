@@ -26,7 +26,7 @@ type Who = { root: string; path: string };
 function useChatTasks() {
   const who = useContext(ChatAgent);
   useEffect(() => {
-    if (who) wantTasks(who.root);
+    if (who) return wantTasks(who.root);
   }, [who?.root]);
   const file = useAgentTaskFiles((s) => (who ? taskFileOf(s, who.root, who.path) : undefined));
   const wt = useStore((s) => (who ? s.worktrees.find((w) => w.path === who.path) : undefined));

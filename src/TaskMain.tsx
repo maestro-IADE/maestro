@@ -351,7 +351,7 @@ export function TaskWindows() {
   const { start, write } = useTaskWindows();
   const m = useAgentTaskFiles((s) => (start ? taskFileOf(s, start.root, start.agent)?.mains.find((x) => x.id === start.id) : undefined));
   useEffect(() => {
-    if (start) wantTasks(start.root);
+    if (start) return wantTasks(start.root);
   }, [start?.root]);
   return (
     <>

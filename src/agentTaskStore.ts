@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import { useStore } from "./store";
-import { dueOnFocus, rereadAll } from "./taskFresh";
+import { dueOnFocus, makeOnScreen, rereadAll } from "./taskFresh";
 import type { AgentTaskFile } from "./tasksModel";
 
 /** whose chat this is, for its task cards (the task file is the agent's); here, not in the card's file, so the
@@ -31,25 +31,31 @@ export function refreshTasks(root: string): Promise<boolean> {
 }
 
 const focused = new Map<string, number>();
+const onScreen = makeOnScreen();
 
 let listening = false;
-/** Reads a project's tasks the first time something asks (then on every change). */
-export function wantTasks(root: string) {
+/** Reads a project's tasks the first time something asks (then on every change); the caller is on screen until it
+ * calls what this returns (an effect's cleanup), and only then is its project read again on window focus. */
+export function wantTasks(root: string): () => void {
   if (!listening) {
     listening = true;
     void listen("maestro://tasks", () => asked.forEach(read));
     // another process (a second Maestro, an edit by hand) sends no event: read again when the window comes back
+    // only the projects on screen now (a board, a panel, a chat's task block holds its root while mounted)
     // (each project at most once in 30 s, so switching windows doesn't start git for every project each time)
     window.addEventListener("focus", () => {
-      for (const r of dueOnFocus(asked, focused, Date.now())) {
+      for (const r of dueOnFocus(onScreen.roots(), focused, Date.now())) {
         read(r);
         void useStore.getState().refreshWorktrees(r).catch(() => {});
       }
     });
   }
-  if (asked.has(root)) return;
-  asked.add(root);
-  read(root);
+  const release = onScreen.hold(root);
+  if (!asked.has(root)) {
+    asked.add(root);
+    read(root);
+  }
+  return release;
 }
 
 /** One agent's task file in a project, if it has one. */

@@ -50,3 +50,20 @@ deepStrictEqual(dueOnFocus(["a", "b", "c"], last, 5000), ["c"]);
 deepStrictEqual(dueOnFocus(["a", "b", "c"], last, 31_000), ["a", "b"]);
 
 console.log("task-fresh-check ok");
+
+// makeOnScreen: only projects a mounted view holds are read on focus
+{
+  const { makeOnScreen } = await import("../src/taskFresh.ts");
+  const on = makeOnScreen();
+  const a1 = on.hold("a");
+  const a2 = on.hold("a");
+  const b = on.hold("b");
+  deepStrictEqual(on.roots().sort(), ["a", "b"]);
+  b();
+  b();
+  a1();
+  deepStrictEqual(on.roots(), ["a"], "a is still held by the other view; a release twice counts once");
+  a2();
+  deepStrictEqual(on.roots(), []);
+  console.log("task-fresh-check on-screen ok");
+}

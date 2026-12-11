@@ -53,3 +53,22 @@ export function dueOnFocus(roots: Iterable<string>, last: Map<string, number>, n
   due.forEach((r) => last.set(r, now));
   return due;
 }
+
+/** Which projects are on screen now: each view holds its root while mounted; the focus re-read reads only these. */
+export function makeOnScreen() {
+  const n = new Map<string, number>();
+  return {
+    hold(root: string): () => void {
+      n.set(root, (n.get(root) ?? 0) + 1);
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        const left = (n.get(root) ?? 1) - 1;
+        if (left > 0) n.set(root, left);
+        else n.delete(root);
+      };
+    },
+    roots: () => [...n.keys()],
+  };
+}
