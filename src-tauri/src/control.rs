@@ -163,10 +163,16 @@ pub(crate) fn sender_key(agent_path: &str, is_helper: bool) -> String {
 
 pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input: &Value) -> Result<Value, String> {
     if route == "help" {
-        return Ok(json!(ROUTES.iter().map(|(r, d)| json!({ "command": r, "usage": d })).collect::<Vec<_>>()));
+        let mut rows: Vec<Value> = ROUTES.iter().map(|(r, d)| json!({ "command": r, "usage": d })).collect();
+        rows.extend(crate::app_routes::help_rows()); // settings, project, agent: commands about the app (app_routes.rs)
+        return Ok(json!(rows));
     }
     if caller.is_empty() {
         return Err("maestro 명령은 Maestro가 띄운 에이전트 안에서 실행해야 해요 (MAESTRO_WORKTREE 없음)".into());
+    }
+    // the app's own commands need no project behind the caller (the 유틸 채팅's assistant has none)
+    if let Some(out) = crate::app_routes::handle(app, route, caller, input) {
+        return out;
     }
     let state = app.state::<AppState>();
     let (root, me) = locate(app, &state, caller)?;
@@ -1928,7 +1934,7 @@ fn deliver(app: &AppHandle, state: &AppState, root: &str, path: &str, text: &str
 
 /// A new worker's kept first instruction, sent: already gone on Claude's command line (`take_for_argv`), or pasted once
 /// its prompt is up. Err: it didn't go (it stays kept).
-fn flush_kept(app: &AppHandle, state: &AppState, root: &str, path: &str) -> Result<(), String> {
+pub(crate) fn flush_kept(app: &AppHandle, state: &AppState, root: &str, path: &str) -> Result<(), String> {
     let (agent, _) = ensure(app, state, root, path)?;
     if !agent.has_kept_notes() {
         return Ok(());

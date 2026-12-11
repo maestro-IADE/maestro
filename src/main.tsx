@@ -5,6 +5,7 @@ import App from "./App";
 import { WorkspaceWindow } from "./Workspace";
 import { loadAgents } from "./agents";
 import { IS_WINDOW } from "./store";
+import { installSettingsBridge } from "./settingsBridge";
 import { blockPageMenu } from "./ui/nativeMenu";
 import { installTooltips } from "./ui/tooltip";
 import { blockBrowserKeys } from "./ui/browserKeys";
@@ -18,6 +19,8 @@ import "./styles.css";
 
 // only the app's own right-click menus, in every window (ui/nativeMenu.ts)
 blockPageMenu();
+// `maestro settings`, `project open`, `agent open` (app_routes.rs) act on the main window
+if (!IS_WINDOW) installSettingsBridge();
 // macOS draws its own three window buttons over the top bar's left end; the bar leaves room and draws no buttons of
 // its own (docs/features/ui/window-frame.md). In full screen those buttons are gone, and so is the room
 if (/Mac/i.test(navigator.platform)) {

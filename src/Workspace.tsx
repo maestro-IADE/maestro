@@ -14,6 +14,7 @@ import { ImportHost } from "./ui/ImportDialog";
 import { ProjectFormHost } from "./ui/ProjectForm";
 import { MenuHost } from "./ui/Menu";
 import { Toasts } from "./ui/Toasts";
+import { DictationPill } from "./voice/DictationPill";
 import { useShortcuts } from "./ui/useShortcuts";
 import { useOsNotify } from "./ui/useOsNotify";
 import { SettingsDialog } from "./settings/SettingsDialog";
@@ -294,6 +295,7 @@ export function WindowLayers({ panels }: { panels?: PanelToggles }) {
       <DiscardHost />
       <ImportHost />
       <Toasts />
+      <DictationPill />
     </>
   );
 }

@@ -721,6 +721,10 @@ const PROJECT_FOLDER_HINT: &str = "You run on the project folder itself (its mai
 /// key: its folder (for the coordinator, the project folder, whose merge mode it reads), or `<folder>|<slug>` for
 /// a `--here` helper or an agent a person added to the folder.
 pub fn system_brief(home: &Path, meta: &AgentMeta, worktree: &str) -> String {
+    // the 유틸 채팅's assistant: not in a project, it drives the app with its own commands (app_routes.rs)
+    if meta.role.as_deref() == Some(crate::app_routes::ROLE) {
+        return crate::app_routes::BRIEF.into();
+    }
     let mut out = String::from(MAESTRO_HINT);
     if let Some(hint) = info_hint(info_of(meta)) {
         out = format!("{out}\n\n{hint}");
