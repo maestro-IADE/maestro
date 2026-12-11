@@ -3046,8 +3046,14 @@ fn goes_with(target: &str, agents: &[(String, Vec<String>)]) -> Vec<String> {
 /// after the folder is removed, so a discard that fails there loses none of them.
 fn stop_agents(state: &AppState, keys: &[String]) {
     for k in keys {
-        if let Some(a) = state.agents.lock().unwrap().remove(&k.to_lowercase()) {
-            a.retire();
+        let gone = state.agents.lock().unwrap().remove(&k.to_lowercase());
+        match gone {
+            Some(a) => a.retire(),
+            // not taken over yet: its terminal an earlier run of the app left running in the daemon (#72 step 6).
+            // By name: a folder that stays (`folder|slug` agents, the Lead's, an outside worktree) isn't cleared below
+            None => {
+                daemon_link::kill_left(Some(k), None);
+            }
         }
     }
 }

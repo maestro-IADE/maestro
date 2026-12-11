@@ -1413,6 +1413,27 @@ Connection: close
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    /// A same-folder agent's terminal (`folder|slug`) left running is ended by its name, however the path is spelled
+    /// (a discard ends the helpers that go with an agent this way: their folder stays).
+    #[test]
+    fn a_same_folder_agents_terminal_left_running_is_ended_by_name() {
+        let p = temp("kill-left-slug");
+        let Some((d, first, reader)) = linked(&p, Duration::from_millis(600)) else { return };
+        let (_g, on_data, _x, on_exit) = collect();
+        let _b = DaemonPty(first.clone()).spawn("C:\\Work\\Folder|b", shell_req(), on_data, on_exit).unwrap();
+        first.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        thread::sleep(Duration::from_millis(1200));
+        let other = Link::new(p.clone());
+        let _r2 = connect(&other);
+        let spelled = if cfg!(windows) { "c:/work/folder|b" } else { "C:/Work/Folder|b" };
+        assert_eq!(other.request("/api/pty/kill-left", &json!({ "name": spelled })).unwrap().1["killed"], 1);
+        assert!(wait_for(|| d.ptys.live() == 0));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     /// Setup terminals (설정's install and login, a worktree's '준비') don't stay for a reopened app: they end with
     /// their app like runtimes, and are never "left".
     #[test]
