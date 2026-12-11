@@ -272,6 +272,17 @@ mod tests {
         std::env::current_exe().unwrap().to_string_lossy().into_owned()
     }
 
+    /// The client's side, right after its connect and before the server's accept (the app checking its daemon):
+    /// the server is the process listening there. And after the accept, too.
+    #[test]
+    fn the_server_of_a_connection_is_known_before_and_after_the_accept() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        assert_eq!(of(&c).map(|(pid, _)| pid), Some(std::process::id()), "before the accept");
+        let (_s, _) = l.accept().unwrap();
+        assert_eq!(of(&c).map(|(pid, _)| pid), Some(std::process::id()), "after the accept");
+    }
+
     #[test]
     fn a_connection_from_this_process_is_this_executable() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -303,6 +303,29 @@ thread_local! {
     pub(crate) static NO_PEER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// `trusted`'s answer when the OS can't say who's at the other end: no daemon is replaced for it (it would be again
+/// and again), the app just runs its own.
+pub const UNKNOWN_PEER: &str = "데몬 쪽 프로세스를 알 수 없어요";
+
+/// Whether this OS tells who's at the other end of a local connection, both right after the connect (before the
+/// accept) and after it, as the app's and the daemon's checks need. Asked once per run, on a connection of its own.
+/// Where it can't (a sandbox hiding /proc, an OS not handled), the app doesn't use the daemon at all: everything
+/// runs in the app, as before the daemon.
+pub fn peers_can_be_told() -> bool {
+    static TOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TOLD.get_or_init(|| {
+        let me = std::process::id();
+        let Ok(l) = TcpListener::bind("127.0.0.1:0") else { return false };
+        let Ok(addr) = l.local_addr() else { return false };
+        let Ok(c) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
+        let before = crate::peer::of(&c).map(|(pid, _)| pid);
+        let Ok((a, _)) = l.accept() else { return false };
+        let after = crate::peer::of(&c).map(|(pid, _)| pid);
+        let them = crate::peer::of(&a).map(|(pid, _)| pid);
+        before == Some(me) && after == Some(me) && them == Some(me)
+    })
+}
+
 /// The daemons already checked: (pid, port).
 static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 
@@ -315,11 +338,15 @@ static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 pub fn trusted(s: &TcpStream, p: &Paths, cli: Option<&Path>) -> Result<(), String> {
     #[cfg(test)]
     if NO_PEER.with(|n| n.get()) {
-        return Err("데몬 쪽 프로세스를 알 수 없어요".into());
+        return Err(UNKNOWN_PEER.into());
+    }
+    // a system that doesn't say who's at the other end: no one is trusted
+    if !peers_can_be_told() {
+        return Err(UNKNOWN_PEER.into());
     }
     // None where the OS won't say (another user's or namespace's /proc, a sandbox): not trusted, and the app runs
     // its own
-    let (pid, exe) = crate::peer::of(s).ok_or("데몬 쪽 프로세스를 알 수 없어요")?;
+    let (pid, exe) = crate::peer::of(s).ok_or(UNKNOWN_PEER)?;
     if pid == std::process::id() {
         return Ok(());
     }
@@ -1196,6 +1223,10 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     // the one kept or started must be this build's (`exe`): a program that wrote daemon.json and answers there
     // gets nothing, and the app runs its own meanwhile
     let Err(why) = trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe)) else { return Ok(info) };
+    // the OS won't say who it is: replacing it wouldn't help (the new one couldn't be told either)
+    if why == UNKNOWN_PEER {
+        return Err(why);
+    }
     // not this build's: another build of the same version (a dev build rebuilt) is replaced like an older one, when
     // it's idle and no other app is on it; a fake that won't stop fails the stop, and the app runs its own
     match status(p) {
@@ -1518,11 +1549,17 @@ mod tests {
         assert!(matches!(secure_request(&p, None, "/api/pty/list", &json!({ "owner": "k".repeat(64) })), Err(HttpError::Untrusted(_))));
         assert!(connect_as(&p, Some(&"k".repeat(64)), CLIENT_TIMEOUT, None).is_err());
         NO_PEER.with(|n| n.set(false));
-        // told again: trusted (this very process)
-        assert!(trusted(&open(d.info.port).unwrap(), &p, None).is_ok());
+        // told again: trusted (this very process), where this OS tells at all
+        assert_eq!(trusted(&open(d.info.port).unwrap(), &p, None).is_ok(), peers_can_be_told());
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The check the app runs once before using the daemon: on the three OSes CI runs, this process can tell.
+    #[test]
+    fn this_os_tells_who_is_at_the_other_end() {
+        assert!(peers_can_be_told(), "peer::of can't tell a local connection's ends here");
     }
 
     #[test]
