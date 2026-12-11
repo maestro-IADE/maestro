@@ -27,8 +27,6 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("ref remove", "--path 파일.md [--to 워크트리]  (참조 해제)"),
     ("send", "--to 워크트리 --text 내용  (다른 에이전트에게 지시 보내기. --to 는 이름·브랜치·경로예요. 같은 이름이 여럿이면 내 에이전트, 그다음 내 폴더의 에이전트가 먼저예요)"),
     ("auto", "[--to 에이전트] --on true|false  (그 에이전트의 auto를 켜고 꺼요. 켜져 있으면 Maestro가 사용자 대신 선택지에 첫 보기로 답하고, 턴이 끝나면 다 된 작업을 닫아 결과 확인으로 올리고 다음 할 일을 시작해요. 사용자가 그렇게 맡기라고 할 때만)"),
-    ("answer-format", "[--to 에이전트] --set 파일이름|기본  (그 에이전트의 답변 형식을 골라요: 문서의 '답변 형식' 폴더의 파일(이름이나 제목, .md는 빼도 돼요), 기본이면 형식 없음. 나, 내 에이전트(whoami의 workers)만 바꿀 수 있고, 프로젝트 폴더 에이전트는 이 프로젝트의 누구든 바꿔요. 형식은 브리프에 들어가서 켜져 있는 에이전트는 다시 시작해야 적용돼요: 답의 restart가 true면 그 뜻이에요. 사용자가 시킬 때만)"),
-    ("answer-format list", "[--to 에이전트]  (답변 형식 폴더의 파일(name, title, path)과 그 에이전트가 지금 고른 것(current, 없으면 null), 기본은 나)"),
     ("read", "[--to 워크트리]  (그 에이전트의 상태와 마지막 답변, 기본은 나)"),
     ("stop", "--to 에이전트  (내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼과 같아요: 에이전트는 켜진 채 남고 하던 일은 끝나지 않은 채 멈춰요. 내 에이전트(whoami의 workers)만 멈출 수 있어요. 엉뚱한 방향으로 가는 에이전트를 멈춘 뒤 maestro send로 바로잡을 지시를 보내요. 상태를 보려고 멈추지는 마세요(maestro read). 멈췄다는 [maestro] 메모는 내 다음 maestro send 지시 앞에 붙어 한 메시지로 가요. 답: worker, stopped, before, now (running|idle|off))"),
     ("selection", "사용자가 내 캔버스에서 지금 선택한 블록과 선 (에이전트, 문서, 프롬프트 블록, 그린 구조: 블록·영역과 그 화살표, 선: from·to·relation·label·body, 질문 블록: 질문·보기·답. by가 user면 사용자가 직접 놓은 질문)"),
@@ -39,7 +37,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("ask", "[--in chat] [--say 설명] --title 질문 [--choices \"보기1|보기2|…\"] [--multi true] [--other true] [--suggest true] [--body 설명] | --file 질문들.json  (--file: 질문 여러 개를 한 묶음으로 물어요. {\"title\"?: 묶음 이름, \"questions\": [{\"title\", \"choices\"?: [보기…], \"multi\"?, \"other\"?, \"body\"?}, …]} 2~10개. 사용자가 하나씩 넘기며 답하고 마지막에 한 번에 보내서, 답이 메모 하나로 와요. 물을 것이 둘 이상이면 따로따로 묻지 말고 이걸 써요. 답의 set이 묶음 id예요.) (사용자에게 묻는 질문 블록을 내 캔버스에 놓아요. --choices가 있으면 객관식(보기 2~8개, | 로 나눔, --multi true면 여러 개 고르기, --other true면 '기타' 글칸도), 없으면 주관식. 사용자가 답하면 [maestro] 질문 … 답 메모로 와요. 물은 뒤에는 답이 필요 없는 일만 하거나 턴을 끝내세요. 답을 적용했으면 maestro erase --question <id>로 그 질문을 치워요. --in chat: 캔버스가 아니라 채팅에 선택지로 띄워요(번호가 붙은 보기와 '직접 입력'). 어떻게 진행할지 고르게 할 때 써요: 첫 보기는 '그대로 진행', 그 뒤에 Maestro로 할 수 있는 다른 흐름을 권해요. 답하면 선택지는 저절로 사라져요. --suggest true: Maestro의 방식을 권하는 선택지라는 표시예요. 채팅에서 일반 질문과 다르게 '추천'으로 보여요. 묶음(--file)은 캔버스에만 놓여요)"),
     ("step", "--area 영역 [--to 번호|next|prev] [--say 설명]  (내 캔버스에서 단계가 있는 영역을 다른 단계로 넘겨요. --to 없으면 next. 끝에서는 멈춰요. 답에 넘어간 단계(current)와 전체 수(of)가 와요)"),
     ("state", "--area 영역 --to 상태이름 [--say 설명]  (내 캔버스에서 상태가 있는 영역을 그 상태로 바꿔요. 상태 이름은 maestro canvas의 그 영역 states에 있어요)"),
-    ("say", "--text 설명 [--play 제목] [--play-end true] [--source \"파일|파일\"]  (내 캔버스에 한 줄 설명을 띄워요: 지금 화면이 무엇인지 사용자에게 말해요. draw·show·ask·step·state·focus·tidy의 --say(그림 파일의 \"say\")와 같은 것이에요: 그 명령이 놓는 것과 함께 뜨고 잠시 뒤 사라져요. 설명 하나가 한 걸음이에요: 사용자가 '눌러서 넘기기'로 보면 설명마다 다음을 눌러야 그 그림이 나타나요. 줄바꿈 없는 120자 안의 한 줄. --say 만 쓰면 한 번만 보여 주고 플레이리스트에는 넣지 않아요. 다시 볼 만한 여러 걸음 설명(보통 2~7걸음의 구조·흐름·계획·비교·단계 안내, 또는 사용자가 청한 플레이)일 때만 첫 걸음에 --play 제목(플레이 전체를 줄인 30자 안의 제목)을 붙여요: 일회성 그림·단발 확인·질문(ask)·배치 정리(tidy)에는 붙이지 않아요. 열린 플레이는 마지막 걸음의 --play-end true, tidy·ask·erase, 다음 --play, 턴 끝, 또는 3분 공백으로 닫혀요. 새 플레이 전에 maestro canvas의 flows를 보고 같은 주제면 기존 제목을 --play 로 써서 대체해요(비슷한 중복은 닫힐 때 자동 대체, 낡은 플레이는 erase --play 로 제거). --source \"파일|파일\"은 그 플레이가 설명하는 원본(코드, 문서, 메모리 파일)이에요: 사용자가 플레이를 보다가 그림을 고치면 끝날 때 그 원본에 반영할지 물어요)"),
+    ("say", "--text 설명 [--play 제목] [--play-end true] [--source \"파일|파일\"]  (내 캔버스에 한 줄 설명을 띄워요: 지금 화면이 무엇인지 사용자에게 말해요. draw·show·ask·step·state·focus·tidy의 --say(그림 파일의 \"say\")와 같은 것이에요: 그 명령이 놓는 것과 함께 뜨고 잠시 뒤 사라져요. 설명 하나가 한 걸음이에요: 사용자가 '눌러서 넘기기'로 보면 설명마다 다음을 눌러야 그 그림이 나타나요. 줄바꿈 없는 120자 안의 한 줄. --say 만 쓰면 한 번만 보여 주고 플레이리스트에는 넣지 않아요. 개념 설명이고, 두 걸음 이상이 앞 걸음 위에 쌓이고, 다시 볼 이유가 있을 때(셋 다), 또는 사용자가 청한 플레이)일 때만 첫 걸음에 --play 제목(플레이 전체를 줄인 30자 안의 제목)을 붙여요: 일회성 그림·단발 확인·질문(ask)·배치 정리(tidy)에는 붙이지 않아요. 열린 플레이는 마지막 걸음의 --play-end true, tidy·ask·erase, 다음 --play, 턴 끝, 또는 3분 공백으로 닫혀요. 새 플레이 전에 maestro canvas의 flows를 보고 같은 주제면 기존 제목을 --play 로 써서 대체해요(비슷한 중복은 닫힐 때 자동 대체, 낡은 플레이는 erase --play 로 제거). --source \"파일|파일\"은 그 플레이가 설명하는 원본(코드, 문서, 메모리 파일)이에요: 사용자가 플레이를 보다가 그림을 고치면 끝날 때 그 원본에 반영할지 물어요)"),
     ("focus", "--title 이름 [--say 설명]  (내 캔버스의 화면을 그 블록·영역·질문·보기 블록으로 옮겨요. 설명하는 순서대로 화면을 넘길 때 써요)"),
     ("tidy", "[--area 영역] [--say 설명]  (내 캔버스의 배치를 한 번 맞춰요: 영역 안의 블록을 줄 맞추고 크기를 맞추고, 그린 것들을 빈틈 없이 다시 놓아요. --area: 그 영역 안만. 여러 번 나눠 그린 뒤 마지막에 한 번 써요. 에이전트·프롬프트 블록은 옮기지 않아요)"),
     ("run start", "--command 명령 [--name 이름] [--shell 셸] [--dir 하위폴더] [--group 그룹] | --name 예약실행 [--group 그룹]  (내 폴더에 사용자가 보는 Maestro 터미널을 새로 띄우고 그 명령을 쳐 넣어요. 유틸 패널에 카드로 떠서 사용자가 출력을 보고 이어 쓰고 끌 수 있어요. dev 서버·watch·빌드 감시처럼 오래 도는 명령은 내 셸 대신 이걸로 돌려요. --name만 주면 그 이름의 예약 실행을 돌려요. --group: 그 카드를 내 워크트리 유틸 패널의 그 이름 그룹에 넣어요(없으면 만들어요. 안 주면 기본 그룹). 답: started(이름), cwd. 돌고 있는 터미널의 출력은 못 읽어요)"),
@@ -336,46 +334,6 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, is_helper: bool, input
                 let _ = tell(app, &root, &key, name, if on { AUTO_NOTE_ON } else { AUTO_NOTE_OFF });
             }
             Ok(json!({ "auto": on, "agent": card(other.as_ref().unwrap_or(&me)) }))
-        }
-        // the 답변 형식 picked in the agent settings dialog, as a command (docs/features/agents/answer-format.md)
-        "answer-format" | "answer-format/list" => {
-            let other = match arg("to").as_str() {
-                "" => None,
-                key => Some(target(app, &state, &root, key, &me)?),
-            };
-            let to = other.as_ref().unwrap_or(&me);
-            let formats = format_files(app)?;
-            let f = files(app, &root, &to.path)?;
-            let current = f.read_meta().and_then(|m| m.answer_format);
-            let list = |current: &Option<String>| json!({
-                "formats": formats.iter().map(|m| json!({ "name": format_name(&m.path), "title": m.title, "path": m.path })).collect::<Vec<_>>(),
-                "current": current,
-            });
-            if route == "answer-format/list" {
-                return Ok(json!({ "agent": card(to), "answerFormat": list(&current) }));
-            }
-            let set = arg("set");
-            if set.trim().is_empty() {
-                return Err("--set 파일이름 또는 --set 기본 으로 골라요 (목록: maestro answer-format list)".into());
-            }
-            let name = to.name.clone().unwrap_or(to.branch.clone());
-            check_format_target(&me.path, &me.workers, me.is_maestro, &to.path, &name)?;
-            let path = pick_format(&formats, &set)?;
-            let alive = state.get(&to.path).is_some_and(|a| a.alive());
-            let applied = f
-                .update_meta(|m| {
-                    let before = m.clone();
-                    *m = before.patched(&crate::agent::AgentPatch { answer_format: Some(path.clone().unwrap_or_default()), ..Default::default() }, before.role.as_deref() == Some("maestro"))?;
-                    Ok(crate::agent::applied(alive, &before, m))
-                })?
-                .ok_or("이 워크트리에는 에이전트가 없어요")?;
-            let _ = app.emit("maestro://worktrees", &root);
-            let restart = applied == crate::agent::Applied::Restart;
-            let mut out = json!({ "agent": card(to), "answerFormat": list(&path), "restart": restart });
-            if restart {
-                out["note"] = json!(FORMAT_RESTART);
-            }
-            Ok(out)
         }
         "read" => {
             let to = match arg("to").as_str() {
@@ -1138,50 +1096,6 @@ fn check_fork_caller(project_agent: bool, mine: bool) -> Result<(), String> {
 /// Who may stop whom (`maestro stop`): an agent stops only its own workers, the ones in its `workers` (linked to it
 /// by `maestro worktree create` or on the canvas). Not itself, its parent or a sibling, and not a worker's worker:
 /// that one is its own parent's to stop.
-/// What `maestro answer-format` says when the agent is on: the format is in its brief, so it takes it on a restart.
-const FORMAT_RESTART: &str = "저장했어요. 켜져 있는 에이전트는 다시 시작하면 적용돼요";
-
-/// The 답변 형식 files: the 문서 category of that name (`~/.maestro/library/답변 형식`), by title.
-fn format_files(app: &AppHandle) -> Result<Vec<library::MdFile>, String> {
-    let mut files = library::scan(&library::docs_dir(&home(app)?).join(library::FORMATS_DIR));
-    files.sort_by(|a, b| a.title.cmp(&b.title));
-    Ok(files)
-}
-
-/// A format file's name as `--set` takes it: its file name without `.md`.
-fn format_name(path: &str) -> String {
-    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    file.strip_suffix(".md").unwrap_or(file).to_string()
-}
-
-/// The file `--set` names among the formats: its name (with or without `.md`) or its title, any case; 기본 (or
-/// default, none) is no format. None of them: refused with the names there are.
-fn pick_format(files: &[library::MdFile], want: &str) -> Result<Option<String>, String> {
-    let w = want.trim().to_lowercase();
-    if matches!(w.as_str(), "기본" | "default" | "none") {
-        return Ok(None);
-    }
-    let w = w.strip_suffix(".md").unwrap_or(&w);
-    files
-        .iter()
-        .find(|f| format_name(&f.path).to_lowercase() == w || f.title.to_lowercase() == w)
-        .map(|f| Some(f.path.clone()))
-        .ok_or_else(|| {
-            let names: Vec<String> = files.iter().map(|f| format_name(&f.path)).collect();
-            format!("없는 답변 형식이에요: {want} (있는 것: {}, 기본)", names.join(", "))
-        })
-}
-
-/// Who may change an agent's 답변 형식 (`maestro answer-format --set`): the agent itself, the one that made it,
-/// and the project folder's agent for anyone in its project.
-fn check_format_target(me: &str, my_workers: &[String], me_lead: bool, target: &str, target_name: &str) -> Result<(), String> {
-    let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
-    if me_lead || same(me, target) || my_workers.iter().any(|w| same(w, target)) {
-        return Ok(());
-    }
-    Err(format!("'{target_name}'은(는) 내 에이전트가 아니에요. 답변 형식은 나와 내 에이전트(maestro whoami의 workers)만 바꿀 수 있어요"))
-}
-
 fn check_stop(me: &str, my_workers: &[String], target: &str, target_name: &str) -> Result<(), String> {
     let same = |a: &str, b: &str| crate::util::path_key(a) == crate::util::path_key(b);
     if same(me, target) {
@@ -2372,32 +2286,6 @@ mod tests {
         assert_eq!(merge_target("merge-request/feat/x", "other").unwrap(), "feat/x");
         assert_eq!(merge_target("merge-request", " web ").unwrap(), "web");
         assert!(merge_target("merge-request", "").unwrap_err().contains("--to"));
-    }
-
-    #[test]
-    fn an_answer_format_is_picked_by_name_or_title_and_only_for_my_own() {
-        let f = |p: &str, t: &str| library::MdFile { path: p.into(), title: t.into(), summary: String::new() };
-        let files = vec![f("C:/h/.maestro/library/답변 형식/short-report.md", "짧은 보고"), f("/h/.maestro/library/답변 형식/question-or-instruction.md", "질문 또는 지시")];
-        assert_eq!(format_name("C:\\h\\x\\short-report.md"), "short-report");
-        // by its name, with or without .md, by its title, any case; 기본 is none
-        for want in ["short-report", " Short-Report.md ", "짧은 보고"] {
-            assert_eq!(pick_format(&files, want).unwrap().as_deref(), Some("C:/h/.maestro/library/답변 형식/short-report.md"), "{want}");
-        }
-        assert_eq!(pick_format(&files, "기본").unwrap(), None);
-        assert_eq!(pick_format(&files, "default").unwrap(), None);
-        let err = pick_format(&files, "long").unwrap_err();
-        assert!(err.contains("short-report, question-or-instruction, 기본"), "{err}");
-        // me, my workers; the project folder's agent anyone
-        let mine = vec!["C:/p/.wt/api".to_string()];
-        assert!(check_format_target("C:/p/.wt/web", &[], false, "c:\\p\\.wt\\web", "web").is_ok());
-        assert!(check_format_target("C:/p/.wt/web", &mine, false, "C:/p/.wt/API", "api").is_ok());
-        assert!(check_format_target("C:/p", &[], true, "C:/p/.wt/other", "other").is_ok());
-        let err = check_format_target("C:/p/.wt/web", &mine, false, "C:/p", "Lead").unwrap_err();
-        assert!(err.contains("'Lead'은(는) 내 에이전트가 아니에요"), "{err}");
-        // a drawing helper's token never reaches it; it is in the help
-        assert!(!helper_may("answer-format") && !helper_may("answer-format/list"));
-        assert!(ROUTES.iter().any(|(r, d)| *r == "answer-format" && d.contains("--set") && d.contains("다시 시작")));
-        assert!(ROUTES.iter().any(|(r, _)| *r == "answer-format list"));
     }
 
     #[test]

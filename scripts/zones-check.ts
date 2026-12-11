@@ -4,7 +4,6 @@ import {
   addPhase,
   apartFromRows,
   boxOf,
-  clearNewcomers,
   commonPhased,
   contentBox,
   currentOf,
@@ -313,7 +312,7 @@ equal(get(growZones(goPhase(stepArea, "z", "p1"), m), "z").width, 672);
   const roomy = [zone("z", 0, 0, 720, 480), block("a", "z", 24, 48), block("b", "z", 288, 48)];
   const first = settleZones(roomy, m, new Map());
   equal(first.nodes, roomy);
-  equal(first.seen.get("z")?.shape, heldKey(roomy, "z", m));
+  equal(first.seen.get("z")?.held?.shape, heldKey(roomy, "z", m));
   // nothing in it changed: nothing happens, however often
   equal(settleZones(roomy, m, first.seen).nodes, roomy);
   // the area dragged somewhere else (what it holds goes along), or stretched by hand: it stays as it is
@@ -333,7 +332,7 @@ equal(get(growZones(goPhase(stepArea, "z", "p1"), m), "z").width, 672);
   const oneLeft = settleZones(refit.nodes.filter((n) => n.id !== "b"), m, refit.seen);
   deepStrictEqual(zoneOf(oneLeft.nodes), [{ x: 0, y: 0 }, 288, 144]);
   const emptied = settleZones(oneLeft.nodes.filter((n) => n.id !== "a"), m, oneLeft.seen);
-  deepStrictEqual([get(emptied.nodes, "z").width, emptied.seen.get("z")?.shape], [288, ""]);
+  deepStrictEqual([get(emptied.nodes, "z").width, emptied.seen.get("z")?.held?.shape], [288, ""]);
   // something comes into an empty area: fitted around it, where it is on the canvas
   const cameIn = settleZones([...emptied.nodes, block("c", "z", 120, 120)], m, emptied.seen);
   deepStrictEqual([...zoneOf(cameIn.nodes), abs(cameIn.nodes, "c")], [{ x: 96, y: 72 }, 288, 144, { x: 120, y: 120 }]);
@@ -343,7 +342,7 @@ equal(get(growZones(goPhase(stepArea, "z", "p1"), m), "z").width, 672);
   // not measured yet: nothing is fitted or remembered until it is
   const unmeasured = [zone("z", 0, 0, 720, 480), { ...block("q", "z", 24, 48), width: undefined, height: undefined }];
   const waiting = settleZones(unmeasured, m, new Map());
-  deepStrictEqual([waiting.nodes === unmeasured, waiting.seen.has("z"), heldKey(unmeasured, "z", m)], [true, false, null]);
+  deepStrictEqual([waiting.nodes === unmeasured, waiting.seen.get("z")?.held, heldKey(unmeasured, "z", m)], [true, undefined, null]);
   // the area goes to another step: fitted to what shows there (a question set shows one question at a time)
   const set = [phased(zone("z", 0, 0, 360, 240), [P("p1"), P("p2")], "p1"), only(block("q1", "z", 24, 48, 312, 168), "p1"), only(block("q2", "z", 24, 48, 312, 360), "p2")];
   const s1 = settleZones(set, m, new Map());
@@ -360,7 +359,7 @@ equal(get(growZones(goPhase(stepArea, "z", "p1"), m), "z").width, 672);
   // a folded area waits: what it was seen holding stays, and it is fitted when it opens with other contents
   const shut = foldZone(roomy, "z", true, m);
   const while_ = settleZones([...shut, block("c", "z", 24, 240)], m, first.seen);
-  deepStrictEqual([get(while_.nodes, "z").width, while_.seen.get("z")?.shape], [240, first.seen.get("z")?.shape]);
+  deepStrictEqual([get(while_.nodes, "z").width, while_.seen.get("z")?.held?.shape], [240, first.seen.get("z")?.held?.shape]);
   const reopened = settleZones(foldZone(while_.nodes, "z", false, m), m, while_.seen);
   deepStrictEqual(zoneOf(reopened.nodes), [{ x: 0, y: 0 }, 552, 336]);
   // a stack is left to `layStacks`
@@ -537,23 +536,134 @@ equal(stackedInto(loose).size, 0);
   ok(own(swapped) !== own(stack));
 }
 
-console.log("zones-check: ok");
-
-// ---- clearNewcomers: a step changed from outside; what comes into sight is kept clear of what stays, nothing else moves
+// ---- moving aside (펼치고 줄일 때 배치): what is beside an area moves with its sides when it grows or shrinks
 {
-  const ph = { ...zone("z", 0, 0, 576, 360), data: { title: "z", mode: "step", phases: [{ id: "s1", name: "" }, { id: "s2", name: "" }], at: "s1" } };
-  const when = (n: ZNode, w: string[]) => ({ ...n, data: { ...n.data, when: w } });
-  const ns = [ph, block("a", "z", 24, 48), when(block("old", "z", 300, 48), ["s1"]), when(block("b", "z", 24, 48), ["s2"]), when(block("free", "z", 24, 400), ["s2"])];
-  const out = clearNewcomers(ns, goPhase(ns, "z", "s2"), "z", m, 24);
-  deepStrictEqual(get(out, "a").position, { x: 24, y: 48 }, "what stays doesn't move");
-  deepStrictEqual(get(out, "old").position, { x: 300, y: 48 }, "what goes out of sight doesn't move");
-  deepStrictEqual(get(out, "b").position, { x: 24, y: 144 }, "a newcomer on what stays goes under it");
-  deepStrictEqual(get(out, "free").position, { x: 24, y: 496 }, "newcomers move as one piece");
-  // nothing new on anything that stays: the same array back
-  const calm = [ph, block("a", "z", 24, 48), when(block("b", "z", 300, 48), ["s2"])];
-  const next = goPhase(calm, "z", "s2");
-  equal(clearNewcomers(calm, next, "z", m, 24), next);
-  // going back: what comes back was there before, nothing moves
-  const back = goPhase(out, "z", "s1");
-  equal(clearNewcomers(out, back, "z", m, 24), back);
+  type Seen = ReturnType<typeof settleZones>["seen"];
+  /** Settled once to remember, then after `change`: the nodes and what was seen. */
+  const after = (ns: ZNode[], change: (ns: ZNode[]) => ZNode[], seen?: Seen) => {
+    const s0 = seen ? { nodes: ns, seen } : settleZones(ns, m, new Map());
+    return settleZones(change(s0.nodes), m, s0.seen);
+  };
+  const at = (ns: ZNode[], ...ids: string[]) => ids.map((id) => abs(ns, id));
+  const fold = (id: string, f: boolean) => (ns: ZNode[]) => foldZone(ns, id, f, m);
+
+  // one area grows (a block inside moved out to the right and down): it is fitted, and what is fully right of it
+  // moves right by as much as its right side did, what is fully below moves down, what is off its corner both ways;
+  // what is right of it and above it moves across only, what is left of it or lies on it doesn't move
+  const lone = [
+    zone("z", 0, 0, 288, 240), block("a", "z", 24, 48), block("b", "z", 24, 144),
+    block("r", undefined, 312, 24), block("d", undefined, 24, 264), block("q", undefined, 312, 264),
+    block("u", undefined, 312, -200), block("l", undefined, -300, 24), block("on", undefined, 100, 100),
+  ];
+  const s0 = settleZones(lone, m, new Map());
+  equal(s0.nodes, lone, "seen for the first time: nothing moves");
+  const big = settleZones(s0.nodes.map((n) => (n.id === "b" ? { ...n, position: { x: 288, y: 240 } } : n)), m, s0.seen);
+  deepStrictEqual([get(big.nodes, "z").width, get(big.nodes, "z").height], [552, 336], "(the area was fitted: 264 wider, 96 taller)");
+  deepStrictEqual(at(big.nodes, "r", "d", "q", "u", "l", "on"), [
+    { x: 576, y: 24 }, { x: 24, y: 360 }, { x: 576, y: 360 }, { x: 576, y: -200 }, { x: -300, y: 24 }, { x: 100, y: 100 },
+  ]);
+  // it shrinks again (the block back): everything is back where it was
+  const small = settleZones(big.nodes.map((n) => (n.id === "b" ? { ...n, position: { x: 24, y: 144 } } : n)), m, big.seen);
+  deepStrictEqual([get(small.nodes, "z").width, get(small.nodes, "z").height], [288, 240]);
+  deepStrictEqual(at(small.nodes, "r", "d", "q", "u", "l", "on"), at(lone, "r", "d", "q", "u", "l", "on"));
+  equal(settleZones(small.nodes, m, small.seen).nodes, small.nodes, "settled twice is settled once");
+
+  // folded and opened again: everything is back exactly where it was. Beside a tall area, a block ends up beside and
+  // under the chip, and one under it ends up under and right of the chip: only what the area remembers of their
+  // sides (`data.sides`) sends them back across and down, not both ways
+  const tall = [zone("z", 0, 0, 600, 600), block("r", undefined, 624, 100), block("d", undefined, 300, 624), block("q", undefined, 624, 624), block("u", undefined, 624, -200, 240, 100)];
+  const shut = after(tall, fold("z", true));
+  deepStrictEqual(at(shut.nodes, "r", "d", "q", "u"), [{ x: 264, y: 100 }, { x: 300, y: 72 }, { x: 264, y: 72 }, { x: 264, y: -200 }], "folded: they close up on the chip");
+  deepStrictEqual((get(shut.nodes, "z").data.sides as { w: number; h: number }) && [(get(shut.nodes, "z").data.sides as { w: number }).w, (get(shut.nodes, "z").data.sides as { h: number }).h], [600, 600]);
+  const open = settleZones(foldZone(shut.nodes, "z", false, m), m, shut.seen);
+  deepStrictEqual(at(open.nodes, "r", "d", "q", "u"), at(tall, "r", "d", "q", "u"), "opened: back where they were");
+  equal("sides" in get(open.nodes, "z").data, false, "as big again: nothing left to remember");
+  // a block moved by hand while the area was folded, off the side it was on: read from where it is now
+  const moved = settleZones(foldZone(shut.nodes.map((n) => (n.id === "r" ? { ...n, position: { x: 0, y: 300 } } : n)), "z", false, m), m, shut.seen);
+  deepStrictEqual(abs(moved.nodes, "r"), { x: 0, y: 852 }, "now under the chip: it moves down with the area's bottom");
+
+  // the user's case: an area holding two areas full of things side by side, both made small: the two close up (the
+  // gap between them stays), the area around them shrinks to them, and what is beside that one closes up too.
+  // Opened again: all of it back
+  const full = (id: string, x: number) => [zone(id, x, 48, 600, 600, "p"), block(`${id}-in`, id, 24, 48, 552, 528)];
+  const pair = [zone("p", 0, 0, 1272, 672), ...full("c1", 24), ...full("c2", 648), block("under", undefined, 0, 696), block("beside", undefined, 1296, 0)];
+  const gap = (ns: ZNode[]) => abs(ns, "c2").x - (abs(ns, "c1").x + get(ns, "c1").width!);
+  const both = after(pair, (ns) => foldZone(foldZone(ns, "c1", true, m), "c2", true, m));
+  deepStrictEqual([gap(both.nodes), abs(both.nodes, "c2")], [24, { x: 288, y: 48 }], "the two close up, a cell apart as before");
+  deepStrictEqual([get(both.nodes, "p").width, get(both.nodes, "p").height], [552, 120], "the area around them shrinks to them");
+  deepStrictEqual(at(both.nodes, "under", "beside"), [{ x: 0, y: 144 }, { x: 576, y: 0 }], "what is beside it closes up as well");
+  const reopened = settleZones(foldZone(foldZone(both.nodes, "c1", false, m), "c2", false, m), m, both.seen);
+  deepStrictEqual([get(reopened.nodes, "p").width, get(reopened.nodes, "p").height, gap(reopened.nodes)], [1272, 672, 24]);
+  deepStrictEqual(at(reopened.nodes, "c1", "c2", "under", "beside"), at(pair, "c1", "c2", "under", "beside"));
+  // the same one at a time, settling in between: the same places
+  const one = after(pair, fold("c1", true));
+  const two = after(one.nodes, fold("c2", true), one.seen);
+  deepStrictEqual(at(two.nodes, "c1", "c2", "under", "beside"), at(both.nodes, "c1", "c2", "under", "beside"));
+  // shrunk by what shows (a step with less in it) rather than folded: the same rule
+  const stepped = (ns: ZNode[], id: string, p: string) => goPhase(ns, id, p);
+  const steps = [phased(zone("s", 0, 0, 600, 600), [P("big"), P("small")], "big"), only(block("s-big", "s", 24, 48, 552, 528), "big"), only(block("s-small", "s", 24, 48), "small"), block("next", undefined, 624, 0), block("below", undefined, 0, 624)];
+  const less = after(steps, (ns) => stepped(ns, "s", "small"));
+  deepStrictEqual([get(less.nodes, "s").width, get(less.nodes, "s").height, ...at(less.nodes, "next", "below")], [288, 144, { x: 312, y: 0 }, { x: 0, y: 168 }]);
+  const more = settleZones(stepped(less.nodes, "s", "big"), m, less.seen);
+  deepStrictEqual(at(more.nodes, "next", "below"), at(steps, "next", "below"), "back to the bigger step: back where they were");
+
+  // three levels: the innermost area folds, the one around it shrinks and what is beside it there moves, and the
+  // outermost shrinks and what is beside it at the top level moves; opened, all of it back
+  const deep = [
+    zone("g", 0, 0, 1000, 800), zone("pp", 24, 48, 648, 696, "g"), zone("c", 24, 48, 600, 600, "pp"), block("c-in", "c", 24, 48, 552, 528),
+    block("x", "g", 696, 48), block("y", undefined, 0, 824), block("w", undefined, 1024, 0),
+  ];
+  const d0 = settleZones(deep, m, new Map());
+  // (made tight first: the outer areas fitted around what they hold)
+  const tight = settleZones(fitZone(fitZone(d0.nodes, "pp", m, m.min), "g", m, m.min), m, d0.seen);
+  const gaps = (ns: ZNode[]) => {
+    const r = (id: string) => abs(ns, id).x + get(ns, id).width!, b = (id: string) => abs(ns, id).y + get(ns, id).height!;
+    return [abs(ns, "x").x - r("pp"), abs(ns, "y").y - b("g"), abs(ns, "w").x - r("g")];
+  };
+  const inner = settleZones(foldZone(tight.nodes, "c", true, m), m, tight.seen);
+  ok(get(inner.nodes, "pp").width! < get(tight.nodes, "pp").width! && get(inner.nodes, "g").width! < get(tight.nodes, "g").width!, "(both areas around it shrank)");
+  ok(abs(inner.nodes, "x").x < abs(tight.nodes, "x").x && abs(inner.nodes, "y").y < abs(tight.nodes, "y").y && abs(inner.nodes, "w").x < abs(tight.nodes, "w").x, "(and what is beside them moved in)");
+  deepStrictEqual(gaps(inner.nodes), gaps(tight.nodes), "the gaps at every level are as they were");
+  const back = settleZones(foldZone(inner.nodes, "c", false, m), m, inner.seen);
+  deepStrictEqual(at(back.nodes, "pp", "c", "x", "y", "w"), at(tight.nodes, "pp", "c", "x", "y", "w"));
+  deepStrictEqual([get(back.nodes, "g").width, get(back.nodes, "g").height], [get(tight.nodes, "g").width, get(tight.nodes, "g").height]);
+
+  // nothing moves while something is dragged or resized by hand; once it is let go, it does
+  const held = foldZone(tight.nodes, "c", true, m).map((n) => (n.id === "y" ? { ...n, dragging: true } : n));
+  const still = settleZones(held, m, tight.seen);
+  equal(still.nodes, held);
+  const resizing = settleZones(foldZone(tight.nodes, "c", true, m).map((n) => (n.id === "g" ? { ...n, resizing: true } : n)), m, tight.seen);
+  deepStrictEqual(at(resizing.nodes, "x", "y", "w"), at(tight.nodes, "x", "y", "w"));
+  const dropped = settleZones(held.map((n) => (n.id === "y" ? { ...n, dragging: false } : n)), m, still.seen);
+  deepStrictEqual(at(dropped.nodes, "x", "w"), at(inner.nodes, "x", "w"));
+
+  // a side pulled out by hand: what is on that side moves with it
+  const pulled = after([zone("z", 0, 0, 288, 240), block("a", "z", 24, 48), block("l", undefined, -300, 0), block("r", undefined, 312, 0)], (ns) =>
+    ns.map((n) => (n.id === "z" ? { ...n, position: { x: -96, y: 0 }, width: 384 } : n.parentId === "z" ? { ...n, position: { x: n.position.x + 96, y: n.position.y } } : n)),
+  );
+  deepStrictEqual(at(pulled.nodes, "l", "r"), [{ x: -396, y: 0 }, { x: 312, y: 0 }]);
+
+  // a worker card taking an agent row: its area grows for it, but nothing is moved aside (rows come and go on their
+  // own; the canvas's undo steps leave them out)
+  const card = (id: string, parentId: string, x: number, y: number, height: number): ZNode => ({ id, type: "worktree_card", parentId, position: { x, y }, width: 336, height, data: {} });
+  const team = [zone("t", 0, 0, 384, 336), card("k", "t", 24, 48, 264), block("below", undefined, 0, 360)];
+  const row = after(team, (ns) => ns.map((n) => (n.id === "k" ? { ...n, height: 288 } : n)));
+  ok(get(row.nodes, "t").height! > 336, "(the area grew for the card)");
+  deepStrictEqual(abs(row.nodes, "below"), { x: 0, y: 360 });
+  // a new card in the area is something else: it does
+  const added = after(team, (ns) => [...ns, card("k2", "t", 24, 336, 264)]);
+  equal(abs(added.nodes, "below").y, 360 + get(added.nodes, "t").height! - 336);
+
+  // a stack that grows (a wider block put in) moves what is beside it; inside a stack nothing is moved aside (the
+  // stack lays out its own column)
+  const stackZ = { ...zone("st", 0, 0, 288, 144), data: { title: "st", stack: true } };
+  const stacked = [stackZ, block("s1", "st", 24, 48), block("right", undefined, 312, 0)];
+  const wider = after(layStacks(stacked, m, 8), (ns) => layStacks([...ns, block("s2", "st", 24, 200, 336, 72)], m, 8));
+  deepStrictEqual(abs(wider.nodes, "right"), { x: 312 + get(wider.nodes, "st").width! - 288, y: 0 });
+  const inStack = [{ ...zone("st", 0, 0, 0, 0), data: { title: "st", stack: true } }, zone("fz", 24, 48, 600, 300, "st"), block("fz-in", "fz", 24, 48, 552, 228), block("s1", "st", 24, 356)];
+  const laid = layStacks(inStack, m, 8);
+  const foldedIn = after(laid, (ns) => layStacks(foldZone(ns, "fz", true, m), m, 8));
+  deepStrictEqual(get(foldedIn.nodes, "s1").position, { x: 24, y: 104 }, "the stack's column, not a push");
 }
+
+console.log("zones-check: ok");

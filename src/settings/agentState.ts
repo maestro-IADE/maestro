@@ -54,7 +54,7 @@ export function acpLine(a: AcpStatus) {
   return `준비됨 · 어댑터 ${a.adapterVersion ?? "?"}${where}${a.node ? ` · Node.js ${a.node}` : ""}`;
 }
 
-/** Settings sections, in nav order; an id the dialog doesn't know opens the first. */
-export const SECTION_IDS = ["general", "keys", "about", "agents", "projects", "look", "canvas", "chat", "editor"] as const;
+/** Settings sections, in nav order (시작하기 above the groups); an id the dialog doesn't know opens 일반. */
+export const SECTION_IDS = ["start", "general", "keys", "about", "agents", "projects", "look", "canvas", "chat", "editor"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 export const sectionOf = (id: string | undefined): SectionId => (SECTION_IDS as readonly string[]).includes(id ?? "") ? (id as SectionId) : "general";

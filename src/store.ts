@@ -34,8 +34,6 @@ export type Worktree = {
   suggest?: string;
   /** 정보량 it works with (agents.tsx `INFO_NAMES`) */
   infoLevel?: string;
-  /** 답변 형식: the Markdown file its replies are shaped by (agent.rs `format_hint`) */
-  answerFormat?: string;
   isMaestro: boolean;
   workers: string[];
   refs: string[];
@@ -123,8 +121,8 @@ export type WS = { windows: Record<string, Win>; groups: Record<string, Group>; 
 type Nav = { root: string | null; path: string | null; editor: Editor | null };
 export type { Layout, Side };
 /**
- * Where the settings dialog opens (settings/SettingsDialog.tsx): a section (general / agents / projects / look /
- * about; an unknown id opens general), and an agent's row (its catalog id, opened at 관리) or a project's card (its
+ * Where the settings dialog opens (settings/SettingsDialog.tsx): a section (start / general / agents / projects /
+ * look / about; an unknown id opens general), and an agent's row (its catalog id, opened at 관리) or a project's card (its
  * root) to scroll to and outline for a moment. Opening again while it's open goes to the new place.
  */
 export type SettingsTarget = { section?: string; agent?: string; root?: string };
@@ -184,9 +182,6 @@ type Store = {
   dropToast: (id: number) => void;
   /** the settings dialog of this window: open (at that section) or not */
   settings: SettingsTarget | null;
-  /** the first-run guide (FirstRun.tsx): open or not */
-  firstRun: boolean;
-  setFirstRun: (on: boolean) => void;
   openSettings: (target?: SettingsTarget) => void;
   closeSettings: () => void;
   /** the new agent dialog of this window: open (for that project and mode) or not */
@@ -418,7 +413,6 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   effort: w.effort ?? undefined,
   suggest: w.suggest ?? undefined,
   infoLevel: w.infoLevel || undefined,
-  answerFormat: w.answerFormat || undefined,
   isMaestro: w.isMaestro,
   workers: w.workers,
   refs: w.refs,
@@ -834,8 +828,6 @@ export const useStore = create<Store>((set, get) => ({
   pushToast: (text) => set((s) => ({ toasts: withToast(s.toasts, text, ++toastSeq, Date.now()) })),
   dropToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   settings: null,
-  firstRun: false,
-  setFirstRun: (on) => set({ firstRun: on }),
   openSettings: (target = {}) => set({ settings: target }),
   closeSettings: () => set({ settings: null }),
   newAgent: null,

@@ -14,11 +14,14 @@ import { ChatSection } from "./ChatSection";
 import { EditorSection } from "./EditorSection";
 import { LookSection } from "./LookSection";
 import { AboutSection, ShortcutsSection } from "./AboutSection";
+import { StartRing, StartSection } from "./StartSection";
 
 /** localStorage: "1" while the dialog is 확대'd (over the whole window) */
 const FULL_KEY = "maestro.settingsFull";
 
 const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
+  // (its nav mark is StartRing, drawn by the nav itself: it follows the checklist)
+  start: { label: "시작하기", icon: null },
   general: { label: "일반", icon: <Settings2 /> },
   keys: { label: "단축키", icon: <Keyboard /> },
   about: { label: "정보", icon: <Info /> },
@@ -41,8 +44,10 @@ const NAV: { title: string; ids: SectionId[] }[] = [
 const FLASH_MS = 1500;
 
 /**
- * Settings popup: the sections on the left in three titled groups (앱: 일반 / 단축키 / 정보, 작업: 에이전트 / 프로젝트,
- * 화면: 모양 / 캔버스 / 채팅 / 편집기), the chosen one on the right.
+ * Settings popup: the sections on the left, 시작하기 (the checklist, StartSection.tsx) above three titled groups (앱:
+ * 일반 / 단축키 / 정보, 작업: 에이전트 / 프로젝트, 화면: 모양 / 캔버스 / 채팅 / 편집기), the chosen one on the right.
+ * Closing it after 시작하기 was shown sets `firstRunClosed` (no more opening by itself at launch); its 에이전트 만들기
+ * steps aside through the store and doesn't count.
  * Opened from anywhere through the store (`openSettings`, the top bar, Ctrl+,). `target` is a deep link: its section,
  * and an agent's row (opened at 관리) or a project's card, scrolled to and outlined for 1.5s. A new link while it's
  * open goes there too. Esc closes it from anywhere in the window, except inside a setup terminal.
@@ -50,8 +55,15 @@ const FLASH_MS = 1500;
 export function SettingsDialog({ target, onClose }: { target: SettingsTarget; onClose: () => void }) {
   const [sec, setSec] = useState<SectionId>(sectionOf(target.section));
   const body = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  // 시작하기 was on screen this time: closing means it was seen and put away
+  const sawStart = useRef(false);
+  if (sec === "start") sawStart.current = true;
+  const shut = () => {
+    if (sawStart.current && !useSettings.getState().firstRunClosed) useSettings.getState().set({ firstRunClosed: true });
+    onClose();
+  };
+  const close = useRef(shut);
+  close.current = shut;
   // the link already shown: picking another section and coming back doesn't flash it again
   const shown = useRef<SettingsTarget | null>(null);
 
@@ -122,18 +134,19 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
   const resetAll = async () => {
     if (!(await ask({ title: "설정을 기본값으로 되돌릴까요?", body: "모든 설정이 처음 값으로 돌아가요. 내 팔레트와 프로젝트 이미지는 남아요", confirm: "되돌리기", danger: true }))) return;
     const s = useSettings.getState();
-    s.set({ ...DEFAULT_PREFS, customThemes: s.customThemes, projectIcons: s.projectIcons });
+    // (시작하기's milestones seen stay: they happened)
+    s.set({ ...DEFAULT_PREFS, customThemes: s.customThemes, projectIcons: s.projectIcons, firstRunSeen: s.firstRunSeen });
   };
 
   const cur = SECTIONS[sec];
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && shut()}>
       <div className="modal settings" data-full={full || undefined} role="dialog" aria-labelledby="settings-title">
         {/* 확대: the dialog is the whole window, so it carries the window's own bar, kept simple: back to the app on the
             left, the window buttons on the right (no tabs or panel buttons: there is nothing of the app here) */}
         {full && (
           <header className="topbar set-winbar" onMouseDown={dragWindow}>
-            <button className="set-back" onClick={onClose}>
+            <button className="set-back" onClick={shut}>
               <ArrowLeft size={14} />
               앱으로 돌아가기
             </button>
@@ -147,9 +160,13 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
           <button className="icon set-close" title={full ? "축소" : "확대"} aria-label={full ? "축소" : "확대"} aria-pressed={full} onClick={toggleFull}>
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
-          {!full && <button className="icon set-close" title="닫기 (Esc)" aria-label="닫기" autoFocus onClick={onClose}><X /></button>}
+          {!full && <button className="icon set-close" title="닫기 (Esc)" aria-label="닫기" autoFocus onClick={shut}><X /></button>}
         </header>
         <nav className="set-nav">
+          <button className="set-nav-start" data-on={sec === "start" || undefined} aria-current={sec === "start" || undefined} onClick={() => setSec("start")}>
+            <StartRing />
+            {SECTIONS.start.label}
+          </button>
           {NAV.map((g) => (
             <div key={g.title} className="set-nav-group" role="group" aria-label={g.title}>
               <div className="set-nav-title" aria-hidden>{g.title}</div>
@@ -173,7 +190,8 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
             <header className="set-head">
               <h3>{cur.label}</h3>
             </header>
-            {sec === "general" ? <GeneralSection />
+            {sec === "start" ? <StartSection />
+              : sec === "general" ? <GeneralSection />
               : sec === "agents" ? <AgentsSection target={target} />
               : sec === "projects" ? <ProjectsSection target={target} />
               : sec === "canvas" ? <CanvasSection />

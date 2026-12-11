@@ -152,8 +152,11 @@ export function dedupeNear(flows: readonly Flow[], keepId: string): Flow[] {
   return changed ? out : (flows as Flow[]);
 }
 
+/** A play needs steps (canvas-flows.md, criterion ②): one closed with a single step is dropped, not kept. */
+const tooShort = (f: Flow | undefined) => !!f && f.steps.length < 2;
+
 /**
- * Closes open play(s) and replaces older near-duplicates once closed. Same array back when nothing matched.
+ * Closes open play(s), drops the ones that closed with a single step, and replaces older near-duplicates once closed. Same array back when nothing matched.
  * - `by` omitted (`undefined`): closes every open play.
  * - `by` given (a sender key, or `null` for untagged plays): closes only open plays owned by that sender.
  */
@@ -166,6 +169,7 @@ export function closeOpen(flows: readonly Flow[], by?: string | null): Flow[] {
     const { open: _o, by: _b, ...rest } = f;
     return rest;
   });
+  out = out.filter((f) => !(openIds.includes(f.id) && tooShort(f)));
   for (const id of openIds) out = dedupeNear(out, id);
   return out;
 }
@@ -210,8 +214,9 @@ export function record(
       named: true as const,
       ...(end ? {} : { open: true as const, ...(sender ? { by: sender } : {}) }),
     });
-    const next = [...rest, fresh].slice(-FLOWS_MAX);
-    return end ? dedupeNear(next, id) : next;
+    // (started and ended on one step: a single step is not a play)
+    if (end) return rest;
+    return [...rest, fresh].slice(-FLOWS_MAX);
   }
   let idx = -1;
   for (let i = flows.length - 1; i >= 0; i--) {

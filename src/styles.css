@@ -3100,19 +3100,42 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
 @keyframes task-flash { from { background-color: color-mix(in srgb, var(--mae-accent) 28%, transparent); } }
 .task-flash { animation: task-flash 1.8s ease-out; }
 
-/* first-run guide (FirstRun.tsx, docs/features/ui/first-run.md) */
-.modal.first-run { width: min(620px, calc(100vw - 64px)); max-height: calc(100vh - 96px); overflow: auto; }
-.first-run-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
-.first-run-steps button { display: flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; color: var(--mae-muted); }
-.first-run-steps button[data-on] { color: var(--mae-text); border-color: color-mix(in srgb, var(--mae-text) 22%, transparent); }
-.first-run-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; background: var(--mae-hover); }
-.first-run-steps button[data-done] .first-run-num { color: var(--mae-ok, #2e9d5b); }
-.first-run-agents { display: grid; gap: 4px; }
-.first-run-agents button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; text-align: left; }
-.first-run-agents button[data-on] { border-color: var(--mae-accent); }
-.first-run-agents .agent-state { margin-left: auto; }
-.first-run-setup { display: grid; gap: 8px; }
-.first-run-setup .setup-term { height: 340px; }
-.first-run-acts { display: flex; gap: 8px; flex-wrap: wrap; }
-.first-run-acts button { display: inline-flex; align-items: center; gap: 6px; }
-.first-run-foot { display: flex; align-items: center; gap: 8px; }
+/* 설정 → 시작하기 (settings/StartSection.tsx, docs/features/ui/first-run.md): the step lists on the left, the picked
+   step on the right. A picked row is a square band across the list (colour only, nothing moves); a step's mark is
+   its number in a ring, or a filled circle with a check once done (same box either way) */
+.set-nav-start { margin-bottom: 14px; }
+.start-page { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: start; }
+.start-list { display: flex; flex-direction: column; gap: 20px; padding-right: 16px; }
+.start-group { display: flex; flex-direction: column; }
+.start-group-head { display: flex; justify-content: space-between; padding: 0 12px 6px; font-size: var(--fs-meta); font-weight: 500; color: var(--mae-muted); }
+.start-row { display: flex; align-items: center; justify-content: flex-start; gap: 10px; height: 32px; padding: 0 12px; border: 0; border-radius: 0; background: none; color: var(--mae-text-2); font-size: var(--fs-title); text-align: left; }
+.start-row:hover:not(:disabled) { background: var(--mae-hover); color: var(--mae-text); }
+.start-row[data-on] { background: var(--mae-selected); color: var(--mae-text); }
+.start-num { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--mae-line-strong); font-size: var(--fs-micro); color: var(--mae-muted); }
+.start-row[data-done] .start-num { background: var(--mae-text); color: var(--mae-bg); box-shadow: inset 0 0 0 1px var(--mae-text); }
+.start-detail { min-height: 280px; padding-left: 24px; border-left: 1px solid var(--mae-line); display: flex; flex-direction: column; gap: 12px; }
+.start-detail-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.start-detail-head h4 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
+.start-done { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-body); color: var(--mae-text-2); }
+.start-line { margin: -4px 0 4px; font-size: var(--fs-body); color: var(--mae-muted); }
+.start-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.start-acts button { display: inline-flex; align-items: center; gap: 6px; }
+.start-acts > select, .start-acts > .seg { height: 28px; }
+.start-agents { display: flex; flex-direction: column; border: 1px solid var(--mae-border); border-radius: var(--mae-r-menu); background: var(--mae-bg); overflow: hidden; }
+.start-agents button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 0; background: none; font-size: var(--fs-title); text-align: left; }
+.start-agents button + button { border-top: 1px solid var(--mae-line); }
+.start-agents button:hover:not(:disabled) { background: var(--mae-hover); }
+.start-agents button[data-on] { background: var(--mae-selected); }
+.start-agents .agent-state { margin-left: auto; }
+.start-setup { display: grid; gap: 8px; }
+.start-setup .set-row { padding: 0; min-height: 0; }
+/* a narrow page: the picked step under the lists */
+@container (max-width: 560px) {
+  .start-page { grid-template-columns: minmax(0, 1fr); row-gap: 20px; }
+  .start-list { padding-right: 0; }
+  .start-detail { min-height: 0; padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--mae-line); }
+}
+/* the nav as one row (a narrow window): 시작하기 is one more item of it */
+@media (max-width: 720px) {
+  .set-nav-start { margin: 0 6px 0 0; }
+}

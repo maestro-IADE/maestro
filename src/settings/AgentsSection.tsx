@@ -54,8 +54,9 @@ export function AgentsSection({ target }: { target: SettingsTarget }) {
 /**
  * 기본 에이전트 as a dropdown (자동 + every usable agent): a segmented row stopped fitting once there were five agents.
  * A saved agent that isn't usable now (switched off, uninstalled) stays listed so the value doesn't silently change.
+ * (Also 시작하기's 기본 에이전트 선택: StartSection.tsx.)
  */
-function DefaultAgentSelect() {
+export function DefaultAgentSelect() {
   const s = useSettings();
   const cli = useStore((st) => st.cli);
   const usable = AGENTS.filter((a) => agentUsable(a.id, cli, s.disabledAgents));
