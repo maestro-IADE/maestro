@@ -49,6 +49,12 @@ equal((await read(["C:/a"])).get("C:/a"), false);
 equal(has(copy["C:/a"], "w2", 7), true);
 equal(isGone(readOf["C:/a"], "w2", false), false, "a failed read vouches for no one");
 
+// the first read of a project fails: an empty copy (nothing waits forever), and nothing is gone
+disk["C:/new"] = "fail";
+equal((await read(["C:/new"])).get("C:/new"), false);
+deepStrictEqual(copy["C:/new"], []);
+equal(isGone(readOf["C:/new"], "w1", false), false);
+
 // mergeRead: a whole read replaces the copy (a removed agent leaves)
 deepStrictEqual(mergeRead<F>([{ agent: "x", ids: [1] }], [{ agent: "y", ids: [2] }]), { files: [{ agent: "y", ids: [2] }], whole: true });
 

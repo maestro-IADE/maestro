@@ -35,8 +35,8 @@ export async function rereadAll<F extends Listed>(
           out.set(root, whole);
         },
         () => {
-          const files = old(root);
-          if (files) put(root, [...files], { whole: false, agents: [] });
+          // no copy yet: an empty one, so the board and the panel stop waiting (and close nothing: no agent vouched)
+          put(root, [...(old(root) ?? [])], { whole: false, agents: [] });
           out.set(root, false);
         },
       ),
