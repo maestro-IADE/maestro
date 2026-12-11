@@ -467,8 +467,6 @@ pub struct Daemon {
     stop: Arc<AtomicBool>,
     hub: Arc<Hub>,
     accept: Option<thread::JoinHandle<()>>,
-    /// `daemon.lock` and `daemon.alive`, held while this daemon lives
-    _lock: (std::fs::File, std::fs::File),
 }
 
 /// Writes this daemon's `daemon.json` and token where they are missing or someone else's.
@@ -548,6 +546,8 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
     }
     let accept = {
         let (stop, hub, p, token, info, files) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone());
+        // `daemon.lock` and `daemon.alive` are held exactly while it serves: taken above, let go below
+        let lock = lock;
         thread::spawn(move || {
             for conn in listener.incoming() {
                 if stop.load(Ordering::SeqCst) {
@@ -562,16 +562,22 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
             if read_info(&p).is_some_and(|i| i.pid == info.pid && i.port == info.port) {
                 let _ = std::fs::remove_file(p.info());
             }
+            // Let go on purpose, not only by closing: on unix a lock belongs to the open file, and a process forked
+            // meanwhile (by this process, before its exec closes the copy) would keep it held after our close.
+            let _ = lock.1.unlock();
+            let _ = lock.0.unlock();
+            drop(lock);
             log(&p, "stopped");
         })
     };
-    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept), _lock: lock })
+    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept) })
 }
 
 const ALREADY: &str = "다른 데몬이 이미 떠 있어요";
 
 /// `daemon.lock`, exclusively: the OS lets it go when the process ends, so a crashed daemon leaves nothing to
-/// clean up.
+/// clean up. Both files are opened close-on-exec (std does on unix; Windows handles aren't inheritable), so a
+/// process the daemon starts never holds them.
 ///
 /// Two files: `daemon.lock` decides who serves (taken once, never waited for: a second daemon ends at once), and
 /// `daemon.alive` is what clients look at (`lock_held`). A client's look holds `daemon.alive` for an instant, so
@@ -1204,6 +1210,50 @@ mod tests {
         d.shutdown();
         d.wait();
         assert!(!lock_held(&p));
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A process started while the daemon serves (as its terminals' will be) doesn't keep its lock: once it stops,
+    /// another daemon can serve at once, though that process still runs.
+    #[test]
+    fn a_stopped_daemon_lets_go_of_its_lock_though_its_children_live_on() {
+        let p = temp("child");
+        let d = serve(&p).unwrap();
+        let mut child = if cfg!(windows) {
+            std::process::Command::new("ping").args(["-n", "6", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap()
+        } else {
+            std::process::Command::new("sleep").arg("5").spawn().unwrap()
+        };
+        assert!(lock_held(&p));
+        d.shutdown();
+        d.wait();
+        assert!(child.try_wait().unwrap().is_none(), "the child should still run");
+        assert!(!lock_held(&p));
+        let again = serve(&p).unwrap();
+        again.shutdown();
+        again.wait();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// unix: what keeps a lock is the open file, so `lock_held` (a separate open) sees a lock this same process
+    /// holds, and an explicit unlock frees it even while a copy of the descriptor is still open.
+    #[cfg(unix)]
+    #[test]
+    fn unix_locks_are_seen_from_another_open_and_let_go_by_unlock() {
+        let p = temp("flock");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        let (one, alive) = take_lock(&p).unwrap();
+        assert!(lock_held(&p));
+        assert_eq!(take_lock(&p).err().as_deref(), Some(ALREADY));
+        // a copy of the descriptor (as a fork has until its exec): closing ours alone wouldn't let go
+        let copy = alive.try_clone().unwrap();
+        alive.unlock().unwrap();
+        drop(alive);
+        assert!(!lock_held(&p));
+        drop(copy);
+        drop(one);
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
