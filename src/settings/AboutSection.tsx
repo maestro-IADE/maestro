@@ -1,10 +1,12 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { useEffect, useState } from "react";
 import { IS_WINDOW } from "../store";
 import { offerUpdate } from "../UpdateNotice";
 import { keys, SHORTCUTS, type ShortcutId } from "../shortcuts";
 import { Group, Row } from "./parts";
+import { daemonLine, stopsWhat, type DaemonState } from "./daemonText";
 import { VOICE_KEYS } from "../voice/voiceModel";
 
 // where a shortcut works, when that isn't simply "anywhere outside a terminal" (shortcuts.ts `scope`)
@@ -40,8 +42,46 @@ export function AboutSection() {
         <Row label={`Maestro ${version ? `v${version}` : ""}`} desc={line}>
           <button className="primary" disabled={state.kind === "checking"} onClick={run}>업데이트 확인</button>
         </Row>
+        <DaemonRow />
       </Group>
     </>
+  );
+}
+
+/**
+ * 데몬: its version and, when it's another than the app's, whether it waits to be swapped; "지금 다시 시작" swaps it
+ * now, asking a second press first when something works in it.
+ */
+function DaemonRow() {
+  const [d, setD] = useState<DaemonState | null>(null);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = () => void invoke<DaemonState>("daemon_state").then(setD).catch((e) => setError(String(e)));
+  useEffect(load, []);
+  if (!d) return null;
+  const stops = stopsWhat(d);
+  const restart = () => {
+    if (stops && !sure) return setSure(true);
+    setBusy(true);
+    setError("");
+    invoke<DaemonState>("daemon_restart_now")
+      .then(setD)
+      .catch((e) => setError(String(e)))
+      .finally(() => {
+        setBusy(false);
+        setSure(false);
+      });
+  };
+  const desc = error ? `다시 시작하지 못했어요: ${error}` : sure ? `${stops}. 한 번 더 누르면 다시 시작해요` : daemonLine(d);
+  return (
+    <Row label={`데몬${d.version ? ` v${d.version}` : ""}`} desc={desc}>
+      {d.running && d.version !== d.app && (
+        <button className={sure ? "danger" : undefined} disabled={busy} onClick={restart}>
+          {busy ? "다시 시작하는 중…" : "지금 다시 시작"}
+        </button>
+      )}
+    </Row>
   );
 }
 
