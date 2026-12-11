@@ -37,7 +37,7 @@ export const maestroBaseArg = (base: string, repoDefault: string): string => {
   return b === repoDefault.trim() ? "" : b;
 };
 
-export type AgentFields = { name: string; description: string; permissionMode: string; model: string; effort: string; suggest: string; infoLevel: string; answerFormat?: string; baseBranch: string };
+export type AgentFields = { name: string; description: string; permissionMode: string; model: string; effort: string; suggest: string; infoLevel: string; baseBranch: string };
 export type AgentPatch = Omit<UpdateAgentReq, "projectRoot" | "worktreePath">;
 
 /**
@@ -57,25 +57,7 @@ export function agentPatch(was: AgentFields, now: AgentFields, maestro: boolean,
   if (now.effort !== was.effort) patch.effort = now.effort;
   if (now.suggest !== was.suggest) patch.suggest = now.suggest;
   if (now.infoLevel !== was.infoLevel) patch.infoLevel = now.infoLevel;
-  if ((now.answerFormat ?? "") !== (was.answerFormat ?? "")) patch.answerFormat = now.answerFormat ?? "";
   if (maestro && now.baseBranch !== was.baseBranch) patch.baseBranch = now.baseBranch;
-  const restart = [...(live ? [] : [patch.permissionMode, patch.model, patch.effort]), patch.suggest, patch.infoLevel, patch.answerFormat, patch.baseBranch].some((v) => v !== undefined);
+  const restart = [...(live ? [] : [patch.permissionMode, patch.model, patch.effort]), patch.suggest, patch.infoLevel, patch.baseBranch].some((v) => v !== undefined);
   return { patch, changed: Object.keys(patch).length > 0, restart };
 }
-
-/** A library file as `library_list` gives it (ipc.ts `DocFile`). */
-type FormatFile = { path: string; title: string; summary: string };
-
-/** The 문서 category whose files are the 답변 형식 an agent can be given (docs/features/agents/answer-format.md). */
-export const FORMATS_FOLDER = "답변 형식";
-
-/** Whether a library folder (its full path) is the 답변 형식 category. */
-export const isFormatsFolder = (folder: string): boolean => folder.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() === FORMATS_FOLDER;
-
-/** The 답변 형식 files among the library's folders, by title. */
-export function formatFiles(folders: Array<{ folder: string; persona: boolean; files: FormatFile[] }>): FormatFile[] {
-  return folders.filter((f) => !f.persona && isFormatsFolder(f.folder)).flatMap((f) => f.files).sort((a, b) => a.title.localeCompare(b.title));
-}
-
-/** A file's name without folder or `.md`, for a picked format no longer in the folder. */
-export const fileTitle = (path: string): string => (path.replace(/\\/g, "/").split("/").pop() ?? path).replace(/\.md$/i, "");

@@ -769,8 +769,6 @@ pub(crate) struct WorktreeInfo {
     suggest: Option<String>,
     /// 정보량 it works with (`agent::INFO_LEVELS`, never empty: `agent::info_of`)
     info_level: String,
-    /// 답변 형식: the Markdown file its brief gives as the shape of its replies (None = its own default)
-    answer_format: Option<String>,
     pub(crate) state: AgentState,
     /// the project's Maestro (coordinator) on the project folder, not a worktree
     pub(crate) is_maestro: bool,
@@ -830,7 +828,6 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         model: meta.model.filter(|m| !m.is_empty()),
         effort: meta.effort.filter(|e| !e.is_empty()),
         info_level,
-        answer_format: meta.answer_format,
         suggest: meta.suggest.filter(|s| s == "auto"),
         is_maestro: is_lead,
         workers: meta.workers,
@@ -1768,9 +1765,6 @@ pub(crate) struct CreateAgentReq {
     /// a fork: the Claude transcript the new agent's conversation is copied from (`fork_agent`)
     #[serde(skip)]
     pub(crate) fork_from: Option<PathBuf>,
-    /// a fork's 답변 형식 (the new-worktree dialog leaves it unset)
-    #[serde(skip)]
-    pub(crate) answer_format: Option<String>,
 }
 
 /// New worktree + its agent, started right away.
@@ -1811,7 +1805,6 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
         info_level,
         keep_branch,
         effort: req.effort,
-        answer_format: req.answer_format,
         ..Default::default()
     };
     // a `maestro send` to the new path can't start a second agent while this one starts
@@ -1889,7 +1882,6 @@ pub(crate) fn fork_worktree(app: &AppHandle, state: &AppState, project_root: Str
         suggest: src.suggest.unwrap_or_default(),
         info_level: src.info_level.unwrap_or_default(),
         fork_from: Some(transcript),
-        answer_format: src.answer_format,
         ..Default::default()
     };
     create_worktree(&app, state, req)

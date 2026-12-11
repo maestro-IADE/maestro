@@ -18,7 +18,6 @@ files:
 related:
   - features/orchestration/merge-request.md
   - features/agents/auto-toggle.md
-  - features/agents/answer-format.md
   - features/agents/info-level.md
   - architecture/local-server.md
   - architecture/agent-runtime.md
@@ -56,8 +55,6 @@ updated: 2026-12-11
 | `maestro ref add` | `--path`(필수) `--to` | 마크다운 참조 연결. 그 에이전트 캔버스에 마크다운 블록이 생김 |
 | `maestro ref remove` | `--path`(필수) `--to` | 참조 해제 |
 | `maestro send` | `--to`(필수) `--text`(필수) | 다른 에이전트에게 지시 보내기. 꺼져 있으면 시작(재개)함. 같은 워크트리의 다른 에이전트에게도 이것으로 말해요(사용자가 더한 에이전트는 완료 메모를 보내지 않으니 답은 `maestro read`로 읽어요). 내가 `stop`으로 멈춘 에이전트면 멈춤 메모를 지시 앞에 붙여 한 메시지로 보내요 |
-| `maestro answer-format` | `--set 파일이름\|기본`(필수) `--to` | 그 에이전트(기본은 나)의 답변 형식을 골라요. 파일은 문서의 답변 형식 폴더에서 이름(`.md`는 빼도 됨)이나 제목으로, `기본`이면 형식 없음. 나와 내 에이전트만, 프로젝트 폴더 에이전트는 프로젝트의 누구든 바꿔요. 답 `{agent, answerFormat:{formats, current}, restart, note?}`: 켜져 있으면 `restart: true`, 다시 시작해야 적용돼요. 그리기 도우미 토큰은 못 써요. → [답변 형식](../agents/answer-format.md) |
-| `maestro answer-format list` | `--to` | 답변 형식 폴더의 파일 `formats:[{name, title, path}]`과 그 에이전트(기본은 나)가 지금 고른 것 `current`(없으면 null) |
 | `maestro read` | `--to` | 그 에이전트(기본은 나)의 상태와 마지막 답변(`lastAnswer`) |
 | `maestro stop` | `--to <에이전트>`(필수) | 내 에이전트의 지금 턴을 멈춰요. 화면의 중단 버튼(`stop_agent`)과 같은 `Agent::interrupt`라서 에이전트는 켜진 채 남고 워크트리도 그대로예요. 내 에이전트(`whoami`의 `workers`, 나에게 바로 연결된 것)만 돼요: 나 자신, 상위, 형제, 에이전트의 에이전트는 `"'…'은(는) 내 에이전트가 아니에요 …"` 같은 오류예요. 일하는 중(`RUNNING`)이 아니면(쉼, 꺼짐) 오류 없이 `stopped: false`와 `note: "이미 쉬고 있었어요. 멈출 턴이 없어요"`로 답해요(꺼진 에이전트를 켜지 않아요). 멈췄으면 턴이 끝나기를 5초까지 기다린 뒤 `{ worker, stopped: true, before, now, note }`로 답해요. `before`·`now`는 `running`·`idle`·`off`이고 `worker.status`는 지금 상태예요. 그 안에 턴이 안 끝나면 `now: "running"`과 확인하라는 `note`예요. 멈춘 에이전트에게 줄 `[maestro] 상위 에이전트 '…'이(가) 하던 턴을 중단했어요 …` 메모를 보관했다가 내 다음 지시(`maestro send`) 앞에 붙여 한 메시지로 보내요. 보관하지 못하면 `warning`이 붙어요. 지우거나 폐기하는 명령이 아니에요 |
 | `maestro selection` | 없음 | 사용자가 내 캔버스에서 지금 선택한 블록들(`selected`): 에이전트(name, branch, path), 문서(title, path), 프롬프트 블록(name), 구조 블록(kind `block`: title, body, area, to), 영역(kind `area`: title, holds, to), 선(kind `line`: from, to, relation, label, body — "from —관계: 라벨→ to" 명제), 질문 블록(kind `question`: title, body, choices, multi, answer `{picked, text}`, 사용자가 직접 놓은 것은 `by: "user"`). 나 자신의 블록은 빠져요. → [구조 그리기](../canvas/structure-drawing.md) |

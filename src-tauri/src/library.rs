@@ -40,8 +40,6 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("library/RAG", "glossary.md", include_str!("../seed/library/RAG/glossary.md")),
     ("library/RAG", "rag-doc-format.md", include_str!("../seed/library/RAG/rag-doc-format.md")),
     ("library/RAG", "troubleshooting.md", include_str!("../seed/library/RAG/troubleshooting.md")),
-    ("library/답변 형식", "short-report.md", include_str!("../seed/library/답변 형식/short-report.md")),
-    ("library/답변 형식", "question-or-instruction.md", include_str!("../seed/library/답변 형식/question-or-instruction.md")),
     ("playbooks", "default.md", include_str!("../seed/playbooks/default.md")),
     ("playbooks", "architecture-first.md", include_str!("../seed/playbooks/architecture-first.md")),
     ("playbooks", "bug-hunt.md", include_str!("../seed/playbooks/bug-hunt.md")),
@@ -243,9 +241,6 @@ pub fn create_persona(home: &Path, name: &str) -> Result<String, String> {
     std::fs::write(&path, format!("# {name}\n\n이 역할이 무엇을 하고, 무엇을 하지 않는지 적어 주세요.\n")).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().replace('\\', "/"))
 }
-
-/// The 문서 category whose files are the 답변 형식 an agent can be given (docs/features/agents/answer-format.md).
-pub const FORMATS_DIR: &str = "답변 형식";
 
 /// Playbooks: how the Maestro coordinates workers (`~/.maestro/playbooks`, the sidebar's 런북 tab). The
 /// Maestro agent's brief lists them.
