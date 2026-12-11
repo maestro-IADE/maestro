@@ -25,6 +25,7 @@ mod events;
 mod exec;
 mod fileops;
 mod filefind;
+mod fork;
 mod github;
 mod helper;
 mod library;
@@ -798,6 +799,8 @@ pub(crate) struct WorktreeInfo {
     pub(crate) closed: bool,
     /// an agent a person added to a folder that already had one: `here` is true too, but it is nobody's worker and never closes
     pub(crate) peer: bool,
+    /// why its 대화 포크 is disabled, shown beside it (`fork::blocked`); None = it may fork
+    fork_off: Option<String>,
 }
 
 /// The name the project's coordinating agent (role "maestro") is shown and addressed by. It is fixed (the agent
@@ -817,6 +820,7 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
     let info_level = agent::info_of(&meta).to_string();
     let some = |s: String| Some(s).filter(|s| !s.is_empty());
     let owner = state.get(&path).filter(|a| a.alive()).map(|a| a.owner());
+    let fork_off = fork::blocked(&meta).map(String::from);
     WorktreeInfo {
         runtime: owner.as_ref().map(|o| o.kind),
         runtime_note: owner.and_then(|o| o.note).map(|n| n.view()),
@@ -842,6 +846,7 @@ pub(crate) fn info(state: &AppState, f: &Files, path: String, branch: String) ->
         closed: meta.closed,
         // only a `<folder>|<slug>` agent is one: the folder's own agent is never "added to" its folder
         peer: meta.peer && util::here_slug(&path).is_some(),
+        fork_off,
         path,
         branch,
     }
@@ -1762,9 +1767,9 @@ pub(crate) struct CreateAgentReq {
     /// starts (`control::keep_prompt`), so Claude in a terminal takes it on its command line
     #[serde(skip)]
     pub(crate) first_prompt: Option<(String, String)>,
-    /// a fork: the Claude transcript the new agent's conversation is copied from (`fork_agent`)
+    /// a fork: the conversation the new agent's is copied from (`fork_agent`, fork.rs)
     #[serde(skip)]
-    pub(crate) fork_from: Option<PathBuf>,
+    pub(crate) fork_from: Option<fork::Source>,
 }
 
 /// New worktree + its agent, started right away.
@@ -1814,9 +1819,14 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
     if let Some((caller, prompt)) = &req.first_prompt {
         control::keep_prompt(&f.notes(), caller, prompt);
     }
-    // a fork resumes its copy of the conversation (claude::fork_session)
+    // a fork resumes its copy of the conversation, made in the new folder the agent's own way (fork.rs)
     let forked = match &req.fork_from {
-        Some(src) => home(&app).and_then(|h| claude::fork_session(src, &h, &path)).map(|id| meta.cli_session_id = Some(id)),
+        Some(src) => home(&app)
+            .and_then(|h| {
+                let approvals = app.state::<Approvals>();
+                fork::copy(&h, src, &path, &meta, &f, &agent::maestro_env(&h, &path, &approvals))
+            })
+            .map(|id| meta.cli_session_id = Some(id)),
         None => Ok(()),
     };
     let started = forked.and_then(|_| f.write_meta(&meta)).and_then(|_| Agent::spawn(app.clone(), &home(&app)?, &path, &f, meta, want));
@@ -1839,26 +1849,35 @@ pub(crate) fn create_worktree(app: &AppHandle, state: &AppState, req: CreateAgen
 }
 
 /// 대화 포크 (docs/features/agents/fork.md): agent `path`'s conversation copied into a new worktree on branch
-/// `branch_name`, made from the branch `path` is on, with the same agent, mode, model and levels. Claude Code only:
-/// the others keep their conversations where Maestro can't copy them.
+/// `branch_name`, made from the branch `path` is on, with the same agent, mode, model and levels. Each agent copies
+/// its own conversation (fork.rs); an ACP agent only when it advertises `session/fork`. Off the async runtime: the
+/// copy may start the agent's own process for seconds.
 #[tauri::command]
-async fn fork_agent(app: AppHandle, state: State<'_, AppState>, project_root: String, path: String, branch_name: String) -> Result<WorktreeInfo, String> {
-    fork_worktree(&app, &state, project_root, &path, branch_name)
+async fn fork_agent(app: AppHandle, project_root: String, path: String, branch_name: String) -> Result<WorktreeInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        fork_worktree(&app, &state, project_root, &path, branch_name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// `fork_agent` and `maestro fork`: an empty `branch_name` takes the first free `<its branch>-fork-N`, as the menu does.
 pub(crate) fn fork_worktree(app: &AppHandle, state: &AppState, project_root: String, path: &str, branch_name: String) -> Result<WorktreeInfo, String> {
     let (app, path) = (app.clone(), path.to_string());
-    let src = files(&app, &project_root, &path)?.read_meta().ok_or("에이전트를 찾지 못했어요")?;
-    if src.adapter_id != "claude-code" {
-        return Err("포크는 Claude Code 대화만 돼요".into());
+    let src_files = files(&app, &project_root, &path)?;
+    let src = src_files.read_meta().ok_or("에이전트를 찾지 못했어요")?;
+    let def = catalog::require(&src.adapter_id)?;
+    if fork::way(def).is_none() || fork::blocked(&src).is_some() {
+        return Err(fork::unsupported(def.name));
     }
     let id = src.cli_session_id.clone().ok_or("포크할 대화가 아직 없어요")?;
     let h = home(&app)?;
-    let transcript = runtime::transcript_path(&claude::CLAUDE, &src, &h, &path, &id);
-    if !transcript.is_file() {
+    let record = runtime::transcript_path(runtime::pty_agent(def.id), &src, &h, &path, &id);
+    if !fork::has_record(def, &record) {
         return Err("포크할 대화가 아직 없어요".into());
     }
+    let fork_from = fork::Source { adapter_id: src.adapter_id.clone(), session_id: id, record };
     let base = worktree::current_branch(util::folder_of(&path));
     let branch_name = if branch_name.trim().is_empty() {
         let taken: Vec<String> = worktree::branches(&project_root).unwrap_or_default().into_iter().map(|b| b.name).collect();
@@ -1867,6 +1886,7 @@ pub(crate) fn fork_worktree(app: &AppHandle, state: &AppState, project_root: Str
         branch_name.trim().to_string()
     };
     let name = src.name.clone().map(|n| format!("{n} 포크")).unwrap_or_default();
+    let root = project_root.clone();
     let req = CreateAgentReq {
         project_root,
         adapter_id: src.adapter_id,
@@ -1881,10 +1901,19 @@ pub(crate) fn fork_worktree(app: &AppHandle, state: &AppState, project_root: Str
         effort: src.effort,
         suggest: src.suggest.unwrap_or_default(),
         info_level: src.info_level.unwrap_or_default(),
-        fork_from: Some(transcript),
+        fork_from: Some(fork_from),
         ..Default::default()
     };
-    create_worktree(&app, state, req)
+    let made = create_worktree(&app, state, req);
+    // an ACP agent that turned out not to copy: its menu item says so from now on (`fork::blocked`)
+    if made.as_ref().is_err_and(|e| *e == fork::unsupported(def.name)) {
+        let _ = src_files.update_meta(|m| {
+            m.acp_fork = Some(false);
+            Ok(())
+        });
+        let _ = app.emit("maestro://worktrees", &root);
+    }
+    made
 }
 
 /// How a `<folder>|<slug>` agent comes to be.

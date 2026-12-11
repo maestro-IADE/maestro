@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src-tauri/src/codex.rs, src-tauri/src/codex_runtime.rs, src-tauri/src/pty.rs, src-tauri/src/transcript.rs, src-tauri/src/agent.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src-tauri/src/runtime.rs, src-tauri/src/acp_runtime.rs, src/agents.tsx, src/store.ts, src/StageTabs.tsx, src/agentMenu.tsx, src/nodes/AgentNode.tsx, src/assets/agents/codex.svg, src/styles.css]
 related: [features/agents/agent-adapters.md, features/agents/chat-runtime.md, features/agents/chat-view.md, features/agents/cli-view.md, features/agents/approvals.md, features/orchestration/same-folder-workers.md, features/worktrees/worktree-agents.md, architecture/runtime-events.md]
-updated: 2026-12-04
+updated: 2026-12-11
 ---
 
 # Codex 에이전트
@@ -49,6 +49,7 @@ OpenAI의 Codex CLI를 에이전트로 쓸 수 있어요. 채팅 보기와 터�
 - 모델, 추론 단계, 권한을 바꾸면 다음 턴부터 적용돼요. 다시 시작할 필요가 없어요.
 - 모델을 고르지 않으면 이 계정의 기본 모델(`model/list`의 기본)로 돌아요. Codex 설정 파일의 기본 모델이 이 계정에서 안 되는 모델일 수 있어서예요.
 - 앱을 다시 켜면 `thread/resume`으로 같은 대화를 이어 가요.
+- 대화 포크: 새 워크트리에서 잠깐 띄운 `codex app-server`의 `thread/fork`로 Codex가 대화를 복사하고, 새 에이전트가 그 대화를 이어요. → [대화 포크](fork.md)
 - `!` 셸 명령은 채팅에서 못 써요. `/` 명령은 그냥 글로 가요.
 
 **Maestro 브리프와 `maestro` 명령**

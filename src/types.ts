@@ -68,6 +68,8 @@ export type WorktreeInfo = {
   closed: boolean;
   /** an agent the user added to a worktree that already had one: here is true too; nobody's worker, never closes */
   peer: boolean;
+  /** why its 대화 포크 is disabled, shown beside it (fork.rs `blocked`); null = it may fork */
+  forkOff?: string | null;
 };
 
 /** "acp": the chat runtime (Claude Agent over ACP) · "pty": the agent's own terminal (TUI) */

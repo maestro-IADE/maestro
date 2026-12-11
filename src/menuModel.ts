@@ -23,7 +23,7 @@ export type MenuFacts = {
   projectFolder: boolean;
   /** the folder's agents, without the helpers that reported and closed */
   agents: number;
-  /** its conversation can be copied into a new worktree (Claude Code with a conversation): 대화 포크 */
+  /** an agent whose conversation 대화 포크 copies into a new worktree (any agent: one that can't shows it disabled) */
   fork?: boolean;
 };
 

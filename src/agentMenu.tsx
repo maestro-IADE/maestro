@@ -39,7 +39,8 @@ function factsOf(w: Worktree): MenuFacts {
     primary: isPrimaryKey(w.path),
     projectFolder: samePath(w.folder, w.root),
     agents: visibleIn(useStore.getState().worktrees, w.folder).length,
-    fork: w.adapterId === "claude-code",
+    // every agent copies its own conversation (fork.rs); one that said it can't keeps the item, disabled
+    fork: !!w.adapterId,
   };
 }
 
@@ -76,7 +77,7 @@ function itemsOf(ids: MenuId[], p: Worktree, w: Worktree, at: Point, show: () =>
     // one more agent in this folder (AddAgentPopup.tsx), where the menu was opened
     addAgent: () => [{ label: "에이전트 추가", icon: <Plus size={14} />, onSelect: () => s.openAddAgent({ root: p.root, folder, at }) }],
     addWorker: () => [{ label: "아래에 새 워크트리", icon: <Plus size={14} />, onSelect: () => s.openNewAgent({ root: w.root, mode: "worker", parentPath: w.path }) }],
-    fork: () => [{ label: "대화 포크", icon: <GitBranch size={14} />, onSelect: () => void forkAgent(w) }],
+    fork: () => [{ label: "대화 포크", icon: <GitBranch size={14} />, disabled: !!w.forkOff, hint: w.forkOff, onSelect: () => void forkAgent(w) }],
     view: () => [
       {
         label: flip.menu,

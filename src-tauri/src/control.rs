@@ -17,7 +17,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("whoami", "내 워크트리, 상위 블록, 내 에이전트들, 같은 폴더의 다른 에이전트(same_folder: 그 폴더의 첫 에이전트, 사용자가 더한 에이전트, 닫히지 않은 --here 에이전트 가운데 나를 뺀 것), 나에게 연결된 참조 문서"),
     ("worktree list", "이 프로젝트의 워크트리와 에이전트 상태 (folder가 같으면 한 워크트리의 에이전트들. here: 그 폴더의 첫 에이전트가 아님, peer: 사용자가 더한 에이전트)"),
     ("worktree create", "--name 이름 [--prompt 첫 지시] [--agent claude-code|antigravity|codex|opencode|pi|copilot|grok|kimi|mistral-vibe|droid|hermes] [--model 모델] [--description 설명] [--branch 새 브랜치 --base 기준 | --checkout 기존 브랜치 | --here true [--keep-open true]]  (--here true: 워크트리 없이 내 폴더에 에이전트를 띄워요(worktree list에 here: true로 나와요). 브랜치·병합이 없고, 턴이 끝나면 완료 메모를 보내고 닫혀요(maestro send --to 이름 이면 같은 대화로 다시 켜져요). 리뷰·조사·테스트처럼 고치지 않는 짧은 일에 써요. --keep-open true: 보고한 뒤에도 켜 둬요. --here true --agent codex 면 다른 모델의 리뷰를 받아요)"),
-    ("fork", "[--to 에이전트] [--branch 새 브랜치]  (그 에이전트의 대화를 복사해 새 워크트리에서 이어 가는 새 에이전트를 만들어요. 메뉴의 '대화 포크'와 같아요. --to 가 없으면 나, --branch 가 없으면 '<그 브랜치>-fork-N'. 나와 내 워커만(프로젝트 폴더의 에이전트는 이 프로젝트의 누구든). Claude Code만 돼요. 새 에이전트는 내 워커가 돼요)"),
+    ("fork", "[--to 에이전트] [--branch 새 브랜치]  (그 에이전트의 대화를 복사해 새 워크트리에서 이어 가는 새 에이전트를 만들어요. 메뉴의 '대화 포크'와 같아요. --to 가 없으면 나, --branch 가 없으면 '<그 브랜치>-fork-N'. 나와 내 워커만(프로젝트 폴더의 에이전트는 이 프로젝트의 누구든). 대화는 그 에이전트가 직접 복사해요: Claude Code, Codex, pi는 늘, 그 밖의 에이전트는 대화 복사(session/fork)를 지원할 때만. 새 에이전트는 내 워커가 돼요)"),
     ("branch list", "브랜치 목록 (사용 중 여부)과 프로젝트 기준 브랜치"),
     ("guide draw", "크게 그리기 전에 한 번 읽는 안내: 내용의 종류(구조, 흐름, 비교, 차례, 상황, 묶음, 결과)마다 layout과 모양, JSON 뼈대, 호출을 적게 그리는 법, 직접 그릴지 도우미에게 맡길지"),
     ("guide coordinate", "에이전트를 만들어 일을 나누기 전에 한 번 읽는 안내: 에이전트에게 지시·중단·읽기, 보고 읽기, 병합 요청, 일을 나누는 런북 목록"),
@@ -2470,7 +2470,7 @@ mod tests {
         assert!(check_fork_caller(true, false).is_ok());
         assert!(check_fork_caller(false, false).unwrap_err().contains("whoami의 workers"));
         assert!(!helper_may("fork"));
-        assert!(ROUTES.iter().any(|(r, d)| *r == "fork" && d.contains("--to") && d.contains("--branch")));
+        assert!(ROUTES.iter().any(|(r, d)| *r == "fork" && d.contains("--to") && d.contains("--branch") && d.contains("session/fork") && !d.contains("Claude Code만")));
     }
 
     #[test]

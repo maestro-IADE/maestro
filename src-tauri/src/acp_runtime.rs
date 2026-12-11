@@ -317,6 +317,11 @@ impl AcpRuntime {
             return Err(Some(FallbackReason::StartFailed { message: "프로토콜이 맞지 않아요".into() }));
         }
         self.steers.store(init["_meta"]["steering"]["supported"] == true, Ordering::SeqCst);
+        // whether 대화 포크 can copy this agent's sessions, for the menu (fork.rs `blocked`)
+        let forks = crate::fork::acp_forks(&init);
+        if meta.acp_fork != Some(forks) {
+            self.update_meta(|m| m.acp_fork = Some(forks));
+        }
 
         // headless, Claude Code never asks and runs the folder's own hooks and settings: Maestro asks instead, once per
         // project (Claude keeps a repository's trust for all its worktrees too). Trusted already: this agent, its
@@ -1561,13 +1566,22 @@ impl LiveText {
     }
 }
 
-/// A new conversation with the history of `session_id` (`session/fork` in a fresh adapter): for a switch whose old
-/// side wouldn't stop, after the user agreed. Returns the new id.
-pub fn fork_session(plan: &AcpPlan, env: &(Vec<String>, Vec<(String, String)>), cwd: &str, session_id: &str, brief: &str, model: Option<&str>) -> Result<String, String> {
+/// `fork_session`'s answer when the agent doesn't advertise `session/fork` (`fork::acp_forks`).
+pub const FORK_UNSUPPORTED: &str = "이 에이전트는 대화를 복사할 수 없어요";
+
+/// A new conversation with the history of `session_id` (`session/fork` in a fresh adapter started in `cwd`, the copy's
+/// folder): for a switch whose old side wouldn't stop, after the user agreed, and for 대화 포크 (fork.rs). `meta`: the
+/// request's `_meta` (`session_meta_for`). Only when the agent advertises it (`fork::acp_forks`): `FORK_UNSUPPORTED`
+/// else. Returns the new id.
+pub fn fork_session(plan: &AcpPlan, env: &(Vec<String>, Vec<(String, String)>), cwd: &str, session_id: &str, meta: Value) -> Result<String, String> {
     let cmd = acp_setup::plan_command(plan, Path::new(cwd), env);
-    let (client, _) = acp_setup::handshake(cmd, INIT_LIMIT)?;
+    let (client, init) = acp_setup::handshake(cmd, INIT_LIMIT)?;
+    if !crate::fork::acp_forks(&init) {
+        client.close(Duration::from_millis(500));
+        return Err(FORK_UNSUPPORTED.into());
+    }
     // runs no tools: the session's next load carries the settings
-    let r = client.request("session/fork", json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [], "_meta": session_meta(brief, model, None) }), Some(SESSION_LIMIT));
+    let r = client.request("session/fork", json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [], "_meta": meta }), Some(SESSION_LIMIT));
     let id = r.as_ref().ok().and_then(|v| v["sessionId"].as_str()).map(String::from);
     if let Some(id) = &id {
         let _ = client.request("session/close", json!({ "sessionId": id }), Some(Duration::from_secs(5)));
