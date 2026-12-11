@@ -4,7 +4,7 @@
 //! `emit` reaching a WebSocket client, a restart (new pid, new token, the old client cut off and a new one taking
 //! events again) and `stop` cleaning up.
 //!
-//! Every later step (PTY, chat runtimes, approvals) can add its own checks here against the same harness.
+//! Later steps add their own checks against the same harness (approvals, step 5: the last test).
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -138,6 +138,11 @@ impl Ws {
     }
 }
 
+/// curl, where there is one.
+fn curl() -> Option<PathBuf> {
+    ["C:/Windows/System32/curl.exe", "/usr/bin/curl", "/bin/curl", "/usr/local/bin/curl", "/opt/homebrew/bin/curl"].iter().map(PathBuf::from).find(|p| p.is_file())
+}
+
 fn alive(port: u16) -> bool {
     TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_ok()
 }
@@ -227,4 +232,87 @@ fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
     assert!(!h.dir.join("daemon.json").exists());
     assert_eq!(h.cli("status").0, 3);
     assert_eq!(h.cli("stop").1["stopped"], false);
+}
+
+/// Step 5: only the asker's executable with the asker's key answers a prompt the daemon keeps (over HTTP, once), not
+/// the daemon's token alone (in a file agents can read too), nor another program (curl, or curl named like the
+/// asker); the asker gets that answer. Nothing about it goes out on the WebSocket (what an agent asks stays hidden).
+#[test]
+fn a_prompt_in_the_daemon_is_answered_only_by_its_asker_and_never_broadcast() {
+    let h = Harness::new("approval");
+    assert_eq!(h.cli("start").0, 0);
+    let (port, token) = (h.port(), h.token());
+    let mut ws = Ws::connect(port, &token).unwrap();
+    assert_eq!(ws.next().unwrap()["type"], "hello");
+    let key = "the-asking-apps-own-key";
+    let post = |route: &str, body: Value| http(port, &token, "POST", route, Some(&body));
+
+    // the asker (today the app) puts it up
+    let ask = json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "rm x" }, "canAlways": true, "turnId": "t1", "toolCallId": "c1", "cliAnswer": true, "key": key });
+    let (code, asked) = post("/api/approval/ask", ask);
+    assert_eq!(code, 200, "{asked}");
+    let id = asked["id"].as_u64().unwrap();
+    let card = post("/api/approval/list", json!({ "key": key })).1[0].clone();
+    assert_eq!(card["id"], id);
+    assert_eq!(card["toolInput"]["command"], "rm x");
+    assert!(card.get("key").is_none(), "the key never goes out");
+    // not answered yet
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
+
+    // the daemon's token alone (what an agent can read) answers nothing, sees nothing
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow" })).0, 403);
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": "guessed-key-0000000" })).0, 403);
+    assert_eq!(post("/api/approval/list", json!({})).1, json!([]));
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
+
+    // another program, even with the token and the key: curl, and a copy of curl named like the asker (this test's
+    // own executable) in another folder. The daemon asks the OS who is at the other end (peer.rs).
+    let answer = json!({ "id": id, "choice": "allow", "key": key }).to_string();
+    if let Some(curl) = curl() {
+        let by = |exe: &Path| {
+            let out = Command::new(exe)
+                .args(["-s", "-o", "-", "-w", "\n%{http_code}", "-m", "10", "-X", "POST", "-H", &format!("X-Maestro-Token: {token}"), "-H", "Content-Type: application/json", "--data-binary", &answer])
+                .arg(format!("http://127.0.0.1:{port}/api/approval/answer"))
+                .output();
+            // "" when it couldn't run
+            let Ok(out) = out else { return String::new() };
+            String::from_utf8_lossy(&out.stdout).trim().rsplit('\n').next().unwrap_or("").to_string()
+        };
+        assert_eq!(by(&curl), "403", "curl answers nothing (an empty code: curl didn't run)");
+        let me = std::env::current_exe().unwrap();
+        let fake = h.dir.parent().unwrap().join(format!("{}-fake", h.dir.file_name().unwrap().to_string_lossy()));
+        std::fs::create_dir_all(&fake).unwrap();
+        let named_like_me = fake.join(me.file_name().unwrap());
+        std::fs::copy(&curl, &named_like_me).unwrap();
+        match by(&named_like_me).as_str() {
+            // a copy that can't run here (a noexec temp folder) tells nothing
+            "" => eprintln!("the copy of curl didn't run: that check skipped"),
+            code => assert_eq!(code, "403", "a program named like the asker answers nothing"),
+        }
+        let _ = std::fs::remove_dir_all(&fake);
+    } else {
+        eprintln!("no curl here: the other-program checks skipped");
+    }
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
+
+    // the asker's own executable (here: this test), with the key, once
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "deny", "key": key })).1["ok"], true);
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key })).1["ok"], false);
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "key": key })).1, json!({ "state": "answered", "choice": "deny" }));
+
+    // taken down: nothing waits any more
+    assert_eq!(post("/api/approval/done", json!({ "id": id, "key": key })).1["answer"], "deny");
+    assert_eq!(post("/api/approval/list", json!({ "key": key })).1, json!([]));
+    // the WebSocket client heard nothing of it: the first event it gets is one sent after
+    post("/api/emit", json!({ "event": "test://after", "payload": 1 }));
+    let first = loop {
+        let m = ws.next().expect("an event");
+        if m["type"] == "event" {
+            break m;
+        }
+    };
+    assert_eq!(first["event"], "test://after", "{first}");
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key })).0, 404);
+    // and the token is still required
+    assert_eq!(http(port, "wrong", "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow", "key": key }))).0, 401);
 }

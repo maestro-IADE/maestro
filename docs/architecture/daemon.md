@@ -23,7 +23,7 @@ updated: 2026-12-11
 | 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
 | 3 | PTY 터미널을 데몬으로 | 완료 |
 | 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 예정 |
-| 5 | 승인을 데몬으로 (준비: [daemon-approvals.md](daemon-approvals.md)) | 예정 |
+| 5 | 승인을 데몬으로: 장부는 데몬, 답은 물은 앱 실행 파일에서만, 묻는 쪽(런타임)은 아직 앱([daemon-approvals.md](daemon-approvals.md)) | 완료 |
 | 6 | 앱을 닫아도 데몬과 에이전트가 계속 돎, "Maestro 완전히 종료" | 예정 |
 | 7 | 업데이트: 데몬 바이너리를 앱과 따로 설치, 일하는 에이전트가 없을 때만 데몬 교체 (설계: [daemon-update.md](daemon-update.md)) | 예정 |
 
@@ -77,7 +77,7 @@ updated: 2026-12-11
 - **핸들을 물려주지 않음**: Windows에서는 `CreateProcessW`를 `bInheritHandles = FALSE`와 `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`로 불러요. std의 `Command`는 상속 가능한 핸들을 모두 물려줘서, 데몬이 시작한 쪽의 파이프를 쥐고 있게 돼요(`maestro daemon start | cat`이 끝나지 않음). 유닉스에서는 std가 자기 파일 기술자를 close-on-exec로 열고, stdio는 null, 프로세스 그룹은 따로예요.
 - **느린 클라이언트**: WebSocket 클라이언트마다 상한 256짜리 큐와 쓰기 스레드가 있어요(쓰기 한 번에 timeout 10초). `broadcast`는 잠금 안에서 큐에 넣기만 해요. 큐가 가득 차거나 쓰기가 실패하면 그 클라이언트만 닫아요. 그래서 읽지 않는 창 하나가 다른 클라이언트나 `/api/status`를 막지 않아요.
 - **살아 있는지 확인**: 데몬이 30초마다 ping을 보내요. 클라이언트(`listen`)는 90초 동안 아무 프레임도 받지 못하면 연결을 끊고 다시 붙어요. `status()`는 연결이 거절되거나 다른 프로세스가 답할 때만 `daemon.json`을 지워요. 답이 늦을 뿐이면 남겨 둬요.
-- **앱** (`daemon_link.rs`): 시작할 때 백그라운드 스레드에서 `daemon::ensure`를 불러요. 데몬이 없으면 띄우고, 있으면 hello를 주고받은 뒤 WebSocket으로 연결해 둬요. 연결이 끊기면 2초 뒤부터 다시 시도해요(실패가 이어지면 최대 60초 간격). 받은 메시지는 아직 쓰지 않아요. 에이전트·PTY·승인은 그대로 앱 안에 있어요. `MAESTRO_NO_DAEMON=1`이면 이 연결을 통째로 끕니다.
+- **앱** (`daemon_link.rs`): 시작할 때 백그라운드 스레드에서 `daemon::ensure`를 불러요. 데몬이 없으면 띄우고, 있으면 hello를 주고받은 뒤 WebSocket으로 연결해 둬요. 연결이 끊기면 2초 뒤부터 다시 시도해요(실패가 이어지면 최대 60초 간격). 받은 메시지 가운데 터미널 출력과 종료(`pty.data`, `pty.exit`)를 써요(단계 3). 채팅 런타임은 아직 앱 안에 있어요. 승인은 데몬 장부에 맡기고 앱이 묻고 답해요([daemon-approvals.md](daemon-approvals.md)). `MAESTRO_NO_DAEMON=1`이면 이 연결을 통째로 끕니다.
 
 ### 결정 기록
 
