@@ -779,7 +779,8 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             hub.remove(id);
             let _ = s.shutdown(Shutdown::Both);
         }
-        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "capabilities": CAPABILITIES, "ptys": ptys.live() })),
+        // `apps`: connections that gave an owner key (only the app may: an app is connected)
+        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "apps": hub.owners().len(), "capabilities": CAPABILITIES, "ptys": ptys.live() })),
         ("POST", "/api/pty/spawn") => {
             let (Some(id), Some(owner)) = (body["id"].as_str(), body["owner"].as_str()) else { return respond(&mut s, 400, &json!({ "error": "id와 owner가 필요해요" })) };
             let req: crate::ptyproc::SpawnReq = match serde_json::from_value(body["req"].clone()) {
@@ -1092,8 +1093,15 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
             // serving this app (another one, or none, can't start anything for it there)
             Ok(v) if !needs_restart(&v, need) && v["app"].as_str().is_some_and(|a| crate::peer::same_exe(a, &mine)) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
             Ok(v) => {
-                // its terminals would go with it: the app uses its own until they're done
                 if let Some((_, st)) = status(p) {
+                    // another Maestro (another executable: an installed app and a dev build) is using it: it stays
+                    // theirs, and this app runs its own until they're gone. Without this the two would take it from
+                    // each other every few seconds.
+                    let theirs = !v["app"].as_str().is_some_and(|a| crate::peer::same_exe(a, &mine));
+                    if theirs && st["apps"].as_u64().unwrap_or(0) > 0 {
+                        return Err(format!("다른 Maestro 앱이 데몬을 쓰고 있어요 ({})", v["app"].as_str().unwrap_or("?")));
+                    }
+                    // its terminals would go with it: the app uses its own until they're done
                     if st["ptys"].as_u64().unwrap_or(0) > 0 {
                         return Err(format!("데몬을 다시 시작해야 하지만 터미널이 돌고 있어요 (daemon {})", v["version"]));
                     }
@@ -1568,6 +1576,50 @@ mod tests {
         thread::sleep(Duration::from_millis(800));
         assert!(status(&p).is_none());
         assert_eq!(std::fs::read_to_string(p.log()).unwrap().matches("started").count(), 1);
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// Two Maestros of different executables (an installed app and a dev build) on one `~/.maestro`: the one
+    /// connected keeps the daemon, the other runs its own meanwhile, and takes it over only once the first is gone.
+    /// Needs `cargo build --bin maestro-cli` first.
+    #[test]
+    #[ignore]
+    fn an_app_in_use_keeps_its_daemon_from_another() {
+        let exe = cli_exe();
+        let me = std::env::current_exe().unwrap();
+        let other = PathBuf::from(if cfg!(windows) { "C:\\elsewhere\\maestro.exe" } else { "/elsewhere/maestro" });
+        let p = temp("two-apps");
+        let a = ensure(&p, &exe, &["events"], &me).unwrap();
+        // this app is connected (with its key)
+        let (conn, reader) = connect(&p, Some(&"k".repeat(64)), CLIENT_TIMEOUT).unwrap();
+        let h = thread::spawn(move || {
+            let _ = reader.run(|_| {});
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while status(&p).is_some_and(|(_, v)| v["apps"] == 0) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        // the other one doesn't take it, however often it asks
+        for _ in 0..3 {
+            assert!(ensure(&p, &exe, &["events"], &other).is_err());
+        }
+        assert_eq!(status(&p).unwrap().0, a);
+        // once this one is gone, it may
+        conn.close();
+        h.join().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let b = loop {
+            match ensure(&p, &exe, &["events"], &other) {
+                Ok(b) => break b,
+                Err(e) if Instant::now() < deadline => {
+                    let _ = e;
+                    thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        assert_ne!(b.pid, a.pid);
+        assert!(stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
