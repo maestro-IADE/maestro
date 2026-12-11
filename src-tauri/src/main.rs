@@ -1446,9 +1446,18 @@ mod tests {
         let t = std::time::Instant::now();
         assert_eq!(login_shell_path(&slow, 1.0), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
-        // a greeting around the markers, and the probe marker reaches the rc
+        // a greeting around the markers, and the probe marker reaches the rc. A script just written may not run at
+        // once ("text file busy": another test's fork may still hold its write handle until its exec): asked again
         let ok = script("ok", "printf 'motd\\n__MAESTRO_PATH__/x:%s__MAESTRO_PATH__' \"$MAESTRO_SHELL_PROBE\"");
-        assert_eq!(login_shell_path(&ok, 5.0).as_deref(), Some("/x:1"));
+        let mut got = None;
+        for _ in 0..20 {
+            got = login_shell_path(&ok, 5.0);
+            if got.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(got.as_deref(), Some("/x:1"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
