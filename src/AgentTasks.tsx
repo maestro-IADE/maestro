@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useEffect, useMemo, useState } from "react";
 import { ipc } from "./ipc";
+import { refreshTasks, useAgentTaskFiles, wantTasks } from "./agentTaskStore";
 import { useAttention, useStore } from "./store";
 import { Check, Ellipsis, ExternalLink, ListChecks } from "./icons";
 import { agentLabel } from "./agents";
@@ -28,22 +28,18 @@ export function AgentTasks({ roots, board }: { roots: string[]; board: boolean }
   const asked = useAsked((s) => s.list);
   const opened = useMainOpen((s) => s.open);
 
-  const [mains, setMains] = useState<MainRow[] | null>(null);
-  const run = useRef(0);
-  const load = () => {
-    const n = ++run.current;
-    void Promise.all(roots.map((root) => ipc.agentTasks(root).then((files) => ({ root, files }), () => ({ root, files: [] })))).then((lists) => {
-      if (n === run.current) setMains(mainRows(lists));
-    });
-  };
-  useEffect(load, [roots]);
-  // an agent's `maestro task …` (or a button here) changed a file: read again
-  const loadRef = useRef(load);
-  loadRef.current = load;
+  // the same copy as the 작업 panel (agentTaskStore.ts): held while on screen, so `maestro://tasks` and the window's
+  // focus (another Maestro, an edit by hand) read it again and the board and the panel never disagree
   useEffect(() => {
-    const un = listen<{ root: string }>("maestro://tasks", () => loadRef.current());
-    return () => void un.then((f) => f());
-  }, []);
+    const releases = roots.map((r) => wantTasks(r));
+    return () => releases.forEach((f) => f());
+  }, [roots]);
+  const byRoot = useAgentTaskFiles((s) => s.byRoot);
+  const mains = useMemo<MainRow[] | null>(
+    () => (roots.every((r) => byRoot[r]) ? mainRows(roots.map((root) => ({ root, files: byRoot[root] }))) : null),
+    [roots, byRoot],
+  );
+  const load = () => roots.forEach((r) => void refreshTasks(r));
 
   // GitHub, for the mains it decides: a linked issue's state, a worktree's PR (read after the tasks, slower)
   const [gh, setGh] = useState<{ issues: Record<string, string>; prs: TaskPr[] }>({ issues: {}, prs: [] });

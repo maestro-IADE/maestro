@@ -8,7 +8,8 @@ import { useAsked } from "./asked";
 import { samePath } from "./attention";
 import { lookOf } from "./taskLook";
 import { agentLabel } from "./agents";
-import { taskFileOf, useAgentTaskFiles, wantTasks } from "./agentTaskStore";
+import { refreshTasks, taskFileOf, useAgentTaskFiles, wantTasks } from "./agentTaskStore";
+import { isGone } from "./taskFresh";
 import { TASK_MD } from "./TaskSide";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { ArrowLeft, CaretIcon, Check, Ellipsis, ExternalLink, ListChecks, Play, X } from "./icons";
@@ -149,14 +150,27 @@ function MainList({ root }: { root: string }) {
 export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
   useEffect(() => wantTasks(at.root), [at.root]);
   const m = useAgentTaskFiles((s) => taskFileOf(s, at.root, at.agent)?.mains.find((x) => x.id === at.id));
-  const loaded = useAgentTaskFiles((s) => !!s.byRoot[at.root]);
+  // the cached copy may be older than the task (made or changed by another process): read again on open, and only
+  // a read made since then (`opened`), one that read this agent's file, may say it is gone
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setOpened(false);
+    void refreshTasks(at.root).then(() => live && setOpened(true));
+    return () => {
+      live = false;
+    };
+  }, [at.root, at.agent, at.id]);
+  const read = useAgentTaskFiles((s) => (opened ? s.readOf[at.root] : undefined));
+  const gone = isGone(read, at.agent, !!m);
+  const loaded = gone;
   const lookAt = useMainLook();
   const select = useStore((s) => s.select);
   const close = () => useMainOpen.setState({ open: null });
   // taken off the list (등록 취소) while open: back to where it was opened from
   useEffect(() => {
-    if (loaded && !m) close();
-  }, [loaded, !m]);
+    if (gone) close();
+  }, [gone]);
   // what auto closed, looked at now: out of 확인 필요
   const unseen = !!m?.check;
   useEffect(() => {
@@ -167,7 +181,7 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
       <div className="tasks-side">
         <header className="tasks-side-head">
           {back && <BackButton />}
-          <h3 className="muted">{loaded ? "없는 작업이에요" : "읽는 중…"}</h3>
+          <h3 className="muted">{loaded ? "없는 작업이에요" : read ? "작업 파일을 읽을 수 없어요" : "읽는 중…"}</h3>
           {!back && <CloseButton onClick={close} />}
         </header>
       </div>
@@ -332,7 +346,7 @@ export function TaskWindows() {
   const { start, write } = useTaskWindows();
   const m = useAgentTaskFiles((s) => (start ? taskFileOf(s, start.root, start.agent)?.mains.find((x) => x.id === start.id) : undefined));
   useEffect(() => {
-    if (start) wantTasks(start.root);
+    if (start) return wantTasks(start.root);
   }, [start?.root]);
   return (
     <>

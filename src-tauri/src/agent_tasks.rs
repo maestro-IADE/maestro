@@ -26,6 +26,10 @@ pub struct TaskFile {
     pub agent: String,
     #[serde(default)]
     pub mains: Vec<Main>,
+    /// only in `list`: a file that could not be read (corrupt, or written by a newer Maestro); its agent is unknown,
+    /// so the app keeps its last copy and doesn't take a missing task as removed
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
 }
 
 /// todo: answered but not started (a second main of one message); open: the agent's current one (at most one);
@@ -117,8 +121,14 @@ pub fn list(pdir: &Path) -> Vec<TaskFile> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.to_string_lossy().ends_with(".tasks.json"))
-        .map(|p| read(&p))
-        .filter(|f| !f.mains.is_empty() && !f.agent.is_empty())
+        .map(|p| match durable::read_json::<TaskFile>(&p, VERSION) {
+            Ok(v) => v.unwrap_or_default(),
+            Err(e) => {
+                durable::notice(&p, e.advice());
+                TaskFile { unreadable: true, ..TaskFile::default() }
+            }
+        })
+        .filter(|f| f.unreadable || (!f.mains.is_empty() && !f.agent.is_empty()))
         .collect();
     out.sort_by(|a, b| a.agent.cmp(&b.agent));
     out
@@ -767,6 +777,12 @@ mod tests {
         let all = list(&dir);
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].agent, "C:/w");
+        // a file another process broke (a hand edit) or wrote newer is listed as unreadable, not dropped
+        std::fs::write(dir.join("agents").join("b.tasks.json"), "{\"version\":1,\"agent\":").unwrap();
+        std::fs::write(dir.join("agents").join("n.tasks.json"), "{\"version\":99,\"agent\":\"C:/n\",\"mains\":[]}").unwrap();
+        let all = list(&dir);
+        assert_eq!(all.iter().filter(|f| f.unreadable).count(), 2);
+        assert_eq!(all.iter().filter(|f| !f.unreadable).count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
