@@ -15,6 +15,8 @@ pub enum Kind {
     Bool,
     /// one of these numbers
     Number(&'static [i64]),
+    /// any text (a device's name, a URL, words one per line); may be empty
+    Text,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -27,7 +29,7 @@ pub struct Setting {
 const fn s(key: &'static str, kind: Kind, help: &'static str) -> Setting {
     Setting { key, kind, help }
 }
-use Kind::{Bool, Choice, Number};
+use Kind::{Bool, Choice, Number, Text};
 
 /// 설정 → 모양
 const LOOK: &[Setting] = &[
@@ -89,9 +91,24 @@ const EDITOR: &[Setting] = &[
     s("showIgnored", Bool, ".gitignore 파일 보이기"),
 ];
 
+/// 설정 → 음성 (docs/features/ui/voice-input.md): kept in the window's own `maestro.voice` store, which
+/// settingsBridge.ts routes `voice.*` to. The cloud transcription key is not a setting: never read back, so never
+/// in `get`.
+const VOICE: &[Setting] = &[
+    s("voice.enabled", Bool, "받아쓰기"),
+    s("voice.device", Text, "마이크 이름 (비우면 기본 마이크)"),
+    s("voice.silence", Number(&[30, 60, 120, 0]), "침묵 후 멈춤 (초, 0 끔)"),
+    s("voice.mode", Choice(&["toggle", "hold", "auto"]), "단축키 모드 (toggle 토글, hold 누르고 있기, auto 자동)"),
+    s("voice.lang", Choice(&["ko", "en", "ja", "zh", "auto"]), "받아쓰기 언어"),
+    s("voice.model", Choice(&["sensevoice", "whisper-tiny", "parakeet", "cloud"]), "음성 모델 (받은 것만 쓸 수 있어요)"),
+    s("voice.vocab", Text, "어휘 (줄마다 하나, 클라우드 전사의 힌트)"),
+    s("voice.cloudUrl", Text, "OpenAI 호환 전사 주소"),
+    s("voice.cloudModel", Text, "전사 모델 (비우면 whisper-1)"),
+];
+
 /// Every key `maestro settings` knows, in the order `--help` lists them.
 pub fn all() -> impl Iterator<Item = &'static Setting> {
-    [LOOK, CANVAS, CHAT, AGENTS, EDITOR].into_iter().flatten()
+    [LOOK, CANVAS, CHAT, AGENTS, EDITOR, VOICE].into_iter().flatten()
 }
 
 pub fn find(key: &str) -> Option<&'static Setting> {
@@ -104,6 +121,7 @@ pub fn usage(s: &Setting) -> String {
         Choice(v) => v.join("|"),
         Bool => "true|false".into(),
         Number(v) => v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join("|"),
+        Text => "<글>".into(),
     };
     format!("{values}  {}", s.help)
 }
@@ -123,6 +141,7 @@ pub fn check(key: &str, value: &str) -> Result<(&'static str, Value), String> {
             _ => return Err(bad()),
         }),
         Number(ns) => json!(value.parse::<i64>().ok().filter(|n| ns.contains(n)).ok_or_else(bad)?),
+        Text => json!(value),
     };
     Ok((s.key, v))
 }
@@ -160,6 +179,20 @@ mod tests {
         assert_eq!(check("canvasGap", "48").unwrap().1, json!(48));
         assert!(check("canvasGap", "50").is_err());
         assert!(check("nope", "1").is_err());
+    }
+
+    #[test]
+    fn voice_keys_take_text_and_never_the_cloud_key() {
+        assert_eq!(check("voice.vocab", " useEffect
+PR ").unwrap(), ("voice.vocab", json!("useEffect
+PR")));
+        assert_eq!(check("VOICE.cloudUrl", "https://x/v1").unwrap().0, "voice.cloudUrl");
+        assert_eq!(check("voice.silence", "0").unwrap().1, json!(0));
+        assert!(check("voice.mode", "push").is_err());
+        assert!(all().all(|s| !s.key.to_ascii_lowercase().contains("key")));
+        mirror(json!({ "voice.lang": "ko", "voice.cloudKey": "sk-secret" }));
+        assert!(!get(None).unwrap().to_string().contains("sk-secret"));
+        assert!(get(Some("voice.cloudKey")).is_err());
     }
 
     #[test]

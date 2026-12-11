@@ -2,7 +2,7 @@
 title: 음성 입력
 area: ui
 status: partial
-files: [src/voice/voiceModel.ts, src/voice/voiceSettings.ts, src/voice/dictation.ts, src/voice/DictationPill.tsx, src/settings/VoiceSection.tsx, src/settings/SettingsDialog.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/Workspace.tsx, src-tauri/src/voice/mod.rs, src-tauri/src/voice/models.rs, src-tauri/src/voice/vad.rs, src-tauri/src/voice/engine.rs, src-tauri/Info.plist, scripts/voice-check.ts]
+files: [src-tauri/src/app_settings.rs, src/settingsBridge.ts, src/voice/voiceModel.ts, src/voice/voiceSettings.ts, src/voice/dictation.ts, src/voice/DictationPill.tsx, src/settings/VoiceSection.tsx, src/settings/SettingsDialog.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/Workspace.tsx, src-tauri/src/voice/mod.rs, src-tauri/src/voice/models.rs, src-tauri/src/voice/vad.rs, src-tauri/src/voice/engine.rs, src-tauri/Info.plist, scripts/voice-check.ts]
 related: [features/ui/settings-dialog.md, features/ui/shortcuts.md, features/agents/chat-view.md, features/ui/terminal-tab.md]
 updated: 2026-12-11
 ---
@@ -35,7 +35,7 @@ updated: 2026-12-11
 - 마이크가 빠지거나(cpal 오류) 3초 동안 소리가 전혀 안 오면 토스트("마이크가 끊겼어요" / "마이크에서 소리가 오지 않아요")와 함께 끝나요. 마이크가 30초 안에 안 열리면 포기하고, 늦게 열린 스트림은 바로 닫아요.
 - 받아쓰기는 시작한 창의 것이에요. 다른 창에는 알약도 말도 가지 않아요.
 
-**설정 키**: `maestro settings get|set`이 `voice.*` 키(`VOICE_SETTING_KEYS`: enabled, device, silence, mode, lang, model, vocab, cloudUrl, cloudModel)를 다룰 거예요(util-chat #40의 레지스트리가 들어온 뒤 연결). 띄어쓰기나 `/`가 든 값은 `--value "…"`로 넣어요. 클라우드 키는 목록에 없어요.
+**설정 키**: `maestro settings get|set`이 `voice.*` 키(`VOICE_SETTING_KEYS`: enabled, device, silence, mode, lang, model, vocab, cloudUrl, cloudModel)를 다뤄요(`app_settings.rs`의 VOICE 블록, 글 값은 `Text`). `settingsBridge.ts`가 `voice.*`를 `maestro.voice`로 보내고, 바뀔 때마다 사본에 합쳐요. 띄어쓰기나 `/`가 든 값도 그대로 넣을 수 있어요(`maestro settings set voice.vocab "useEffect PR"`). 클라우드 키는 목록에 없어요.
 
 ## 구현
 
