@@ -31,6 +31,23 @@ impl Tree {
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
+            Tree::adopt_handle(child.as_raw_handle() as usize)
+        }
+        #[cfg(unix)]
+        {
+            Some(Tree { pgid: child.id() })
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            let _ = child;
+            None
+        }
+    }
+
+    /// `adopt` by the process's handle (Windows: one started without `std::process`).
+    #[cfg(windows)]
+    pub fn adopt_handle(process: usize) -> Option<Tree> {
+        {
             // SAFETY: plain Win32 calls on a job we own and the child's live handle; a failure closes the job
             unsafe {
                 let job = win::CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -43,21 +60,12 @@ impl Tree {
                 // one. Without it here they stop at this job. libuv never asks for CREATE_BREAKAWAY_FROM_JOB.
                 info.basic.limit_flags = win::KILL_ON_JOB_CLOSE;
                 let set = win::SetInformationJobObject(job, win::EXTENDED_LIMIT_INFORMATION, &info as *const _ as *const _, std::mem::size_of::<win::ExtendedLimit>() as u32);
-                if set == 0 || win::AssignProcessToJobObject(job, child.as_raw_handle() as win::Handle) == 0 {
+                if set == 0 || win::AssignProcessToJobObject(job, process as win::Handle) == 0 {
                     win::CloseHandle(job);
                     return None;
                 }
                 Some(Tree { job: job as usize })
             }
-        }
-        #[cfg(unix)]
-        {
-            Some(Tree { pgid: child.id() })
-        }
-        #[cfg(not(any(windows, unix)))]
-        {
-            let _ = child;
-            None
         }
     }
 

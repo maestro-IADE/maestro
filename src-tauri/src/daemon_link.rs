@@ -1044,6 +1044,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    /// A client reading a spawn's answer to the end (to the connection's close) gets it whole, no reset: the process
+    /// started holds no copy of that connection. Through a real daemon; needs `cargo build --bin maestro-cli` first.
+    #[test]
+    #[ignore]
+    fn a_spawn_answer_reads_to_its_end_on_a_real_daemon() {
+        use std::io::{Read, Write};
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("maestro-cli.exe");
+        let p = temp("eof");
+        let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
+        let token = daemon::read_token(&p).unwrap();
+        let link = Link::new(p.clone());
+        let mut results = vec![];
+        for (n, path) in ["/api/proc/spawn", "/api/pty/spawn"].iter().enumerate() {
+            for i in 0..4 {
+                let req = if n == 0 { json!({ "argv": ["cmd", "/c", "ping -n 4 127.0.0.1 >NUL"] }) } else { json!({ "argv": ["cmd", "/c", "ping -n 4 127.0.0.1 >NUL"], "cwd": std::env::temp_dir(), "ops": [], "cols": 80, "rows": 24 }) };
+                let body = json!({ "id": format!("exp-{n}-{i}"), "owner": link.owner, "req": req }).to_string();
+                let mut s = std::net::TcpStream::connect(("127.0.0.1", info.port)).unwrap();
+                write!(s, "POST {path} HTTP/1.1
+Host: x
+X-Maestro-Token: {token}
+Content-Length: {}
+Connection: close
+
+{body}", body.len()).unwrap();
+                let mut all = vec![];
+                let r = s.read_to_end(&mut all);
+                results.push(format!("{path} #{i}: {:?} {}", r.map_err(|e| e.kind()), String::from_utf8_lossy(&all).lines().next().unwrap_or("")));
+            }
+        }
+        assert!(results.iter().all(|r| r.contains("Ok(") && r.contains("200 OK")), "{}", results.join("\n"));
+        // let the pings end before the daemon goes
+        thread::sleep(Duration::from_secs(4));
+        assert!(daemon::stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     #[test]
     fn output_already_had_is_dropped_and_a_gap_past_what_is_kept_is_skipped() {
         let (got, on_data, _, on_exit) = collect();
