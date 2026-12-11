@@ -77,7 +77,7 @@ fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String, assistan
             };
             let (key, value) = app_settings::check(&key, &value)?;
             if app_settings::only_assistant(key) && !assistant {
-                return Err(format!("{key} 는 새 에이전트의 권한·종류를 정해서 유틸 채팅의 도우미만 바꿔요"));
+                return Err(format!("{key} 는 새 에이전트의 권한·종류·auto를 정해서 유틸 채팅의 도우미만 바꿔요"));
             }
             app.emit("maestro://settings-set", json!({ "key": key, "value": value })).map_err(|e| e.to_string())?;
             Ok(json!({ "set": { key: value } }))

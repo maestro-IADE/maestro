@@ -34,7 +34,7 @@ updated: 2026-12-11
 - 레지스트리 밖 설정: `maestro settings model <에이전트> [모델]`(에이전트별 기본 모델, 모델 없이: CLI 기본), `maestro settings palette list`(내 팔레트 이름과 theme 값), `maestro settings project-icon <프로젝트> --color #rrggbb | --image <파일> | --clear true`. 맵 전체(`agentModels`, `projectIcons`)를 고쳐 같은 `maestro://settings-set`으로 보내요.
 - `maestro project list`, `maestro project open <이름|폴더>`: 프로젝트를 화면에 열어요(`maestro://open-project`).
 - `maestro agent list [--project 이름]`, `maestro agent open <이름|브랜치> [--project 이름]`: 에이전트를 화면에 열어요(`maestro://open-agent`). 폴더가 옮겨졌거나 사라진 프로젝트는 건너뛰어요(`--project`로 그 프로젝트를 고르면 오류).
-- `maestro agent create`는 도우미만 써요(프로젝트 에이전트는 자기 권한을 넘지 않는 `worktree create`). `defaultAgent`·`defaultPermission`의 `settings set`도 도우미만 해요(`app_settings::only_assistant`): 프로젝트 에이전트가 뒤에 만들어질 에이전트의 권한을 올리지 못하게.
+- `maestro agent create`는 도우미만 써요(프로젝트 에이전트는 자기 권한을 넘지 않는 `worktree create`). `defaultAgent`·`defaultPermission`·`defaultAuto`의 `settings set`도 도우미만 해요(`app_settings::only_assistant`): 프로젝트 에이전트가 뒤에 만들어질 에이전트의 권한을 올리지 못하게.
 - `maestro agent create --project 이름 --name 이름 [--agent] [--model] [--description] [--prompt 첫 지시] [--open false]`: 새 워크트리와 에이전트를 만들고 화면에 열어요. 에이전트·모델·권한은 설정의 기본값이고, 브랜치는 `<에이전트>-N`, 기준은 프로젝트의 기준 브랜치예요(`worktree create`와 같은 `create_worktree`).
 - `maestro view open <settings[/섹션]|tasks|docs|playbooks> [--project 이름]`: 설정(섹션), 작업 보드(그 프로젝트 또는 화면의 프로젝트), Maestro 문서·플레이북을 열어요(`maestro://open-view`).
 - 띄어쓰기가 든 위치 인자(`project open "My App"`)도 한 단어예요: CLI가 요청 줄에 실을 때 공백·`%`·`?`·`#`를 `%XX`로 바꾸고 서버가 되돌려요(`util::unescape_route`).
@@ -63,6 +63,8 @@ updated: 2026-12-11
 - 2026-12-11 (리뷰): 사용자가 시키는 도우미는 사용자 손과 같아서 기본값을 따르지만, 프로젝트 에이전트가 같은 명령으로 권한을 넓히지 못하게 `agent create`와 기본 에이전트·권한 바꾸기를 도우미에게만 열어요.
 
 ## 남은 일
+
+- 팝아웃 창에서는 도우미 경로를 몰라서, 그 창의 확인할 일에서 도우미 항목을 누르면 탭이 하나 더해질 수 있어요(드문 경우).
 
 - 팔레트 만들기·고치기, 단축키 바꾸기 같은 편집기형 설정의 명령.
 - 도우미의 답이 확인할 일(attention)과 OS 알림에 다른 에이전트처럼 잡혀요. 따로 거를지는 써 보고 정해요.
