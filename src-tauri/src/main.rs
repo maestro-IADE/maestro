@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod acp;
+mod app_routes;
+mod app_settings;
 mod acp_agent;
 mod acp_log;
 mod acp_runtime;
@@ -3775,6 +3777,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_routes::settings_mirror,
+            app_routes::assistant_start,
             list_repos,
             project_icon,
             project_owner,
