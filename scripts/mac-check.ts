@@ -3,6 +3,7 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { IS_MAC, isMacPlatform, keysFor, tip } from "../src/shortcuts.ts";
 import { codeFont, nodeInstallHint } from "../src/platform.ts";
 import { gestureFactor, wheelFactor, zoomAt } from "../src/canvasZoom.ts";
+import { readFileSync } from "node:fs";
 
 ok(isMacPlatform("MacIntel") && isMacPlatform(" macppc"));
 ok(!isMacPlatform("Win32") && !isMacPlatform("Linux x86_64") && !isMacPlatform(""));
@@ -49,5 +50,12 @@ equal(gestureFactor(1.2, 0), 1);
 // the wheel: up zooms in, down out, lines count 20 pixels
 ok(wheelFactor(-100, 0) > 1 && wheelFactor(100, 0) < 1);
 equal(wheelFactor(1, 1), wheelFactor(20, 0));
+
+// the app icon: a macOS bundle takes its icon from an .icns in the list (else it builds one from the 128px PNG), and
+// that .icns is drawn on Apple's grid (icon-source-mac.svg: an 824 tile in a 1024 canvas), or macOS 26 frames it
+const conf = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+ok(conf.bundle.icon.includes("icons/icon.icns"), "the bundle lists icon.icns");
+const mac = readFileSync(new URL("../src-tauri/icons/icon-source-mac.svg", import.meta.url), "utf8");
+ok(/<rect x="100" y="100" width="824" height="824"/.test(mac), "the macOS tile sits on Apple's icon grid");
 
 console.log("mac-check: ok");

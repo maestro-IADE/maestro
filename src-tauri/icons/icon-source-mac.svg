@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The macOS app icon (icon.icns): icon-source.svg's tile on Apple's icon grid, an 824 square with 185 corners and
+       100 of clear space around it in a 1024 canvas. macOS 26 puts an icon that doesn't fill that shape inside a grey
+       tile of its own. Windows' icons keep icon-source.svg's larger tile. docs/features/ui/window-frame.md -->
+  <defs>
+    <filter id="goo" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.6"/>
+      <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -11"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#000"/>
+  <g transform="translate(131.692 171.308) scale(15.84615)">
+    <g filter="url(#goo)" fill="#f1f0ec">
+    <line x1="16" y1="13" x2="7" y2="23" stroke="#f1f0ec" stroke-width="3.64" stroke-linecap="round"/>
+    <circle cx="16" cy="13" r="5.2"/><circle cx="7" cy="23" r="5.2"/>
+    <line x1="32" y1="13" x2="41" y2="23" stroke="#f1f0ec" stroke-width="3.64" stroke-linecap="round"/>
+    <circle cx="32" cy="13" r="5.2"/><circle cx="41" cy="23" r="5.2"/>
+    <circle cx="24" cy="30.5" r="4.2"/>
+  </g>
+  </g>
+</svg>
