@@ -2,7 +2,7 @@
 title: 백그라운드 데몬 (maestro daemon)
 area: architecture
 status: in-progress
-files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
+files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
 related: [architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
 updated: 2026-12-11
 ---
@@ -21,7 +21,7 @@ updated: 2026-12-11
 |---|---|---|
 | 1 | 이벤트 싱크 추상화: 에이전트 코드가 `AppHandle::emit` 대신 `EventSink`로 보냄 | 완료 |
 | 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
-| 3 | PTY 터미널을 데몬으로 | 예정 |
+| 3 | PTY 터미널을 데몬으로 | 완료 |
 | 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 예정 |
 | 5 | 승인을 데몬으로 | 예정 |
 | 6 | 앱을 닫아도 데몬과 에이전트가 계속 돎, "Maestro 완전히 종료" | 예정 |
@@ -104,3 +104,48 @@ updated: 2026-12-11
 - 잠금(두 번째 `serve`는 아무것도 건드리지 않고 실패), 읽지 않는 클라이언트(큐가 차면 그 클라이언트만 닫히고 `status`는 바로 답함), 조용한 데몬(클라이언트가 timeout으로 끝냄), 옛 버전 폴더 정리.
 - `starts_at_once_leave_one_daemon`(`#[ignore]`): `start` 4개를 동시에 불러도 모두 같은 데몬을 받고, 로그의 started는 1줄이에요. 임시 `--dir`에서 CLI로 같은 것을 해 봤더니 데몬 프로세스는 하나였고, `stop` 뒤에는 하나도 남지 않았어요.
 - 임시 `USERPROFILE`에서 실제 `maestro daemon status/start/restart/stop`을 실행했어요(재시작하면 새 pid가 나오고, 멈추면 파일이 정리돼요).
+
+## 단계 3: PTY 터미널을 데몬으로
+
+### 무엇이 바뀌었나
+
+- **나눈 선**: PTY 프로세스 자체(띄우기, 16 ms 묶음 읽기, 쓰기, 크기, kill, 종료 코드, 커서 위치 질의 답)는 `ptyproc.rs`로 빼서 앱과 데몬이 같이 써요. 출력을 해석하는 일(`Scrollback`의 시작·trust·picker 판정, `LiveTail`, `tui_wait`)은 앱의 `PtyRuntime`에 그대로 있어요. 데몬에서 온 출력도 앱 안에서 난 출력과 똑같이 해석해요.
+- **`PtyHost` 트레잇** (`pty.rs`): `spawn(key, SpawnReq, on_data, on_exit) -> PtyProc`. `PtyProc`는 `write`, `resize`, `kill`, `pid`예요.
+  - `LocalPty`: 앱 안에서 띄워요. 지금까지와 같은 코드예요.
+  - `DaemonPty` (`daemon_link.rs`): 데몬에 띄워요.
+  - 새 터미널은 `pty::set_host`로 정한 곳에서 떠요. 앱이 데몬에 연결돼 있으면 데몬, 아니면 앱이에요. 이미 뜬 터미널은 처음 뜬 곳에 그대로 있어요. `PtyRuntime::start`의 모양과 프런트엔드, `pty_*` 명령은 바뀌지 않았어요.
+- **환경 변수**: 앱이 바꿀 내용(`TERM`, 호스트 세션 변수 지우기, Maestro 변수, 터미널 탭의 `PATH`)을 순서 있는 목록(`EnvOp`)으로 만들어요. `DaemonPty`는 거기에 앱의 환경 전체(`base`)를 더해 보내요. 데몬은 자기 환경이 아니라 앱의 환경에서 시작해요. 데몬을 CLI가 띄웠을 수도 있어서예요.
+- **데몬 쪽** (`daemon_pty.rs`): 터미널마다 최근 출력 1 MB를 바이트 위치(offset)와 함께 들고 있어요.
+  - `POST /api/pty/spawn {id, owner, req}`, `/api/pty/kill`, `/api/pty/kill-owner`, `/api/pty/replay {id, from}`, `GET /api/pty/list`
+  - 출력은 WebSocket으로 모든 클라이언트에 가요: `{"type":"pty.data","id","at","b64"}`, `{"type":"pty.exit","id","code"}`
+  - 입력과 크기는 클라이언트의 WebSocket으로 받아요(`pty.write`, `pty.resize`). HTTP로 받으면 요청마다 연결이 달라서 키 순서가 바뀔 수 있어요.
+  - 능력에 `pty`를 더했어요. `/api/status`와 `maestro daemon status`에 돌고 있는 터미널 수(`ptys`)가 나와요.
+- **재연결 때 다시 보내기**: 앱은 터미널마다 다음에 받을 바이트 위치를 기억해요. 위치를 건너뛴 메시지가 오거나 다시 연결되면 `/api/pty/replay`로 빠진 부분을 받아요. 이미 받은 부분은 버려요. 데몬이 더는 들고 있지 않은 부분(1 MB 밖)은 건너뛰어요. 데몬이 모르는 터미널(데몬이 다시 시작됨)은 끝난 것으로 알려요(코드 1).
+- **앱을 닫으면 지금처럼 끝남**: 앱의 WebSocket은 `?client=<이번 실행의 id>`로 자기를 밝혀요.
+  - 그 클라이언트가 10초 동안 붙어 있지 않으면 데몬이 그 터미널들을 kill해요(lease).
+  - 앱이 정상적으로 끝날 때는 에이전트를 kill한 뒤 `kill-owner`로 남은 것까지 바로 끝내요.
+  - 데몬이 멈출 때도 자기 터미널을 모두 kill해요.
+  - "닫아도 안 꺼짐"은 단계 6에서 lease를 없애면 돼요.
+
+### 결정 기록
+
+- **해석은 앱에, 프로세스만 데몬에**: `Scrollback`·`LiveTail`·`tui_wait`까지 옮기면 채팅 런타임(단계 4)과 얽혀요. 이번에는 출력 바이트만 옮겼어요. 그래서 앱이 다시 연결할 때는 빠진 바이트만 받으면 돼요.
+- **앱이 데몬에 붙지 못하면 앱 안에서**: 연결이 없거나 연결 자체가 거절되면(`HttpError::Connect`) `LocalPty`로 띄워요. 요청은 갔는데 답을 못 받았으면(`HttpError::Io`) 데몬에 이미 떴을 수 있어요. 이때는 kill을 요청하고 실패로 돌려줘요. 같은 에이전트가 두 번 뜨지 않게 하려는 거예요.
+- **터미널이 돌고 있으면 데몬을 다시 시작하지 않음**: `ensure`는 재시작이 필요해도 데몬에 터미널이 있으면 하지 않아요. 앱은 그동안 새 터미널을 앱 안에서 띄우고, 백오프하며 다시 시도해요.
+- **HTTP 응답은 Content-Length까지만 읽음**: Windows에서는 데몬이 띄운 자식 프로세스(taskkill 등)가 그 순간 열려 있던 소켓을 물려받아 쥘 수 있어요. 그래서 연결이 닫힐 때까지 읽으면, 그 프로세스가 끝날 때 RST(10054)를 받아요. 병렬 테스트에서 재현했고, 단계 2에서 한 번 보였던 `status()` 실패도 같은 원인으로 봐요.
+- **데몬이 띄우는 프로그램에 콘솔 창 없음**: 데몬은 콘솔이 없어요(DETACHED_PROCESS). PTY는 ConPTY라 창이 뜨지 않아요. 데몬 안의 `taskkill`에는 CREATE_NO_WINDOW를 붙였어요. 실제 데몬 프로세스로 셸을 띄우고 화면에 콘솔 창이 없음을 확인했어요.
+- **`MAESTRO_NO_DAEMON=1`**: 연결을 아예 하지 않으니 호스트는 늘 `LocalPty`예요. 지금까지와 똑같아요.
+- **범위 밖**: `codex.rs`가 따로 쓰는 portable_pty(Codex 화면 확인)는 단계 4에서 옮겨요.
+
+### 확인한 것
+
+- `daemon_link` 테스트(같은 프로세스 안의 데몬):
+  - 출력과 종료가 링크로 옴
+  - 키가 순서대로 감
+  - 연결이 끊긴 동안 난 출력을 다시 연결하면 한 번만 받음
+  - lease가 지나면 터미널이 끝나고, 돌아오면 그걸 알게 됨
+  - `kill-owner`
+  - 데몬이 모르는 터미널은 끝남으로 처리
+  - 바이트 위치 중복·건너뜀
+  - `PtyRuntime` 전체를 데몬 위에서 돌려도 같은 이벤트가 나옴(빈 시작, seq, 종료, 환경 변수 전달)
+- `a_terminal_runs_in_a_real_daemon_process`(`#[ignore]`): 실제 데몬 프로세스에서 셸이 돌고(부모 pid가 데몬), 출력이 오고, 콘솔 창이 뜨지 않음.

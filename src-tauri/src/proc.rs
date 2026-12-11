@@ -3,19 +3,8 @@
 /// Kills `pid` and everything under it (Windows: the CLI's shells and MCP servers hang below it; a plain kill
 /// would leave them running). Best effort: a process already gone is no error.
 pub fn kill_tree(pid: u32) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .output();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = std::process::Command::new("pkill").args(["-KILL", "-P", &pid.to_string()]).output();
-        let _ = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).output();
-    }
+    // shared with the daemon (ptyproc.rs is in both binaries)
+    crate::ptyproc::kill_tree(pid)
 }
 
 /// Before the spawn: the child gets a tree of its own (`Tree::adopt`). Unix: its own process group.
