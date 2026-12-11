@@ -2,7 +2,10 @@ import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, 
 import { keys } from "../shortcuts";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
+import { dictating, finishAndWait, toggleDictation, useDictation, useDictationTarget } from "../voice/dictation";
+import { insertPhrase, VOICE_KEYS } from "../voice/voiceModel";
+import { useVoice } from "../voice/voiceSettings";
+import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Mic, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
 import { open as openFiles } from "@tauri-apps/plugin-dialog";
 import { openMenu, type MenuItem } from "../ui/Menu";
 import { copyText } from "../agentActions";
@@ -1607,6 +1610,19 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
     return true;
   };
   const box = useRef<HTMLTextAreaElement>(null);
+  // 음성 입력: dictated phrases go in at the caret (voice/dictation.ts); never sent by themselves
+  const shell = useRef<HTMLDivElement>(null);
+  const voiceWait = useRef(false);
+  const voiceOn = useVoice((v) => v.enabled);
+  const listening = useDictation((d) => d.state !== "idle" && !!d.for && !!shell.current?.contains(d.for));
+  useDictationTarget(shell, (phrase) => {
+    const el = box.current;
+    const cur = el?.value ?? "";
+    const r = insertPhrase(cur, el?.selectionStart ?? cur.length, el?.selectionEnd ?? cur.length, phrase);
+    setText(r.value);
+    setAt(null);
+    requestAnimationFrame(() => box.current?.setSelectionRange(r.caret, r.caret));
+  });
   useEffect(() => {
     if (seed === undefined) return;
     useStore.getState().dropSeed(path);
@@ -1687,7 +1703,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const pick = (c: MenuRow) => {
     setHi(0);
     if (isMention(c)) return setText(`@${c.name} `);
-    if (c.kind === "model") return send(`/model ${c.name}`);
+    if (c.kind === "model") return send(`/model ${c.name}`, false, true);
     // a playbook, named like a skill: it is picked (a chip over the message), and the message is written after it
     if (c.kind === "book") {
       pickBook(path, books.find((b) => b.title === c.name) ?? null);
@@ -1739,7 +1755,22 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   // a terminal's output (termRefs.ts, a card's 에이전트에게): the same, as chips
   const termRefs = useTermRefs((s) => termRefsOf(s, path));
   const queued = useQueued(path, acp);
-  const send = async (t = text, steer = false) => {
+  // `apart`: `t` is not the box's words (a picked `/model X`); otherwise it is, however it was read (state or, after
+  // an IME Enter, the box itself)
+  const send = async (t = text, steer = false, apart = false): Promise<void> => {
+    // dictating: the last words first, then what the box holds by then
+    // (a second Enter or 보내기 while waiting does nothing: one send, not two)
+    if (voiceWait.current) return;
+    if (dictating() && useDictation.getState().for && shell.current?.contains(useDictation.getState().for)) {
+      voiceWait.current = true;
+      try {
+        await finishAndWait();
+      } finally {
+        voiceWait.current = false;
+      }
+      // the box's words as they are now (the last phrase came in meanwhile); a message apart from the box as it was
+      return send(apart ? t : (box.current?.value ?? t), steer, apart);
+    }
     // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
     // nothing of this agent's goes along (its runbook line, its canvas selection), and its own terminal waiting
     // doesn't hold it
@@ -1796,6 +1827,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
 
   return (
     <div
+      ref={shell}
       className="composer"
       data-over={over || undefined}
       data-mode={bash ? "bash" : undefined}
@@ -1963,6 +1995,19 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
           <Plus size={18} />
         </button>
         <span className="spacer" />
+        {voiceOn && (
+          <button
+            className="composer-btn plain"
+            data-kind="mic"
+            data-on={listening || undefined}
+            title={listening ? "받아쓰기 끝내기" : `받아쓰기 (${keys(VOICE_KEYS)})`}
+            aria-label="받아쓰기"
+            aria-pressed={listening}
+            onClick={() => toggleDictation(box.current ?? undefined)}
+          >
+            <Mic size={16} />
+          </button>
+        )}
         {wt?.adapterId && (
           <span className="composer-chips" data-due={run.due || undefined} title={run.due ? "지금 하는 일이 끝나면 바뀐 설정으로 다시 시작해요" : undefined}>
             <button
@@ -2003,7 +2048,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         ) : (
           <button
             className="composer-btn send"
-            disabled={!text.trim() || tui || sending}
+            disabled={(!text.trim() && !listening) || tui || sending}
             title={tui ? "터미널의 질문에 먼저 답해 주세요" : sending ? "보내는 중…" : "보내기 (Enter)"}
             aria-label="보내기"
             aria-busy={sending || undefined}

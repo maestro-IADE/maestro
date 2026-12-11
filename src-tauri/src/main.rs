@@ -58,6 +58,7 @@ mod star;
 mod tui_wait;
 mod usage;
 mod util;
+mod voice;
 mod workspace;
 mod worktree;
 
@@ -3952,6 +3953,19 @@ fn main() {
             webview::web_close,
             webview::web_hide_all,
             webview::web_snap,
+            // 음성 입력 (voice/mod.rs)
+            voice::voice_devices,
+            voice::voice_models,
+            voice::voice_suggested,
+            voice::voice_model_download,
+            voice::voice_model_cancel,
+            voice::voice_model_remove,
+            voice::voice_cloud_key_set,
+            voice::voice_cloud_key_has,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
+            voice::voice_test,
             webagent::dev_web,
         ])
         .build(tauri::generate_context!())

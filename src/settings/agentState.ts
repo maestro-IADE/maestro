@@ -55,6 +55,6 @@ export function acpLine(a: AcpStatus) {
 }
 
 /** Settings sections, in nav order (시작하기 above the groups); an id the dialog doesn't know opens 일반. */
-export const SECTION_IDS = ["start", "general", "keys", "about", "agents", "projects", "look", "canvas", "chat", "editor"] as const;
+export const SECTION_IDS = ["start", "general", "voice", "keys", "about", "agents", "projects", "look", "canvas", "chat", "editor"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 export const sectionOf = (id: string | undefined): SectionId => (SECTION_IDS as readonly string[]).includes(id ?? "") ? (id as SectionId) : "general";

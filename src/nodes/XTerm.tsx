@@ -11,6 +11,7 @@ import { b64ToBytes, ipc } from "../ipc";
 import { useStore, useWorktree } from "../store";
 import { FULL_MIME } from "../RightPanel";
 import { ChevronDown, ChevronUp, X } from "../icons";
+import { dictating, finishAndWait, useDictation, useDictationTarget } from "../voice/dictation";
 import { dropPath, fileB64, IMAGE_EXT, keyAction, typedPath } from "./termKeys";
 import { openInWeb, opensInWeb } from "../termAddr";
 import type { AgentRuntimePayload, PtyDataPayload, PtySnapshot } from "../types";
@@ -44,6 +45,10 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
   const [chatOwns, setChatOwns] = useState(false);
   // a switch to this view waits for the chat's turn to end (only the backend knows: it says so in "agent://switch")
   const waiting = useWorktree(path)?.switchPending === "cli";
+
+  // 음성 입력: dictated phrases are pasted (bracketed, never Enter); Enter while dictating waits for the last words
+  const termObj = useRef<Terminal | null>(null);
+  useDictationTarget(host, (phrase) => termObj.current?.paste(phrase + " "));
 
   useEffect(() => {
     const term = new Terminal({
@@ -146,7 +151,22 @@ export function XTerm({ root = "", path, start, takeOver, agent = false, cwd }: 
       if (/^\x1b\[\d+;\d+R$/.test(d)) return;
       ipc.ptyWrite(path, d).catch(() => {});
     });
+    termObj.current = term;
+    let voiceWait = false;
     term.attachCustomKeyEventHandler((e) => {
+      const d = useDictation.getState().for;
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && (voiceWait || (dictating() && d && host.current?.contains(d)))) {
+        // (one Enter goes, however many are pressed while waiting)
+        if (e.type === "keydown" && !voiceWait) {
+          e.preventDefault();
+          voiceWait = true;
+          void finishAndWait().then(() => {
+            voiceWait = false;
+            return ipc.ptyWrite(path, "\r").catch(() => {});
+          });
+        }
+        return false;
+      }
       const act = keyAction(e, { agent, selected: term.hasSelection(), mac: isMac });
       if (!act) return true;
       if (act === "browser") return false; // not ^V: the browser pastes into xterm's field, and xterm brackets it

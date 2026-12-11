@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "../ime";
 import { useStore, type SettingsTarget } from "../store";
-import { ArrowLeft, Bot, CodeXml, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Minimize2, Palette, RotateCcw, Settings2, X } from "../icons";
+import { ArrowLeft, Bot, CodeXml, FolderGit2, Frame, Info, Keyboard, Maximize2, MessageSquare, Mic, Minimize2, Palette, RotateCcw, Settings2, X } from "../icons";
 import { DEFAULT_PREFS, useSettings } from "../settings";
 import { ask } from "../ui/Confirm";
 import { dragWindow, WindowControls } from "../Workspace";
@@ -15,6 +15,7 @@ import { EditorSection } from "./EditorSection";
 import { LookSection } from "./LookSection";
 import { AboutSection, ShortcutsSection } from "./AboutSection";
 import { StartRing, StartSection } from "./StartSection";
+import { VoiceSection } from "./VoiceSection";
 
 /** localStorage: "1" while the dialog is 확대'd (over the whole window) */
 const FULL_KEY = "maestro.settingsFull";
@@ -23,6 +24,7 @@ const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
   // (its nav mark is StartRing, drawn by the nav itself: it follows the checklist)
   start: { label: "시작하기", icon: null },
   general: { label: "일반", icon: <Settings2 /> },
+  voice: { label: "음성", icon: <Mic /> },
   keys: { label: "단축키", icon: <Keyboard /> },
   about: { label: "정보", icon: <Info /> },
   agents: { label: "에이전트", icon: <Bot /> },
@@ -35,7 +37,7 @@ const SECTIONS: Record<SectionId, { label: string; icon: ReactNode }> = {
 
 /** The nav's groups: a title that isn't a button, then its sections (`SECTION_IDS` keeps the same order). */
 const NAV: { title: string; ids: SectionId[] }[] = [
-  { title: "앱", ids: ["general", "keys", "about"] },
+  { title: "앱", ids: ["general", "voice", "keys", "about"] },
   { title: "작업", ids: ["agents", "projects"] },
   { title: "화면", ids: ["look", "canvas", "chat", "editor"] },
 ];
@@ -198,6 +200,7 @@ export function SettingsDialog({ target, onClose }: { target: SettingsTarget; on
               : sec === "chat" ? <ChatSection />
               : sec === "editor" ? <EditorSection />
               : sec === "look" ? <LookSection />
+              : sec === "voice" ? <VoiceSection />
               : sec === "keys" ? <ShortcutsSection />
               : <AboutSection />}
           </div>
