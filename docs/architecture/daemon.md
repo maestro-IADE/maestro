@@ -2,7 +2,7 @@
 title: 백그라운드 데몬 (maestro daemon)
 area: architecture
 status: in-progress
-files: [src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
+files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
 related: [architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
 updated: 2026-12-11
 ---
@@ -19,8 +19,8 @@ updated: 2026-12-11
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
-| 1 | 이벤트 싱크 추상화: 에이전트 코드가 `AppHandle::emit` 대신 `EventSink`로 보냄 | 이 문서 |
-| 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 예정 |
+| 1 | 이벤트 싱크 추상화: 에이전트 코드가 `AppHandle::emit` 대신 `EventSink`로 보냄 | 완료 |
+| 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
 | 3 | PTY 터미널을 데몬으로 | 예정 |
 | 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 예정 |
 | 5 | 승인을 데몬으로 | 예정 |
@@ -53,3 +53,41 @@ updated: 2026-12-11
 - **페이로드는 `serde_json::Value`**: 트레잇을 `dyn`으로 쓰려면 제네릭 메서드를 둘 수 없어요. 데몬은 어차피 JSON으로 WebSocket에 보내니 값으로 한 번 바꾸는 비용은 받아들였어요(`pty://data`도 16 ms마다 한 번 묶어 보내요).
 - **`Agent::spawn`/`Agent::run` 시그니처는 그대로**: 아직 `AppHandle`을 받아 그 안에서 `sink::of_app`으로 싱크를 만들어요. 호출하는 `main.rs`를 단계 2에서 크게 바꿀 예정이라 지금 건드리지 않았어요.
 - **`main.rs`·`control.rs`·`pr.rs` 등의 `app.emit`은 그대로**: 앱 쪽 명령 처리라 에이전트 코드가 아니에요. 데몬으로 옮겨질 때 같은 싱크를 쓰게 해요.
+
+## 단계 2: 데몬 프로세스와 서버
+
+### 무엇이 생겼나
+
+- **데몬 = `maestro` CLI**: `maestro-cli` 바이너리(에이전트가 쓰는 `maestro`)가 `maestro daemon run`으로 데몬이 돼요. 코드는 `src-tauri/src/daemon.rs` 하나이고, 앱(`mod daemon`)과 CLI(`#[path]`)가 같이 써요. std + serde_json + base64만 써요.
+- **명령**: `maestro daemon start | stop | restart | status`. 결과는 JSON 한 줄이에요. `status`는 데몬이 없으면 `{"running":false}`와 종료 코드 3을 돌려줘요. `run`은 데몬 자신이 쓰는 내부 명령이에요.
+- **파일** (`~/.maestro`):
+  - `daemon.json`: `pid`, `port`, `version`, `protocol`, `startedAt`. 임시 파일에 쓴 뒤 이름을 바꿔서, 반쯤 쓰인 파일을 읽을 일이 없어요. 데몬이 멈추면 지워요. 남은 파일이 있어도 그 포트가 답하지 않으면 없는 것으로 보고 지워요.
+  - `daemon.token`: 시작할 때마다 새로 만들어요. 유닉스에서는 0600이에요.
+  - `daemon.log`: 시작할 때 1 MB가 넘었으면 `daemon.log.1`로 넘겨요.
+  - `daemon/<버전>/maestro(.exe)`: 데몬이 실제로 실행되는 복사본이에요.
+- **서버**: `127.0.0.1`의 빈 포트 하나에서 받아요. 모든 요청에 토큰이 필요해요(`X-Maestro-Token`, `Authorization: Bearer`, 또는 WebSocket을 위한 `?token=`).
+  - `GET /api/status`: `info`, 연결된 `clients` 수, `capabilities`.
+  - `POST /api/hello`: 버전과 능력을 주고받아요. 보낸 쪽과 받는 쪽 모두 `{version, protocol, capabilities, pid}`를 실어요.
+  - `POST /api/emit {event, payload}`: 연결된 모든 WebSocket 클라이언트에 보내요(단계 3부터 런타임이 이 길을 써요).
+  - `POST /api/shutdown`: 멈춰요.
+  - `GET /ws`: WebSocket이에요. 연결하면 먼저 `{"type":"hello","daemon":{…}}`를 받고, 그 뒤로 `{"type":"event","event","payload"}`를 받아요.
+- **앱** (`daemon_link.rs`): 시작할 때 백그라운드 스레드에서 `daemon::ensure`를 불러요. 데몬이 없으면 띄우고, 있으면 hello를 주고받은 뒤 WebSocket으로 연결해 둬요. 연결이 끊기면 2초 뒤부터 다시 시도해요(실패가 이어지면 최대 60초 간격). 받은 메시지는 아직 쓰지 않아요. 에이전트·PTY·승인은 그대로 앱 안에 있어요. `MAESTRO_NO_DAEMON=1`이면 이 연결을 통째로 끕니다.
+
+### 결정 기록
+
+- **데몬 바이너리는 `maestro-cli`**: 새 바이너리나 앱 exe의 다른 모드를 만들지 않았어요. 이 CLI는 이미 앱 옆에 배포되고 Tauri에 의존하지 않아서 가벼워요.
+- **설치 폴더 밖의 복사본에서 실행**: 데몬은 `~/.maestro/daemon/<버전>/`의 복사본으로 실행해요. Windows는 실행 중인 exe를 잠가서, 앱 폴더의 파일로 실행하면 업데이터가 그 파일을 바꾸지 못해요. `~/.maestro/bin/maestro`도 쓰지 않아요. 그 파일은 앱이 시작할 때마다 덮어써요. 옛 버전 폴더는 아직 지우지 않아요(단계 7에서 정리).
+- **포트는 고정하지 않음**: `127.0.0.1:0`으로 빈 포트를 받아 `daemon.json`에 적어요. 다른 프로그램과 부딪힐 일이 없어요.
+- **WebSocket·SHA-1은 직접 구현**: 핸드셰이크와 텍스트·ping·close 프레임만 있으면 돼서 의존성을 늘리지 않았어요. RFC 예시 값으로 테스트해요.
+- **버전 규칙** (`needs_restart`): 데몬 버전이 앱보다 낮거나, 프로토콜이 다르거나, 앱에 필요한 능력이 없으면 앱이 데몬을 다시 시작해요. 데몬 버전이 더 높으면 그대로 써요. 단계 2의 데몬에는 에이전트가 없어서 언제 다시 시작해도 안전해요. 단계 3부터는 "일하는 에이전트가 없을 때만"이라는 조건이 붙어요.
+- **앱을 닫아도 데몬은 남음**: 이슈 결정대로 데몬은 앱과 따로 살아요. 단계 2에서는 아무것도 들고 있지 않은 작은 프로세스예요. 끄려면 `maestro daemon stop`을 쓰면 되는데, 앱이 열려 있으면 앱이 곧 다시 띄워요.
+- **토큰 파일 권한**: 유닉스는 0600이에요. Windows는 사용자 프로필 폴더의 기본 ACL(본인과 관리자만)에 맡겼어요. Windows ACL을 따로 좁히는 일은 남겨 두었어요.
+- **상주 서비스 등록 없음**: 작업 스케줄러, launchd, 시작 프로그램에 등록하지 않아요. 앱이나 CLI가 띄울 때만 돌아요.
+- **기존 제어 서버(`approval.rs`)는 그대로**: 에이전트의 `MAESTRO_URL`은 아직 앱 안 서버를 가리켜요. 이 서버는 단계 3~5에서 데몬 서버로 합쳐요.
+- **`maestro --help`에는 아직 없음**: 도움말 목록은 앱 서버(`control::ROUTES`)에서 와요. `maestro daemon`을 인자 없이 실행하면 사용법이 나와요.
+
+### 확인한 것
+
+- `daemon.rs` 단위 테스트: SHA-1과 accept 키(RFC 값), 프레임 왕복, 버전 규칙, 서버(상태·hello·이벤트·잘못된 토큰·종료 후 정리), 남은 `daemon.json`, 로그 회전.
+- `ensure_starts_a_daemon_once_and_reuses_it`(`#[ignore]`, 먼저 `maestro-cli`를 빌드해야 해요): 처음 부르면 띄우고, 다시 부르면 같은 데몬을 쓰고, 능력이 모자라면 다시 시작해요.
+- 임시 `USERPROFILE`에서 실제 `maestro daemon status/start/restart/stop`을 실행했어요(재시작하면 새 pid가 나오고, 멈추면 파일이 정리돼요).

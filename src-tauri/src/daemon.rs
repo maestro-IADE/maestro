@@ -1,0 +1,799 @@
+//! `maestro daemon`: the background process that will own agents (issue #72, step 2; docs/architecture/daemon.md).
+//!
+//! - Shared by both binaries: the app (`mod daemon`, a client that starts the daemon when none runs) and the
+//!   `maestro` CLI (`#[path]`), which is also the daemon itself (`maestro daemon run`). std + serde_json only.
+//! - Files under `~/.maestro`: `daemon.json` (pid, port, version, protocol), `daemon.token` (owner-only),
+//!   `daemon.log` (rotated once at start past `LOG_MAX`), and `daemon/<version>/` (the binary it runs from, a copy
+//!   outside the app's install folder so an update can replace the app while the daemon runs).
+//! - One listener on `127.0.0.1` (a free port): HTTP for commands (`/api/status`, `/api/hello`, `/api/emit`,
+//!   `/api/shutdown`) and a WebSocket (`/ws`) for events. Every request carries the token (`X-Maestro-Token`,
+//!   `Authorization: Bearer`, or `?token=` for a WebSocket that can't set headers).
+//! - Step 2 holds no agents yet: the app connects and that's all.
+
+#![allow(dead_code)]
+
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde_json::{json, Value};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Bumped when a message changes shape; a client and a daemon on different protocols restart the daemon.
+pub const PROTOCOL: u64 = 1;
+/// What this daemon can do; a client missing one it needs asks for a restart (`needs_restart`).
+pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown"];
+const LOG_MAX: u64 = 1024 * 1024;
+
+/// Where the daemon keeps its files: `<home>/.maestro`.
+#[derive(Clone, Debug)]
+pub struct Paths {
+    pub dir: PathBuf,
+}
+
+impl Paths {
+    pub fn of_home(home: &Path) -> Paths {
+        Paths { dir: home.join(".maestro") }
+    }
+    pub fn info(&self) -> PathBuf {
+        self.dir.join("daemon.json")
+    }
+    pub fn token(&self) -> PathBuf {
+        self.dir.join("daemon.token")
+    }
+    pub fn log(&self) -> PathBuf {
+        self.dir.join("daemon.log")
+    }
+    /// The binary a daemon of `version` runs from.
+    pub fn exe(&self, version: &str) -> PathBuf {
+        self.dir.join("daemon").join(version).join(if cfg!(windows) { "maestro.exe" } else { "maestro" })
+    }
+}
+
+/// `daemon.json`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Info {
+    pub pid: u32,
+    pub port: u16,
+    pub version: String,
+    pub protocol: u64,
+    #[serde(rename = "startedAt")]
+    pub started_at: u64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn new_token() -> String {
+    (0..4).map(|i| format!("{:016x}", RandomState::new().hash_one((i, now_ms(), std::process::id())))).collect()
+}
+
+/// Writes through a temporary file and a rename, so a reader never sees half of it.
+fn write_atomic(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let _ = private; // Windows: the profile folder is the user's own already
+    let mut f = o.open(&tmp)?;
+    f.write_all(data)?;
+    drop(f);
+    std::fs::rename(&tmp, path)
+}
+
+pub fn read_info(p: &Paths) -> Option<Info> {
+    serde_json::from_str(&std::fs::read_to_string(p.info()).ok()?).ok()
+}
+
+pub fn read_token(p: &Paths) -> Option<String> {
+    Some(std::fs::read_to_string(p.token()).ok()?.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+pub fn log(p: &Paths, line: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p.log()) {
+        let _ = writeln!(f, "{} {line}", now_ms());
+    }
+}
+
+/// Keeps one old log (`daemon.log.1`) once the log grows past `LOG_MAX`.
+fn rotate_log(p: &Paths) {
+    if std::fs::metadata(p.log()).is_ok_and(|m| m.len() > LOG_MAX) {
+        let _ = std::fs::rename(p.log(), p.dir.join("daemon.log.1"));
+    }
+}
+
+// ---- version ------------------------------------------------------------------------------------------------
+
+fn parse_version(v: &str) -> Vec<u64> {
+    v.split(['.', '-', '+']).take(3).map(|n| n.parse().unwrap_or(0)).collect()
+}
+
+/// Whether a client of `VERSION` should restart a daemon that answered `hello` with `theirs`: an older version, a
+/// different protocol, or a capability it lacks. A newer daemon is left alone.
+pub fn needs_restart(theirs: &Value, need: &[&str]) -> bool {
+    let version = theirs["version"].as_str().unwrap_or("0");
+    let caps: Vec<&str> = theirs["capabilities"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    parse_version(version) < parse_version(VERSION) || theirs["protocol"].as_u64() != Some(PROTOCOL) || need.iter().any(|n| !caps.contains(n))
+}
+
+fn hello_body() -> Value {
+    json!({ "version": VERSION, "protocol": PROTOCOL, "capabilities": CAPABILITIES, "pid": std::process::id() })
+}
+
+// ---- HTTP ---------------------------------------------------------------------------------------------------
+
+struct Request {
+    method: String,
+    path: String,
+    query: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    fn token(&self) -> Option<&str> {
+        self.header("x-maestro-token")
+            .or_else(|| self.header("authorization").and_then(|a| a.strip_prefix("Bearer ")))
+            .or_else(|| self.query.split('&').find_map(|kv| kv.strip_prefix("token=")))
+    }
+}
+
+fn read_request(r: &mut BufReader<TcpStream>) -> Option<Request> {
+    let mut line = String::new();
+    r.read_line(&mut line).ok()?;
+    let mut parts = line.split_whitespace();
+    let (method, target) = (parts.next()?.to_string(), parts.next()?.to_string());
+    let (path, query) = target.split_once('?').map_or((target.clone(), String::new()), |(p, q)| (p.into(), q.into()));
+    let mut headers = vec![];
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).ok()? == 0 {
+            return None;
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            headers.push((k.trim().to_string(), v.trim().to_string()));
+        }
+        if headers.len() > 100 {
+            return None;
+        }
+    }
+    let len: usize = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+    if len > 16 * 1024 * 1024 {
+        return None;
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).ok()?;
+    Some(Request { method, path, query, headers, body })
+}
+
+fn respond(s: &mut TcpStream, status: u16, body: &Value) {
+    let text = body.to_string();
+    let reason = match status {
+        200 => "OK",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let _ = write!(s, "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+}
+
+/// One request to the daemon on `port`: (status, JSON body).
+pub fn http(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let body = body.map(Value::to_string).unwrap_or_default();
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+        .map_err(|e| e.to_string())?;
+    let mut resp = String::new();
+    s.read_to_string(&mut resp).map_err(|e| e.to_string())?;
+    let status = resp.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let body = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+    Ok((status, serde_json::from_str(body).unwrap_or(Value::Null)))
+}
+
+// ---- WebSocket (RFC 6455, text frames only) -----------------------------------------------------------------
+
+/// SHA-1, only for the WebSocket handshake's accept key.
+fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let mut msg = data.to_vec();
+    let bits = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bits.to_be_bytes());
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[4 * i], chunk[4 * i + 1], chunk[4 * i + 2], chunk[4 * i + 3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | (!b & d), 0x5A827999),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
+                _ => (b ^ c ^ d, 0xCA62C1D6),
+            };
+            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = t;
+        }
+        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    let mut out = [0u8; 20];
+    for (i, x) in h.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+
+fn accept_key(key: &str) -> String {
+    B64.encode(sha1(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()))
+}
+
+/// One frame: a server's is unmasked, a client's masked.
+fn frame(opcode: u8, payload: &[u8], mask: Option<[u8; 4]>) -> Vec<u8> {
+    let mut f = vec![0x80 | opcode];
+    let m = if mask.is_some() { 0x80 } else { 0 };
+    match payload.len() {
+        n if n < 126 => f.push(m | n as u8),
+        n if n <= 0xFFFF => {
+            f.push(m | 126);
+            f.extend_from_slice(&(n as u16).to_be_bytes());
+        }
+        n => {
+            f.push(m | 127);
+            f.extend_from_slice(&(n as u64).to_be_bytes());
+        }
+    }
+    match mask {
+        Some(k) => {
+            f.extend_from_slice(&k);
+            f.extend(payload.iter().enumerate().map(|(i, b)| b ^ k[i % 4]));
+        }
+        None => f.extend_from_slice(payload),
+    }
+    f
+}
+
+/// Reads one frame: (opcode, payload), unmasked.
+fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
+    let mut h = [0u8; 2];
+    r.read_exact(&mut h)?;
+    let mut len = (h[1] & 0x7F) as u64;
+    if len == 126 {
+        let mut b = [0u8; 2];
+        r.read_exact(&mut b)?;
+        len = u16::from_be_bytes(b) as u64;
+    } else if len == 127 {
+        let mut b = [0u8; 8];
+        r.read_exact(&mut b)?;
+        len = u64::from_be_bytes(b);
+    }
+    if len > 64 * 1024 * 1024 {
+        return Err(std::io::Error::other("frame too large"));
+    }
+    let mask = if h[1] & 0x80 != 0 {
+        let mut k = [0u8; 4];
+        r.read_exact(&mut k)?;
+        Some(k)
+    } else {
+        None
+    };
+    let mut p = vec![0u8; len as usize];
+    r.read_exact(&mut p)?;
+    if let Some(k) = mask {
+        for (i, b) in p.iter_mut().enumerate() {
+            *b ^= k[i % 4];
+        }
+    }
+    Ok((h[0] & 0x0F, p))
+}
+
+/// The WebSocket clients events go out to.
+#[derive(Default)]
+struct Hub {
+    next: AtomicU64,
+    clients: Mutex<Vec<(u64, Arc<Mutex<TcpStream>>)>>,
+}
+
+impl Hub {
+    fn add(&self, s: Arc<Mutex<TcpStream>>) -> u64 {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        self.clients.lock().unwrap().push((id, s));
+        id
+    }
+
+    fn remove(&self, id: u64) {
+        self.clients.lock().unwrap().retain(|(i, _)| *i != id);
+    }
+
+    fn count(&self) -> usize {
+        self.clients.lock().unwrap().len()
+    }
+
+    /// Sends `msg` to every client; one that can't take it is dropped.
+    fn broadcast(&self, msg: &Value) -> usize {
+        let f = frame(0x1, msg.to_string().as_bytes(), None);
+        let mut clients = self.clients.lock().unwrap();
+        clients.retain(|(_, s)| s.lock().unwrap().write_all(&f).is_ok());
+        clients.len()
+    }
+}
+
+// ---- the daemon ---------------------------------------------------------------------------------------------
+
+/// A daemon serving in this process (`serve`); `run` waits on it.
+pub struct Daemon {
+    pub info: Info,
+    pub token: String,
+    paths: Paths,
+    stop: Arc<AtomicBool>,
+    hub: Arc<Hub>,
+    accept: Option<thread::JoinHandle<()>>,
+}
+
+impl Daemon {
+    /// Sends an event to every connected client: `{"type": "event", "event", "payload"}`.
+    pub fn emit(&self, event: &str, payload: Value) -> usize {
+        self.hub.broadcast(&json!({ "type": "event", "event": event, "payload": payload }))
+    }
+
+    /// Until `/api/shutdown`.
+    pub fn wait(mut self) {
+        if let Some(h) = self.accept.take() {
+            let _ = h.join();
+        }
+    }
+
+    pub fn shutdown(&self) {
+        shut(&self.stop, self.info.port);
+    }
+}
+
+fn shut(stop: &AtomicBool, port: u16) {
+    if !stop.swap(true, Ordering::SeqCst) {
+        // wakes the accept loop
+        let _ = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(1));
+    }
+}
+
+/// Starts serving: a new token, `daemon.json` written once the port is open.
+pub fn serve(p: &Paths) -> Result<Daemon, String> {
+    std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
+    rotate_log(p);
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let token = new_token();
+    write_atomic(&p.token(), token.as_bytes(), true).map_err(|e| format!("토큰 파일: {e}"))?;
+    let info = Info { pid: std::process::id(), port, version: VERSION.into(), protocol: PROTOCOL, started_at: now_ms() };
+    write_atomic(&p.info(), serde_json::to_string_pretty(&info).unwrap().as_bytes(), false).map_err(|e| e.to_string())?;
+    log(p, &format!("started pid={} port={port} version={VERSION}", info.pid));
+    let (stop, hub) = (Arc::new(AtomicBool::new(false)), Arc::new(Hub::default()));
+    let accept = {
+        let (stop, hub, p, token, info) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone());
+        thread::spawn(move || {
+            for conn in listener.incoming() {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(s) = conn else { continue };
+                let (stop, hub, p, token, info) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone());
+                thread::spawn(move || handle(s, &stop, &hub, &p, &token, &info));
+            }
+            // only ours: a newer daemon may have written its own since
+            if read_info(&p).is_some_and(|i| i.pid == info.pid && i.port == info.port) {
+                let _ = std::fs::remove_file(p.info());
+            }
+            log(&p, "stopped");
+        })
+    };
+    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept) })
+}
+
+/// `maestro daemon run`: serves until asked to stop.
+pub fn run(p: &Paths) -> Result<(), String> {
+    serve(p)?.wait();
+    Ok(())
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &str, info: &Info) {
+    s.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let Ok(read) = s.try_clone() else { return };
+    let mut r = BufReader::new(read);
+    let mut s = s;
+    let Some(req) = read_request(&mut r) else { return };
+    if !req.token().is_some_and(|t| same(t, token)) {
+        respond(&mut s, 401, &json!({ "error": "토큰이 맞지 않아요" }));
+        return;
+    }
+    let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+    match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
+            let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
+            let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));
+            s.set_read_timeout(None).ok();
+            let w = Arc::new(Mutex::new(s));
+            let hello = json!({ "type": "hello", "daemon": hello_body() });
+            if w.lock().unwrap().write_all(&frame(0x1, hello.to_string().as_bytes(), None)).is_err() {
+                return;
+            }
+            let id = hub.add(w.clone());
+            // the client's frames: a ping is answered, a close (or a dropped connection) ends it
+            loop {
+                match read_frame(&mut r) {
+                    Ok((0x9, data)) => {
+                        let _ = w.lock().unwrap().write_all(&frame(0xA, &data, None));
+                    }
+                    Ok((0x8, _)) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            hub.remove(id);
+            let _ = w.lock().unwrap().shutdown(Shutdown::Both);
+        }
+        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "capabilities": CAPABILITIES })),
+        ("POST", "/api/hello") => {
+            log(p, &format!("hello from {} {}", body["client"].as_str().unwrap_or("?"), body["version"].as_str().unwrap_or("?")));
+            respond(&mut s, 200, &hello_body());
+        }
+        ("POST", "/api/emit") => {
+            let Some(event) = body["event"].as_str() else { return respond(&mut s, 400, &json!({ "error": "event가 필요해요" })) };
+            let sent = hub.broadcast(&json!({ "type": "event", "event": event, "payload": body["payload"] }));
+            respond(&mut s, 200, &json!({ "sent": sent }));
+        }
+        ("POST", "/api/shutdown") => {
+            respond(&mut s, 200, &json!({ "ok": true }));
+            log(p, "shutdown asked");
+            shut(stop, info.port);
+        }
+        _ => respond(&mut s, 404, &json!({ "error": "없는 경로예요" })),
+    }
+}
+
+// ---- clients: status, start, stop --------------------------------------------------------------------------
+
+/// The daemon running now: its `daemon.json` and a token it accepts. A file left by a daemon that's gone counts as
+/// none (and is removed).
+pub fn status(p: &Paths) -> Option<(Info, Value)> {
+    let info = read_info(p)?;
+    let token = read_token(p)?;
+    match http(info.port, &token, "GET", "/api/status", None) {
+        Ok((200, v)) if v["info"]["pid"].as_u64() == Some(info.pid as u64) => Some((info, v)),
+        _ => {
+            if read_info(p).is_some_and(|i| i == info) {
+                let _ = std::fs::remove_file(p.info());
+            }
+            None
+        }
+    }
+}
+
+/// Exchanges versions and capabilities with the running daemon.
+pub fn hello(p: &Paths, client: &str) -> Result<Value, String> {
+    let info = read_info(p).ok_or("데몬이 없어요")?;
+    let token = read_token(p).ok_or("토큰이 없어요")?;
+    let mut body = hello_body();
+    body["client"] = client.into();
+    match http(info.port, &token, "POST", "/api/hello", Some(&body))? {
+        (200, v) => Ok(v),
+        (c, v) => Err(format!("hello {c}: {v}")),
+    }
+}
+
+/// Puts `exe` where a daemon of this version runs from (unless the copy there is already the same size: a running
+/// daemon holds it on Windows).
+fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
+    let to = p.exe(VERSION);
+    let same_len = |a: &Path, b: &Path| std::fs::metadata(a).ok().map(|m| m.len()) == std::fs::metadata(b).ok().map(|m| m.len());
+    if !to.is_file() || !same_len(exe, &to) {
+        std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::copy(exe, &to) {
+            if !to.is_file() {
+                return Err(format!("데몬 실행 파일을 두지 못했어요: {e}"));
+            }
+        }
+    }
+    Ok(to)
+}
+
+/// Starts a daemon from `exe` (the `maestro` CLI binary) unless one runs, and waits until it answers.
+pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
+    if let Some((info, _)) = status(p) {
+        return Ok(info);
+    }
+    std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
+    let bin = install(p, exe)?;
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.args(["daemon", "run", "--dir"]).arg(&p.dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: no console, and a Ctrl+C in the starting console doesn't reach it
+        cmd.creation_flags(0x0800_0000 | 0x0000_0200);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("데몬을 띄우지 못했어요: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if let Some((info, _)) = status(p) {
+            return Ok(info);
+        }
+        if let Ok(Some(code)) = child.try_wait() {
+            return Err(format!("데몬이 바로 끝났어요 ({code}). {}", p.log().display()));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err("데몬이 10초 안에 답하지 않았어요".into())
+}
+
+/// Asks the running daemon to stop and waits until it's gone. Ok(false): none was running.
+pub fn stop(p: &Paths) -> Result<bool, String> {
+    let Some((info, _)) = status(p) else { return Ok(false) };
+    let token = read_token(p).ok_or("토큰이 없어요")?;
+    http(info.port, &token, "POST", "/api/shutdown", None)?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_millis(200)).is_err() || read_info(p).is_none_or(|i| i != info) {
+            return Ok(true);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err("데몬이 5초 안에 멈추지 않았어요".into())
+}
+
+/// For the app: a daemon of this version or newer running, started (or restarted, while it holds no agents) when
+/// needed.
+pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
+    if status(p).is_some() {
+        match hello(p, "app") {
+            Ok(v) if !needs_restart(&v, need) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
+            Ok(v) => {
+                log(p, &format!("restart: client {VERSION} p{PROTOCOL}, daemon {v}"));
+                stop(p)?;
+            }
+            Err(e) => {
+                log(p, &format!("restart: hello failed: {e}"));
+                stop(p)?;
+            }
+        }
+    }
+    start(p, exe)
+}
+
+/// Connects to the daemon's event socket and calls `on_message` with each message until the connection ends.
+pub fn listen(p: &Paths, mut on_message: impl FnMut(Value)) -> Result<(), String> {
+    let info = read_info(p).ok_or("데몬이 없어요")?;
+    let token = read_token(p).ok_or("토큰이 없어요")?;
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    let key = B64.encode(new_token().as_bytes().get(..16).unwrap_or(b"maestro-ws-key!!"));
+    write!(s, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n\r\n", info.port)
+        .map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s.try_clone().map_err(|e| e.to_string())?);
+    let mut line = String::new();
+    r.read_line(&mut line).map_err(|e| e.to_string())?;
+    if line.split_whitespace().nth(1) != Some("101") {
+        return Err(format!("WebSocket 연결 거절: {}", line.trim()));
+    }
+    let mut accept = None;
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).map_err(|e| e.to_string())? == 0 {
+            return Err("연결이 끊겼어요".into());
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("sec-websocket-accept") {
+                accept = Some(v.trim().to_string());
+            }
+        }
+    }
+    if accept.as_deref() != Some(accept_key(&key).as_str()) {
+        return Err("WebSocket 응답 키가 맞지 않아요".into());
+    }
+    loop {
+        match read_frame(&mut r).map_err(|e| e.to_string())? {
+            (0x1, data) => on_message(serde_json::from_slice(&data).unwrap_or(Value::Null)),
+            (0x9, data) => {
+                let _ = s.write_all(&frame(0xA, &data, Some([1, 2, 3, 4])));
+            }
+            (0x8, _) => return Ok(()),
+            _ => {}
+        }
+    }
+}
+
+/// `maestro daemon <start|stop|restart|status|run>` for the CLI: (exit code, what to print).
+pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
+    let dir = args.iter().position(|a| a == "--dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    let p = dir.map(|dir| Paths { dir }).unwrap_or_else(|| Paths::of_home(home));
+    let show = |info: &Info, v: Option<&Value>| {
+        json!({ "running": true, "pid": info.pid, "port": info.port, "version": info.version, "protocol": info.protocol, "startedAt": info.started_at, "clients": v.map(|v| v["clients"].clone()), "log": p.log() })
+    };
+    match args.first().map(String::as_str) {
+        Some("run") => match run(&p) {
+            Ok(()) => (0, String::new()),
+            Err(e) => (1, e),
+        },
+        Some("start") => match start(&p, exe) {
+            Ok(info) => (0, show(&info, None).to_string()),
+            Err(e) => (1, e),
+        },
+        Some("stop") => match stop(&p) {
+            Ok(true) => (0, json!({ "stopped": true }).to_string()),
+            Ok(false) => (0, json!({ "stopped": false, "note": "실행 중인 데몬이 없어요" }).to_string()),
+            Err(e) => (1, e),
+        },
+        Some("restart") => match stop(&p).and_then(|_| start(&p, exe)) {
+            Ok(info) => (0, show(&info, None).to_string()),
+            Err(e) => (1, e),
+        },
+        Some("status") => match status(&p) {
+            Some((info, v)) => (0, show(&info, Some(&v)).to_string()),
+            None => (3, json!({ "running": false }).to_string()),
+        },
+        _ => (2, "사용법: maestro daemon start | stop | restart | status".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> Paths {
+        let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Paths { dir }
+    }
+
+    #[test]
+    fn sha1_and_the_accept_key_match_the_rfc() {
+        let hex: String = sha1(b"abc").iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    }
+
+    #[test]
+    fn frames_round_trip_masked_or_not_at_every_length_form() {
+        for n in [0, 5, 125, 126, 300, 70_000] {
+            let data: Vec<u8> = (0..n).map(|i| i as u8).collect();
+            for mask in [None, Some([9, 8, 7, 6])] {
+                let f = frame(0x1, &data, mask);
+                assert_eq!(read_frame(&mut &f[..]).unwrap(), (0x1, data.clone()));
+            }
+        }
+    }
+
+    #[test]
+    fn an_older_or_lacking_daemon_is_restarted_a_newer_one_kept() {
+        let ok = json!({ "version": VERSION, "protocol": PROTOCOL, "capabilities": ["events"] });
+        assert!(!needs_restart(&ok, &["events"]));
+        assert!(needs_restart(&json!({ "version": "0.0.1", "protocol": PROTOCOL, "capabilities": ["events"] }), &["events"]));
+        assert!(!needs_restart(&json!({ "version": "999.0.0", "protocol": PROTOCOL, "capabilities": ["events"] }), &["events"]));
+        assert!(needs_restart(&json!({ "version": VERSION, "protocol": PROTOCOL + 1, "capabilities": ["events"] }), &["events"]));
+        assert!(needs_restart(&ok, &["events", "pty"]));
+    }
+
+    #[test]
+    fn a_daemon_serves_status_hello_and_events_then_stops_and_cleans_up() {
+        let p = temp("serve");
+        let d = serve(&p).unwrap();
+        // its files
+        assert_eq!(read_info(&p).unwrap(), d.info);
+        assert_eq!(read_token(&p).unwrap(), d.token);
+        assert!(std::fs::read_to_string(p.log()).unwrap().contains("started"));
+        // a wrong token gets nothing
+        assert_eq!(http(d.info.port, "wrong", "GET", "/api/status", None).unwrap().0, 401);
+        // status and hello
+        let (info, v) = status(&p).unwrap();
+        assert_eq!(info.pid, std::process::id());
+        assert_eq!(v["clients"], 0);
+        let h = hello(&p, "test").unwrap();
+        assert_eq!(h["version"], VERSION);
+        assert!(!needs_restart(&h, &["events"]));
+        // events reach a WebSocket client
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pp = p.clone();
+        thread::spawn(move || listen(&pp, |m| { let _ = tx.send(m); }));
+        let first = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(first["type"], "hello");
+        assert_eq!(first["daemon"]["protocol"], PROTOCOL);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while d.hub.count() == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(d.emit("agent://state", json!({ "worktreePath": "C:/wt" })), 1);
+        let (_, sent) = http(d.info.port, &d.token, "POST", "/api/emit", Some(&json!({ "event": "x://y", "payload": [1, 2] }))).unwrap();
+        assert_eq!(sent["sent"], 1);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), json!({ "type": "event", "event": "agent://state", "payload": { "worktreePath": "C:/wt" } }));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap()["payload"], json!([1, 2]));
+        // stop: daemon.json goes, the port closes
+        assert!(stop(&p).unwrap());
+        d.wait();
+        assert!(read_info(&p).is_none());
+        assert!(status(&p).is_none());
+        assert!(!stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn a_file_left_by_a_daemon_that_is_gone_counts_as_none() {
+        let p = temp("stale");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        // a port nothing listens on
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let info = Info { pid: 1, port, version: "0.0.1".into(), protocol: 1, started_at: 0 };
+        std::fs::write(p.info(), serde_json::to_string(&info).unwrap()).unwrap();
+        std::fs::write(p.token(), "t").unwrap();
+        assert!(status(&p).is_none());
+        assert!(!p.info().exists());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// Needs `cargo build --bin maestro-cli` first: `cargo test --bin maestro daemon -- --ignored`.
+    #[test]
+    #[ignore]
+    fn ensure_starts_a_daemon_once_and_reuses_it() {
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        assert!(exe.is_file(), "build maestro-cli first");
+        let p = temp("ensure");
+        let a = ensure(&p, &exe, &["events"]).unwrap();
+        assert_ne!(a.pid, std::process::id());
+        assert!(p.exe(VERSION).is_file());
+        let b = ensure(&p, &exe, &["events"]).unwrap();
+        assert_eq!(a, b);
+        // a capability it lacks: restarted
+        let c = ensure(&p, &exe, &["events", "not-yet"]).unwrap();
+        assert_ne!(c.pid, a.pid);
+        assert!(stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn the_log_is_rotated_past_its_limit() {
+        let p = temp("rotate");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        std::fs::write(p.log(), vec![b'x'; LOG_MAX as usize + 1]).unwrap();
+        rotate_log(&p);
+        assert!(!p.log().exists());
+        assert!(p.dir.join("daemon.log.1").exists());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+}

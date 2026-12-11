@@ -18,6 +18,8 @@ mod codex;
 mod codex_runtime;
 mod cli;
 mod commands;
+mod daemon;
+mod daemon_link;
 mod control;
 mod dev;
 mod durable;
@@ -3756,6 +3758,8 @@ fn main() {
                 pr::start_poller(h);
             });
             agent::install_cli(&home(app.handle())?);
+            // the background daemon (#72): started if none runs, connected; agents stay in the app for now
+            daemon_link::start(&home(app.handle())?);
             workspace::warm_later(app.handle().clone());
             library::seed(&home(app.handle())?);
             let h = app.handle().clone();
