@@ -62,6 +62,7 @@ updated: 2026-12-10
 - 채팅 블록: `chatTasks.ts`(순수) `taskVerb(command)`(따옴표·heredoc·주석을 지운 뒤 `maestro task open|start|reopen`을 실행하는지), `taskOnly(command)`(`&&` `||` `;` `|` 줄바꿈으로 나눈 명령이 모두 `maestro task`인지), `editsFiles(name)`(Rust `edits_files`와 같은 목록), `taskPlan(items)` → `at`(블록을 둘 항목과 결과의 `"id"`/`"current"` 번호, 같은 번호는 한 번), `hide`(그리지 않을 줄), `edit`(턴의 첫 파일 쓰기). `AgentNode.tsx` `Turn`이 항목마다 그 줄(숨기지 않으면), `TaskBlocks`, 첫 쓰기면 `NetTasks`(`Main.turn`이 그 턴인 작업)를 그려요. 어느 에이전트인지는 `Messages`가 `agentTaskStore.ts` `ChatAgent` 컨텍스트로 내려주고, 작업은 같은 파일의 스토어(프로젝트별, `maestro://tasks`에 다시 읽기)에서 읽어요. 묶음 이름은 `mainTurn` + `lookOf`(보드와 같은 규칙). 안전망은 `open_if_none(…, turn, …)`으로 `Main.turn`을 적어요(에이전트가 연 작업은 비어 있어요).
 - 이슈 탭: `TasksBoard.tsx`가 이슈 탭일 때 `wantTasks(root)`로 작업을 읽고 `tasksModel.ts` `mainOfIssue(files, url)`(주소 대소문자·끝 `/` 무시)로 이은 뒤 `mainWord`를 그 줄에 써요.
 - 보드: `main.rs` `agent_tasks(root)`(프로젝트 `agents/`의 `*.tasks.json` 전부), `agent_task_act(root, agent, act, id)`(같은 `task_route`). `AgentTasks.tsx`가 읽고(`maestro://tasks`에 다시 읽기), 열린 메인이 있으면 GitHub(`task_list` 이슈 전체 + PR)을 더 읽어 이슈 상태와 워크트리 PR을 알아요. 줄의 에이전트는 store의 워크트리(`agent` 키 또는 그 폴더), 상태는 `taskLook.ts` `lookOf`(보드와 같은 것), 묶음은 `tasksModel.ts` `mainTurn`. `TURNS` 이름이 바뀌어 이슈·PR 탭도 같은 네 이름을 써요.
+- 다시 읽기(#131): `agentTaskStore.ts`의 복사본은 `maestro://tasks` 말고도 창이 포커스를 받을 때(`window` `focus`, 읽은 적 있는 프로젝트 모두, 워크트리 목록도) 다시 읽어요. 다른 Maestro나 손 편집은 이벤트를 보내지 않기 때문이에요. `TaskMainView`는 열 때 `refreshTasks(root)`(작업 + `refreshWorktrees`)로 다시 읽고, 그 읽기가 끝난 뒤에도 없을 때만 닫아요(`taskFresh.ts` `isGone(fresh, found)`, 시험 `scripts/task-fresh-check.ts`).
 
 ## 제약과 알려진 문제
 
@@ -76,6 +77,7 @@ updated: 2026-12-10
 - 화면에서는 아직 확인하지 않았어요.
 
 ## 결정 기록
+- 2026-12-11 (#131, 결정 댓글 없음): 파일 감시 대신 창 포커스와 작업을 열 때 다시 읽기로 했어요. 가장 단순하고 되돌리기 쉬워서예요. 다른 창에서 바꾼 뒤 이 창으로 돌아오면 포커스가 오니 이슈의 경우를 덮어요. 창을 보고만 있는 동안(포커스 없이) 바뀐 것은 다음 포커스나 열기까지 늦어요. 다른 프로세스가 바꾸는 경우는 순수 함수 시험으로만 봤고, 두 앱을 띄워 화면에서 확인하지는 않았어요.
 
 - 2026-12-11 (사용자: "이거 허용만 잘 해두면 사람 클릭없이도 다 진행되는 흐름도 나오지?", 이미 있던 auto와 합칠지 묻자 "auto 하나로 합치기 (추천)", "응 만들어줘"): auto가 켜진 에이전트는 사람 대신 Maestro가 작업을 이어가요. 턴이 끝나 세부가 다 됐으면 작업을 닫아 확인 필요의 결과 확인(`check`)으로 올리고 다음 할 일을 시작해요. 사용자가 열어 보면 완료로 내려가요. → [auto](auto-toggle.md)
 

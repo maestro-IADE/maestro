@@ -8,7 +8,8 @@ import { useAsked } from "./asked";
 import { samePath } from "./attention";
 import { lookOf } from "./taskLook";
 import { agentLabel } from "./agents";
-import { taskFileOf, useAgentTaskFiles, wantTasks } from "./agentTaskStore";
+import { refreshTasks, taskFileOf, useAgentTaskFiles, wantTasks } from "./agentTaskStore";
+import { isGone } from "./taskFresh";
 import { TASK_MD } from "./TaskSide";
 import { openMenu, type MenuItem } from "./ui/Menu";
 import { ArrowLeft, CaretIcon, Check, Ellipsis, ExternalLink, ListChecks, Play, X } from "./icons";
@@ -149,14 +150,25 @@ function MainList({ root }: { root: string }) {
 export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
   useEffect(() => wantTasks(at.root), [at.root]);
   const m = useAgentTaskFiles((s) => taskFileOf(s, at.root, at.agent)?.mains.find((x) => x.id === at.id));
-  const loaded = useAgentTaskFiles((s) => !!s.byRoot[at.root]);
+  // the cached copy may be older than the task (made or changed by another process): read again on open, and only
+  // a read made since then may say it is gone
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setFresh(false);
+    void refreshTasks(at.root).then(() => live && setFresh(true));
+    return () => {
+      live = false;
+    };
+  }, [at.root, at.agent, at.id]);
+  const loaded = fresh;
   const lookAt = useMainLook();
   const select = useStore((s) => s.select);
   const close = () => useMainOpen.setState({ open: null });
   // taken off the list (등록 취소) while open: back to where it was opened from
   useEffect(() => {
-    if (loaded && !m) close();
-  }, [loaded, !m]);
+    if (isGone(fresh, !!m)) close();
+  }, [fresh, !m]);
   // what auto closed, looked at now: out of 확인 필요
   const unseen = !!m?.check;
   useEffect(() => {

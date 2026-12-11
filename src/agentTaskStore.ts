@@ -1,8 +1,11 @@
-// Every agent's tasks by project, read once and again on `maestro://tasks` (the chat's task cards share it).
+// Every agent's tasks by project, read once, again on `maestro://tasks`, when the window gets the focus and when a 작업
+// is opened (another process may have changed the files; the chat's task cards share it).
 import { createContext } from "react";
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
+import { useStore } from "./store";
+import { rereadAll } from "./taskFresh";
 import type { AgentTaskFile } from "./tasksModel";
 
 /** whose chat this is, for its task cards (the task file is the agent's); here, not in the card's file, so the
@@ -15,11 +18,15 @@ const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toL
 export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]>; show: string | null }>(() => ({ byRoot: {}, show: null }));
 
 const asked = new Set<string>();
-const read = (root: string) =>
-  void ipc.agentTasks(root).then(
-    (files) => useAgentTaskFiles.setState((s) => ({ byRoot: { ...s.byRoot, [root]: files } })),
-    () => {},
-  );
+const put = (root: string, files: AgentTaskFile[]) => useAgentTaskFiles.setState((s) => ({ byRoot: { ...s.byRoot, [root]: files } }));
+const read = (root: string) => void rereadAll([root], ipc.agentTasks, put);
+
+/** Reads a project's tasks and its worktrees now (a 작업 opened); resolves once the tasks are in. */
+export function refreshTasks(root: string): Promise<void> {
+  asked.add(root);
+  void useStore.getState().refreshWorktrees(root).catch(() => {});
+  return rereadAll([root], ipc.agentTasks, put);
+}
 
 let listening = false;
 /** Reads a project's tasks the first time something asks (then on every change). */
@@ -27,6 +34,11 @@ export function wantTasks(root: string) {
   if (!listening) {
     listening = true;
     void listen("maestro://tasks", () => asked.forEach(read));
+    // another process (a second Maestro, an edit by hand) sends no event: read again when the window comes back
+    window.addEventListener("focus", () => {
+      asked.forEach(read);
+      asked.forEach((r) => void useStore.getState().refreshWorktrees(r).catch(() => {}));
+    });
   }
   if (asked.has(root)) return;
   asked.add(root);
