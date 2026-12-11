@@ -12,6 +12,9 @@ export type ZNode = {
   height?: number;
   measured?: { width?: number; height?: number };
   selected?: boolean;
+  /** being dragged or resized by hand right now (React Flow sets these): nothing settles meanwhile */
+  dragging?: boolean;
+  resizing?: boolean;
   data: Record<string, unknown>;
 };
 export type Size = { width: number; height: number };
@@ -80,24 +83,27 @@ export function growZones<N extends ZNode>(ns: readonly N[], m: Metrics): N[] {
   const depth = depths(ns);
   const zones = ns.filter((n) => isZone(n) && !isFolded(n)).sort((a, b) => depth(b) - depth(a));
   let next = ns as N[];
-  for (const z0 of zones) {
-    const z = next.find((n) => n.id === z0.id)!;
-    const box = contentBox(next, z.id, m);
-    if (!box) continue;
-    const s = sizeOf(z, m);
-    // how far the left and top sides move out (whole cells), then the right and bottom ones
-    const dx = box.x0 < 0 ? up(m.pad - box.x0, m.grid) : 0;
-    const dy = box.y0 < 0 ? up(m.top - box.y0, m.grid) : 0;
-    const width = box.x1 + dx > s.width + dx ? up(box.x1 + dx + m.pad, m.grid) : s.width + dx;
-    const height = box.y1 + dy > s.height + dy ? up(box.y1 + dy + m.pad, m.grid) : s.height + dy;
-    if (!dx && !dy && width === s.width && height === s.height) continue;
-    next = next.map((n) => {
-      if (n.id === z.id) return { ...n, position: { x: n.position.x - dx, y: n.position.y - dy }, width, height };
-      if (n.parentId === z.id && (dx || dy)) return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } };
-      return n;
-    });
-  }
+  for (const z0 of zones) next = growOne(next, z0.id, m);
   return next;
+}
+
+/** One open area grown as `growZones` grows each (the same array when it holds what it has already). */
+function growOne<N extends ZNode>(ns: N[], id: string, m: Metrics): N[] {
+  const z = ns.find((n) => n.id === id);
+  const box = z && isZone(z) && !isFolded(z) ? contentBox(ns, id, m) : null;
+  if (!z || !box) return ns;
+  const s = sizeOf(z, m);
+  // how far the left and top sides move out (whole cells), then the right and bottom ones
+  const dx = box.x0 < 0 ? up(m.pad - box.x0, m.grid) : 0;
+  const dy = box.y0 < 0 ? up(m.top - box.y0, m.grid) : 0;
+  const width = box.x1 + dx > s.width + dx ? up(box.x1 + dx + m.pad, m.grid) : s.width + dx;
+  const height = box.y1 + dy > s.height + dy ? up(box.y1 + dy + m.pad, m.grid) : s.height + dy;
+  if (!dx && !dy && width === s.width && height === s.height) return ns;
+  return ns.map((n) => {
+    if (n.id === id) return { ...n, position: { x: n.position.x - dx, y: n.position.y - dy }, width, height };
+    if (n.parentId === id && (dx || dy)) return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } };
+    return n;
+  });
 }
 
 /**
@@ -169,35 +175,144 @@ const heldChanged = (now: Held, was: Held) => {
 };
 
 /**
- * The areas brought in line with what they hold, once things have come to rest (zones.md "크기"). An area whose
- * contents changed since it was last settled is fitted to them again, as 내용에 맞추기 does: something came in or
- * went out, moved or changed size inside it, or the area went to another step (`seen`: what each area held then).
- * An area whose contents are as they were keeps the size it has (one stretched by hand stays stretched until
- * something in it changes) and only grows if it must (`growZones`). An area seen for the first time is only
- * remembered, and so is one whose contents aren't all measured yet. A stack lays itself out (`layStacks`); a
- * folded or hidden area waits until it shows; an area showing nothing keeps its size. Innermost first: an area
- * fitted to its contents changes what the area around it holds. Returns the nodes (the same array when nothing
- * changed) and what to pass as `seen` next time.
+ * Where an area was on the canvas when things last settled (`x`, `y`, `w`, `h`: a folded one as its chip), the area
+ * it sat in (`parent`), and the heights of the worker cards in it, however deep (`rows`).
  */
-export function settleZones<N extends ZNode>(ns: readonly N[], m: Metrics, seen: ReadonlyMap<string, Held>): { nodes: N[]; seen: Map<string, Held> } {
+export type Box = { x: number; y: number; w: number; h: number; parent?: string; rows: Record<string, number> };
+/** What `settleZones` remembers of an area: what it held (`held`) and where it was (`box`). */
+export type Seen = { held?: Held; box?: Box };
+
+/**
+ * The areas brought in line with what they hold, and what is beside them with the areas, once things have come to
+ * rest (zones.md "크기", "펼치고 줄일 때 배치"). Nothing happens while something is dragged or resized by hand.
+ *
+ * An area whose contents changed since it was last settled is fitted to them again, as 내용에 맞추기 does: something
+ * came in or went out, moved or changed size inside it, or the area went to another step (`seen`: what each area
+ * held then). An area whose contents are as they were keeps the size it has (one stretched by hand stays stretched
+ * until something in it changes) and only grows if it must (`growZones`). An area seen for the first time is only
+ * remembered, and so is one whose contents aren't all measured yet. A stack lays itself out (`layStacks`); a folded
+ * or hidden area isn't fitted until it shows; an area showing nothing keeps its size.
+ *
+ * An area that came out another size than it was (fitted, grown, folded or opened, a step with more or less in it, a
+ * side pulled by hand) moves what sits beside it in the same area by as much as its sides moved (`push`): the gaps
+ * between them stay as they were. The area around it is then fitted to what it holds, which is what changed there,
+ * and moves what is beside it the same way, up to the top. Innermost first. Not when the size changed because a
+ * worker card took or lost an agent row (that comes and goes on its own, and isn't an undo step: Canvas.tsx), nor
+ * in a stack (it lays out its own column). Returns the nodes (the same array when nothing changed) and what to pass
+ * as `seen` next time.
+ */
+export function settleZones<N extends ZNode>(ns: readonly N[], m: Metrics, seen: ReadonlyMap<string, Seen>): { nodes: N[]; seen: Map<string, Seen> } {
+  if (ns.some((n) => n.dragging || n.resizing)) return { nodes: ns as N[], seen: new Map(seen) };
   const depth = depths(ns);
   const hidden = new Set([...foldedInto(ns).keys(), ...hiddenByPhase(ns)]);
   const zones = ns.filter((n) => isZone(n)).sort((a, b) => depth(b) - depth(a));
-  const waits = (z: ZNode) => isFolded(z) || hidden.has(z.id);
+  // where each area was, kept up to date as areas are moved aside below (a box on the canvas: an area moved aside
+  // takes what it holds along)
+  const was = new Map<string, Box>();
+  for (const [id, s] of seen) if (s.box) was.set(id, s.box);
   let next = ns as N[];
   for (const z0 of zones) {
-    if (waits(z0) || isStack(z0)) continue;
-    const was = seen.get(z0.id), now = was && heldOf(next, next.find((n) => n.id === z0.id)!, m);
-    if (was && now && now.shape && heldChanged(now, was)) next = fitZone(next, z0.id, m, m.min);
+    if (hidden.has(z0.id)) continue;
+    const z = next.find((n) => n.id === z0.id)!;
+    if (!isFolded(z) && !isStack(z)) {
+      const held = seen.get(z.id)?.held, now = held && heldOf(next, z, m);
+      next = held && now && now.shape && heldChanged(now, held) ? fitZone(next, z.id, m, m.min) : growOne(next, z.id, m);
+    }
+    const before = was.get(z.id), after = boxNow(next, z.id, m);
+    const parent = z.parentId ? next.find((n) => n.id === z.parentId) : undefined;
+    if (!before || !after || before.parent !== after.parent || isStack(parent) || rowsMoved(before.rows, after.rows)) continue;
+    if (Math.abs(before.w - after.w) > 0.5 || Math.abs(before.h - after.h) > 0.5) next = push(next, z.id, before, after, m, was);
   }
   next = growZones(next, m);
-  const out = new Map<string, Held>();
+  const out = new Map<string, Seen>();
   for (const z0 of zones) {
-    // (not showing, or not measured: what was known stays, to be compared when it shows)
-    const keep = (waits(z0) ? null : heldOf(next, next.find((n) => n.id === z0.id)!, m)) ?? seen.get(z0.id);
-    if (keep) out.set(z0.id, keep);
+    // (not showing: what was known stays, to be compared when it shows. Folded, or not measured: what it held stays)
+    if (hidden.has(z0.id)) {
+      const keep = seen.get(z0.id);
+      if (keep) out.set(z0.id, keep);
+      continue;
+    }
+    const z = next.find((n) => n.id === z0.id)!;
+    const held = (isFolded(z) ? null : heldOf(next, z, m)) ?? seen.get(z0.id)?.held;
+    out.set(z0.id, { held, box: boxNow(next, z0.id, m) });
   }
   return { nodes: next, seen: out };
+}
+
+/** An area's `Box` now. */
+function boxNow(ns: readonly ZNode[], id: string, m: Metrics): Box | undefined {
+  const byId = new Map(ns.map((n) => [n.id, n]));
+  const z = byId.get(id);
+  if (!z) return undefined;
+  const b = absBox(byId, z, m);
+  const rows: Record<string, number> = {};
+  for (const k of inside(ns, id)) {
+    const c = byId.get(k);
+    if (c?.type === "worktree_card") rows[k] = sizeOf(c, m).height;
+  }
+  return { x: b.x, y: b.y, w: b.w, h: b.h, parent: z.parentId, rows };
+}
+/** A worker card that was there before and is now is another height (it took or lost an agent row). */
+const rowsMoved = (a: Record<string, number>, b: Record<string, number>) => Object.keys(a).some((k) => k in b && Math.abs(a[k] - b[k]) > 0.5);
+
+/**
+ * What an area keeps while it is smaller than it was (`settleZones`): the size it had (`w`, `h`) and the side each
+ * node beside it was on then (`of`: some of "l", "r", "t", "b"; "" for none). It is what lets the area open again to
+ * put everything back: folded, a node that was beside a tall area may end up beside and under the chip, and only
+ * this says it goes back across and not down. Dropped once the area is that big again.
+ */
+export type SidesData = { sides?: { w: number; h: number; of: Record<string, string> } };
+
+/** The sides of `w` a box lies fully on: left of its left side, right of its right side, above, below. */
+function sideOf(b: { x: number; y: number; w: number; h: number }, w: Box): string {
+  const e = 0.5;
+  return (b.x + b.w <= w.x + e ? "l" : "") + (b.x >= w.x + w.w - e ? "r" : "") + (b.y + b.h <= w.y + e ? "t" : "") + (b.y >= w.y + w.h - e ? "b" : "");
+}
+/** Whether a remembered side still holds: the box still lies fully on each of those sides of `w`. */
+const stillOn = (sides: string, b: { x: number; y: number; w: number; h: number }, w: Box) => [...sides].every((c) => sideOf(b, w).includes(c));
+
+/**
+ * An area went from box `w` to box `c` (zones.md "펼치고 줄일 때 배치"): what is beside it in the same area (or at the
+ * top level) moves with the side it lies on, by as much as that side moved. Fully right of it: as far as its right
+ * side moved; fully left: as its left side; below and above the same, up and down. Something off a corner (right of
+ * it and below it) moves both ways; something overlapping it across (or down) doesn't move that way, and something
+ * lying on the area doesn't move at all. When the area shrinks the side each one was on is remembered on the area
+ * (`SidesData`), and used when it grows again, so that growing puts back exactly what shrinking moved. `was` (boxes
+ * on the canvas) is kept up to date for what moved and the areas inside it.
+ */
+function push<N extends ZNode>(ns: N[], id: string, w: Box, c: Box, m: Metrics, was: Map<string, Box>): N[] {
+  const byId = new Map<string, N>(ns.map((n) => [n.id, n]));
+  const z = byId.get(id)!;
+  const dl = c.x - w.x, dt = c.y - w.y, dr = c.x + c.w - (w.x + w.w), db = c.y + c.h - (w.y + w.h);
+  const mem = (z.data as SidesData).sides;
+  const of: Record<string, string> = {};
+  const moves = new Map<string, { x: number; y: number }>();
+  for (const s of ns) {
+    if (s.parentId !== z.parentId || s.id === id) continue;
+    const b = absBox(byId, s, m), kept = mem?.of[s.id];
+    const f = kept !== undefined && stillOn(kept, b, w) ? kept : sideOf(b, w);
+    of[s.id] = f;
+    const dx = f.includes("r") ? dr : f.includes("l") ? dl : 0, dy = f.includes("b") ? db : f.includes("t") ? dt : 0;
+    if (dx || dy) moves.set(s.id, { x: dx, y: dy });
+  }
+  // remembered from the first time it got smaller, until it is as big again
+  const any = Object.keys(of).length > 0;
+  const sides = !any ? undefined : mem ? (c.w >= mem.w - 0.5 && c.h >= mem.h - 0.5 ? undefined : { ...mem, of }) : c.w < w.w - 0.5 || c.h < w.h - 0.5 ? { w: w.w, h: w.h, of } : undefined;
+  const same = JSON.stringify(sides) === JSON.stringify(mem);
+  if (!moves.size && same) return ns;
+  for (const [sid, d] of moves) {
+    for (const k of [sid, ...inside(ns, sid)]) {
+      const b = was.get(k);
+      if (b) was.set(k, { ...b, x: b.x + d.x, y: b.y + d.y });
+    }
+  }
+  return ns.map((n) => {
+    const d = moves.get(n.id);
+    if (d) return { ...n, position: { x: n.position.x + d.x, y: n.position.y + d.y } };
+    if (n.id !== id || same) return n;
+    const { sides: _s, ...data } = n.data as SidesData & Record<string, unknown>;
+    return { ...n, data: sides ? { ...data, sides } : data };
+  });
 }
 
 /**
@@ -801,26 +916,4 @@ export function tidyArea<N extends ZNode>(ns: readonly N[], id: string, m: Metri
     return sizable(n) ? { ...n, position: { x: p.x, y: p.y }, width: p.w, height: p.h } : { ...n, position: { x: p.x, y: p.y } };
   });
   return fitZone(placed, id, m, m.min);
-}
-
-/**
- * An area's step or state changed from outside (an agent's `maestro step` / `maestro state`; zones.md "단계가
- *바뀔 때 배치"): what now shows and didn't before is kept clear of what showed before and still does. Only those
- * newcomers move, as one piece, under what stays (centred, `gap` apart, on the grid, as `seatIn` puts them);
- * what was there doesn't move, and newcomers on free room stay where they are. `before`: the nodes before the
- * change; `ns`: after it. A stack lays itself out: nothing is done there.
- */
-export function clearNewcomers<N extends ZNode>(before: readonly ZNode[], ns: readonly N[], zoneId: string, m: Metrics, gap: number): N[] {
-  const was = before.find((n) => n.id === zoneId), z = ns.find((n) => n.id === zoneId);
-  if (!was || !z || isStack(z) || isFolded(z)) return ns as N[];
-  const kids = ns.filter((n) => n.parentId === zoneId);
-  const shows = (n: ZNode) => showsIn(z, (n.data as WhenData).when);
-  const showed = (n: ZNode) => showsIn(was, (n.data as WhenData).when);
-  const fresh = kids.filter((n) => shows(n) && !showed(n)).map((n) => n.id);
-  const stay = kids.filter((n) => shows(n) && showed(n));
-  if (!fresh.length || !stay.length) return ns as N[];
-  const o = absBox(new Map(ns.map((n) => [n.id, n])), z, m);
-  const x0 = Math.min(...stay.map((n) => n.position.x)), x1 = Math.max(...stay.map((n) => n.position.x + sizeOf(n, m).width));
-  const y1 = Math.max(...stay.map((n) => n.position.y + sizeOf(n, m).height));
-  return seatIn(ns, fresh, zoneId, { x: o.x + (x0 + x1) / 2, y: o.y + y1 + 1e6 }, m, gap);
 }
