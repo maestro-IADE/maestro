@@ -110,6 +110,8 @@ pub(crate) struct AppState {
     quit_asked: Mutex<Option<std::time::Instant>>,
     /// the user said quit anyway (`quit_app`): the next close goes through
     quit_ok: std::sync::atomic::AtomicBool,
+    /// "완전히 끝내기": on the way out the daemon stops too, with the terminals it kept (#72 step 6)
+    quit_all: std::sync::atomic::AtomicBool,
 }
 
 /// Which projects are on screen (per window: splits can show several, pop-out windows more), when each other
@@ -2836,10 +2838,21 @@ fn open_in(path: String, app: String) -> Result<(), String> {
     openin::open_in(&path, &app)
 }
 
-/// Agents in the middle of a turn: closing the app would cut them off (`app://quit-ask`).
+/// Agents in the middle of a turn: closing the app would cut them off (`app://quit-ask`). Not those whose terminal
+/// runs in the daemon: they go on after the app closes (#72 step 6).
 fn working_agents(state: &AppState) -> Vec<String> {
     let all: Vec<Arc<Agent>> = state.agents.lock().unwrap().values().cloned().collect();
-    all.into_iter().filter(|a| a.notes.is_some() && a.alive() && *a.state.lock().unwrap() == AgentState::Running).map(|a| a.worktree_path.clone()).collect()
+    all.into_iter().filter(|a| a.notes.is_some() && a.alive() && !a.kept() && *a.state.lock().unwrap() == AgentState::Running).map(|a| a.worktree_path.clone()).collect()
+}
+
+/// "완전히 끝내기" (설정 → 일반): every agent and terminal ends, the daemon's included, and the daemon stops.
+#[tauri::command]
+fn quit_all(app: AppHandle, state: State<AppState>) {
+    state.quit_all.store(true, std::sync::atomic::Ordering::SeqCst);
+    state.quit_ok.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.close();
+    }
 }
 
 /// Whether the main window may close now. Asked already and not answered for a while (the page never showed the
@@ -3924,6 +3937,7 @@ fn main() {
             editors,
             open_in,
             quit_app,
+            quit_all,
             get_transcript,
             check_discard,
             discard_worktree,
@@ -3989,15 +4003,21 @@ fn main() {
             // the layout is written as it is before the windows close (workspace.json)
             tauri::RunEvent::ExitRequested { .. } => app.state::<workspace::Workspace>().app_closing(),
             tauri::RunEvent::Exit => {
+                // closing the app leaves the terminals the daemon runs, for the app to take over when it's back (#72
+                // step 6); everything else ends. "완전히 끝내기" ends those too, and the daemon.
+                let all_too = app.state::<AppState>().quit_all.load(std::sync::atomic::Ordering::SeqCst);
+                let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().filter(|a| all_too || !a.kept()).cloned().collect();
                 // in parallel: each kill waits for taskkill
-                let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().cloned().collect();
                 std::thread::scope(|s| {
                     for a in &all {
                         s.spawn(move || a.kill());
                     }
                 });
-                // and whatever else of ours still runs in the daemon (#72): closing the app ends its terminals
-                daemon_link::shutdown();
+                if all_too {
+                    daemon_link::quit_all();
+                } else {
+                    daemon_link::shutdown();
+                }
             }
             // closing the main window ends every agent: one in the middle of its work asks first (as Orca does)
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {

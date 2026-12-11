@@ -1,5 +1,13 @@
+import { ipc } from "../ipc";
 import { AWAY_CHOICES, useSettings } from "../settings";
+import { ask } from "../ui/Confirm";
 import { Group, Row, Seg } from "./parts";
+
+/** 끄기: closing the window leaves the terminals the background keeps; this ends them and the background too. */
+async function quitAll() {
+  const ok = await ask({ title: "Maestro를 완전히 끌까요?", body: "창을 닫아도 계속 도는 터미널과 백그라운드까지 모두 끝나요.", confirm: "완전히 끝내기", danger: true });
+  if (ok) void ipc.quitAll().catch(() => {});
+}
 
 /**
  * 일반: the sidebar's rows, where new terminals open, OS notifications and the away stop (how agents show, chat or terminal, is 에이전트's;
@@ -40,6 +48,12 @@ export function GeneralSection() {
           <select aria-label="자리 비운 프로젝트 정리" value={s.awayMinutes} onChange={(e) => s.set({ awayMinutes: Number(e.target.value) })}>
             {AWAY_CHOICES.map((c) => <option key={c.minutes} value={c.minutes}>{c.label}</option>)}
           </select>
+        </Row>
+      </Group>
+
+      <Group title="끄기">
+        <Row label="완전히 끝내기" desc="창을 닫아도 터미널은 계속 돌아요. 이걸 누르면 모두 끝나요">
+          <button onClick={() => void quitAll()}>완전히 끝내기</button>
         </Row>
       </Group>
     </>

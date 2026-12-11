@@ -1138,6 +1138,9 @@ impl Agent {
     /// terminal). A terminal that can't start is an error here; the ACP runtime starts in the background and falls
     /// back to the terminal by itself.
     pub fn spawn(app: AppHandle, home: &Path, worktree_path: &str, files: &Files, meta: AgentMeta, want: Want) -> Result<Arc<Agent>, String> {
+        // its terminal kept running in the daemon while the app was closed (#72 step 6): the CLI again, which takes
+        // that terminal over instead of starting another on the same conversation
+        let want = if crate::daemon_link::left_running(worktree_path) { Want::Cli } else { want };
         let def = catalog::require(&meta.adapter_id)?;
         if !def.launchable() {
             return Err(format!("{}은(는) 아직 워크트리 에이전트로 실행할 수 없어요", def.name));
@@ -1476,6 +1479,11 @@ impl Agent {
 
     pub fn owner(&self) -> Owner {
         self.owner.lock().unwrap().clone()
+    }
+
+    /// Its process runs in the daemon and stays when the app closes (`Runtime::kept`).
+    pub fn kept(&self) -> bool {
+        self.rt().kept()
     }
 
     pub fn alive(&self) -> bool {
