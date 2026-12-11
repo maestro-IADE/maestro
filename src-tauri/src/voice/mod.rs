@@ -156,20 +156,32 @@ pub fn voice_model_remove(app: AppHandle, id: String) -> Result<(), String> {
 /// The cloud key is kept in `~/.maestro/voice/cloud-key` and never read back to the page; empty removes it.
 #[tauri::command]
 pub fn voice_cloud_key_set(app: AppHandle, key: String) -> Result<(), String> {
-    let f = key_file(&app)?;
-    if key.trim().is_empty() {
-        let _ = std::fs::remove_file(&f);
+    save_key(&key_file(&app)?, &key)
+}
+
+/// As provider_key.rs `save` keeps keys: written to a temporary file that is the user's alone (0600 on macOS and
+/// Linux, from its creation) and then renamed into place, so the key is never readable by others, not even for a
+/// moment. "" removes it.
+fn save_key(f: &std::path::Path, key: &str) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        let _ = std::fs::remove_file(f);
         return Ok(());
     }
-    std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&f, key.trim()).map_err(|e| e.to_string())?;
-    // only this user may read it
+    std::fs::create_dir_all(f.parent().ok_or("키 자리가 없어요")?).map_err(|e| e.to_string())?;
+    let tmp = f.with_extension("maestro-tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
     }
-    Ok(())
+    let mut file = o.open(&tmp).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut file, key.as_bytes()).map_err(|e| e.to_string())?;
+    drop(file);
+    std::fs::rename(&tmp, f).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -465,4 +477,29 @@ pub async fn voice_test(app: AppHandle, opts: Opts, seconds: u32) -> Result<Test
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::save_key;
+
+    #[test]
+    fn the_cloud_key_is_kept_private_and_removed_by_empty() {
+        let d = std::env::temp_dir().join(format!("maestro-voice-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let f = d.join("voice").join("cloud-key");
+        save_key(&f, "  sk-test \n").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "sk-test");
+        save_key(&f, "sk-two").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "sk-two");
+        assert!(!f.with_extension("maestro-tmp").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        save_key(&f, " ").unwrap();
+        assert!(!f.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

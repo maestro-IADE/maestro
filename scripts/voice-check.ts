@@ -33,3 +33,8 @@ equal(progressText(5_000_000, 0), "5MB");
 equal(tail(["짧은 말"]), "짧은 말");
 ok(tail(["가나다라 ".repeat(30)], 20).startsWith("…"));
 console.log("voice-check ok");
+
+// the cloud key is never a setting: nothing `maestro settings get` shows or the page keeps holds it
+ok(!VOICE_SETTING_KEYS.some((s) => /key|secret|token/i.test(s.key)));
+ok(!Object.keys(VOICE_DEFAULTS).some((k) => /key|secret|token/i.test(k)));
+console.log("voice-check key ok");
