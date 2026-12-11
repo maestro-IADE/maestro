@@ -16,7 +16,7 @@ import { dragWindow, NavButtons, BarSpace, useAgentEvents, useAwayReport, useWin
 import { useQuitAsk } from "./quitAsk";
 import { useSetupTabs } from "./setupTabs";
 import { FIND_IN_FILES } from "./fileFindModel";
-import { FirstRunHost, useFirstRunAtLaunch } from "./FirstRun";
+import { useFirstRunAtLaunch, useMilestones } from "./settings/StartSection";
 
 // Per-viewer panel visibility; storage may be unavailable, so default to shown.
 function usePanelPref(key: string, def = true) {
@@ -139,7 +139,9 @@ export default function App() {
   // closing while agents work asks first (the backend holds the close)
   useQuitAsk();
   useSetupTabs();
+  // 설정 → 시작하기: opened at launch while a core step is left; its milestones kept once seen
   useFirstRunAtLaunch();
+  useMilestones();
   // new versions; the button sits at the sidebar's or the rail's foot, here in the top bar only while both are hidden
   useUpdateCheck();
   // until the repo list is read, "add a repo" would be wrong
@@ -152,7 +154,7 @@ export default function App() {
   useEffect(() => {
     // the shared workspace first: it decides which group shows what
     useStore.getState().connect().then(loadRepos).catch(setError);
-    // what's installed: the first-run guide opens on it when something is left to do (FirstRun.tsx)
+    // what's installed: 설정 → 시작하기 opens on it when something is left to do (settings/StartSection.tsx)
     useStore.getState().loadCli().catch(() => {});
   }, []);
 
@@ -232,7 +234,6 @@ export default function App() {
         <Resizer side="right" width={rightW} set={setRightW} def={rightDef} onDrag={setResizing} />
         <RightPanel visible={showRight} />
       </div>
-      <FirstRunHost />
       <WindowLayers panels={{ left: showLeft, right: showRight, setLeft: setShowLeft, setRight: setShowRight }} />
     </div>
   );
