@@ -199,8 +199,10 @@ type Prefs = {
   defaultAuto: boolean;
   /** installed but switched off: not offered when creating a worktree */
   disabledAgents: string[];
-  /** the first-run guide (FirstRun.tsx) was closed once: it no longer opens by itself at launch */
+  /** 설정 → 시작하기 (settings/StartSection.tsx) was closed once: it no longer opens by itself at launch */
   firstRunClosed: boolean;
+  /** 시작하기's milestones seen happen once ("parallel", "canvas"; firstRunModel.ts): they stay done */
+  firstRunSeen: string[];
   /** projects kept in the list but left out of the sidebar and the rail (their roots); shown again from 설정 → 프로젝트 */
   hiddenProjects: string[];
   /** default --model per agent for new worktrees; missing = the CLI's own default */
@@ -282,7 +284,7 @@ export const AWAY_CHOICES = [
 /** A project's image chosen in settings: an image file (`image`, its path) or a colour (`color`, #rrggbb). */
 export type ProjectIconPick = { image?: string; color?: string };
 
-export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", defaultAuto: false, disabledAgents: [], firstRunClosed: false, hiddenProjects: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", termPlace: "side", termOpen: "util", termClose: "tab", utilDock: "right", awayMinutes: 0, autoSave: false, editorWrap: true, editorFontSize: 13, editorLineNumbers: true, editorMinimap: false, editorWhitespace: "selection", fileIcons: "material", fileSort: "name", showHidden: true, showIgnored: true, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
+export const DEFAULT_PREFS: Prefs = { theme: DEFAULT_THEME, customThemes: [], easing: "standard", speed: "normal", motion: true, invert: false, bubbleColors: {}, panelStyle: "full", canvasBg: "lines", edgeShape: "step", lineLabels: "always", canvasFollow: true, guideMode: "auto", guideSeconds: 4, toolsShut: false, canvasGap: 24, canvasAlpha: 100, barLayout: "default", barHide: [], barAlpha: 100, barBlur: 100, barEdge: 50, barAt: null, defaultAgent: "auto", defaultPermission: "bypassPermissions", defaultAuto: false, disabledAgents: [], firstRunClosed: false, firstRunSeen: [], hiddenProjects: [], agentModels: {}, projectIcons: {}, assistantAgent: "claude-code", assistantModel: "", agentLayout: "full", maestroLayout: "canvas", agentView: "chat", termPlace: "side", termOpen: "util", termClose: "tab", utilDock: "right", awayMinutes: 0, autoSave: false, editorWrap: true, editorFontSize: 13, editorLineNumbers: true, editorMinimap: false, editorWhitespace: "selection", fileIcons: "material", fileSort: "name", showHidden: true, showIgnored: true, sidebarDensity: "two", showBareWorktrees: false, osNotify: "all", chatFont: "default", chatSize: "md", chatLeading: "normal", chatWidth: "normal", chatBubble: "normal" };
 
 export const useSettings = create<Prefs & { set: (p: Partial<Prefs>) => void }>()(
   persist((set) => ({ ...DEFAULT_PREFS, set }), {

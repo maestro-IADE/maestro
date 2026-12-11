@@ -2,23 +2,23 @@
 title: 설정 창
 area: ui
 status: done
-files: [src/settings/SettingsDialog.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/ChatSection.tsx, src/settings/EditorSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
-related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md]
-updated: 2026-12-05
+files: [src/settings/SettingsDialog.tsx, src/settings/StartSection.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/ChatSection.tsx, src/settings/EditorSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
+related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md, features/ui/first-run.md]
+updated: 2026-12-11
 ---
 
 # 설정 창
 
 ## 요약
 
-설정은 팝업 창으로 열려요. 왼쪽 목록은 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(모양 / 캔버스 / 채팅 / 편집기). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 프로젝트 섹션은 프로젝트마다 카드 하나(8 간격)이고, 카드는 44px 줄(펼침 화살표 · 프로젝트 이미지 · 이름 · 경로, 왼쪽부터)로 시작해요. 처음에는 모두 접혀 있어요. 누르면 그 아래에 이미지 · 병합 방식 · 워크트리 준비 · 프로젝트 폴더 에이전트가 펼쳐져요. 카드 머리 오른쪽에는 접혀 있어도 눈 아이콘(보이기·숨기기)과 휴지통(목록에서 제거…)이 있어요. 보이는 프로젝트의 눈은 강조색, 숨긴 프로젝트는 사선 그은 눈이 노랑(`--mae-warn`)이고 카드가 흐려져요(45%). 눈은 흐려지지 않아요. 휴지통은 빨강(`--mae-err`)이에요. 펼친 카드의 이름 줄은 한 단계 다른 바탕이에요. (사용자: "살짝의 구분감이 부족하달까?" → 들여쓰기·옅은 바탕·진한 선을 해 봤다가 "아니야 이건 더 별로다.." → 카드 하나의 줄들을 프로젝트마다 카드로 나누고 사이를 8만 띄웠어요. 처음의 24 간격은 휑했어요.) 딥 링크로 온 프로젝트는 펼친 채로 열려요. 에이전트 CLI가 하나도 없으면 앱을 켤 때 에이전트 섹션으로 저절로 열려요. Esc는 창 어디서든 닫아요.
+설정은 팝업 창으로 열려요. 왼쪽 목록 맨 위에 진행 고리와 함께 **시작하기**(첫 실행 체크리스트, [first-run.md](first-run.md))가 있고, 그 아래 누를 수 없는 소제목 셋 아래에 섹션을 묶어요: **앱**(일반 / 단축키 / 정보), **작업**(에이전트 / 프로젝트), **화면**(모양 / 캔버스 / 채팅 / 편집기). 사이드바 바닥 오른쪽 끝의 톱니(사이드바를 숨기면 위쪽 막대의 톱니, 분리 창도 톱니)이나 Ctrl+,로 열고, 메인 창과 분리 창 어디서든 같아요. 다른 화면에서 특정 에이전트 행이나 프로젝트 카드로 바로 열 수 있어요(딥 링크: 그 자리로 스크롤하고 1.5초 동안 테두리를 그려요). 프로젝트 섹션은 프로젝트마다 카드 하나(8 간격)이고, 카드는 44px 줄(펼침 화살표 · 프로젝트 이미지 · 이름 · 경로, 왼쪽부터)로 시작해요. 처음에는 모두 접혀 있어요. 누르면 그 아래에 이미지 · 병합 방식 · 워크트리 준비 · 프로젝트 폴더 에이전트가 펼쳐져요. 카드 머리 오른쪽에는 접혀 있어도 눈 아이콘(보이기·숨기기)과 휴지통(목록에서 제거…)이 있어요. 보이는 프로젝트의 눈은 강조색, 숨긴 프로젝트는 사선 그은 눈이 노랑(`--mae-warn`)이고 카드가 흐려져요(45%). 눈은 흐려지지 않아요. 휴지통은 빨강(`--mae-err`)이에요. 펼친 카드의 이름 줄은 한 단계 다른 바탕이에요. (사용자: "살짝의 구분감이 부족하달까?" → 들여쓰기·옅은 바탕·진한 선을 해 봤다가 "아니야 이건 더 별로다.." → 카드 하나의 줄들을 프로젝트마다 카드로 나누고 사이를 8만 띄웠어요. 처음의 24 간격은 휑했어요.) 딥 링크로 온 프로젝트는 펼친 채로 열려요. 에이전트 설치·프로젝트·첫 에이전트 중 남은 것이 있고 시작하기를 닫은 적이 없으면 앱을 켤 때 시작하기로 저절로 열려요. Esc는 창 어디서든 닫아요.
 
 ## 동작
 
 **여는 곳**
 - 위쪽 막대의 설정 버튼(툴팁 "설정 (Ctrl+,)"). → [창 프레임](window-frame.md)
 - Ctrl+, (macOS는 ⌘,): 입력칸·편집기 안에서도 열려요. 터미널에 포커스가 있으면 터미널이 키를 가져요. → [단축키](shortcuts.md)
-- 앱을 켤 때 설치된 에이전트 CLI가 하나도 없으면 에이전트 섹션으로 저절로 열려요(메인 창만).
+- 앱을 켤 때 에이전트 설치·프로젝트·첫 에이전트 중 남은 것이 있고 시작하기를 본 설정 창을 닫은 적이 없으면 시작하기로 저절로 열려요(메인 창만). → [시작하기](first-run.md)
 - 딥 링크(`openSettings({ section, agent?, root? })`):
   - 에이전트 헤더의 "터미널로 실행 중" 칩 → 에이전트 섹션, 그 에이전트 행이 "관리"가 펼쳐진 채로. → [채팅 보기](../agents/chat-view.md)
   - 새 에이전트 창의 "설정에서 설치"/"설정에서 켜기" → 에이전트 섹션, 고른 에이전트 행. → [에이전트 만들기](../worktrees/create-worktree.md)
@@ -30,9 +30,12 @@ updated: 2026-12-05
 - 닫기: 위쪽 막대 오른쪽 X(28×28), 바깥(어두운 바탕) 누르기, Esc. Esc는 포커스가 창 어디에 있든 닫아요(설정 창 밖이어도). 설치 터미널 안에 포커스가 있으면 Esc는 터미널이 가져요. 확인 창이나 메뉴가 위에 떠 있으면 Esc는 그것부터 닫아요.
 
 **모양**
-- 960×680 모달. 왼쪽 탐색 200px: 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Palette`, `Frame`, `MessageSquare`, `CodeXml`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
+- 960×680 모달. 왼쪽 탐색 200px: 맨 위 "시작하기"(진행 고리 16 + 이름, 아래로 16 띄움), 소제목(11px/500 muted, 누를 수 없음, 묶음 사이 16) 아래에 항목 28px = 아이콘 16(`Settings2`, `Keyboard`, `Info`, `Bot`, `FolderGit2`, `Palette`, `Frame`, `MessageSquare`, `CodeXml`) + 13px 이름. 활성 항목은 선택 면과 1px 안쪽 선.
 - 본문: 안쪽 24 32 40, 최대 폭 680. 제목 20/600과 설명 12 muted. 묶음 제목은 카드 밖(13/600), 카드까지 8, 묶음 사이 24.
 - 카드: 반경 10, 1px 테두리, 행 사이 1px 선. 행은 왼쪽 라벨(13) + 설명(12 muted, 최대 2줄), 오른쪽 컨트롤(높이 28, 스위치 20×34). 설명이 있으면 최소 56px, 없으면 44px.
+
+**시작하기**
+- 설정 5단계와 마일스톤 2개의 체크리스트. 단계, 끝남 판정, 조절기는 → [시작하기](first-run.md)
 
 **일반**
 - 사이드바
@@ -130,6 +133,8 @@ updated: 2026-12-05
 - 바로 가는 링크의 목록 id: `general`, `keys`, `about`, `agents`, `projects`, `look`, `canvas`, `chat`(`agentState.ts` `SECTION_IDS`). 모르는 id는 일반으로 열려요.
 
 ## 결정 기록
+
+- 2026-12-11 (#67 재작업): 목록 맨 위(묶음 밖)에 시작하기를 더했어요. 일반의 "첫 실행 안내 · 열기" 행은 없앴어요. → [시작하기](first-run.md)
 
 - 2026-12-11 (사용자: "이거 허용만 잘 해두면 사람 클릭없이도 다 진행되는 흐름도 나오지?", 이미 있던 auto와 합칠지 묻자 "auto 하나로 합치기 (추천)", "응 만들어줘"): 에이전트 섹션 기본값에 "새 에이전트의 auto" 스위치를 새 에이전트의 권한 아래에 넣었어요.
 

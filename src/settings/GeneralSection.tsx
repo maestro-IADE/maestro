@@ -1,5 +1,4 @@
 import { AWAY_CHOICES, useSettings } from "../settings";
-import { useStore } from "../store";
 import { Group, Row, Seg } from "./parts";
 
 /**
@@ -9,19 +8,8 @@ import { Group, Row, Seg } from "./parts";
  */
 export function GeneralSection() {
   const s = useSettings();
-  const reopen = () => {
-    const st = useStore.getState();
-    st.closeSettings();
-    st.setFirstRun(true);
-  };
   return (
     <>
-      <Group>
-        <Row label="첫 실행 안내" desc="에이전트 설치부터 첫 에이전트까지">
-          <button onClick={reopen}>열기</button>
-        </Row>
-      </Group>
-
       <Group title="사이드바">
         <Row label="사이드바 줄">
           <Seg value={s.sidebarDensity} options={[["two", "두 줄"], ["one", "한 줄"]]} onChange={(v) => s.set({ sidebarDensity: v })} />
