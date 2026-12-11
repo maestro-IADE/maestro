@@ -25,6 +25,7 @@ mod codex_runtime;
 mod cli;
 mod commands;
 mod daemon;
+mod daemon_pty;
 mod daemon_link;
 mod control;
 mod dev;
@@ -48,6 +49,7 @@ mod pr;
 mod project_icon;
 mod prep;
 mod proc;
+mod ptyproc;
 mod project;
 mod pty;
 mod relations;
@@ -3992,6 +3994,8 @@ fn main() {
                         s.spawn(move || a.kill());
                     }
                 });
+                // and whatever else of ours still runs in the daemon (#72): closing the app ends its terminals
+                daemon_link::shutdown();
             }
             // closing the main window ends every agent: one in the middle of its work asks first (as Orca does)
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {

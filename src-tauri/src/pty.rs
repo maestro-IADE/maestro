@@ -3,6 +3,9 @@
 //! - Chat view: the CLI's transcript on disk read as common events (`LiveTail`); prompts are pasted into the TUI.
 //! So both views share one process and one conversation. Setup terminals (settings → install / login) are the
 //! same runtime without a transcript.
+//! - Where the process runs is a `PtyHost` (issue #72, step 3): the daemon's (daemon_link.rs) while the app is
+//!   connected to it, else this app's own (`LocalPty`). Either way the output comes here in 16 ms batches and is read
+//!   the same way; only the process itself lives elsewhere.
 
 use crate::agent::host_session_env;
 use crate::catalog;
@@ -11,20 +14,16 @@ use crate::stream;
 use crate::transcript::LiveTail;
 use crate::tui_wait::{Signal, Watch};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use crate::ptyproc::{contains, EnvOp, SpawnReq};
+use crate::sink::{EmitExt as _, Sink};
 use serde::Serialize;
 use serde_json::Value;
-use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use crate::sink::{EmitExt as _, Sink};
 
-const BATCH_WINDOW: Duration = Duration::from_millis(16);
-const BATCH_MAX: usize = 64 * 1024;
 const SCROLLBACK_MAX: usize = 1024 * 1024;
 const TAIL_EVERY: Duration = Duration::from_millis(250);
 const STARTUP_LIMIT: Duration = Duration::from_secs(45);
@@ -98,16 +97,9 @@ pub struct Scrollback {
     sr_checked: bool,
 }
 
-/// ConPTY asks for the cursor position (`ESC[6n`) at startup and the TUI doesn't start until someone
-/// answers. xterm does when the CLI view is open; with only the chat view open nobody would.
-const CURSOR_QUERY: &[u8] = b"\x1b[6n";
-const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
 const PASTE_ON: &[u8] = b"\x1b[?2004h";
 const PASTE_OFF: &[u8] = b"\x1b[?2004l";
 
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
-}
 
 /// The marks in front of a picker's highlighted choice. Claude's assistant messages start with `●` on Windows, so
 /// for Claude only its own pointer counts. `>` never does: TUIs show past prompts as `> …`.
@@ -726,10 +718,83 @@ impl Scrollback {
     }
 }
 
+/// A PTY process wherever it runs: in this app (`LocalPty`) or in the daemon (daemon_link.rs).
+pub trait PtyProc: Send + Sync {
+    fn write(&self, data: &[u8]) -> Result<(), String>;
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), String>;
+    /// The whole process tree.
+    fn kill(&self);
+    fn pid(&self) -> Option<u32>;
+}
+
+/// Each output batch, in order.
+pub type OnData = Box<dyn FnMut(Vec<u8>) + Send>;
+/// The exit code, once.
+pub type OnExit = Box<dyn FnOnce(u32) + Send>;
+
+/// Where PTY processes are started.
+pub trait PtyHost: Send + Sync {
+    fn spawn(&self, key: &str, req: SpawnReq, on_data: OnData, on_exit: OnExit) -> Result<Arc<dyn PtyProc>, String>;
+}
+
+/// In this app's own process, as before the daemon (and whenever the app isn't connected to one).
+pub struct LocalPty;
+
+impl PtyHost for LocalPty {
+    fn spawn(&self, _key: &str, req: SpawnReq, on_data: OnData, on_exit: OnExit) -> Result<Arc<dyn PtyProc>, String> {
+        let p: Arc<dyn PtyProc> = crate::ptyproc::spawn(&req, on_data, on_exit)?;
+        Ok(p)
+    }
+}
+
+impl PtyProc for crate::ptyproc::Proc {
+    fn write(&self, data: &[u8]) -> Result<(), String> {
+        crate::ptyproc::Proc::write(self, data)
+    }
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
+        crate::ptyproc::Proc::resize(self, cols, rows)
+    }
+    fn kill(&self) {
+        crate::ptyproc::Proc::kill(self)
+    }
+    fn pid(&self) -> Option<u32> {
+        crate::ptyproc::Proc::pid(self)
+    }
+}
+
+/// The host new terminals start on; None: `LocalPty`.
+static HOST: RwLock<Option<Arc<dyn PtyHost>>> = RwLock::new(None);
+
+/// Where terminals start from now on (daemon_link.rs, as the daemon connects and goes); running ones stay where
+/// they are.
+pub fn set_host(host: Option<Arc<dyn PtyHost>>) {
+    *HOST.write().unwrap() = host;
+}
+
+fn host() -> Arc<dyn PtyHost> {
+    HOST.read().unwrap().clone().unwrap_or_else(|| Arc::new(LocalPty))
+}
+
+/// What `start` asks a host for: `argv` in `cwd`, with the environment changed as Maestro does (in this order).
+fn spawn_req(key: &str, argv: &[String], cwd: &Path, env: &[(String, String)]) -> SpawnReq {
+    let mut ops = vec![EnvOp::Set("TERM".into(), "xterm-256color".into()), EnvOp::Set("COLORTERM".into(), "truecolor".into())];
+    ops.extend(host_session_env(std::env::vars().map(|(k, _)| k)).into_iter().map(EnvOp::Remove));
+    // after the host session's variables are gone: what Maestro sets on purpose stays, even a `CLAUDE_CODE_*` one
+    // (the classic renderer) that a host Claude session also had
+    ops.extend(env.iter().map(|(k, v)| EnvOp::Set(k.clone(), v.clone())));
+    // a terminal tab's shell (term.rs) is the user's own: no agent's Maestro access, even when Maestro itself was
+    // started by an agent (a dev build run from the installed app) and inherited it
+    if key.starts_with("term:") {
+        ops.extend(crate::term::AGENT_ENV.iter().map(|k| EnvOp::Remove(k.to_string())));
+        if let Some(path) = crate::term::path_without_cli(std::env::var_os("PATH")) {
+            ops.push(EnvOp::Set("PATH".into(), path.to_string_lossy().into_owned()));
+        }
+    }
+    SpawnReq { argv: argv.to_vec(), cwd: cwd.to_string_lossy().into_owned(), ops, base: None, cols: 110, rows: 32 }
+}
+
 pub struct PtyRuntime {
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
+    proc: Arc<dyn PtyProc>,
     scrollback: Arc<Mutex<Scrollback>>,
     exited: Arc<AtomicBool>,
     /// how the process ended (`Runtime::exit_code`), once it has
@@ -763,84 +828,68 @@ impl PtyRuntime {
         on_exit: Box<dyn FnOnce() + Send>,
         tui: Option<(Arc<Watch>, &'static [char])>,
     ) -> Result<PtyRuntime, String> {
-        let pair = native_pty_system()
-            .openpty(PtySize { rows: 32, cols: 110, pixel_width: 0, pixel_height: 0 })
-            .map_err(|e| e.to_string())?;
-        let mut cmd = CommandBuilder::new(&argv[0]);
-        cmd.args(&argv[1..]);
-        cmd.cwd(cwd);
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        for k in host_session_env(std::env::vars().map(|(k, _)| k)) {
-            cmd.env_remove(k);
-        }
-        // after the host session's variables are gone: what Maestro sets on purpose stays, even a `CLAUDE_CODE_*` one
-        // (the classic renderer) that a host Claude session also had
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
-        // a terminal tab's shell (term.rs) is the user's own: no agent's Maestro access, even when Maestro itself was
-        // started by an agent (a dev build run from the installed app) and inherited it
-        if key.starts_with("term:") {
-            for k in crate::term::AGENT_ENV {
-                cmd.env_remove(k);
-            }
-            if let Some(path) = crate::term::path_without_cli(std::env::var_os("PATH")) {
-                cmd.env("PATH", path);
-            }
-        }
-        let started = crate::agent::now_ms();
-        let child = pair.slave.spawn_command(cmd).map_err(|e| format!("에이전트 실행 실패: {e}"))?;
-        drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-        let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+        PtyRuntime::start_on(&*host(), events, key, argv, cwd, env, live, login_hints, resumed, needs_prompt, on_exit, tui)
+    }
 
+    /// `start` on a given host.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_on(
+        host: &dyn PtyHost,
+        events: Sink,
+        key: &str,
+        argv: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        live: Option<LiveTail>,
+        login_hints: &'static [&'static str],
+        resumed: bool,
+        needs_prompt: bool,
+        on_exit: Box<dyn FnOnce() + Send>,
+        tui: Option<(Arc<Watch>, &'static [char])>,
+    ) -> Result<PtyRuntime, String> {
+        let req = spawn_req(key, argv, cwd, env);
+        let started = crate::agent::now_ms();
         let scrollback = Arc::new(Mutex::new(Scrollback { resumed, needs_prompt, ..Default::default() }));
-        let child = Arc::new(Mutex::new(child));
         let exited = Arc::new(AtomicBool::new(false));
         let code = Arc::new(Mutex::new(None));
         let path = key.to_string();
-        // a terminal already showing this key (the previous process) starts over
-        let epoch = stream::bump_pty(key);
-        events.emit("pty://data", PtyData { worktree_path: path.clone(), data_b64: String::new(), seq: 0, epoch });
+        let live = live.map(|l| Arc::new(Mutex::new(l)));
+        // output and the exit wait for this until the terminal has been told a new process starts (below)
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
-        // Blocking PTY reads on their own thread; a batcher turns them into one IPC event per 16 ms.
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            while let Ok(n) = reader.read(&mut buf) {
-                if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                    break;
-                }
+        let (g, sb, a, p, ep) = (gate.clone(), scrollback.clone(), events.clone(), path.clone(), epoch.clone());
+        let on_data: OnData = Box::new(move |batch: Vec<u8>| {
+            drop(g.lock().unwrap());
+            let seq = {
+                let mut s = sb.lock().unwrap();
+                s.push(&batch);
+                s.total
+            };
+            a.emit("pty://data", PtyData { worktree_path: p.clone(), data_b64: B64.encode(&batch), seq, epoch: ep.load(Ordering::SeqCst) });
+        });
+        let (g, ex, l, a, p, cd) = (gate.clone(), exited.clone(), live.clone(), events.clone(), path.clone(), code.clone());
+        let on_exit: OnExit = Box::new(move |c: u32| {
+            drop(g.lock().unwrap());
+            // before `exited`, so whoever sees it gone reads the code
+            *cd.lock().unwrap() = Some(c);
+            ex.store(true, Ordering::SeqCst);
+            // before `on_exit` (its "agent://state" TERMINATED), so a listener has the code when it hears the end
+            a.emit("pty://exit", PtyExit { worktree_path: p, code: c });
+            on_exit();
+            if let Some(l) = l {
+                l.lock().unwrap().exited();
             }
         });
-        let writer = Arc::new(Mutex::new(writer));
-        let (sb, a, p, w) = (scrollback.clone(), events.clone(), path.clone(), writer.clone());
-        thread::spawn(move || {
-            while let Ok(mut batch) = rx.recv() {
-                let deadline = Instant::now() + BATCH_WINDOW;
-                while batch.len() < BATCH_MAX {
-                    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                        Ok(c) => batch.extend(c),
-                        Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-                // the CLI view's xterm answers too; it drops its own reply (XTerm.tsx) so the TUI gets one
-                if contains(&batch, CURSOR_QUERY) {
-                    let mut w = w.lock().unwrap();
-                    let _ = w.write_all(CURSOR_REPLY).and_then(|_| w.flush());
-                }
-                let seq = {
-                    let mut s = sb.lock().unwrap();
-                    s.push(&batch);
-                    s.total
-                };
-                a.emit("pty://data", PtyData { worktree_path: p.clone(), data_b64: B64.encode(&batch), seq, epoch });
-            }
-        });
+        let proc = host.spawn(key, req, on_data, on_exit)?;
+        // a terminal already showing this key (the previous process) starts over
+        let e = stream::bump_pty(key);
+        epoch.store(e, Ordering::SeqCst);
+        events.emit("pty://data", PtyData { worktree_path: path.clone(), data_b64: String::new(), seq: 0, epoch: e });
+        drop(held);
 
         // Transcript tail → chat events, until the process is gone.
-        let live = live.map(|l| Arc::new(Mutex::new(l)));
         if let Some(l) = live.clone() {
             let (ex, sb) = (exited.clone(), scrollback.clone());
             thread::spawn(move || {
@@ -865,30 +914,7 @@ impl PtyRuntime {
             });
         }
 
-        // ConPTY may keep the read pipe open after the child exits, so poll the child instead of waiting for EOF.
-        let (ch, ex, l, a, p, cd) = (child.clone(), exited.clone(), live.clone(), events.clone(), path.clone(), code.clone());
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_millis(500));
-            let status = ch.lock().unwrap().try_wait();
-            match status {
-                Ok(None) => continue,
-                Ok(Some(st)) => {
-                    // before `exited`, so whoever sees it gone reads the code
-                    *cd.lock().unwrap() = Some(st.exit_code());
-                    ex.store(true, Ordering::SeqCst);
-                    // before `on_exit` (its "agent://state" TERMINATED), so a listener has the code when it hears the end
-                    a.emit("pty://exit", PtyExit { worktree_path: p, code: st.exit_code() });
-                    on_exit();
-                    if let Some(l) = l {
-                        l.lock().unwrap().exited();
-                    }
-                    break;
-                }
-                Err(_) => break,
-            }
-        });
-
-        Ok(PtyRuntime { writer, master: Mutex::new(pair.master), child, scrollback, exited, code, epoch, login_hints, live, started })
+        Ok(PtyRuntime { proc, scrollback, exited, code, epoch: e, login_hints, live, started })
     }
 }
 
@@ -1000,7 +1026,7 @@ impl Runtime for PtyRuntime {
         if codex {
             // Enter again when its working line ("esc to interrupt") hasn't come up: the first one was taken as a new
             // line in the paste (as Orca's retry). On an empty composer, or once it is working, Enter does nothing
-            let (sb, w, ex) = (self.scrollback.clone(), self.writer.clone(), self.exited.clone());
+            let (sb, w, ex) = (self.scrollback.clone(), self.proc.clone(), self.exited.clone());
             thread::spawn(move || {
                 thread::sleep(CODEX_RESUBMIT_AFTER);
                 let working = {
@@ -1009,8 +1035,7 @@ impl Runtime for PtyRuntime {
                     squash(&plain(&s.buf[from..])).contains("esctointerrupt")
                 };
                 if !working && !ex.load(Ordering::SeqCst) {
-                    let mut w = w.lock().unwrap();
-                    let _ = w.write_all(b"\r").and_then(|_| w.flush());
+                    let _ = w.write(b"\r");
                 }
             });
         }
@@ -1027,12 +1052,7 @@ impl Runtime for PtyRuntime {
 
     /// Kills the whole process tree (cmd.exe → node → tools on Windows).
     fn kill(&self) {
-        let mut child = self.child.lock().unwrap();
-        #[cfg(windows)]
-        if let Some(pid) = child.process_id() {
-            crate::proc::kill_tree(pid);
-        }
-        let _ = child.kill();
+        self.proc.kill();
     }
 
     fn alive(&self) -> bool {
@@ -1049,7 +1069,7 @@ impl Runtime for PtyRuntime {
     }
 
     fn pid(&self) -> Option<u32> {
-        self.child.lock().unwrap().process_id()
+        self.proc.pid()
     }
 
     fn started(&self) -> u64 {
@@ -1092,14 +1112,11 @@ impl Runtime for PtyRuntime {
 
 impl Terminal for PtyRuntime {
     fn write(&self, data: &[u8]) -> Result<(), String> {
-        let mut w = self.writer.lock().unwrap();
-        w.write_all(data).and_then(|_| w.flush()).map_err(|e| format!("에이전트에 전송 실패: {e}"))
+        self.proc.write(data)
     }
 
     fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
-        self.master.lock().unwrap()
-            .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-            .map_err(|e| e.to_string())
+        self.proc.resize(cols, rows)
     }
 
     fn snapshot(&self) -> PtySnapshot {
@@ -1111,6 +1128,11 @@ impl Terminal for PtyRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ptyproc::CURSOR_QUERY;
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    use std::io::{Read, Write};
+    use std::sync::mpsc;
+    const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
 
     #[test]
     fn a_terminal_sends_its_output_and_exit_to_the_sink() {
