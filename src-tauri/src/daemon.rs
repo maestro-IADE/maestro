@@ -296,6 +296,36 @@ fn same_content(a: &Path, b: &Path) -> bool {
     true
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For tests, on this thread: the OS can't tell who's at the other end (as when `/proc` shows another user's or
+    /// namespace's processes as no one's), so `peer::of` would find no one.
+    pub(crate) static NO_PEER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `trusted`'s answer when the OS can't say who's at the other end: no daemon is replaced for it (it would be again
+/// and again), the app just runs its own.
+pub const UNKNOWN_PEER: &str = "데몬 쪽 프로세스를 알 수 없어요";
+
+/// Whether this OS tells who's at the other end of a local connection, both right after the connect (before the
+/// accept) and after it, as the app's and the daemon's checks need. Asked once per run, on a connection of its own.
+/// Where it can't (a sandbox hiding /proc, an OS not handled), the app doesn't use the daemon at all: everything
+/// runs in the app, as before the daemon.
+pub fn peers_can_be_told() -> bool {
+    static TOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TOLD.get_or_init(|| {
+        let me = std::process::id();
+        let Ok(l) = TcpListener::bind("127.0.0.1:0") else { return false };
+        let Ok(addr) = l.local_addr() else { return false };
+        let Ok(c) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
+        let before = crate::peer::of(&c).map(|(pid, _)| pid);
+        let Ok((a, _)) = l.accept() else { return false };
+        let after = crate::peer::of(&c).map(|(pid, _)| pid);
+        let them = crate::peer::of(&a).map(|(pid, _)| pid);
+        before == Some(me) && after == Some(me) && them == Some(me)
+    })
+}
+
 /// The daemons already checked: (pid, port).
 static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 
@@ -306,7 +336,17 @@ static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 /// the user's to write). This very process (a test's daemon) is trusted too. Without it, any program that wrote
 /// `daemon.json` and answered there would get the key, read every terminal and allow every prompt.
 pub fn trusted(s: &TcpStream, p: &Paths, cli: Option<&Path>) -> Result<(), String> {
-    let (pid, exe) = crate::peer::of(s).ok_or("데몬 쪽 프로세스를 알 수 없어요")?;
+    #[cfg(test)]
+    if NO_PEER.with(|n| n.get()) {
+        return Err(UNKNOWN_PEER.into());
+    }
+    // a system that doesn't say who's at the other end: no one is trusted
+    if !peers_can_be_told() {
+        return Err(UNKNOWN_PEER.into());
+    }
+    // None where the OS won't say (another user's or namespace's /proc, a sandbox): not trusted, and the app runs
+    // its own
+    let (pid, exe) = crate::peer::of(s).ok_or(UNKNOWN_PEER)?;
     if pid == std::process::id() {
         return Ok(());
     }
@@ -1142,14 +1182,20 @@ fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned,
     if let Some(app) = app {
         cmd.arg("--app").arg(exe_path(app));
     }
-    let child = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(Spawned { child })
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).process_group(0);
+    // "text file busy" (ETXTBSY): a process forked elsewhere in this one, not yet at its exec, may still hold the
+    // write handle of the binary `install` just put there; it lets go in a moment
+    let mut tries = 0;
+    loop {
+        match cmd.spawn() {
+            Ok(child) => return Ok(Spawned { child }),
+            Err(e) if e.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
 }
 
 /// Removes the binaries of other versions (`daemon/<version>/`); one still running (locked on Windows) stays.
@@ -1187,6 +1233,10 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     // the one kept or started must be this build's (`exe`): a program that wrote daemon.json and answers there
     // gets nothing, and the app runs its own meanwhile
     let Err(why) = trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe)) else { return Ok(info) };
+    // the OS won't say who it is: replacing it wouldn't help (the new one couldn't be told either)
+    if why == UNKNOWN_PEER {
+        return Err(why);
+    }
     // not this build's: another build of the same version (a dev build rebuilt) is replaced like an older one, when
     // it's idle and no other app is on it; a fake that won't stop fails the stop, and the app runs its own
     match status(p) {
@@ -1369,6 +1419,16 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
     }
 }
 
+/// For tests: the `maestro-cli` cargo built beside the test binary, found up its folders (`target/debug/deps/…`, or
+/// `target/debug/build/<crate>/<hash>/out/…` with newer cargo). Its path whether there or not (tests that need it say
+/// so when it isn't).
+#[cfg(test)]
+pub(crate) fn built_cli() -> PathBuf {
+    let name = if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" };
+    let me = std::env::current_exe().unwrap();
+    me.ancestors().skip(1).map(|d| d.join(name)).find(|c| c.is_file()).unwrap_or_else(|| me.parent().unwrap().parent().unwrap().join(name))
+}
+
 /// For tests: a program that isn't Maestro's daemon (Python) taking `p`'s place: it writes `daemon.json` and the
 /// token, answers status and hello as if serving `app`, takes any request, answers an approval's ask with an id and
 /// its wait with "allow", and logs every request (headers and body) to the file it returns. None without Python.
@@ -1470,6 +1530,46 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Paths { dir }
+    }
+
+    /// The app asks who the daemon is right after connecting, before the daemon has accepted (Linux, macOS: such a
+    /// connection belongs to no process yet): the listener's owner answers. Many times, so a race shows.
+    #[test]
+    fn the_daemon_is_known_right_after_connecting() {
+        let p = temp("known");
+        let d = serve(&p).unwrap();
+        for _ in 0..50 {
+            let s = open(d.info.port).unwrap();
+            assert_eq!(crate::peer::of(&s).map(|(pid, _)| pid), Some(std::process::id()));
+            trusted(&s, &p, None).unwrap();
+        }
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// When the OS can't say who the daemon is, nothing secret goes to it: no request, no keyed WebSocket.
+    #[test]
+    fn a_daemon_the_os_cant_tell_gets_nothing() {
+        let p = temp("no-peer");
+        let d = serve(&p).unwrap();
+        NO_PEER.with(|n| n.set(true));
+        let s = open(d.info.port).unwrap();
+        assert!(trusted(&s, &p, None).unwrap_err().contains("알 수 없어요"));
+        assert!(matches!(secure_request(&p, None, "/api/pty/list", &json!({ "owner": "k".repeat(64) })), Err(HttpError::Untrusted(_))));
+        assert!(connect_as(&p, Some(&"k".repeat(64)), CLIENT_TIMEOUT, None).is_err());
+        NO_PEER.with(|n| n.set(false));
+        // told again: trusted (this very process), where this OS tells at all
+        assert_eq!(trusted(&open(d.info.port).unwrap(), &p, None).is_ok(), peers_can_be_told());
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The check the app runs once before using the daemon: on the three OSes CI runs, this process can tell.
+    #[test]
+    fn this_os_tells_who_is_at_the_other_end() {
+        assert!(peers_can_be_told(), "peer::of can't tell a local connection's ends here");
     }
 
     #[test]
@@ -1747,7 +1847,7 @@ mod tests {
     }
 
     fn cli_exe() -> PathBuf {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         exe
     }

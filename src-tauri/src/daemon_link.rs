@@ -40,6 +40,11 @@ pub fn start(home: &Path) {
     if std::env::var_os("MAESTRO_NO_DAEMON").is_some_and(|v| v == "1") {
         return;
     }
+    // the app can't make sure the daemon is its own here: no daemon, everything in the app
+    if !daemon::peers_can_be_told() {
+        eprintln!("[maestro] daemon: this system doesn't say who's at the other end of a connection; running without it");
+        return;
+    }
     let Some(exe) = cli_exe() else {
         eprintln!("[maestro] daemon: maestro-cli not found next to the app");
         return;
@@ -165,7 +170,7 @@ impl Link {
     fn new(p: Paths) -> Arc<Link> {
         // std's RandomState is seeded randomly per instance (no crate needed); four of them make 256 bits
         let part = |i: u64| std::collections::hash_map::RandomState::new().hash_one((i, std::process::id(), std::time::SystemTime::now()));
-        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let cli = crate::daemon::built_cli();
         Link::with_key(p, (0..4).map(|i| format!("{:016x}", part(i))).collect(), Some(cli))
     }
 
@@ -582,12 +587,28 @@ mod tests {
     }
 
     /// A link to a daemon served in this test (with `lease`), connected and reading.
-    fn linked(p: &Paths, lease: Duration) -> (daemon::Daemon, Arc<Link>, thread::JoinHandle<()>) {
-        // serving this test binary as its app: the spawns below come from it
+    /// A daemon serving this test binary as its app, and a link connected to it. Where this OS can't tell who's at
+    /// the other end, the app can't trust a daemon: instead of the test, that the app runs on its own (a terminal
+    /// and a runtime start in the app, nothing in the daemon, no key on a WebSocket), and None.
+    fn linked(p: &Paths, lease: Duration) -> Option<(daemon::Daemon, Arc<Link>, thread::JoinHandle<()>)> {
         let d = daemon::serve_for(p, lease, Some(daemon::exe_path(&std::env::current_exe().unwrap()))).unwrap();
         let link = Link::new(p.clone());
+        if !daemon::peers_can_be_told() || daemon::NO_PEER.with(|n| n.get()) {
+            assert!(daemon::connect_as(p, Some(&link.owner), daemon::CLIENT_TIMEOUT, link.cli.as_deref()).is_err());
+            *link.conn.lock().unwrap() = None;
+            let (got, on_data, exited, on_exit) = collect();
+            let _t = DaemonPty(link.clone()).spawn("test://alone", echo_req("in-the-app"), on_data, on_exit).unwrap();
+            assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
+            assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+            assert!(link.clone().spawn_pipe(&pipe_cmd("exit 0")).is_none());
+            assert_eq!(d.ptys.live(), 0);
+            d.shutdown();
+            d.wait();
+            let _ = std::fs::remove_dir_all(&p.dir);
+            return None;
+        }
         let reader = connect(&link);
-        (d, link, reader)
+        Some((d, link, reader))
     }
 
     fn connect(link: &Arc<Link>) -> thread::JoinHandle<()> {
@@ -618,7 +639,7 @@ mod tests {
     #[test]
     fn a_terminal_in_the_daemon_sends_output_and_exit_through_the_link() {
         let p = temp("echo");
-        let (d, link, _) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _)) = linked(&p, daemon_pty_lease()) else { return };
         let (got, on_data, exited, on_exit) = collect();
         let proc = DaemonPty(link.clone()).spawn("test://daemon-echo", echo_req("daemon-ok"), on_data, on_exit).unwrap();
         assert!(proc.pid().is_some());
@@ -636,7 +657,7 @@ mod tests {
     #[test]
     fn keys_reach_a_daemon_terminal_in_order_and_a_reconnect_replays_what_was_missed() {
         let p = temp("replay");
-        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (got, on_data, _exited, on_exit) = collect();
         let proc = DaemonPty(link.clone()).spawn("test://daemon-shell", shell_req(), on_data, on_exit).unwrap();
         proc.write(b"echo first-line\r").unwrap();
@@ -669,7 +690,7 @@ mod tests {
     fn a_client_gone_past_the_lease_loses_its_runtimes_and_learns_it_on_return() {
         // a chat runtime: its state was the app's, so it doesn't outlive the app (a terminal does, step 6)
         let p = temp("lease");
-        let (d, link, reader) = linked(&p, Duration::from_millis(600));
+        let Some((d, link, reader)) = linked(&p, Duration::from_millis(600)) else { return };
         let script = if cfg!(windows) { "set /p L=" } else { "read L" };
         let rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
         link.conn.lock().unwrap().take().unwrap().close();
@@ -687,7 +708,7 @@ mod tests {
     #[test]
     fn quitting_kills_the_owners_terminals_and_a_restarted_daemon_reports_them_ended() {
         let p = temp("owner");
-        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (_got, on_data, exited, on_exit) = collect();
         let _proc = DaemonPty(link.clone()).spawn("test://daemon-owner", shell_req(), on_data, on_exit).unwrap();
         let (_, v) = link.request("/api/pty/kill-owner", &json!({ "owner": link.owner })).unwrap();
@@ -709,7 +730,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_terminal_runs_in_a_real_daemon_process() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real");
         let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
@@ -734,7 +755,7 @@ mod tests {
     fn the_pty_runtime_on_the_daemon_sends_the_same_events() {
         use crate::runtime::{Runtime as _, Terminal as _};
         let p = temp("runtime");
-        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         let rec = crate::sink::Recorder::new();
         let (tx, rx) = mpsc::channel();
         let argv: Vec<String> = shell_req().argv;
@@ -763,7 +784,7 @@ mod tests {
     fn a_pty_runtime_whose_daemon_is_gone_ends_and_can_start_again() {
         use crate::runtime::Runtime as _;
         let p = temp("runtime-gone");
-        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, reader)) = linked(&p, daemon_pty_lease()) else { return };
         let rec = crate::sink::Recorder::new();
         let (tx, rx) = mpsc::channel();
         let rt = crate::pty::PtyRuntime::start_on(&DaemonPty(link.clone()), rec.clone(), "test://runtime-gone", &shell_req().argv, &std::env::temp_dir(), &[], None, &[], false, false, Box::new(move || { let _ = tx.send(()); }), None).unwrap();
@@ -790,7 +811,7 @@ mod tests {
     fn terminals_end_when_their_daemon_is_gone_or_away_too_long() {
         // gone: the link drops and the daemon stops (its terminals with it) with no one to tell
         let p = temp("gone");
-        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (_g, on_data, exited, on_exit) = collect();
         let _proc = DaemonPty(link.clone()).spawn("test://gone", shell_req(), on_data, on_exit).unwrap();
         link.conn.lock().unwrap().take().unwrap().close();
@@ -808,7 +829,7 @@ mod tests {
 
         // away too long: the daemon runs but the link stays down past the lease
         let p = temp("away");
-        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (_g, on_data, exited, on_exit) = collect();
         let _proc = DaemonPty(link.clone()).spawn("test://away", shell_req(), on_data, on_exit).unwrap();
         link.conn.lock().unwrap().take().unwrap().close();
@@ -843,7 +864,7 @@ mod tests {
     fn a_runtime_process_in_the_daemon_talks_over_the_link() {
         use std::io::{BufRead, Read, Write};
         let p = temp("pipe");
-        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         let script = if cfg!(windows) { "set /p L= & echo got !L! %MAESTRO_PIPE_T% & echo note 1>&2 & exit 4" } else { "read L; echo got $L $MAESTRO_PIPE_T; echo note 1>&2; exit 4" };
         let mut rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
         assert!(rp.pid.is_some());
@@ -866,7 +887,7 @@ mod tests {
     #[test]
     fn the_rpc_client_works_on_a_process_in_the_daemon() {
         let p = temp("rpc");
-        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         // answers one request line with a result for id 1, then waits for its input to end (on Windows from a batch
         // file: cmd's own quoting would mangle the JSON on its command line)
         let reply = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}";
@@ -901,7 +922,7 @@ mod tests {
     #[ignore]
     fn a_runtime_process_runs_in_a_real_daemon_process() {
         use std::io::{BufRead, Write};
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real-pipe");
         let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
@@ -925,7 +946,7 @@ mod tests {
     #[test]
     fn a_runtime_process_ends_when_its_daemon_is_gone() {
         let p = temp("pipe-gone");
-        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, reader)) = linked(&p, daemon_pty_lease()) else { return };
         let script = if cfg!(windows) { "set /p L=" } else { "read L" };
         let rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
         link.conn.lock().unwrap().take().unwrap().close();
@@ -968,7 +989,7 @@ mod tests {
     fn only_the_owner_key_reaches_its_processes() {
         use std::io::Write;
         let p = temp("owner-key");
-        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (got, on_data, _exited, on_exit) = collect();
         let _term = DaemonPty(link.clone()).spawn("test://key-term", shell_req(), on_data, on_exit).unwrap();
         let script = if cfg!(windows) { "set /p L=" } else { "read L" };
@@ -1026,8 +1047,10 @@ mod tests {
         assert!(link.clone().spawn_pipe(&pipe_cmd(script)).is_none());
         // nothing ran in the daemon
         assert_eq!(d.ptys.live(), 0);
-        let (_, v) = link.request("/api/pty/list", &json!({})).unwrap();
-        assert_eq!(v, json!([]));
+        if daemon::peers_can_be_told() {
+            let (_, v) = link.request("/api/pty/list", &json!({})).unwrap();
+            assert_eq!(v, json!([]));
+        }
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
@@ -1037,7 +1060,7 @@ mod tests {
     #[test]
     fn another_key_keeps_nothing_alive() {
         let p = temp("lease-key");
-        let (d, link, reader) = linked(&p, Duration::from_millis(600));
+        let Some((d, link, reader)) = linked(&p, Duration::from_millis(600)) else { return };
         let script = if cfg!(windows) { "set /p L=" } else { "read L" };
         let rp = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
         let (_spy, spy_reader) = daemon::connect(&p, Some(&"e".repeat(64)), daemon::CLIENT_TIMEOUT).unwrap();
@@ -1058,7 +1081,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_real_daemon_refuses_the_token_alone() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real-key");
         let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
@@ -1164,7 +1187,7 @@ Connection: close
     #[test]
     #[ignore]
     fn a_daemon_that_isnt_this_builds_gets_no_secret() {
-        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let cli = crate::daemon::built_cli();
         assert!(cli.is_file(), "build maestro-cli first");
         let p = temp("look-alike");
         std::fs::create_dir_all(&p.dir).unwrap();
@@ -1217,7 +1240,7 @@ Connection: close
         let p = temp("fake-py");
         let me = std::env::current_exe().unwrap();
         let Some((fake, log)) = daemon::fake_daemon(&p, &me) else { panic!("needs Python") };
-        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let cli = crate::daemon::built_cli();
         let link = Link::with_key(p.clone(), "z".repeat(64), Some(cli.clone()));
         // it answers like a daemon, but isn't one: ensure won't use it, and it won't stop when told (an idle daemon
         // that isn't this build's is replaced), so the app runs its own
@@ -1245,7 +1268,7 @@ Connection: close
     fn a_reopened_app_takes_over_the_terminal_it_left_running() {
         use std::io::Write;
         let p = temp("keep");
-        let (d, first, reader) = linked(&p, Duration::from_millis(600));
+        let Some((d, first, reader)) = linked(&p, Duration::from_millis(600)) else { return };
         let (got, on_data, _exited, on_exit) = collect();
         let term = DaemonPty(first.clone()).spawn("term:keep", shell_req(), on_data, on_exit).unwrap();
         term.write(b"echo before-close\r").unwrap();
@@ -1334,7 +1357,7 @@ Connection: close
     #[test]
     fn a_terminal_of_an_app_still_here_is_not_taken() {
         let p = temp("keep-busy");
-        let (d, first, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, first, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (_g, on_data, _x, on_exit) = collect();
         let mine = DaemonPty(first.clone()).spawn("term:mine", shell_req(), on_data, on_exit).unwrap();
         let other = Link::new(p.clone());
@@ -1356,7 +1379,7 @@ Connection: close
     #[test]
     fn quitting_all_ends_the_kept_terminals_too() {
         let p = temp("keep-all");
-        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
         let (_g, on_data, exited, on_exit) = collect();
         let _t = DaemonPty(link.clone()).spawn("term:all", shell_req(), on_data, on_exit).unwrap();
         let (_, v) = link.request("/api/pty/kill-owner", &json!({})).unwrap();
@@ -1365,6 +1388,39 @@ Connection: close
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The OS can't say who the daemon is (another user's or namespace's /proc): terminals and runtimes start in
+    /// the app, nothing in the daemon.
+    #[test]
+    fn when_the_daemon_cant_be_told_everything_runs_in_the_app() {
+        let p = temp("no-peer");
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
+        daemon::NO_PEER.with(|n| n.set(true));
+        let (got, on_data, exited, on_exit) = collect();
+        let term = DaemonPty(link.clone()).spawn("test://no-peer", echo_req("in-the-app"), on_data, on_exit).unwrap();
+        assert!(term.pid().is_some());
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+        let script = if cfg!(windows) { "exit 0" } else { "exit 0" };
+        assert!(link.clone().spawn_pipe(&pipe_cmd(script)).is_none());
+        daemon::NO_PEER.with(|n| n.set(false));
+        assert_eq!(d.ptys.live(), 0);
+        assert_eq!(link.request("/api/pty/list", &json!({})).unwrap().1, json!([]));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// Where this OS can't tell who's at the other end, the daemon tests check that the app runs on its own
+    /// instead (`linked`): that check, here on any OS.
+    #[test]
+    fn where_peers_cant_be_told_the_tests_check_the_app_runs_alone() {
+        let p = temp("alone");
+        daemon::NO_PEER.with(|n| n.set(true));
+        let got = linked(&p, daemon_pty_lease());
+        daemon::NO_PEER.with(|n| n.set(false));
+        assert!(got.is_none());
     }
 
     #[test]

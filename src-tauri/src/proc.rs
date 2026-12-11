@@ -12,6 +12,8 @@ pub use crate::proctree::{contain, Tree};
 
 #[cfg(test)]
 mod tests {
+    // its one test is Windows's: elsewhere nothing here is used
+    #[cfg(windows)]
     use super::*;
 
     /// A child's own child outlives it; killing the tree still takes it.

@@ -41,6 +41,10 @@ pub fn of_home(home: &Path) -> Option<Arc<dyn Remote>> {
     if std::env::var_os("MAESTRO_NO_DAEMON").is_some_and(|v| v == "1") {
         return None;
     }
+    // the app can't make sure the daemon is its own here: prompts stay in the app (daemon::peers_can_be_told)
+    if !daemon::peers_can_be_told() {
+        return None;
+    }
     Some(Arc::new(DaemonApprovals { p: Paths::of_home(home), key: run_key() }))
 }
 
@@ -128,11 +132,29 @@ mod tests {
 
     /// Another process with the daemon's token (an agent reading `~/.maestro/daemon.token`) can't answer, see or
     /// take down the app's prompt; the app's own key can.
+    /// Where this OS can't tell who's at the other end, the app trusts no daemon and its prompts stay in the app:
+    /// what the tests below check there instead of the daemon's keeping.
+    fn stays_in_the_app(d: daemon::Daemon, p: &Paths, wt: &str) {
+        let b = Broker::new();
+        let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(p)));
+        assert!(ticket.id() < 1000, "an app id");
+        assert!(listed(&d, wt).is_empty());
+        assert!(b.answer(ticket.id(), "deny"));
+        assert_eq!(ticket.wait(|| true), (Resolution::Deny, Some(Choice::Deny)));
+        d.shutdown();
+        d.wait();
+    }
+
     #[test]
     fn the_daemons_token_alone_answers_nothing() {
         let (home, p) = temp("token");
         let wt = "C:/w-token";
         let d = daemon::serve(&p).unwrap();
+        if !daemon::peers_can_be_told() {
+            stays_in_the_app(d, &p, wt);
+            let _ = std::fs::remove_dir_all(home);
+            return;
+        }
         let (b, r) = (Broker::new(), Recorder::new());
         let ticket = b.ask_via(r.clone(), wt, req(None), Some(remote(&p)));
         let id = ticket.id();
@@ -159,6 +181,11 @@ mod tests {
         let (home, p) = temp("other");
         let wt = "C:/w-other";
         let d = daemon::serve(&p).unwrap();
+        if !daemon::peers_can_be_told() {
+            stays_in_the_app(d, &p, wt);
+            let _ = std::fs::remove_dir_all(home);
+            return;
+        }
         let (b, r) = (Broker::new(), Recorder::new());
         let ticket = b.ask_via(r.clone(), wt, req(None), Some(remote(&p)));
         let id = ticket.id();
@@ -223,6 +250,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    /// The OS can't say who the daemon is: the prompt stays in the app (no key goes there).
+    #[test]
+    fn when_the_daemon_cant_be_told_the_prompt_stays_in_the_app() {
+        let (home, p) = temp("no-peer");
+        let wt = "C:/w-no-peer";
+        let d = daemon::serve(&p).unwrap();
+        daemon::NO_PEER.with(|n| n.set(true));
+        let b = Broker::new();
+        let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(&p)));
+        daemon::NO_PEER.with(|n| n.set(false));
+        // nothing reached the daemon: the app's own answer settles it
+        assert!(listed(&d, wt).is_empty());
+        assert!(b.answer(ticket.id(), "deny"));
+        assert_eq!(ticket.wait(|| true), (Resolution::Deny, Some(Choice::Deny)));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(home);
+    }
+
     #[test]
     fn without_a_daemon_or_when_it_goes_the_prompt_stays_in_the_app() {
         let (home, p) = temp("none");
@@ -235,6 +281,11 @@ mod tests {
         assert_eq!(ticket.wait(|| true), (Resolution::Allow, Some(Choice::Allow)));
         // kept by a daemon that then stops: answered here after all
         let d = daemon::serve(&p).unwrap();
+        if !daemon::peers_can_be_told() {
+            stays_in_the_app(d, &p, wt);
+            let _ = std::fs::remove_dir_all(home);
+            return;
+        }
         let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(&p)));
         let id = ticket.id();
         assert!(id > 1_000_000_000_000);
