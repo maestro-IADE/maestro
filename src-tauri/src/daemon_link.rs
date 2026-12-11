@@ -381,9 +381,11 @@ mod tests {
         assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("while-away")));
         proc.write(b"echo after-back\r").unwrap();
         assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).matches("after-back").count() >= 2));
-        let text = String::from_utf8_lossy(&got.lock().unwrap()).to_string();
-        // nothing twice: the echoed command and its output, as a terminal shows them
-        assert_eq!(text.matches("while-away").count(), 2, "{text}");
+        // nothing lost, nothing twice: the app has exactly what the terminal printed (the daemon keeps it all, under
+        // 1 MB), whatever the terminal repaints
+        let id = format!("{}-0", link.owner);
+        let printed = || B64.decode(d.ptys.replay(&id, 0).unwrap()["b64"].as_str().unwrap()).unwrap();
+        assert!(wait_for(|| *got.lock().unwrap() == printed()), "app {:?}\ndaemon {:?}", String::from_utf8_lossy(&got.lock().unwrap()), String::from_utf8_lossy(&printed()));
         proc.kill();
         d.shutdown();
         d.wait();
@@ -478,6 +480,35 @@ mod tests {
         assert_eq!(rec.named("pty://exit")[0]["worktreePath"], "test://runtime");
         d.shutdown();
         d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// What the agent sees when its daemon is gone for good: the terminal's exit event, the runtime no longer
+    /// alive (so it can be started again), its own exit callback run.
+    #[test]
+    fn a_pty_runtime_whose_daemon_is_gone_ends_and_can_start_again() {
+        use crate::runtime::Runtime as _;
+        let p = temp("runtime-gone");
+        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let rec = crate::sink::Recorder::new();
+        let (tx, rx) = mpsc::channel();
+        let rt = crate::pty::PtyRuntime::start_on(&DaemonPty(link.clone()), rec.clone(), "test://runtime-gone", &shell_req().argv, &std::env::temp_dir(), &[], None, &[], false, false, Box::new(move || { let _ = tx.send(()); }), None).unwrap();
+        assert!(rt.alive());
+        // the daemon goes away without a word to the app
+        link.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        d.shutdown();
+        d.wait();
+        link.settle(Some(Instant::now()), LOST_AFTER);
+        rx.recv_timeout(Duration::from_secs(5)).expect("the agent's exit callback");
+        assert!(!rt.alive());
+        assert_eq!(rt.exit_code(), Some(1));
+        assert_eq!(rec.named("pty://exit")[0]["worktreePath"], "test://runtime-gone");
+        // started again: with no daemon, in the app
+        let (tx, rx) = mpsc::channel();
+        let again = crate::pty::PtyRuntime::start_on(&DaemonPty(link.clone()), rec.clone(), "test://runtime-gone", &echo_req("back-again").argv, &std::env::temp_dir(), &[], None, &[], false, false, Box::new(move || { let _ = tx.send(()); }), None).unwrap();
+        rx.recv_timeout(Duration::from_secs(15)).unwrap();
+        assert_eq!(again.exit_code(), Some(0));
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
