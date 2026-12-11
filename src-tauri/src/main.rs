@@ -9,6 +9,7 @@ mod provider_key;
 mod agent;
 mod antigravity;
 mod approval;
+mod approval_broker;
 mod webview;
 mod webagent;
 mod canvas;

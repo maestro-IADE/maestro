@@ -13,21 +13,19 @@
 //! connection until the user answers. No answer (Maestro closed, user picks "answer in CLI") → empty reply
 //! → Claude falls back to its own terminal prompt, so nothing is ever approved by silence.
 
-use crate::events::{Resolution, RuntimeEvent};
+use crate::events::Resolution;
 use crate::AppState;
-use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use std::time::Duration;
+use tauri::{AppHandle, Manager};
 
 /// Below the hook's own timeout so we always answer before Claude gives up on curl.
 const WAIT_MAX: Duration = Duration::from_secs(590);
@@ -35,85 +33,11 @@ const HOOK_TIMEOUT_SECS: u64 = 600;
 /// Kill switch: Claude's Stop hook makes the chat read the transcript at once instead of at the next tick.
 const STOP_HOOK: bool = true;
 
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Approval {
-    pub id: u64,
-    pub worktree_path: String,
-    pub tool_name: String,
-    pub tool_input: Value,
-    /// Claude offered an "always allow" rule for this call
-    pub can_always: bool,
-    /// the turn it was asked in, and the tool call it is about (best effort: Claude's hook doesn't say)
-    pub turn_id: Option<String>,
-    pub tool_call_id: Option<String>,
-    /// "CLI에서 답하기" can be offered: the CLI asks again in its own terminal (PTY hook). An ACP prompt has no
-    /// terminal to hand it to.
-    pub cli_answer: bool,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct Done {
-    id: u64,
-    worktree_path: String,
-}
-
-/// The user's answer to a permission prompt.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Choice {
-    Allow,
-    /// allow, and add the rule the agent suggested
-    Always,
-    Deny,
-    /// hand the question back to the CLI's own prompt
-    Cli,
-}
-
-impl Choice {
-    /// "allow" | "always" | "deny"; anything else hands it back to the CLI
-    fn parse(s: &str) -> Choice {
-        match s {
-            "allow" => Choice::Allow,
-            "always" => Choice::Always,
-            "deny" => Choice::Deny,
-            _ => Choice::Cli,
-        }
-    }
-
-    fn resolution(self) -> Resolution {
-        match self {
-            Choice::Allow => Resolution::Allow,
-            Choice::Always => Resolution::Always,
-            Choice::Deny => Resolution::Deny,
-            Choice::Cli => Resolution::Cli,
-        }
-    }
-}
-
-struct Pending {
-    approval: Approval,
-    reply: Sender<Choice>,
-}
-
-/// A permission prompt, from whichever runtime asks (the PTY runtime's hook, ACP `session/request_permission`).
-pub struct ApprovalReq {
-    pub tool_name: String,
-    pub tool_input: Value,
-    pub can_always: bool,
-    pub turn_id: Option<String>,
-    pub tool_call_id: Option<String>,
-    /// see `Approval::cli_answer`
-    pub cli_answer: bool,
-    /// give up after this long (the hook's own timeout); None = as long as `still_waiting` says (ACP: the agent
-    /// waits, and no answer must never become one)
-    pub wait_max: Option<Duration>,
-}
+pub use crate::approval_broker::{Approval, ApprovalReq, Choice};
+use crate::approval_broker::Broker;
 
 #[derive(Default)]
 struct Inner {
-    next_id: u64,
-    pending: HashMap<u64, Pending>,
     /// our session id → worktree path (the URL carries the id; it survives /clear, the hook input's doesn't)
     agents: HashMap<String, String>,
 }
@@ -125,6 +49,8 @@ pub struct Approvals {
     /// keys of the per-agent `/api` tokens (`agent_token`), new each run
     agent_key: (RandomState, RandomState),
     inner: Arc<Mutex<Inner>>,
+    /// the prompts waiting for an answer (approval_broker.rs): asked through a sink, answered by id
+    broker: Broker,
 }
 
 /// Claude's settings from Maestro (the terminal's `--settings` file): the permission hook, Stop and SessionStart as
@@ -159,7 +85,7 @@ impl Approvals {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let token = format!("{:016x}{:016x}", RandomState::new().hash_one(1), RandomState::new().hash_one(2));
-        let me = Approvals { port, token, agent_key: (RandomState::new(), RandomState::new()), inner: Arc::default() };
+        let me = Approvals { port, token, agent_key: (RandomState::new(), RandomState::new()), inner: Arc::default(), broker: Broker::new() };
         let srv = me.clone();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -195,28 +121,18 @@ impl Approvals {
     }
 
     pub fn pending(&self) -> Vec<Approval> {
-        self.inner.lock().unwrap().pending.values().map(|p| p.approval.clone()).collect()
+        self.broker.pending()
     }
 
-    /// The prompt was answered somewhere else, in the TUI: the tool call it asked about finished, or (when the
-    /// prompt couldn't be matched to a call) its turn ended. Claude doesn't always kill the hook's curl then, so
-    /// the card would otherwise stay until WAIT_MAX. Dropping the entry ends `request` as Withdrawn.
+    /// The prompt was answered somewhere else, in the TUI (`Broker::settle`). Claude doesn't always kill the hook's
+    /// curl then, so the card would otherwise stay until WAIT_MAX.
     pub fn settle(&self, worktree_path: &str, turn_id: &str, tool_call_id: Option<&str>) {
-        let same = |w: &str| w.replace('\\', "/").eq_ignore_ascii_case(&worktree_path.replace('\\', "/"));
-        self.inner.lock().unwrap().pending.retain(|_, p| {
-            let a = &p.approval;
-            let answered = match tool_call_id {
-                Some(id) => a.tool_call_id.as_deref() == Some(id),
-                None => a.turn_id.as_deref() == Some(turn_id),
-            };
-            !(answered && same(&a.worktree_path))
-        });
+        self.broker.settle(worktree_path, turn_id, tool_call_id);
     }
 
     /// "allow" | "always" | "deny" | "cli" (hand the question back to the terminal prompt)
     pub fn answer(&self, id: u64, choice: &str) {
-        let Some(p) = self.inner.lock().unwrap().pending.remove(&id) else { return };
-        let _ = p.reply.send(Choice::parse(choice));
+        self.broker.answer(id, choice);
     }
 
     /// `127.0.0.1:<port>`, for the maestro CLI (MAESTRO_URL)
@@ -224,58 +140,10 @@ impl Approvals {
         format!("127.0.0.1:{}", self.port)
     }
 
-    /// Shows a permission prompt in the UI and waits for the answer (`req.wait_max`, or until `still_waiting` says
-    /// the agent stopped asking). Every runtime's prompts go through here. The choice is None when nobody chose.
+    /// Shows a permission prompt in the app's windows and waits for the answer (`Broker::request`). Every runtime's
+    /// prompts go through here. The choice is None when nobody chose.
     pub fn request(&self, app: &AppHandle, worktree_path: &str, req: ApprovalReq, still_waiting: impl Fn() -> bool) -> (Resolution, Option<Choice>) {
-        let (tx, rx) = mpsc::channel();
-        let wait_max = req.wait_max;
-        let approval = {
-            let mut inner = self.inner.lock().unwrap();
-            inner.next_id += 1;
-            let approval = Approval {
-                id: inner.next_id,
-                worktree_path: worktree_path.into(),
-                tool_name: req.tool_name,
-                tool_input: req.tool_input,
-                can_always: req.can_always,
-                turn_id: req.turn_id,
-                tool_call_id: req.tool_call_id,
-                cli_answer: req.cli_answer,
-            };
-            inner.pending.insert(approval.id, Pending { approval: approval.clone(), reply: tx });
-            approval
-        };
-        let _ = app.emit("agent://approval", &approval);
-        let live = crate::stream::emitter(worktree_path);
-        if let Some(e) = &live {
-            e.push(RuntimeEvent::ApprovalRequested {
-                turn_id: approval.turn_id.clone(),
-                tool_call_id: approval.tool_call_id.clone(),
-                approval_id: approval.id,
-                tool_name: approval.tool_name.clone(),
-                tool_input: approval.tool_input.clone(),
-                can_always: approval.can_always,
-            });
-        }
-
-        let start = Instant::now();
-        let timed_out = || wait_max.is_some_and(|m| start.elapsed() > m);
-        let (resolution, choice) = loop {
-            match rx.recv_timeout(Duration::from_secs(1)) {
-                Ok(c) => break (c.resolution(), Some(c)),
-                Err(RecvTimeoutError::Disconnected) => break (Resolution::Withdrawn, None),
-                Err(RecvTimeoutError::Timeout) if timed_out() || !still_waiting() => {
-                    self.inner.lock().unwrap().pending.remove(&approval.id);
-                    break (if timed_out() { Resolution::Timeout } else { Resolution::Withdrawn }, None);
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-        };
-        let _ = app.emit("agent://approval-done", Done { id: approval.id, worktree_path: worktree_path.into() });
-        if let Some(e) = &live {
-            e.push(RuntimeEvent::ApprovalResolved { turn_id: approval.turn_id, tool_call_id: approval.tool_call_id, approval_id: approval.id, resolution });
-        }
-        (resolution, choice)
+        self.broker.request(crate::sink::of_app(app), worktree_path, req, still_waiting)
     }
 
     fn handle(&self, mut stream: TcpStream, app: &AppHandle) {
@@ -498,7 +366,7 @@ mod tests {
 
     #[test]
     fn agent_tokens_differ_per_worktree_ignore_case_and_slashes() {
-        let a = Approvals { port: 1, token: "t".into(), agent_key: (RandomState::new(), RandomState::new()), inner: Arc::default() };
+        let a = Approvals { port: 1, token: "t".into(), agent_key: (RandomState::new(), RandomState::new()), inner: Arc::default(), broker: Broker::new() };
         let t = a.agent_token("C:\\p\\wt\\");
         assert_eq!(t, a.agent_token("c:/P/WT"));
         assert_eq!(t.len(), 32);
