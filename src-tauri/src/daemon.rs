@@ -296,6 +296,13 @@ fn same_content(a: &Path, b: &Path) -> bool {
     true
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For tests, on this thread: the OS can't tell who's at the other end (as when `/proc` shows another user's or
+    /// namespace's processes as no one's), so `peer::of` would find no one.
+    pub(crate) static NO_PEER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The daemons already checked: (pid, port).
 static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 
@@ -306,6 +313,12 @@ static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
 /// the user's to write). This very process (a test's daemon) is trusted too. Without it, any program that wrote
 /// `daemon.json` and answered there would get the key, read every terminal and allow every prompt.
 pub fn trusted(s: &TcpStream, p: &Paths, cli: Option<&Path>) -> Result<(), String> {
+    #[cfg(test)]
+    if NO_PEER.with(|n| n.get()) {
+        return Err("데몬 쪽 프로세스를 알 수 없어요".into());
+    }
+    // None where the OS won't say (another user's or namespace's /proc, a sandbox): not trusted, and the app runs
+    // its own
     let (pid, exe) = crate::peer::of(s).ok_or("데몬 쪽 프로세스를 알 수 없어요")?;
     if pid == std::process::id() {
         return Ok(());
@@ -1489,6 +1502,24 @@ mod tests {
             assert_eq!(crate::peer::of(&s).map(|(pid, _)| pid), Some(std::process::id()));
             trusted(&s, &p, None).unwrap();
         }
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// When the OS can't say who the daemon is, nothing secret goes to it: no request, no keyed WebSocket.
+    #[test]
+    fn a_daemon_the_os_cant_tell_gets_nothing() {
+        let p = temp("no-peer");
+        let d = serve(&p).unwrap();
+        NO_PEER.with(|n| n.set(true));
+        let s = open(d.info.port).unwrap();
+        assert!(trusted(&s, &p, None).unwrap_err().contains("알 수 없어요"));
+        assert!(matches!(secure_request(&p, None, "/api/pty/list", &json!({ "owner": "k".repeat(64) })), Err(HttpError::Untrusted(_))));
+        assert!(connect_as(&p, Some(&"k".repeat(64)), CLIENT_TIMEOUT, None).is_err());
+        NO_PEER.with(|n| n.set(false));
+        // told again: trusted (this very process)
+        assert!(trusted(&open(d.info.port).unwrap(), &p, None).is_ok());
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);

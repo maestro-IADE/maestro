@@ -1174,6 +1174,28 @@ Connection: close
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    /// The OS can't say who the daemon is (another user's or namespace's /proc): terminals and runtimes start in
+    /// the app, nothing in the daemon.
+    #[test]
+    fn when_the_daemon_cant_be_told_everything_runs_in_the_app() {
+        let p = temp("no-peer");
+        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        daemon::NO_PEER.with(|n| n.set(true));
+        let (got, on_data, exited, on_exit) = collect();
+        let term = DaemonPty(link.clone()).spawn("test://no-peer", echo_req("in-the-app"), on_data, on_exit).unwrap();
+        assert!(term.pid().is_some());
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+        let script = if cfg!(windows) { "exit 0" } else { "exit 0" };
+        assert!(link.clone().spawn_pipe(&pipe_cmd(script)).is_none());
+        daemon::NO_PEER.with(|n| n.set(false));
+        assert_eq!(d.ptys.live(), 0);
+        assert_eq!(link.request("/api/pty/list", &json!({})).unwrap().1, json!([]));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     #[test]
     fn output_already_had_is_dropped_and_a_gap_past_what_is_kept_is_skipped() {
         let (got, on_data, _, on_exit) = collect();

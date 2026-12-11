@@ -223,6 +223,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    /// The OS can't say who the daemon is: the prompt stays in the app (no key goes there).
+    #[test]
+    fn when_the_daemon_cant_be_told_the_prompt_stays_in_the_app() {
+        let (home, p) = temp("no-peer");
+        let wt = "C:/w-no-peer";
+        let d = daemon::serve(&p).unwrap();
+        daemon::NO_PEER.with(|n| n.set(true));
+        let b = Broker::new();
+        let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(&p)));
+        daemon::NO_PEER.with(|n| n.set(false));
+        // nothing reached the daemon: the app's own answer settles it
+        assert!(listed(&d, wt).is_empty());
+        assert!(b.answer(ticket.id(), "deny"));
+        assert_eq!(ticket.wait(|| true), (Resolution::Deny, Some(Choice::Deny)));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(home);
+    }
+
     #[test]
     fn without_a_daemon_or_when_it_goes_the_prompt_stays_in_the_app() {
         let (home, p) = temp("none");
