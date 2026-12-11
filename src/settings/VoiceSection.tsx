@@ -6,6 +6,8 @@ import { voiceIpc, type VoiceModelRow, type VoiceTest } from "../voice/dictation
 import { useVoice } from "../voice/voiceSettings";
 import { LANGS, MODES, SILENCE, VOICE_KEYS, progressText } from "../voice/voiceModel";
 import { keys } from "../shortcuts";
+import { useSettings } from "../settings";
+import { ask } from "../ui/Confirm";
 
 type Progress = Record<string, { done: number; total: number }>;
 
@@ -67,6 +69,13 @@ export function VoiceSection() {
       setTest(null);
       setError(e);
     }
+  };
+
+  // AI 정리 sends each phrase to the assistant model: asked once, when turned on
+  const assistant = useSettings((s) => s.assistantAgent);
+  const setCleanup = async (on: boolean) => {
+    if (on && !(await ask({ title: "AI 정리를 켤까요?", body: "받아쓴 말을 구절마다 보조 모델(설정 → 에이전트)에 보내 다듬어요. 기기 안 모델을 써도 글은 이 컴퓨터 밖으로 나가요", confirm: "켜기" }))) return;
+    v.set({ cleanup: on });
   };
 
   const picked = row(v.model);
@@ -146,8 +155,14 @@ export function VoiceSection() {
       </Group>
 
       <Group title="어휘">
-        <Row label="자주 쓰는 말" desc="한 줄에 하나 · 클라우드 전사에 힌트로 보내요">
+        <Row label="자주 쓰는 말" desc="한 줄에 하나 · 들린 말을 이 철자로 고쳐요">
           <textarea aria-label="어휘" rows={3} value={v.vocab} placeholder={"useEffect\nPR"} onChange={(e) => v.set({ vocab: e.target.value })} />
+        </Row>
+      </Group>
+
+      <Group title="AI 정리">
+        <Row label="AI 정리" desc={assistant === "off" ? "보조 모델이 꺼져 있어요 · 설정 → 에이전트" : "군말을 빼고 띄어쓰기를 다듬어요 · 안 되면 원래 말을 넣어요"}>
+          <Switch on={v.cleanup} label="AI 정리" disabled={!v.cleanup && assistant === "off"} onChange={(on) => void setCleanup(on)} />
         </Row>
       </Group>
 

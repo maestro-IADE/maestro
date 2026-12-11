@@ -7,6 +7,7 @@
 //! window gave it, so a late event of an earlier dictation is told apart.
 //! Nothing here types or sends anything: the page puts the words where the focus is.
 
+pub mod cleanup;
 pub mod engine;
 pub mod models;
 pub mod vad;
@@ -426,6 +427,12 @@ fn start(app: AppHandle, label: String, id: String, opts: Opts) -> Result<bool, 
         emit("voice://state", json!({ "state": "stopped", "reason": reason }));
     });
     Ok(fallback)
+}
+
+/// AI 정리: one phrase tidied by the assistant model; Err means the page puts the raw phrase in.
+#[tauri::command]
+pub async fn voice_cleanup(text: String, vocab: String, agent: String, model: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || cleanup::run(&text, &vocab, &agent, &model)).await.map_err(|e| e.to_string())?
 }
 
 /// 끝내기: the last words are read and sent, then it stops.

@@ -41,7 +41,7 @@ updated: 2026-12-11
 
 ## 설정 키 레지스트리
 
-`src-tauri/src/app_settings.rs`. 키는 `src/settings.ts`의 `Prefs` 필드 이름 그대로예요. `Kind`는 `Choice(값들)`, `Bool`, `Number(값들)`, `Agent`(auto 또는 카탈로그의 에이전트 id). 설정 페이지마다 `const` 블록(LOOK, CANVAS, CHAT, AGENTS, EDITOR)이 있고 `all()`이 이어 붙여요. 새 기능은 자기 블록을 따로 두고 `all()`에 한 줄 더해요(음성 #71이 VOICE 블록을 더할 자리).
+`src-tauri/src/app_settings.rs`. 키는 `src/settings.ts`의 `Prefs` 필드 이름 그대로예요(음성은 `voice.*`, 아래). `Kind`는 `Choice(값들)`, `Bool`, `Number(값들)`, `Text`(아무 글, 비어도 돼요), `Agent`(auto 또는 카탈로그의 에이전트 id). 설정 페이지마다 `const` 블록(LOOK, CANVAS, CHAT, AGENTS, EDITOR, VOICE)이 있고 `all()`이 이어 붙여요. 새 기능은 자기 블록을 따로 두고 `all()`에 한 줄 더해요. VOICE 블록의 `voice.*` 키는 `settingsBridge.ts`가 음성 저장소(`maestro.voice`)로 보내고(`applyVoiceSetting`), 사본에도 합쳐 보내요(`voiceMirror`). → [음성 입력](voice-input.md)
 
 ## 결정 기록
 

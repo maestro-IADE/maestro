@@ -5,6 +5,7 @@ import { IS_WINDOW } from "../store";
 import { offerUpdate } from "../UpdateNotice";
 import { keys, SHORTCUTS, type ShortcutId } from "../shortcuts";
 import { Group, Row } from "./parts";
+import { VOICE_KEYS } from "../voice/voiceModel";
 
 // where a shortcut works, when that isn't simply "anywhere outside a terminal" (shortcuts.ts `scope`)
 const WHERE: Partial<Record<ShortcutId, string>> = { rename: "사이드바 목록에서" };
@@ -53,6 +54,10 @@ export function ShortcutsSection() {
           <kbd className="keycap">{keys(s.keys)}</kbd>
         </Row>
       ))}
+      {/* (the voice pill listens for it itself: hold and auto need the key's release, voice/DictationPill.tsx) */}
+      <Row label="받아쓰기" desc="터미널 안에서도 · 설정 → 음성에서 켜면">
+        <kbd className="keycap">{keys(VOICE_KEYS)}</kbd>
+      </Row>
     </Group>
   );
 }

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSettings } from "./settings";
 import { useStore } from "./store";
+import { applyVoiceSetting, useVoice, voiceMirror } from "./voice/voiceSettings";
 import { showBoard } from "./TaskMain";
 
 /**
@@ -13,11 +14,14 @@ import { showBoard } from "./TaskMain";
 export function installSettingsBridge() {
   const mirror = () => {
     const { set: _set, ...prefs } = useSettings.getState();
-    void invoke("settings_mirror", { prefs }).catch(() => {});
+    // 음성's values ride along as `voice.*` (their own store, voice/voiceSettings.ts; the cloud key is never there)
+    void invoke("settings_mirror", { prefs: { ...prefs, ...voiceMirror() } }).catch(() => {});
   };
   mirror();
   useSettings.subscribe(mirror);
+  useVoice.subscribe(mirror);
   void listen<{ key: string; value: unknown }>("maestro://settings-set", (e) => {
+    if (applyVoiceSetting(e.payload.key, e.payload.value)) return;
     useSettings.getState().set({ [e.payload.key]: e.payload.value } as never);
   });
   void listen<{ root: string }>("maestro://open-project", (e) => useStore.getState().setActive(e.payload.root));
