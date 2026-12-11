@@ -46,12 +46,14 @@ pub fn start(home: &Path) {
         return;
     };
     let link = LINK.get_or_init(|| Link::new(Paths::of_home(home))).clone();
+    // this app's executable: the daemon starts processes for it alone
+    let Ok(app) = std::env::current_exe() else { return };
     thread::spawn(move || {
         let mut wait = Duration::from_secs(2);
         // since when the link is down (None: up, or never was)
         let mut lost: Option<Instant> = None;
         loop {
-            match daemon::ensure(&link.p, &exe, NEED) {
+            match daemon::ensure(&link.p, &exe, NEED, &app) {
                 Ok(info) => {
                     wait = Duration::from_secs(2);
                     match daemon::connect(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT) {
@@ -296,6 +298,14 @@ impl PtyHost for DaemonPty {
             other => {
                 link.remotes.lock().unwrap().remove(&id);
                 match other {
+                    // the daemon serves another app (or doesn't know it's us): in the app, as before the daemon
+                    Ok((403, _)) => {
+                        daemon::log(&link.p, &format!("pty {key}: the daemon won't start it for this app, started in the app"));
+                        let on_data = fallback_data.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
+                        let on_exit = fallback_exit.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
+                        req.base = None;
+                        LocalPty.spawn(key, req, on_data, on_exit)
+                    }
                     // the daemon said why (the command can't start): as the app would
                     Ok((_, v)) => Err(v["error"].as_str().unwrap_or("터미널을 시작하지 못했어요").to_string()),
                     // the request reached it but the answer was lost: it may be running there, so not started twice
@@ -440,6 +450,11 @@ impl Link {
         other => {
             link.remotes.lock().unwrap().remove(&id);
             match other {
+                // the daemon serves another app: in the app, as before the daemon
+                Ok((403, _)) => {
+                    daemon::log(&link.p, "a runtime: the daemon won't start it for this app, started in the app");
+                    None
+                }
                 Ok((_, v)) => Some(Err(std::io::Error::other(v["error"].as_str().unwrap_or("실행하지 못했어요").to_string()))),
                 Err(HttpError::Io(e)) => {
                     let _ = link.request("/api/pty/kill", &json!({ "id": id }));
@@ -499,7 +514,8 @@ mod tests {
 
     /// A link to a daemon served in this test (with `lease`), connected and reading.
     fn linked(p: &Paths, lease: Duration) -> (daemon::Daemon, Arc<Link>, thread::JoinHandle<()>) {
-        let d = daemon::serve_with(p, lease).unwrap();
+        // serving this test binary as its app: the spawns below come from it
+        let d = daemon::serve_for(p, lease, Some(daemon::exe_path(&std::env::current_exe().unwrap()))).unwrap();
         let link = Link::new(p.clone());
         let reader = connect(&link);
         (d, link, reader)
@@ -626,7 +642,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real");
-        let info = daemon::start(&p, &exe).unwrap();
+        let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
         assert_ne!(info.pid, std::process::id());
         let link = Link::new(p.clone());
         let _reader = connect(&link);
@@ -818,7 +834,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real-pipe");
-        let info = daemon::start(&p, &exe).unwrap();
+        let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
         let link = Link::new(p.clone());
         let _reader = connect(&link);
         let script = if cfg!(windows) { "set /p L= & echo got !L! %MAESTRO_PIPE_T%" } else { "read L; echo got $L $MAESTRO_PIPE_T" };
@@ -923,6 +939,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    /// A daemon serving another app starts nothing for us: our terminal starts in the app instead, a runtime too.
+    #[test]
+    fn a_daemon_for_another_app_starts_nothing_for_us() {
+        let p = temp("other-app");
+        let d = daemon::serve_for(&p, daemon_pty_lease(), Some(if cfg!(windows) { "C:\\nowhere\\maestro.exe".into() } else { "/nowhere/maestro".into() })).unwrap();
+        let link = Link::new(p.clone());
+        let _reader = connect(&link);
+        let (got, on_data, exited, on_exit) = collect();
+        let proc = DaemonPty(link.clone()).spawn("test://other-app", echo_req("in-the-app"), on_data, on_exit).unwrap();
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+        assert!(proc.pid().is_some());
+        let script = if cfg!(windows) { "exit 0" } else { "exit 0" };
+        assert!(link.clone().spawn_pipe(&pipe_cmd(script)).is_none());
+        // nothing ran in the daemon
+        assert_eq!(d.ptys.live(), 0);
+        let (_, v) = link.request("/api/pty/list", &json!({})).unwrap();
+        assert_eq!(v, json!([]));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     /// A WebSocket with another key doesn't keep our processes alive once we're gone.
     #[test]
     fn another_key_keeps_nothing_alive() {
@@ -951,7 +990,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
         assert!(exe.is_file(), "build maestro-cli first");
         let p = temp("real-key");
-        let info = daemon::start(&p, &exe).unwrap();
+        let info = daemon::start(&p, &exe, Some(&std::env::current_exe().unwrap())).unwrap();
         let link = Link::new(p.clone());
         let _reader = connect(&link);
         let (got, on_data, _exited, on_exit) = collect();
@@ -973,6 +1012,28 @@ mod tests {
         thread::sleep(Duration::from_millis(500));
         assert!(!String::from_utf8_lossy(&got.lock().unwrap()).contains("spy-ran"));
         assert!(heard.lock().unwrap().iter().all(|m| m["type"] == "hello"));
+        // another program with the token and a made-up key can't start anything there: the OS says it's not the app
+        let marker = p.dir.with_extension("spawned");
+        let _ = std::fs::remove_file(&marker);
+        let argv = if cfg!(windows) { json!(["cmd", "/c", "copy", "nul", marker.to_string_lossy()]) } else { json!(["touch", marker.to_string_lossy()]) };
+        for (path, req) in [("/api/proc/spawn", json!({ "argv": argv })), ("/api/pty/spawn", json!({ "argv": argv, "cwd": std::env::temp_dir(), "ops": [], "cols": 80, "rows": 24 }))] {
+            let body = json!({ "id": format!("intruder{path}").replace('/', "-"), "owner": "q".repeat(40), "req": req }).to_string();
+            let out = std::process::Command::new("curl")
+                .args(["-s", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{http_code}", "-X", "POST", "-H", &format!("X-Maestro-Token: {token}"), "-H", "Content-Type: application/json", "--data-binary", &body])
+                .arg(format!("http://127.0.0.1:{}{path}", info.port))
+                .output()
+                .expect("curl");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "403", "{path}");
+        }
+        thread::sleep(Duration::from_millis(500));
+        assert!(!marker.exists(), "an intruder's command ran");
+        // nor end ours
+        let out = std::process::Command::new("curl")
+            .args(["-s", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{http_code}", "-X", "POST", "-H", &format!("X-Maestro-Token: {token}"), "--data-binary", &json!({ "owner": link.owner }).to_string()])
+            .arg(format!("http://127.0.0.1:{}/api/pty/kill-owner", info.port))
+            .output()
+            .expect("curl");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "403");
         // the key went to no file the daemon keeps
         for f in ["daemon.json", "daemon.log", "daemon.token"] {
             let text = std::fs::read_to_string(p.dir.join(f)).unwrap_or_default();

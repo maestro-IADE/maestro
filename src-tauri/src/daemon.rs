@@ -21,6 +21,9 @@
 //!   writes and resizes over its WebSocket (`{"type": "pty.write", "id", "b64"}`, `{"type": "pty.resize", "id",
 //!   "cols", "rows"}`) so keys keep their order. A WebSocket gives its owner key in `X-Maestro-Client`: only then
 //!   does it get that key's processes' output, write to them, and keep them alive.
+//! - Starting a process (`/api/pty/spawn`, `/api/proc/spawn`) and `kill-owner` are for the app only: the app that
+//!   started the daemon names its executable (`daemon run --app <path>`), and the daemon asks the OS which
+//!   executable holds the other end of each such request (`peer::of`). The token and a made-up key aren't enough.
 //! - Chat runtimes' processes (step 4, daemon_pty.rs): `/api/proc/spawn`, the same kill and replay (with a
 //!   `stream`: 0 stdout, 1 stderr); a client writes with `{"type": "proc.write", "id", "b64"}` and ends the input with
 //!   `{"type": "proc.close", "id"}`.
@@ -163,6 +166,18 @@ pub fn needs_restart(theirs: &Value, need: &[&str]) -> bool {
 
 fn hello_body() -> Value {
     json!({ "version": VERSION, "protocol": PROTOCOL, "capabilities": CAPABILITIES, "pid": std::process::id() })
+}
+
+/// An executable's path as the OS reports a process's (unix: symlinks resolved; Windows: as is, the full path).
+pub fn exe_path(p: &Path) -> String {
+    #[cfg(unix)]
+    let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    p.to_string_lossy().into_owned()
+}
+
+/// Whether the other end of `s` is the app this daemon serves (`app`, from `--app`). No app named: no one.
+fn from_app(s: &TcpStream, app: &Option<String>) -> bool {
+    app.as_deref().is_some_and(|a| crate::peer::of(s).is_some_and(|(_, exe)| crate::peer::same_exe(&exe, a)))
 }
 
 // ---- HTTP ---------------------------------------------------------------------------------------------------
@@ -547,8 +562,14 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
     serve_with(p, crate::daemon_pty::LEASE)
 }
 
-/// `serve`, with the time a client may be gone before its terminals are killed.
+/// `serve`, with the time a client may be gone before its terminals are killed (and no app: nothing can be started).
 pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
+    serve_for(p, lease, None)
+}
+
+/// `serve` for the app at `app` (its executable's path): only it starts processes here.
+pub fn serve_for(p: &Paths, lease: Duration, app: Option<String>) -> Result<Daemon, String> {
+    let app = Arc::new(app);
     std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
     let lock = take_lock(p)?;
     rotate_log(p);
@@ -600,7 +621,7 @@ pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
         });
     }
     let accept = {
-        let (stop, hub, p, token, info, files, ptys) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone(), ptys.clone());
+        let (stop, hub, p, token, info, files, ptys, app) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone(), ptys.clone(), app.clone());
         // `daemon.lock` and `daemon.alive` are held exactly while it serves: taken above, let go below
         let lock = lock;
         thread::spawn(move || {
@@ -609,8 +630,8 @@ pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
                     break;
                 }
                 let Ok(s) = conn else { continue };
-                let (stop, hub, p, token, info, ptys) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), ptys.clone());
-                thread::spawn(move || handle(s, &stop, &hub, &ptys, &p, &token, &info));
+                let (stop, hub, p, token, info, ptys, app) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), ptys.clone(), app.clone());
+                thread::spawn(move || handle(s, &stop, &hub, &ptys, &p, &token, &info, &app));
             }
             // its terminals don't outlive it
             ptys.kill_all();
@@ -663,9 +684,9 @@ fn lock_held(p: &Paths) -> bool {
     matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
-/// `maestro daemon run`: serves until asked to stop.
-pub fn run(p: &Paths) -> Result<(), String> {
-    serve(p)?.wait();
+/// `maestro daemon run [--app <path>]`: serves until asked to stop.
+pub fn run(p: &Paths, app: Option<String>) -> Result<(), String> {
+    serve_for(p, crate::daemon_pty::LEASE, app)?.wait();
     Ok(())
 }
 
@@ -703,7 +724,8 @@ fn refuse(s: &mut TcpStream, e: crate::daemon_pty::Refused) {
     respond(s, code, &json!({ "error": e.to_string() }));
 }
 
-fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::daemon_pty::Ptys>, p: &Paths, token: &str, info: &Info) {
+#[allow(clippy::too_many_arguments)]
+fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::daemon_pty::Ptys>, p: &Paths, token: &str, info: &Info, app: &Option<String>) {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let Ok(read) = s.try_clone() else { return };
     // the request's read is bounded on the handle it reads from (a clone's timeout isn't shared on Windows)
@@ -716,6 +738,11 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
         return;
     }
     let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+    // starting a process, or ending all of a key's, is the app's alone (the OS says who's asking)
+    if matches!(req.path.as_str(), "/api/pty/spawn" | "/api/proc/spawn" | "/api/pty/kill-owner") && !from_app(&s, app) {
+        log(p, &format!("{} refused: not from the app", req.path));
+        return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
+    }
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
@@ -786,7 +813,9 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
         ("POST", "/api/pty/list") => respond(&mut s, 200, &ptys.list(body["owner"].as_str().unwrap_or(""))),
         ("POST", "/api/hello") => {
             log(p, &format!("hello from {} {}", body["client"].as_str().unwrap_or("?"), body["version"].as_str().unwrap_or("?")));
-            respond(&mut s, 200, &hello_body());
+            let mut h = hello_body();
+            h["app"] = json!(*app);
+            respond(&mut s, 200, &h);
         }
         ("POST", "/api/emit") => {
             let Some(event) = body["event"].as_str() else { return respond(&mut s, 400, &json!({ "error": "event가 필요해요" })) };
@@ -872,7 +901,7 @@ fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
 }
 
 /// Starts a daemon from `exe` (the `maestro` CLI binary) unless one runs, and waits until it answers.
-pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
+pub fn start(p: &Paths, exe: &Path, app: Option<&Path>) -> Result<Info, String> {
     if let Some((info, _)) = status(p) {
         return Ok(info);
     }
@@ -880,7 +909,7 @@ pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
     let bin = install(p, exe)?;
     // a spawn that fails (another starter is putting the binary in place) or a daemon that ends (another took the
     // lock) may still mean one answers soon: wait either way
-    let mut child = spawn_detached(&bin, &p.dir).map_err(|e| log(p, &format!("spawn failed: {e}"))).ok();
+    let mut child = spawn_detached(&bin, &p.dir, app).map_err(|e| log(p, &format!("spawn failed: {e}"))).ok();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ended = None;
     while Instant::now() < deadline {
@@ -967,13 +996,16 @@ fn quote(a: &str) -> String {
     format!("\"{a}{}\"", "\\".repeat(trail))
 }
 
-/// `<bin> daemon run --dir <dir>` with no console and no handles inherited: neither the starter's pipes nor any other
-/// handle it holds stay open in the daemon.
+/// `<bin> daemon run --dir <dir> [--app <app>]` with no console and no handles inherited: neither the starter's pipes
+/// nor any other handle it holds stay open in the daemon.
 #[cfg(windows)]
-fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
+fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::Threading::{CreateProcessW, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
-    let line = format!("{} daemon run --dir {}", quote(&bin.to_string_lossy()), quote(&dir.to_string_lossy()));
+    let mut line = format!("{} daemon run --dir {}", quote(&bin.to_string_lossy()), quote(&dir.to_string_lossy()));
+    if let Some(app) = app {
+        line.push_str(&format!(" --app {}", quote(&exe_path(app))));
+    }
     let mut wline: Vec<u16> = std::ffi::OsStr::new(&line).encode_wide().chain([0]).collect();
     let app: Vec<u16> = bin.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: zeroed plain C structs, then filled by CreateProcessW; the strings outlive the call
@@ -993,11 +1025,14 @@ fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
 
 /// Unix: std opens its own descriptors close-on-exec; the daemon gets null stdio and its own process group.
 #[cfg(not(windows))]
-fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
+fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned, String> {
     use std::os::unix::process::CommandExt;
-    let child = std::process::Command::new(bin)
-        .args(["daemon", "run", "--dir"])
-        .arg(dir)
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(["daemon", "run", "--dir"]).arg(dir);
+    if let Some(app) = app {
+        cmd.arg("--app").arg(exe_path(app));
+    }
+    let child = cmd
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -1037,10 +1072,12 @@ pub fn stop(p: &Paths) -> Result<bool, String> {
 
 /// For the app: a daemon of this version or newer running, started (or restarted, while it holds no agents) when
 /// needed.
-pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
+pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
+    let mine = exe_path(app);
     if status(p).is_some() {
         match hello(p, "app") {
-            Ok(v) if !needs_restart(&v, need) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
+            // serving this app (another one, or none, can't start anything for it there)
+            Ok(v) if !needs_restart(&v, need) && v["app"].as_str().is_some_and(|a| crate::peer::same_exe(a, &mine)) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
             Ok(v) => {
                 // its terminals would go with it: the app uses its own until they're done
                 if let Some((_, st)) = status(p) {
@@ -1057,7 +1094,7 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
             }
         }
     }
-    start(p, exe)
+    start(p, exe, Some(app))
 }
 
 /// Connects to the daemon's event socket and calls `on_message` with each message until the connection ends.
@@ -1163,11 +1200,12 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
         json!({ "running": true, "pid": info.pid, "port": info.port, "version": info.version, "protocol": info.protocol, "startedAt": info.started_at, "clients": v.map(|v| v["clients"].clone()), "ptys": v.map(|v| v["ptys"].clone()), "log": p.log() })
     };
     match args.first().map(String::as_str) {
-        Some("run") => match run(&p) {
+        Some("run") => match run(&p, args.iter().position(|a| a == "--app").and_then(|i| args.get(i + 1)).cloned()) {
             Ok(()) => (0, String::new()),
             Err(e) => (1, e),
         },
-        Some("start") => match start(&p, exe) {
+        // from the CLI the daemon serves no app: the app restarts it for itself when it connects (if nothing runs)
+        Some("start") => match start(&p, exe, None) {
             Ok(info) => (0, show(&info, None).to_string()),
             Err(e) => (1, e),
         },
@@ -1176,7 +1214,7 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
             Ok(false) => (0, json!({ "stopped": false, "note": "실행 중인 데몬이 없어요" }).to_string()),
             Err(e) => (1, e),
         },
-        Some("restart") => match stop(&p).and_then(|_| start(&p, exe)) {
+        Some("restart") => match stop(&p).and_then(|_| start(&p, exe, None)) {
             Ok(info) => (0, show(&info, None).to_string()),
             Err(e) => (1, e),
         },
@@ -1478,7 +1516,7 @@ mod tests {
         let d = serve(&p).unwrap();
         std::fs::remove_file(p.info()).unwrap();
         // the one it spawns finds the lock taken and ends; the running daemon puts its file back
-        assert_eq!(start(&p, &cli_exe()).unwrap(), d.info);
+        assert_eq!(start(&p, &cli_exe(), None).unwrap(), d.info);
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
@@ -1506,7 +1544,7 @@ mod tests {
     fn starts_at_once_leave_one_daemon() {
         let exe = cli_exe();
         let p = temp("race");
-        let all: Vec<_> = (0..4).map(|_| { let (p, exe) = (p.clone(), exe.clone()); thread::spawn(move || start(&p, &exe)) }).collect();
+        let all: Vec<_> = (0..4).map(|_| { let (p, exe) = (p.clone(), exe.clone()); thread::spawn(move || start(&p, &exe, None)) }).collect();
         let infos: Vec<Info> = all.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
         assert!(infos.iter().all(|i| *i == infos[0]));
         // only one ever started (the others found the lock taken before writing anything)
@@ -1525,14 +1563,18 @@ mod tests {
     #[ignore]
     fn ensure_starts_a_daemon_once_and_reuses_it() {
         let exe = cli_exe();
+        let me = std::env::current_exe().unwrap();
         let p = temp("ensure");
-        let a = ensure(&p, &exe, &["events"]).unwrap();
+        // one started from the CLI serves no app: the app restarts it for itself
+        let cli_started = start(&p, &exe, None).unwrap();
+        let a = ensure(&p, &exe, &["events"], &me).unwrap();
+        assert_ne!(a.pid, cli_started.pid);
         assert_ne!(a.pid, std::process::id());
         assert!(p.exe(VERSION).is_file());
-        let b = ensure(&p, &exe, &["events"]).unwrap();
+        let b = ensure(&p, &exe, &["events"], &me).unwrap();
         assert_eq!(a, b);
         // a capability it lacks: restarted
-        let c = ensure(&p, &exe, &["events", "not-yet"]).unwrap();
+        let c = ensure(&p, &exe, &["events", "not-yet"], &me).unwrap();
         assert_ne!(c.pid, a.pid);
         assert!(stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);

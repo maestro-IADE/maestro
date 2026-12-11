@@ -12,6 +12,7 @@ mod agent;
 mod antigravity;
 mod approval;
 mod approval_broker;
+mod peer;
 mod webview;
 mod webagent;
 mod canvas;

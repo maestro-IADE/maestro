@@ -8,6 +8,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::ExitCode;
 
+#[path = "../peer.rs"]
+mod peer;
 #[path = "../daemon.rs"]
 mod daemon;
 #[path = "../daemon_pty.rs"]
