@@ -1167,7 +1167,7 @@ impl Agent {
             }
         };
         // its chat runtime's host left running (runtime_host.rs) mustn't write the same conversation as a terminal
-        if matches!(target, Target::Pty) && crate::runtime_host::enabled() {
+        if matches!(target, Target::Pty) {
             crate::daemon_link::kill_left(Some(&crate::runtime_host::name_of(worktree_path)), None);
         }
         let state = Arc::new(Mutex::new(AgentState::Idle));

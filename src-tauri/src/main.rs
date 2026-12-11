@@ -229,13 +229,10 @@ pub(crate) fn ensure_with(app: &AppHandle, state: &AppState, project_root: &str,
     Ok((a, true))
 }
 
-/// Chat runtimes an earlier run of the app left working in the daemon (`runtime_host`, hosting on) are taken over as
+/// Chat runtimes an earlier run of the app left working in the daemon (`runtime_host`; hosting on or off) are taken over as
 /// soon as the app is connected, not when their agent is next opened: their permission prompts and state show at
 /// once. The agent's project is the one that has its settings.
 fn take_over_hosts(app: &AppHandle) {
-    if !runtime_host::enabled() {
-        return;
-    }
     let state = app.state::<AppState>();
     let Ok(repos) = read_repos(app) else { return };
     for name in daemon_link::left() {
