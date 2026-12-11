@@ -2,12 +2,13 @@
 //!
 //! - Shared by both binaries like daemon.rs (std + serde_json only): the daemon serves it, the app's tests too.
 //! - Whoever asks (today the app: its runtimes still run there) puts a prompt up with `POST /api/approval/ask`, with
-//!   a `key` of its own; every WebSocket client gets `agent://approval` (without the key). Answered with
-//!   `POST /api/approval/answer {id, choice, key}`, once.
+//!   a `key` of its own. Answered with `POST /api/approval/answer {id, choice, key}`, once.
 //! - The asker waits with `POST /api/approval/wait {id, ms, key}` (held up to `ms`, at most `WAIT_STEP_MAX`) and takes
-//!   the prompt down with `POST /api/approval/done {id, key}` (`agent://approval-done`; it says the answer given, if
-//!   any), answered or not. An asker
-//!   that stops waiting for `ASKER_GONE` is gone (the app quit or crashed): its prompts go.
+//!   the prompt down with `POST /api/approval/done {id, key}` (it says the answer given, if any), answered or not.
+//!   An asker that stops waiting for `ASKER_GONE` is gone (the app quit or crashed): its prompts go.
+//! - Nothing goes out on the WebSocket: the app draws its cards itself, and a broadcast would show what each agent
+//!   asks (`toolInput`) to anyone with the token. Once the daemon asks itself (step 4) the cards go only to
+//!   connections from the app (`peer::of`).
 //! - `POST /api/approval/list {key}`: that key's prompts still waiting for an answer.
 //! - **Who answers is checked, not just the token.** The token is in a file every process of the user can read,
 //!   agents included: with it alone an agent could allow another agent's prompt. So:
@@ -64,10 +65,6 @@ pub fn is_route(path: &str) -> bool {
     path.starts_with("/api/approval")
 }
 
-fn done_payload(id: u64, a: &Value) -> Value {
-    json!({ "id": id, "worktreePath": a["worktreePath"] })
-}
-
 /// The shortest key an asker may give.
 const KEY_MIN: usize = 16;
 
@@ -94,19 +91,15 @@ fn refused(no: No) -> (u16, Value) {
 const NOT_TOLD: &str = "어떤 프로그램인지 알 수 없어요";
 
 impl Ledger {
-    /// A route of `is_route`: (status, body). `emit` sends an event to every WebSocket client; `peer` is the
-    /// executable at the other end of the connection, None when the OS can't tell (peer.rs).
-    pub fn route(&self, method: &str, path: &str, body: &Value, emit: &dyn Fn(&str, Value), peer: &dyn Fn() -> Option<String>) -> (u16, Value) {
-        self.sweep(ASKER_GONE, emit);
+    /// A route of `is_route`: (status, body). `peer` is the executable at the other end of the connection, None
+    /// when the OS can't tell (peer.rs).
+    pub fn route(&self, method: &str, path: &str, body: &Value, peer: &dyn Fn() -> Option<String>) -> (u16, Value) {
+        self.sweep(ASKER_GONE);
         let id = body["id"].as_u64().unwrap_or(0);
         let key = body["key"].as_str().unwrap_or("");
         match (method, path) {
             ("POST", "/api/approval/ask") => match peer().ok_or(NOT_TOLD.to_string()).and_then(|exe| self.ask(body, exe)) {
-                Ok(a) => {
-                    let id = a["id"].clone();
-                    emit("agent://approval", a);
-                    (200, json!({ "id": id }))
-                }
+                Ok(a) => (200, json!({ "id": a["id"] })),
                 Err(e) => (400, json!({ "error": e })),
             },
             ("POST", "/api/approval/answer") => match peer().ok_or(No::Key).and_then(|exe| self.answer(id, key, &exe, body["choice"].as_str().unwrap_or(""))) {
@@ -122,10 +115,7 @@ impl Ledger {
                 }
             }
             ("POST", "/api/approval/done") => match self.done(id, key) {
-                Ok(e) => {
-                    emit("agent://approval-done", done_payload(id, &e.approval));
-                    (200, json!({ "ok": true, "answer": e.answer }))
-                }
+                Ok(e) => (200, json!({ "ok": true, "answer": e.answer })),
                 Err(no) => refused(no),
             },
             ("POST", "/api/approval/list") => match peer() {
@@ -220,22 +210,14 @@ impl Ledger {
     }
 
     /// Takes down the prompts whose asker hasn't waited for `gone`.
-    fn sweep(&self, gone: Duration, emit: &dyn Fn(&str, Value)) {
-        let left: Vec<(u64, Value)> = {
-            let mut st = self.state.lock().unwrap();
-            let old: Vec<u64> = st.pending.iter().filter(|(_, e)| e.seen.elapsed() >= gone).map(|(id, _)| *id).collect();
-            old.into_iter().filter_map(|id| st.pending.remove(&id).map(|e| (id, e.approval))).collect()
-        };
-        for (id, a) in left {
-            emit("agent://approval-done", done_payload(id, &a));
-        }
+    fn sweep(&self, gone: Duration) {
+        self.state.lock().unwrap().pending.retain(|_, e| e.seen.elapsed() < gone);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex as M;
 
     const KEY: &str = "the-asking-apps-key";
     /// the asking app's executable, as the OS tells it
@@ -245,14 +227,8 @@ mod tests {
         Some(APP.into())
     }
 
-    fn sent() -> (Arc<M<Vec<(String, Value)>>>, impl Fn(&str, Value)) {
-        let log = Arc::new(M::new(vec![]));
-        let l = log.clone();
-        (log, move |e: &str, p: Value| l.lock().unwrap().push((e.to_string(), p)))
-    }
-
-    fn ask(l: &Ledger, emit: &dyn Fn(&str, Value)) -> u64 {
-        let (code, v) = l.route("POST", "/api/approval/ask", &json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "ls" }, "canAlways": true, "key": KEY }), emit, &app);
+    fn ask(l: &Ledger) -> u64 {
+        let (code, v) = l.route("POST", "/api/approval/ask", &json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "ls" }, "canAlways": true, "key": KEY }), &app);
         assert_eq!(code, 200, "{v}");
         v["id"].as_u64().unwrap()
     }
@@ -264,30 +240,27 @@ mod tests {
     /// A request over a connection from `exe` (None: the OS couldn't tell).
     fn from(l: &Ledger, exe: Option<&str>, route: &str, body: Value) -> (u16, Value) {
         let exe = exe.map(String::from);
-        l.route("POST", route, &body, &|_, _| {}, &|| exe.clone())
+        l.route("POST", route, &body, &|| exe.clone())
     }
 
     #[test]
     fn asked_answered_once_waited_for_and_taken_down() {
-        let (l, (log, emit)) = (Ledger::default(), sent());
-        let id = ask(&l, &emit);
+        let l = Ledger::default();
+        let id = ask(&l);
         // ids from the start time: never one of the app's own (from 1)
         assert!(id > 1_000_000_000_000);
-        let card = log.lock().unwrap()[0].clone();
-        assert_eq!(card.0, "agent://approval");
-        assert_eq!(card.1["id"], id);
-        assert_eq!(card.1["toolInput"]["command"], "ls");
+        let listed = post(&l, "/api/approval/list", json!({ "key": KEY })).1;
+        assert_eq!(listed[0]["id"], id);
+        assert_eq!(listed[0]["toolInput"]["command"], "ls");
         // the key never goes out
-        assert!(card.1.get("key").is_none());
-        assert_eq!(post(&l, "/api/approval/list", json!({ "key": KEY })).1.as_array().unwrap().len(), 1);
+        assert!(listed[0].get("key").is_none());
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "ms": 10, "key": KEY })).1["state"], "waiting");
         assert_eq!(post(&l, "/api/approval/answer", json!({ "id": id, "choice": "deny", "key": KEY })).1["ok"], true);
         // answered twice: the second is no answer
         assert_eq!(post(&l, "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": KEY })).1["ok"], false);
         assert!(post(&l, "/api/approval/list", json!({ "key": KEY })).1.as_array().unwrap().is_empty());
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "key": KEY })).1, json!({ "state": "answered", "choice": "deny" }));
-        assert_eq!(l.route("POST", "/api/approval/done", &json!({ "id": id, "key": KEY }), &emit, &app).1, json!({ "ok": true, "answer": "deny" }));
-        assert_eq!(log.lock().unwrap().last().unwrap(), &("agent://approval-done".to_string(), json!({ "id": id, "worktreePath": "C:/w" })));
+        assert_eq!(post(&l, "/api/approval/done", json!({ "id": id, "key": KEY })).1, json!({ "ok": true, "answer": "deny" }));
         // gone: waiting or answering finds nothing
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "key": KEY })).0, 404);
         assert_eq!(post(&l, "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": KEY })).0, 404);
@@ -296,8 +269,8 @@ mod tests {
     /// The daemon's token is in a file any process of the user can read, agents too: it alone answers nothing.
     #[test]
     fn without_the_askers_key_nothing_is_answered_seen_or_taken_down() {
-        let (l, (_, emit)) = (Ledger::default(), sent());
-        let id = ask(&l, &emit);
+        let l = Ledger::default();
+        let id = ask(&l);
         for key in [json!(null), json!(""), json!("someone-elses-key-123")] {
             let (code, v) = post(&l, "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key }));
             assert_eq!((code, &v["ok"]), (403, &json!(false)), "{key}");
@@ -317,7 +290,7 @@ mod tests {
     #[test]
     fn only_the_askers_executable_answers_or_lists() {
         let l = Ledger::default();
-        let id = ask(&l, &|_, _| {});
+        let id = ask(&l);
         for exe in [Some(r"C:\Windows\System32\curl.exe"), Some(r"C:\Users\u\AppData\Local\Temp\maestro.exe"), Some("/usr/bin/bash"), None] {
             let (code, _) = from(&l, exe, "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": KEY }));
             assert_eq!(code, 403, "{exe:?}");
@@ -335,7 +308,7 @@ mod tests {
     #[test]
     fn a_held_wait_ends_with_an_answer() {
         let l = Arc::new(Ledger::default());
-        let id = ask(&l, &|_, _| {});
+        let id = ask(&l);
         let other = l.clone();
         let t = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));
@@ -349,12 +322,11 @@ mod tests {
 
     #[test]
     fn an_ask_needs_where_and_what_and_a_gone_asker_loses_its_prompt() {
-        let (l, (log, emit)) = (Ledger::default(), sent());
+        let l = Ledger::default();
         assert_eq!(post(&l, "/api/approval/ask", json!({ "toolName": "Bash", "key": KEY })).0, 400);
-        let id = ask(&l, &emit);
-        l.sweep(Duration::ZERO, &emit);
+        let id = ask(&l);
+        l.sweep(Duration::ZERO);
         assert!(l.pending(KEY, APP).is_empty());
-        assert_eq!(log.lock().unwrap().last().unwrap().1["id"], id);
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "key": KEY })).0, 404);
     }
 }
