@@ -332,6 +332,10 @@ fn a_busy_daemon_restarts_only_once_idle() {
     assert_eq!(h.cli_with(&["start"], &[("MAESTRO_DAEMON_CHECK_MS", "100")]).0, 0);
     let (port, token) = (h.port(), h.token());
     let pid = h.info()["pid"].clone();
+    // installed with its hash beside it: an app of a later version trusts it by that while it's busy
+    let version = h.info()["version"].as_str().unwrap().to_string();
+    let recorded = std::fs::read_to_string(h.dir.join("daemon").join(&version).join("sha256")).expect("the copy's hash is recorded");
+    assert_eq!(recorded.trim().len(), 64, "{recorded}");
     let post = |route: &str, body: Value| http(port, &token, "POST", route, Some(&body));
     let mut ws = Ws::connect(port, &token).unwrap();
     assert_eq!(ws.next().unwrap()["type"], "hello");

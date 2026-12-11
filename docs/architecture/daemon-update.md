@@ -2,7 +2,7 @@
 title: 데몬 업데이트 (데몬 단계 7)
 area: architecture
 status: in-progress
-files: [src-tauri/src/daemon_update.rs, src-tauri/src/daemon_info.rs, src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/bin/maestro-cli.rs, src/settings/AboutSection.tsx, src/settings/daemonText.ts, src-tauri/tests/daemon_it.rs]
+files: [src-tauri/src/daemon_update.rs, src-tauri/src/daemon_hash.rs, src-tauri/src/daemon_info.rs, src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/bin/maestro-cli.rs, src/settings/AboutSection.tsx, src/settings/daemonText.ts, src-tauri/tests/daemon_it.rs]
 related: [architecture/daemon.md, architecture/daemon-approvals.md, features/ui/auto-update.md, features/ui/settings-dialog.md, reference/release.md]
 updated: 2026-12-12
 ---
@@ -15,7 +15,7 @@ updated: 2026-12-12
 
 - 같거나 높은 버전이고 능력이 맞으면 그대로 써요.
 - 그렇지 않고 데몬이 쉬고 있으면 바로 바꿔요.
-- 일하는 중이면 "쉬면 다시 시작"을 데몬에 걸어 두고, 그동안 앱 안에서 돌아요. 데몬은 쉬는 순간 새 일을 받지 않고, 클라이언트에 알린 뒤 스스로 끝나요. 새 버전은 앱의 연결이 다시 붙으면서 띄워요.
+- 일하는 중이면 "쉬면 다시 시작"을 데몬에 걸어 둬요. 옛 버전이라도 능력이 맞으면 그동안 그대로 써요(그 안의 터미널을 새 앱이 계속 써요). 능력이 모자라면 그동안 앱 안에서 돌아요. 데몬은 쉬는 순간 새 일을 받지 않고, 클라이언트에 알린 뒤 스스로 끝나요. 새 버전은 앱의 연결이 다시 붙으면서 띄워요.
 
 사용자에게 묻지 않고 일하는 것을 멈추는 길은 없어요. 바로 바꾸는 길은 설정 → 정보의 `지금 다시 시작`뿐이에요(일하는 것이 있으면 한 번 더 눌러야 해요).
 
@@ -25,21 +25,32 @@ updated: 2026-12-12
 
 - 데몬은 `~/.maestro/daemon/<버전>/maestro(.exe)` 복사본으로 돌아요. 앱 폴더의 파일을 잠그지 않아서, 업데이터(NSIS/MSI, `.app` 교체, AppImage)는 데몬이 돌아도 앱을 바꿀 수 있어요.
 - 옛 버전 폴더는 새 데몬을 띄운 뒤 지워요(`prune`, 돌고 있어 잠긴 것은 남음).
+- 복사본을 둘 때 그 파일의 SHA-256을 옆에 적어요(`daemon/<버전>/sha256`, `daemon_hash::record`). 이미 같은 복사본이 있고 기록이 없을 때도 적어요. 다음 버전의 앱은 이 기록으로 옛 데몬을 믿어요(아래).
+
+### 옛 데몬 믿기 (`daemon::trusted`, `daemon_hash.rs`)
+
+단계 4의 `daemon::trusted`는 데몬 프로세스의 실행 파일이 `~/.maestro/daemon/<버전>/maestro(.exe)`에 있고, 그 이미지가 앱 옆 `maestro-cli`와 바이트까지 같아야 믿었어요. 그러면 다른 버전은 늘 못 믿어요. 이제 둘 중 하나면 믿어요.
+
+- 이 앱의 CLI와 바이트가 같음(같은 빌드).
+- 다른 버전의 폴더(`daemon/<다른 버전>/`)에 있고, 그 이미지의 SHA-256이 그 폴더의 `sha256` 기록과 같음.
+
+이 버전의 폴더는 이 빌드만 믿어요. 같은 버전의 다른 빌드(dev 빌드를 다시 빌드한 것)는 단계 4대로 쉬면 바꿔요. 기록이 없는 옛 복사본(이 변경 전의 앱이 설치한 것)은 믿지 않아요. 그래서 이 변경이 들어간 다음 업데이트부터 옛 데몬을 그대로 써요.
 
 ### 새 앱이 옛 데몬을 만났을 때 (`daemon_update::ensure`)
 
-앱의 연결(`daemon_link`)이 켜질 때와 다시 붙을 때마다 불러요. hello의 답으로 정해요(판단은 단계 4의 `daemon::needs_restart`).
+앱의 연결(`daemon_link`)이 켜질 때와 다시 붙을 때마다 불러요. hello의 답으로 정해요(바꿀지는 단계 4의 `daemon::needs_restart`, 능력이 맞는지는 `able`).
 
 | 데몬 | 쉬고 있으면 | 일하는 중이면 |
 |---|---|---|
 | 이 앱을 섬기고, 버전이 같거나 높고, 프로토콜이 같고, 꼭 필요한 능력(`NEED`)이 다 있음 | 그대로 써요 | 그대로 써요 |
-| 버전이 낮거나, 프로토콜이 다르거나, 꼭 필요한 능력이 없거나(버전이 높아도), 다른 앱을 섬김 | 바로 바꿔요 | 쉬면 다시 시작을 걸고, 그동안 데몬 없이 앱 안에서 돌아요(`MAESTRO_NO_DAEMON=1`일 때처럼). 연결은 늦춰 가며 다시 시도해요(2초 → 최대 60초) |
+| 이 앱을 섬기고, 버전이 낮지만 프로토콜이 같고 꼭 필요한 능력이 다 있음 | 바로 바꿔요 | 쉬면 다시 시작을 걸고, 믿을 수 있으면(위) 그동안 옛 데몬을 그대로 써요. 못 믿으면 앱 안에서 돌아요 |
+| 프로토콜이 다르거나, 꼭 필요한 능력이 없거나(버전이 높아도), 다른 앱을 섬김 | 바로 바꿔요 | 쉬면 다시 시작을 걸고, 그동안 데몬 없이 앱 안에서 돌아요(`MAESTRO_NO_DAEMON=1`일 때처럼). 연결은 늦춰 가며 다시 시도해요(2초 → 최대 60초) |
 
 - "일하는 중" = 데몬 안의 터미널(`ptys.live()`, 단계 4부터는 런타임 프로세스도) + 답을 기다리거나 내려가는 중인 승인(`daemon_approval`)이 하나라도 있음.
 - 다른 앱을 섬기는 데몬(hello의 `app`이 이 앱이 아님, CLI로 띄워 섬기는 앱이 없는 것도)은 이 앱을 위해 아무것도 띄우지 않아요. 그래서 버전이 낮을 때처럼 다뤄요. 다만 다른 앱이 붙어 있으면(`apps` > 0) 그 앱의 것으로 두고 쉬면 다시 시작도 걸지 않아요.
 - 단계 7 전의 데몬(`/api/update`가 없음, 404)은 기다릴 줄 몰라요. 단계 4의 `daemon::ensure`대로 터미널이 돌면 쓰지 않고(앱 안에서), 없으면 바로 바꿔요.
 - 띄우기, 바꾸기, 그리고 이 빌드의 데몬인지 확인(`daemon::trusted`)은 단계 4의 `daemon::ensure`에 맡겨요. 바꿀 때는 `daemon::stop` 뒤 `daemon::start(…, Some(app))`(앱 옆 `maestro-cli`로 이 버전을 설치하고, 이 앱을 섬기게 띄움)예요. 로그에 `restart: …`를 남겨요.
-- 바꿀 데몬에는 비밀이 없는 요청(`GET /api/status`, `POST /api/hello`, `GET /api/update`, `POST /api/restart-when-idle`)만 가요.
+- 믿기 전의 데몬에는 비밀이 없는 요청(`GET /api/status`, `POST /api/hello`, `GET /api/update`, `POST /api/restart-when-idle`)만 가요. 옛 데몬을 그대로 쓸 때도 먼저 `daemon::trusted`를 거쳐요.
 
 ### 쉬면 다시 시작 (데몬 쪽, `daemon_update::route`)
 
@@ -85,7 +96,10 @@ updated: 2026-12-12
 - 2026-12-12 (단계 4 뒤, 지휘 결정): **다른 앱을 섬기는 데몬은 프로토콜이 다를 때처럼.** 다른 앱이 붙어 있으면 단계 4대로 그 앱의 것으로 두고, 쉬면 다시 시작도 걸지 않아요. 걸면 두 앱이 쉴 때마다 데몬을 서로 가져가요.
 - 2026-12-12 (단계 4 뒤, 지휘 결정): **믿을 수 없는 데몬에는 비밀 없는 요청만.** `GET /api/update`와 `POST /api/restart-when-idle`은 토큰만 실어요(토큰은 `~/.maestro`에 있어 같은 계정이면 누구나 읽어요). 앱의 키, 환경, 입력, 승인처럼 비밀이 든 것은 `daemon::trusted`를 거친 뒤에만 가요(`connect_as`, `secure_request`).
 - 2026-12-12 (단계 4 뒤): **바꾸기는 `daemon::ensure`에 맡겨요.** `daemon_update::ensure`는 "일하는 중인 데몬을 기다리기"만 더해요. 쉬는 데몬, hello가 안 되는 데몬, 같은 버전의 다른 빌드, 단계 7 전 데몬은 `daemon::ensure`가 하던 대로예요. 같은 판단을 두 곳에 두지 않으려고요.
-- 2026-12-12 (리뷰): **바쁜 옛 데몬도 그동안 쓰지 않아요(`Later`를 없앰).** 처음에는 낮은 버전이라도 프로토콜과 능력이 맞으면 바뀔 때까지 그대로 쓰려 했어요. 그런데 단계 4의 `daemon::trusted`는 데몬 실행 파일이 앱 옆 `maestro-cli`와 바이트까지 같아야 믿어요. 다른 버전은 늘 달라서 쓸 수 없어요. 그래서 버전이 낮을 때도 프로토콜이 다를 때와 같이, 쉬면 다시 시작을 걸고 그동안 앱 안에서 돌아요. 판단은 `daemon::needs_restart` 하나로 해요. 옛 데몬을 다시 쓰려면 버전마다 믿을 바이트(해시 목록)가 있어야 해요.
+- 2026-12-12 (리뷰 → 지휘 결정): **바쁜 옛 데몬은 설치 때 적은 해시로 믿고 그대로 써요.** 리뷰에서 단계 4의 `trusted`(앱 CLI와 바이트가 같아야 함) 때문에 옛 버전은 늘 못 믿는다는 게 드러났어요. 잠깐 옛 데몬을 쓰지 않게 바꿨지만(ffd9d3c), 단계 6(닫아도 터미널이 남음)과 만나면 문제가 커요. 앱 업데이트 뒤 새 앱이 남은 터미널을 넘겨받지 못하고 데몬도 바뀌지 않아서, 사용자가 다 끝낼 때까지 데몬 없이 돌아요. #72의 결정("능력이 맞으면 안전한 재시작 때까지 그대로 씀")대로, 설치할 때 해시를 적고 `trusted`가 다른 버전 폴더의 기록을 받아들이게 했어요.
+  - 위협 모델은 그대로예요. 기록 파일은 같은 계정이면 쓸 수 있어요. 하지만 같은 계정은 이미 그 폴더의 실행 파일이나 앱 자체를 바꿔치기할 수 있어서, 기록 파일만 막아도 얻는 게 없어요. 막는 것은 전과 같아요. 아무 프로그램이 `daemon.json`을 써 두고 답하는 것은 여전히 못 믿어요. 설치 폴더 밖, 기록이 없거나 맞지 않는 이미지도 마찬가지예요.
+  - 이 버전 폴더에는 기록을 쓰지 않아요(같은 빌드만). 쓰면 dev 빌드를 다시 빌드해도 옛 빌드를 믿어서 단계 4의 "같은 버전 다른 빌드는 바꿈"이 깨져요.
+  - SHA-256은 `daemon_hash.rs`에 손으로 짰어요. 공용 모듈은 std만 쓰고(`daemon.rs`의 SHA-1처럼), 해시 크레이트 하나를 위해 의존성을 늘리지 않았어요. 표준 벡터로 확인해요.
 - 2026-12-12 (리뷰): **비우는 중에는 승인 요청도 막아요.** `refuses`를 `handle`의 승인 경로보다 앞에 둬요. 뒤에 있으면 `/api/approval/ask`가 승인 경로로 먼저 들어가, 다시 시작 직전에 받은 승인이 데몬과 함께 사라졌어요. 503을 받은 앱은 그 승인을 자기 창에서 물어요.
 - 2026-12-11 (만들며): **설정의 "지금 다시 시작"은 두 번 누르기로 확인해요.** 앱에 확인 창이 없어서, 멈출 것이 있으면 첫 누름에 그것을 보여 주고 두 번째 누름에 해요.
 
@@ -93,7 +107,8 @@ updated: 2026-12-12
 
 - `daemon_update` 단위 테스트:
   - 가짜 데몬에 대한 `ensure`:
-    - 바쁜 옛 버전 → Err(앱 안에서), 쉬면 다시 시작을 한 번만 걸어요(다시 불러도 두 번 걸지 않음). 멈추는 것은 없고, 비밀 없는 요청만 가요.
+    - 바쁜 옛 버전 → 옛 데몬을 쓰고, 쉬면 다시 시작을 한 번만 걸어요(다시 불러도 두 번 걸지 않음). 멈추는 것은 없어요. 가짜는 테스트와 같은 프로세스라 `trusted`가 자기 자신으로 믿어요. 따로 도는 프로세스는 아래 테스트가 봐요.
+    - 같은데 믿을 수 없음(OS가 누구인지 말하지 않음) → Err(앱 안에서), 쉬면 다시 시작만 걸고 비밀 없는 요청만 가요.
     - 능력이 없는 바쁜 데몬 → Err(앱 안에서), 쉬면 다시 시작을 걸어요.
     - 쉬는 옛 버전 → 바로 `shutdown`.
     - 단계 7 전 데몬 + 터미널 → 쓰지 않고 멈추지도 않아요.
@@ -101,6 +116,13 @@ updated: 2026-12-12
     - 섬기는 앱이 없는 바쁜 데몬 → Err(앱 안에서), 쉬면 다시 시작을 걸어요.
     - 다른 앱이 붙은 데몬 → Err("다른 Maestro 앱이…"), 아무것도 걸지 않아요.
   - 진짜 데몬(`serve`) 위의 걸어 둔 확인: 터미널이 있으면 기다려요. 끝나면 새 일(`/api/pty/spawn`, `/api/approval/ask`)을 막고, "restarting"을 알리고, 멈추고, `daemon.json`이 사라져요. 풀면 그대로 돌아요. 기다리는 승인도 일로 세요. 비우는 중인 진짜 데몬은 `/api/approval/ask`에 503을 줘요(승인 경로보다 먼저).
+- `an_older_installed_daemon_is_trusted_by_its_recorded_hash`(Windows에서 실행): `maestro-cli`에 바이트를 덧붙인 복사본을 실제 프로세스로 띄워요.
+  - `daemon/0.0.1/`에 있고 기록이 맞으면 믿어요. 기록이 틀리거나 없으면 안 믿어요.
+  - 설치 폴더 밖(`copies/0.0.1/`, 기록 있음)이면 안 믿어요.
+  - 이 버전 폴더(`daemon/<VERSION>/`, 기록 있음)면 안 믿어요.
+  - 바꾸지 않은 복사본을 띄울 수 없는 플랫폼(서명 등)에서는 건너뛰어요.
+- `daemon_hash` 단위 테스트: SHA-256 표준 벡터(빈 값, "abc", 448비트, 고르지 않게 나눠 넣은 100만 개의 "a"). 기록이 있고 맞을 때만 맞음.
+- `daemon_it`: `maestro daemon start`가 `daemon/<버전>/sha256`을 적어요.
 - `daemon_link` `a_daemon_about_to_restart_starts_nothing_for_us`: 비우는 중인 진짜 데몬에서 터미널과 런타임이 앱 안에서 떠요(데몬 안에는 0개).
 - `tests/daemon_it.rs` `a_busy_daemon_restarts_only_once_idle`(`maestro-cli`로 띄운 데몬, Windows에서 실행):
   - 승인이 기다리는 동안 `restart`는 종료 코드 4와 `{"busy":1}`이고, pid가 그대로예요.

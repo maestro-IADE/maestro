@@ -2,11 +2,13 @@
 //!
 //! Shared by both binaries like daemon.rs (std + serde_json only).
 //!
-//! - **Client side** (`ensure`, the app's link): a new app that meets a daemon it can't use as it is (older, another
+//! - **Client side** (`ensure`, the app's link): a new app that meets a daemon it can't keep (older, another
 //!   protocol, a needed capability missing: `daemon::needs_restart`; or serving another app) restarts it at once
-//!   when it's idle; else the app runs without it (its own terminals and approvals, as with `MAESTRO_NO_DAEMON=1`)
-//!   and asks it to restart itself when idle (`POST /api/restart-when-idle`). An older daemon can't be used
-//!   meanwhile anyway: the app trusts only its own build's bytes (`daemon::trusted`).
+//!   when it's idle. A busy one is asked to restart itself when idle (`POST /api/restart-when-idle`), and meanwhile:
+//!   - an older one serving this app that can do what's needed (`able`) is used as it is, once `daemon::trusted`
+//!     (its image hashes to what was recorded when an app installed it, daemon_hash.rs): the terminals it holds
+//!     stay reachable;
+//!   - any other runs without the app (its own terminals and approvals, as with `MAESTRO_NO_DAEMON=1`).
 //!   - Working things are never stopped without the user: idle means no terminal (`ptys.live()`) and no prompt
 //!     waiting (`daemon_approval`). "지금 다시 시작" in Settings → 정보 is the user's own way.
 //! - **Daemon side** (`route`, from daemon.rs `handle`):
@@ -61,11 +63,24 @@ pub fn state(p: &Paths) -> Option<Value> {
     }
 }
 
+/// Whether a daemon that answered `theirs` can do what this app needs, whatever its version: the same protocol and
+/// every needed capability.
+fn able(theirs: &Value, need: &[&str]) -> bool {
+    let caps: Vec<&str> = theirs["capabilities"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    theirs["protocol"].as_u64() == Some(PROTOCOL) && need.iter().all(|n| caps.contains(n))
+}
+
+/// Whether the daemon on `info`'s port is one the app trusts (`daemon::trusted`, against `exe`).
+fn trusted(p: &Paths, exe: &Path, info: &Info) -> Result<(), String> {
+    let s = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    daemon::trusted(&s, p, Some(exe))
+}
+
 /// For the app: the daemon to use, started when none runs. One of another version, or serving another app, is
-/// swapped when it's idle; a busy one is asked to restart itself once idle, and meanwhile not used (Err: the app
-/// works without it until its link tries again). It gets only requests without a secret (`/api/update`,
-/// `/api/restart-when-idle`: the token in `~/.maestro` is anyone's of this user); the app's key, environment and
-/// input wait for `daemon::trusted`.
+/// swapped when it's idle; a busy one is asked to restart itself once idle, and meanwhile used if it's an older one
+/// of this app's that's able and trusted, else not (Err: the app works without it until its link tries again).
+/// Before it's trusted it gets only requests without a secret (`/api/update`, `/api/restart-when-idle`: the token in
+/// `~/.maestro` is anyone's of this user); the app's key, environment and input wait for `daemon::trusted`.
 /// Everything else is `daemon::ensure`'s (step 4): starting one, restarting one that won't say hello, keeping one
 /// another app uses, replacing another build of this version.
 pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
@@ -94,6 +109,12 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, 
     if st["restartWhenIdle"] != true {
         daemon::log(p, &format!("restart when idle asked: daemon {version} (ours: {ours}), busy {busy} (client {VERSION})"));
         let _ = call(p, "POST", "/api/restart-when-idle", Some(&json!({ "by": VERSION })));
+    }
+    // older but able, and this app's: used until it's idle (its terminals stay with the app), if it's trusted
+    if ours && able(&theirs, need) {
+        let info = daemon::read_info(p).ok_or("daemon.json이 없어요")?;
+        trusted(p, exe, &info)?;
+        return Ok(info);
     }
     Err(format!("데몬 {version}을 다시 시작해야 해요. 일이 끝나면 바뀌어요 ({busy}개 진행 중)"))
 }
@@ -417,23 +438,136 @@ mod tests {
 
     const NEED: &[&str] = &["events", "status"];
 
-    /// A busy older daemon: not used (another build's bytes are never trusted), asked once to restart when idle, and
-    /// sent nothing secret.
+    /// A busy older daemon of this app's that can do what's needed: used, and asked once to restart when idle. (The
+    /// fake answers from this very process, which `daemon::trusted` takes as itself; an older daemon in a process of
+    /// its own is trusted by its recorded hash: `an_older_installed_daemon_is_trusted_by_its_recorded_hash`.)
     #[test]
-    fn a_busy_older_daemon_is_not_used_and_asked_to_restart_when_idle() {
+    fn a_busy_older_daemon_is_used_and_asked_to_restart_when_idle() {
         let f = fake("older", "0.0.1", NEED, Some(2), 2);
-        let e = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap_err();
-        assert!(e.contains("다시 시작"), "{e}");
+        let info = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).expect("the old daemon is used meanwhile");
+        assert_eq!(info.version, "0.0.1");
         assert_eq!(f.asked("POST /api/restart-when-idle"), 1);
         assert_eq!(f.asked("POST /api/shutdown"), 0, "nothing working is stopped");
         // asked again (the link reconnecting): not armed twice
-        assert!(ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).is_err());
+        ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap();
         assert_eq!(f.asked("POST /api/restart-when-idle"), 1);
-        // only requests with no secret in them (no key, environment or input)
+        let _ = std::fs::remove_dir_all(&f.p.dir);
+    }
+
+    /// The same, but not trusted (here: the OS won't say who it is): not used, and sent nothing secret, only asked to
+    /// restart when idle.
+    #[test]
+    fn an_untrusted_busy_older_daemon_is_only_asked_to_restart_when_idle() {
+        let f = fake("older-untrusted", "0.0.1", NEED, Some(2), 2);
+        daemon::NO_PEER.with(|n| n.set(true));
+        let e = ensure(&f.p, Path::new("no-such-cli"), NEED, &app()).unwrap_err();
+        daemon::NO_PEER.with(|n| n.set(false));
+        assert_eq!(e, daemon::UNKNOWN_PEER);
+        assert_eq!(f.asked("POST /api/restart-when-idle"), 1);
+        assert_eq!(f.asked("POST /api/shutdown"), 0);
         let only = ["GET /api/status", "POST /api/hello", "GET /api/update", "POST /api/restart-when-idle"];
         let asked = f.asked.lock().unwrap().clone();
         assert!(asked.iter().all(|r| only.contains(&r.as_str())), "{asked:?}");
         let _ = std::fs::remove_dir_all(&f.p.dir);
+    }
+
+    #[test]
+    fn able_is_the_protocol_and_the_needed_capabilities_whatever_the_version() {
+        let hello = |version: &str, protocol: u64, caps: &[&str]| json!({ "version": version, "protocol": protocol, "capabilities": caps });
+        assert!(able(&hello("0.0.1", PROTOCOL, NEED), NEED));
+        assert!(able(&hello("999.0.0", PROTOCOL, NEED), NEED));
+        assert!(!able(&hello("0.0.1", PROTOCOL + 1, NEED), NEED));
+        assert!(!able(&hello(VERSION, PROTOCOL, &["events"]), NEED));
+        assert!(!able(&json!({}), NEED));
+    }
+
+    /// A copy of the built CLI that isn't this build's bytes (something appended), run as a daemon from `exe` for
+    /// `dir`, its hash recorded beside it when `record`. None (and the test skipped) without the CLI, where the OS
+    /// can't tell who's at the other end, or when the copy won't run (a platform that rejects the changed file).
+    fn other_build(exe: &Path, dir: &Path, record: bool) -> Option<(Paths, u16, std::process::Child)> {
+        let cli = daemon::built_cli();
+        if !cli.is_file() || !daemon::peers_can_be_told() {
+            eprintln!("skipped: no {} or no peer lookup here", cli.display());
+            return None;
+        }
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let mut bytes = std::fs::read(&cli).unwrap();
+        bytes.extend_from_slice(b"another build of maestro");
+        std::fs::write(exe, bytes).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        if record {
+            crate::daemon_hash::record(exe).unwrap();
+        }
+        let p = Paths { dir: dir.to_path_buf() };
+        let child = std::process::Command::new(exe)
+            .args(["daemon", "run", "--dir"])
+            .arg(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(15);
+        while daemon::status(&p).is_none() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let Some((info, _)) = daemon::status(&p) else {
+            eprintln!("skipped: the changed copy didn't run here");
+            return None;
+        };
+        Some((p, info.port, child))
+    }
+
+    fn stop_other(p: &Paths, mut child: std::process::Child) {
+        let _ = daemon::stop(p);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    fn told(p: &Paths, port: u16) -> Result<(), String> {
+        let s = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(2)).unwrap();
+        daemon::trusted(&s, p, Some(&daemon::built_cli()))
+    }
+
+    /// Another version's daemon (other bytes than this app's CLI) in a process of its own: trusted when it runs from
+    /// `daemon/<version>/` and hashes to what was recorded there; not when the record doesn't match, not outside the
+    /// install folder, and not in this version's own folder (another build of this version is replaced, as before).
+    #[test]
+    fn an_older_installed_daemon_is_trusted_by_its_recorded_hash() {
+        let exe_name = if cfg!(windows) { "maestro.exe" } else { "maestro" };
+        let base = temp("other-build");
+
+        // the record doesn't match: not trusted; once it does (as installed): trusted
+        let Some((p, port, child)) = other_build(&base.dir.join("daemon").join("0.0.1").join(exe_name), &base.dir, false) else { return };
+        let exe = base.dir.join("daemon").join("0.0.1").join(exe_name);
+        std::fs::write(crate::daemon_hash::record_path(&exe), "0".repeat(64)).unwrap();
+        assert!(told(&p, port).is_err(), "a record that doesn't match");
+        std::fs::remove_file(crate::daemon_hash::record_path(&exe)).unwrap();
+        assert!(told(&p, port).is_err(), "no record");
+        crate::daemon_hash::record(&exe).unwrap();
+        assert_eq!(told(&p, port), Ok(()), "another version, as installed");
+        stop_other(&p, child);
+
+        // outside the install folder (its own daemon.json elsewhere), recorded: not trusted
+        let elsewhere = temp("other-build-elsewhere");
+        let Some((q, port, child)) = other_build(&elsewhere.dir.join("copies").join("0.0.1").join(exe_name), &elsewhere.dir, true) else { return };
+        assert!(told(&base, port).is_err(), "not under daemon/");
+        assert!(told(&q, port).is_err(), "not under its daemon/ either");
+        stop_other(&q, child);
+
+        // this version's folder, recorded but not this build's bytes: not trusted
+        let same = temp("other-build-same");
+        let Some((r, port, child)) = other_build(&same.dir.join("daemon").join(VERSION).join(exe_name), &same.dir, true) else { return };
+        assert!(told(&r, port).is_err(), "another build of this version");
+        stop_other(&r, child);
+
+        for d in [base, elsewhere, same] {
+            let _ = std::fs::remove_dir_all(&d.dir);
+        }
     }
 
     /// A busy daemon that lacks what's needed: not used (the app runs without it), asked to restart when idle.

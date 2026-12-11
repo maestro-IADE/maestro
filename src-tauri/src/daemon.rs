@@ -366,7 +366,11 @@ pub fn trusted(s: &TcpStream, p: &Paths, cli: Option<&Path>) -> Result<(), Strin
     let image = PathBuf::from(format!("/proc/{pid}/exe"));
     #[cfg(not(target_os = "linux"))]
     let image = PathBuf::from(&exe);
-    if !same_content(&image, cli) {
+    // this build's bytes, or, for another version's folder (an older daemon still busy), those recorded when an app
+    // installed it there (daemon_hash.rs, step 7). This version's folder holds this build's alone: another build of
+    // it (a dev build rebuilt) is replaced as before.
+    let other_version = Path::new(&exe).parent().and_then(Path::file_name).is_some_and(|v| v != VERSION);
+    if !same_content(&image, cli) && !(other_version && crate::daemon_hash::matches_record(&image, Path::new(&exe))) {
         return Err(format!("{exe}은(는) 이 앱의 데몬이 아니에요"));
     }
     let mut t = TRUSTED.lock().unwrap();
@@ -1036,7 +1040,8 @@ pub fn hello(p: &Paths, client: &str) -> Result<Value, String> {
 fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
     let to = p.exe(VERSION);
     // the same bytes, not just the same size: the app trusts a daemon by its image (`trusted`)
-    if !to.is_file() || !same_content(exe, &to) {
+    let fresh = !to.is_file() || !same_content(exe, &to);
+    if fresh {
         std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
         // copied whole beside it, then renamed in: a starter running it never sees half a file
         // (a name of its own: starters may be threads of one process too)
@@ -1052,6 +1057,12 @@ fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
             if !to.is_file() {
                 return Err(format!("데몬 실행 파일을 두지 못했어요: {e}"));
             }
+        }
+    }
+    // its hash beside it: an app of another version trusts it by that while it's busy (daemon_hash.rs, step 7)
+    if (fresh || !crate::daemon_hash::record_path(&to).is_file()) && same_content(exe, &to) {
+        if let Err(e) = crate::daemon_hash::record(&to) {
+            log(p, &e);
         }
     }
     Ok(to)

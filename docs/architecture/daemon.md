@@ -4,7 +4,7 @@ area: architecture
 status: in-progress
 files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/pipeproc.rs, src-tauri/src/proctree.rs, src-tauri/src/acp.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
 related: [architecture/daemon-approvals.md, architecture/daemon-update.md, architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # 백그라운드 데몬 (maestro daemon)
@@ -205,7 +205,7 @@ updated: 2026-12-11
   - `peer.rs`는 단계 5(#139)가 main에 넣은 파일과 같아요.
 - **런타임 자식은 stdio만 물려받음(Windows)**: std `Command`는 자식에게 데몬의 상속 가능한 핸들을 모두 넘겨요. 그래서 런타임이 spawn 요청을 받은 연결의 소켓 사본을 평생 쥐고 있었고, 응답을 끝까지 읽는 클라이언트는 매번 리셋(10054)을 받았어요(리뷰에서 재현, 4번 중 4번). 이제 `pipeproc`는 Windows에서 `CreateProcessW`로 띄우면서 `STARTUPINFOEX`의 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`에 자기 stdio 파이프 셋만 넣어요. 그래서 다른 핸들은 넘어가지 않아요. 프로그램은 자식 환경의 PATH로 찾고(확장자가 없으면 `.exe`를 붙임), 명령줄은 MSVC 규칙으로 따옴표를 붙이고, 환경 블록은 앱 환경에 변경 목록을 적용해 만들어요(이름은 대소문자를 가리지 않음). `.bat`/`.cmd`를 바로 띄울 때만 std로 띄우는데, 지금 런처는 그런 경우가 없어요(`cmd.exe /c call`로 감싸요). unix는 std가 파일 기술자를 close-on-exec로 열어서 이 문제가 없어요.
 - **앱도 데몬을 확인함**: 데몬이 앱을 확인하는 것만으로는 부족해요. 토큰만으로 진짜 데몬을 끄거나(`/api/shutdown`) 데몬이 없을 때, 아무 프로그램이나 `daemon.json`과 토큰을 써 두고 그 포트에서 답할 수 있어요. 그러면 앱이 그 가짜에 실행 키, 앱 환경 전체(비밀 포함), 입력을 보내고, 승인의 "허용"을 그대로 믿었어요(리뷰에서 재현). 그래서 이렇게 바꿨어요.
-  - 비밀을 싣는 요청(`daemon::secure_request`: spawn, kill, replay, 목록, 승인)과 키를 주는 WebSocket(`connect_as`)은 보내기 전에 연결 상대를 확인해요(`daemon::trusted`). OS로 서버 쪽 프로세스를 찾고(`peer::of`, 데몬이 앱을 볼 때와 같은 방법), 그 실행 파일이 앱이 설치한 자리(`~/.maestro/daemon/<버전>/maestro(.exe)`)에 있고, 그 이미지가 앱 옆의 `maestro-cli`와 **바이트까지 같아야** 해요. Linux에서는 `/proc/<pid>/exe`를 읽어요. 경로만으로는 부족해요(`~/.maestro`는 사용자가 쓸 수 있는 곳이에요). 확인한 (pid, 포트)는 기억해 두고, 같은 프로세스 안 데몬(테스트)은 믿어요.
+  - 비밀을 싣는 요청(`daemon::secure_request`: spawn, kill, replay, 목록, 승인)과 키를 주는 WebSocket(`connect_as`)은 보내기 전에 연결 상대를 확인해요(`daemon::trusted`). OS로 서버 쪽 프로세스를 찾고(`peer::of`, 데몬이 앱을 볼 때와 같은 방법), 그 실행 파일이 앱이 설치한 자리(`~/.maestro/daemon/<버전>/maestro(.exe)`)에 있고, 그 이미지가 앱 옆의 `maestro-cli`와 **바이트까지 같아야** 해요. 다른 버전의 폴더라면 앱이 설치할 때 옆에 적은 SHA-256(`daemon/<버전>/sha256`)과 맞아도 믿어요(단계 7, 바쁜 옛 데몬을 업데이트 뒤에도 쓰려고, [daemon-update.md](daemon-update.md)). Linux에서는 `/proc/<pid>/exe`를 읽어요. 경로만으로는 부족해요(`~/.maestro`는 사용자가 쓸 수 있는 곳이에요). 확인한 (pid, 포트)는 기억해 두고, 같은 프로세스 안 데몬(테스트)은 믿어요.
   - `ensure`도 쓰려는 데몬을 확인해요. 확인되지 않은 데몬은 옛 버전처럼 다뤄요.
     - 쉬고 있고(`ptys` 0) 다른 앱도 붙어 있지 않으면, 멈추고 이 빌드로 다시 띄워요. 버전은 같은데 바이트만 다른 dev 빌드를 다시 빌드한 경우도 이렇게 풀려요. 이게 없을 때는 쉬는 옛 데몬을 끝까지 거절하고 바꾸지도 않았어요(리뷰에서 재현).
     - 멈추라는 말을 듣지 않는 가짜에는 stop이 실패해서 Err이에요.
