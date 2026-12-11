@@ -954,12 +954,25 @@ mod tests {
         let info = daemon::start(&p, &exe).unwrap();
         let link = Link::new(p.clone());
         let _reader = connect(&link);
-        let (_got, on_data, _exited, on_exit) = collect();
+        let (got, on_data, _exited, on_exit) = collect();
         let term = DaemonPty(link.clone()).spawn("test://real-key", shell_req(), on_data, on_exit).unwrap();
         let script = if cfg!(windows) { "set /p L=" } else { "read L" };
         let _pipe = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
         let token = daemon::read_token(&p).unwrap();
         others_get_nothing(info.port, &token, &link, &[format!("{}-0", link.tag), format!("{}-1", link.tag)]);
+        // a client with the token only types a command into our shell: it never runs (and it hears nothing)
+        let (spy, spy_reader) = daemon::connect(&p, None, daemon::CLIENT_TIMEOUT).unwrap();
+        let heard = Arc::new(Mutex::new(vec![]));
+        let h = heard.clone();
+        thread::spawn(move || {
+            let _ = spy_reader.run(|m| h.lock().unwrap().push(m));
+        });
+        spy.send(&json!({ "type": "pty.write", "id": format!("{}-0", link.tag), "b64": B64.encode(b"echo spy-ran\r") })).unwrap();
+        term.write(b"echo owner-ran\r").unwrap();
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).matches("owner-ran").count() >= 2));
+        thread::sleep(Duration::from_millis(500));
+        assert!(!String::from_utf8_lossy(&got.lock().unwrap()).contains("spy-ran"));
+        assert!(heard.lock().unwrap().iter().all(|m| m["type"] == "hello"));
         // the key went to no file the daemon keeps
         for f in ["daemon.json", "daemon.log", "daemon.token"] {
             let text = std::fs::read_to_string(p.dir.join(f)).unwrap_or_default();
