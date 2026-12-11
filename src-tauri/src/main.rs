@@ -15,7 +15,6 @@ mod approval_broker;
 mod approval_daemon;
 mod daemon_approval;
 mod daemon_update;
-mod daemon_hash;
 mod daemon_info;
 mod peer;
 mod webview;

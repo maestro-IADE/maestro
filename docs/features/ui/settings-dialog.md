@@ -4,7 +4,7 @@ area: ui
 status: done
 files: [src/settings/SettingsDialog.tsx, src/settings/StartSection.tsx, src/settings/GeneralSection.tsx, src/settings/AgentsSection.tsx, src/settings/ProjectsSection.tsx, src/settings/LookSection.tsx, src/settings/CanvasSection.tsx, src/settings/ChatSection.tsx, src/settings/EditorSection.tsx, src/settings/AboutSection.tsx, src/settings/parts.tsx, src/settings/agentState.ts, src/settings/prepText.ts, src/MergeModeRow.tsx, src/agents.tsx, src/Sidebar.tsx, src/settings.ts, src/store.ts, src/App.tsx, src/Workspace.tsx, src/ui/useShortcuts.ts, src-tauri/src/pty.rs, scripts/settings-check.ts, scripts/prep-check.ts]
 related: [features/worktrees/worktree-setup.md, features/ui/window-frame.md, features/ui/shortcuts.md, features/ui/auto-update.md, features/orchestration/pr-mode.md, features/agents/chat-runtime.md, reference/settings-keys.md, features/agents/cli-install.md, features/agents/answer-summaries.md, features/agents/away-stop.md, features/ui/themes-and-motion.md, features/agents/agent-settings.md, features/editor/code-editor.md, features/ui/quick-switch.md, features/ui/os-notifications.md, features/ui/first-run.md]
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # 설정 창
@@ -89,7 +89,7 @@ updated: 2026-12-11
 - "Maestro v0.3.2"처럼 설치된 버전(`getVersion()`)과 `업데이트 확인` 버튼.
 - 설명 줄: 처음엔 없어요. 누르면 "확인하는 중…" → "최신 버전이에요" / "새 버전 vX.Y.Z이 있어요" / "확인하지 못했어요: <오류>".
 - 새 버전이 있으면 업데이트 팝오버를 바로 열어요(이미 본 버전이어도). → [자동 업데이트](auto-update.md)
-- 그 아래 "데몬 vX.Y.Z" 줄(`daemon_state`, 문구는 `daemonText.ts`): "앱과 같은 버전이에요" / "앱(vA)과 다른 버전이에요 · N개 진행 중" / "일이 끝나면 앱 버전(vA)으로 바꿔요 · N개 진행 중" / "돌고 있지 않아요" / "꺼져 있어요". 앱과 버전이 다르면 `지금 다시 시작` 버튼이 있어요. 데몬 안에 터미널·승인이 있으면 첫 번째 누름은 "터미널 N개, 승인 M개가 멈춰요. 한 번 더 누르면 다시 시작해요"만 보여 주고, 두 번째 누름에 다시 시작해요(`daemon_restart_now`). → [데몬 업데이트](../../architecture/daemon-update.md)
+- 그 아래 "데몬 vX.Y.Z" 줄(`daemon_state`, 문구는 `daemonText.ts`): "앱과 같은 버전이에요" / "이전 버전 데몬에서 터미널 N개가 돌아요"(걸어 두면 " · 끝나면 바뀌어요", 이 앱은 그 터미널을 넘겨받지 못해요) / "앱(vA)과 다른 버전이에요 · N개 진행 중" / "일이 끝나면 앱 버전(vA)으로 바꿔요 · N개 진행 중" / "돌고 있지 않아요" / "꺼져 있어요". 앱과 버전이 다르면 `지금 다시 시작` 버튼이 있어요. 데몬 안에 터미널·승인이 있으면 첫 번째 누름은 "터미널 N개, 승인 M개가 멈춰요. 한 번 더 누르면 다시 시작해요"만 보여 주고, 두 번째 누름에 다시 시작해요(`daemon_restart_now`). → [데몬 업데이트](../../architecture/daemon-update.md)
 
 **단축키**
 - 제목 없는 카드 하나: 앱 단축키 표(`SHORTCUTS`)의 행마다 이름과 키캡(F2에만 "사이드바 목록에서" 설명). 빠른 이동(Ctrl+K)은 위쪽 막대에 버튼이 없어서 화면에서 키를 알 수 있는 곳은 이 목록뿐이에요. → [단축키](shortcuts.md), [빠른 이동](quick-switch.md)

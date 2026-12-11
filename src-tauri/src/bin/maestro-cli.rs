@@ -10,8 +10,6 @@ use std::process::ExitCode;
 
 #[path = "../daemon_update.rs"]
 mod daemon_update;
-#[path = "../daemon_hash.rs"]
-mod daemon_hash;
 #[path = "../daemon_approval.rs"]
 mod daemon_approval;
 #[path = "../peer.rs"]
