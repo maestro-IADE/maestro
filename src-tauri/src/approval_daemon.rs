@@ -7,7 +7,8 @@
 //!
 //! Every request carries this app run's key (`run_key`), made at start and kept only in its memory: the daemon
 //! lets only it answer, wait on, list or take down its prompts. The daemon's token alone, which any process of the
-//! user can read from `~/.maestro` (agents too), answers nothing.
+//! user can read from `~/.maestro` (agents too), answers nothing; nor does a request from another executable than
+//! this app (the daemon asks the OS, peer.rs).
 
 use crate::approval_broker::{Approval, Lost, Remote};
 use crate::daemon::{self, Paths};

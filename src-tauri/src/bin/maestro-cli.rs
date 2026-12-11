@@ -10,6 +10,8 @@ use std::process::ExitCode;
 
 #[path = "../daemon_approval.rs"]
 mod daemon_approval;
+#[path = "../peer.rs"]
+mod peer;
 #[path = "../daemon.rs"]
 mod daemon;
 

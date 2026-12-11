@@ -138,6 +138,11 @@ impl Ws {
     }
 }
 
+/// curl, where there is one.
+fn curl() -> Option<PathBuf> {
+    ["C:/Windows/System32/curl.exe", "/usr/bin/curl", "/bin/curl", "/usr/local/bin/curl", "/opt/homebrew/bin/curl"].iter().map(PathBuf::from).find(|p| p.is_file())
+}
+
 fn alive(port: u16) -> bool {
     TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_ok()
 }
@@ -229,9 +234,9 @@ fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
     assert_eq!(h.cli("stop").1["stopped"], false);
 }
 
-/// Step 5: a prompt the daemon keeps reaches its WebSocket clients; only the asker's key answers it (over HTTP,
-/// once), not the daemon's token alone (in a file agents can read too); the asker gets that answer, and taking it
-/// down tells the clients.
+/// Step 5: a prompt the daemon keeps reaches its WebSocket clients; only the asker's executable with the asker's key
+/// answers it (over HTTP, once), not the daemon's token alone (in a file agents can read too), nor another program
+/// (curl, or curl named like the asker); the asker gets that answer, and taking it down tells the clients.
 #[test]
 fn a_prompt_in_the_daemon_is_shown_to_its_clients_and_answered_with_the_askers_key() {
     let h = Harness::new("approval");
@@ -261,7 +266,37 @@ fn a_prompt_in_the_daemon_is_shown_to_its_clients_and_answered_with_the_askers_k
     assert_eq!(post("/api/approval/list", json!({})).1, json!([]));
     assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
 
-    // with the key, once
+    // another program, even with the token and the key: curl, and a copy of curl named like the asker (this test's
+    // own executable) in another folder. The daemon asks the OS who is at the other end (peer.rs).
+    let answer = json!({ "id": id, "choice": "allow", "key": key }).to_string();
+    if let Some(curl) = curl() {
+        let by = |exe: &Path| {
+            let out = Command::new(exe)
+                .args(["-s", "-o", "-", "-w", "\n%{http_code}", "-m", "10", "-X", "POST", "-H", &format!("X-Maestro-Token: {token}"), "-H", "Content-Type: application/json", "--data-binary", &answer])
+                .arg(format!("http://127.0.0.1:{port}/api/approval/answer"))
+                .output();
+            // "" when it couldn't run
+            let Ok(out) = out else { return String::new() };
+            String::from_utf8_lossy(&out.stdout).trim().rsplit('\n').next().unwrap_or("").to_string()
+        };
+        assert_eq!(by(&curl), "403", "curl answers nothing (an empty code: curl didn't run)");
+        let me = std::env::current_exe().unwrap();
+        let fake = h.dir.parent().unwrap().join(format!("{}-fake", h.dir.file_name().unwrap().to_string_lossy()));
+        std::fs::create_dir_all(&fake).unwrap();
+        let named_like_me = fake.join(me.file_name().unwrap());
+        std::fs::copy(&curl, &named_like_me).unwrap();
+        match by(&named_like_me).as_str() {
+            // a copy that can't run here (a noexec temp folder) tells nothing
+            "" => eprintln!("the copy of curl didn't run: that check skipped"),
+            code => assert_eq!(code, "403", "a program named like the asker answers nothing"),
+        }
+        let _ = std::fs::remove_dir_all(&fake);
+    } else {
+        eprintln!("no curl here: the other-program checks skipped");
+    }
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
+
+    // the asker's own executable (here: this test), with the key, once
     assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "deny", "key": key })).1["ok"], true);
     assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key })).1["ok"], false);
     assert_eq!(post("/api/approval/wait", json!({ "id": id, "key": key })).1, json!({ "state": "answered", "choice": "deny" }));

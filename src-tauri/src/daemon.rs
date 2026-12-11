@@ -630,7 +630,9 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
             let emit = |event: &str, payload: Value| {
                 hub.broadcast(&json!({ "type": "event", "event": event, "payload": payload }));
             };
-            let (code, v) = crate::daemon_approval::ledger(info.port).route(m, path, &body, &emit);
+            // who is asking or answering, as the OS tells it (peer.rs): the token alone says nothing
+            let peer = || crate::peer::of(&s).map(|(_, exe)| exe);
+            let (code, v) = crate::daemon_approval::ledger(info.port).route(m, path, &body, &emit, &peer);
             respond(&mut s, code, &v);
         }
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {

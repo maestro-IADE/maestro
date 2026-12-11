@@ -9,9 +9,13 @@
 //!   any), answered or not. An asker
 //!   that stops waiting for `ASKER_GONE` is gone (the app quit or crashed): its prompts go.
 //! - `POST /api/approval/list {key}`: that key's prompts still waiting for an answer.
-//! - **The key, not the daemon's token, lets one answer.** The token is in a file every process of the user can read,
-//!   agents included: with it alone an agent could allow another agent's prompt. The key lives only in the asking
-//!   app's memory (approval_daemon.rs); a request without it gets 403.
+//! - **Who answers is checked, not just the token.** The token is in a file every process of the user can read,
+//!   agents included: with it alone an agent could allow another agent's prompt. So:
+//!   - the daemon asks the OS which executable is at the other end of the asking connection (peer.rs) and keeps
+//!     it with the prompt; it is answered and listed only over a connection from that same executable (the
+//!     Maestro app), never from curl, a shell or an agent's own program, nor a copy of the app elsewhere;
+//!   - and only with the asker's key, which lives in the asking app's memory alone (approval_daemon.rs);
+//!   - when the OS can't tell, it's refused (403): the app then answers in itself, as without a daemon.
 //! - Ids start at the time of the first prompt in ms, so they never meet an id of the app's own prompts (from 1), nor
 //!   one from a daemon before a restart.
 
@@ -29,6 +33,8 @@ struct Entry {
     approval: Value,
     /// who may answer, wait on and take it down: the asker's key
     key: String,
+    /// the asker's executable (peer.rs): only a connection from it answers or lists
+    exe: String,
     answer: Option<String>,
     /// the asker's last `wait`
     seen: Instant,
@@ -74,7 +80,7 @@ fn same(a: &str, b: &str) -> bool {
 enum No {
     /// no such prompt
     Unknown,
-    /// not its asker's key
+    /// not its asker's key, or not its asker's executable
     Key,
 }
 
@@ -85,14 +91,17 @@ fn refused(no: No) -> (u16, Value) {
     }
 }
 
+const NOT_TOLD: &str = "어떤 프로그램인지 알 수 없어요";
+
 impl Ledger {
-    /// A route of `is_route`: (status, body). `emit` sends an event to every WebSocket client.
-    pub fn route(&self, method: &str, path: &str, body: &Value, emit: &dyn Fn(&str, Value)) -> (u16, Value) {
+    /// A route of `is_route`: (status, body). `emit` sends an event to every WebSocket client; `peer` is the
+    /// executable at the other end of the connection, None when the OS can't tell (peer.rs).
+    pub fn route(&self, method: &str, path: &str, body: &Value, emit: &dyn Fn(&str, Value), peer: &dyn Fn() -> Option<String>) -> (u16, Value) {
         self.sweep(ASKER_GONE, emit);
         let id = body["id"].as_u64().unwrap_or(0);
         let key = body["key"].as_str().unwrap_or("");
         match (method, path) {
-            ("POST", "/api/approval/ask") => match self.ask(body) {
+            ("POST", "/api/approval/ask") => match peer().ok_or(NOT_TOLD.to_string()).and_then(|exe| self.ask(body, exe)) {
                 Ok(a) => {
                     let id = a["id"].clone();
                     emit("agent://approval", a);
@@ -100,7 +109,7 @@ impl Ledger {
                 }
                 Err(e) => (400, json!({ "error": e })),
             },
-            ("POST", "/api/approval/answer") => match self.answer(id, key, body["choice"].as_str().unwrap_or("")) {
+            ("POST", "/api/approval/answer") => match peer().ok_or(No::Key).and_then(|exe| self.answer(id, key, &exe, body["choice"].as_str().unwrap_or(""))) {
                 Ok(ok) => (200, json!({ "ok": ok })),
                 Err(no) => refused(no),
             },
@@ -119,13 +128,16 @@ impl Ledger {
                 }
                 Err(no) => refused(no),
             },
-            ("POST", "/api/approval/list") => (200, Value::Array(self.pending(key))),
+            ("POST", "/api/approval/list") => match peer() {
+                Some(exe) => (200, Value::Array(self.pending(key, &exe))),
+                None => (403, json!({ "error": NOT_TOLD })),
+            },
             _ => (404, json!({ "error": "없는 경로예요" })),
         }
     }
 
     /// Puts a prompt up: the approval as given (its key kept apart, never sent out), with an id of its own.
-    fn ask(&self, body: &Value) -> Result<Value, String> {
+    fn ask(&self, body: &Value, exe: String) -> Result<Value, String> {
         let mut a = body.as_object().cloned().ok_or("승인 내용이 없어요")?;
         if !a.get("worktreePath").is_some_and(Value::is_string) || !a.get("toolName").is_some_and(Value::is_string) {
             return Err("worktreePath와 toolName이 필요해요".into());
@@ -142,7 +154,7 @@ impl Ledger {
         let id = st.next;
         a.insert("id".into(), json!(id));
         let a = Value::Object(a);
-        st.pending.insert(id, Entry { approval: a.clone(), key, answer: None, seen: Instant::now() });
+        st.pending.insert(id, Entry { approval: a.clone(), key, exe, answer: None, seen: Instant::now() });
         Ok(a)
     }
 
@@ -156,10 +168,13 @@ impl Ledger {
         }
     }
 
-    /// Ok(true) when this was the answer, Ok(false) when it was answered already.
-    fn answer(&self, id: u64, key: &str, choice: &str) -> Result<bool, No> {
+    /// Ok(true) when this was the answer, Ok(false) when it was answered already. Only from the asker's executable.
+    fn answer(&self, id: u64, key: &str, exe: &str, choice: &str) -> Result<bool, No> {
         let mut st = self.state.lock().unwrap();
         let e = Self::mine(&mut st, id, key)?;
+        if !crate::peer::same_exe(&e.exe, exe) {
+            return Err(No::Key);
+        }
         if e.answer.is_some() {
             return Ok(false);
         }
@@ -196,10 +211,10 @@ impl Ledger {
         Ok(e)
     }
 
-    /// `key`'s prompts not yet answered, by id.
-    fn pending(&self, key: &str) -> Vec<Value> {
+    /// `key`'s prompts not yet answered, by id, for a connection from `exe`.
+    fn pending(&self, key: &str, exe: &str) -> Vec<Value> {
         let st = self.state.lock().unwrap();
-        let mut v: Vec<(u64, Value)> = st.pending.iter().filter(|(_, e)| e.answer.is_none() && same(&e.key, key)).map(|(id, e)| (*id, e.approval.clone())).collect();
+        let mut v: Vec<(u64, Value)> = st.pending.iter().filter(|(_, e)| e.answer.is_none() && same(&e.key, key) && crate::peer::same_exe(&e.exe, exe)).map(|(id, e)| (*id, e.approval.clone())).collect();
         v.sort_by_key(|(id, _)| *id);
         v.into_iter().map(|(_, a)| a).collect()
     }
@@ -223,6 +238,12 @@ mod tests {
     use std::sync::Mutex as M;
 
     const KEY: &str = "the-asking-apps-key";
+    /// the asking app's executable, as the OS tells it
+    const APP: &str = "C:/Program Files/Maestro/maestro.exe";
+
+    fn app() -> Option<String> {
+        Some(APP.into())
+    }
 
     fn sent() -> (Arc<M<Vec<(String, Value)>>>, impl Fn(&str, Value)) {
         let log = Arc::new(M::new(vec![]));
@@ -231,13 +252,19 @@ mod tests {
     }
 
     fn ask(l: &Ledger, emit: &dyn Fn(&str, Value)) -> u64 {
-        let (code, v) = l.route("POST", "/api/approval/ask", &json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "ls" }, "canAlways": true, "key": KEY }), emit);
+        let (code, v) = l.route("POST", "/api/approval/ask", &json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "ls" }, "canAlways": true, "key": KEY }), emit, &app);
         assert_eq!(code, 200, "{v}");
         v["id"].as_u64().unwrap()
     }
 
     fn post(l: &Ledger, route: &str, body: Value) -> (u16, Value) {
-        l.route("POST", route, &body, &|_, _| {})
+        from(l, Some(APP), route, body)
+    }
+
+    /// A request over a connection from `exe` (None: the OS couldn't tell).
+    fn from(l: &Ledger, exe: Option<&str>, route: &str, body: Value) -> (u16, Value) {
+        let exe = exe.map(String::from);
+        l.route("POST", route, &body, &|_, _| {}, &|| exe.clone())
     }
 
     #[test]
@@ -259,7 +286,7 @@ mod tests {
         assert_eq!(post(&l, "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": KEY })).1["ok"], false);
         assert!(post(&l, "/api/approval/list", json!({ "key": KEY })).1.as_array().unwrap().is_empty());
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "key": KEY })).1, json!({ "state": "answered", "choice": "deny" }));
-        assert_eq!(l.route("POST", "/api/approval/done", &json!({ "id": id, "key": KEY }), &emit).1, json!({ "ok": true, "answer": "deny" }));
+        assert_eq!(l.route("POST", "/api/approval/done", &json!({ "id": id, "key": KEY }), &emit, &app).1, json!({ "ok": true, "answer": "deny" }));
         assert_eq!(log.lock().unwrap().last().unwrap(), &("agent://approval-done".to_string(), json!({ "id": id, "worktreePath": "C:/w" })));
         // gone: waiting or answering finds nothing
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "key": KEY })).0, 404);
@@ -285,6 +312,26 @@ mod tests {
         assert_eq!(post(&l, "/api/approval/ask", json!({ "worktreePath": "C:/w", "toolName": "Bash", "key": "short" })).0, 400);
     }
 
+    /// With the key even (read from the app's memory), only the asker's executable answers or lists: not curl, a
+    /// shell, an agent's program, nor a copy of the app somewhere else; and nothing when the OS can't tell.
+    #[test]
+    fn only_the_askers_executable_answers_or_lists() {
+        let l = Ledger::default();
+        let id = ask(&l, &|_, _| {});
+        for exe in [Some(r"C:\Windows\System32\curl.exe"), Some(r"C:\Users\u\AppData\Local\Temp\maestro.exe"), Some("/usr/bin/bash"), None] {
+            let (code, _) = from(&l, exe, "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": KEY }));
+            assert_eq!(code, 403, "{exe:?}");
+            let (code, listed) = from(&l, exe, "/api/approval/list", json!({ "key": KEY }));
+            assert!(code == 403 || listed == json!([]), "{exe:?}");
+        }
+        assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "ms": 10, "key": KEY })).1["state"], "waiting");
+        // a connection the OS can't tell about asks nothing either
+        assert_eq!(from(&l, None, "/api/approval/ask", json!({ "worktreePath": "C:/w", "toolName": "Bash", "key": KEY })).0, 400);
+        // the app itself (Windows spells its path in any case)
+        let app = if cfg!(windows) { APP.to_uppercase() } else { APP.to_string() };
+        assert_eq!(from(&l, Some(&app), "/api/approval/answer", json!({ "id": id, "choice": "allow", "key": KEY })).1["ok"], true);
+    }
+
     #[test]
     fn a_held_wait_ends_with_an_answer() {
         let l = Arc::new(Ledger::default());
@@ -306,7 +353,7 @@ mod tests {
         assert_eq!(post(&l, "/api/approval/ask", json!({ "toolName": "Bash", "key": KEY })).0, 400);
         let id = ask(&l, &emit);
         l.sweep(Duration::ZERO, &emit);
-        assert!(l.pending(KEY).is_empty());
+        assert!(l.pending(KEY, APP).is_empty());
         assert_eq!(log.lock().unwrap().last().unwrap().1["id"], id);
         assert_eq!(post(&l, "/api/approval/wait", json!({ "id": id, "key": KEY })).0, 404);
     }

@@ -14,6 +14,7 @@ mod approval;
 mod approval_broker;
 mod approval_daemon;
 mod daemon_approval;
+mod peer;
 mod webview;
 mod webagent;
 mod canvas;
