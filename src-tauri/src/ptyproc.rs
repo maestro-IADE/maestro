@@ -52,17 +52,38 @@ pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
 /// would leave them running). Best effort: a process already gone is no error.
 pub fn kill_tree(pid: u32) {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: the daemon has no console, so one would pop up
-            .output();
-    }
+    run_quiet(&format!("taskkill /PID {pid} /T /F"), Duration::from_secs(10));
     #[cfg(not(windows))]
     {
         let _ = std::process::Command::new("pkill").args(["-KILL", "-P", &pid.to_string()]).output();
         let _ = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).output();
+    }
+}
+
+/// Runs `cmdline` with no window and no handle inherited, and waits for it (up to `limit`). std's `Command` starts a
+/// child with every inheritable handle, and in the daemon one may be a socket it is just accepting (std makes an
+/// accepted socket non-inheritable right after `accept`, not atomically): killing that child would reset a client's
+/// connection. Agents in a PTY inherit nothing either (ConPTY's `CreateProcessW` passes no handles).
+#[cfg(windows)]
+pub fn run_quiet(cmdline: &str, limit: Duration) -> Option<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_INFORMATION, STARTUPINFOW};
+    let mut line: Vec<u16> = std::ffi::OsStr::new(cmdline).encode_wide().chain([0]).collect();
+    // SAFETY: zeroed plain C structs filled by CreateProcessW; `line` outlives the call; both handles closed here
+    unsafe {
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        if CreateProcessW(std::ptr::null(), line.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, CREATE_NO_WINDOW, std::ptr::null(), std::ptr::null(), &si, &mut pi) == 0 {
+            return None;
+        }
+        CloseHandle(pi.hThread);
+        let done = WaitForSingleObject(pi.hProcess, limit.as_millis().min(u32::MAX as u128) as u32) == WAIT_OBJECT_0;
+        let mut code = 0u32;
+        let code = (done && GetExitCodeProcess(pi.hProcess, &mut code) != 0).then_some(code);
+        CloseHandle(pi.hProcess);
+        code
     }
 }
 
@@ -172,4 +193,35 @@ pub fn spawn(req: &SpawnReq, mut on_data: impl FnMut(Vec<u8>) + Send + 'static, 
     });
 
     Ok(Arc::new(Proc { writer, master: Mutex::new(pair.master), child }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_quiet_run_waits_and_gives_the_exit_code() {
+        assert_eq!(run_quiet("cmd /c exit 3", Duration::from_secs(10)), Some(3));
+        assert_eq!(run_quiet("no-such-program-maestro", Duration::from_secs(10)), None);
+    }
+
+    /// The whole tree goes: the shell and what it started.
+    #[test]
+    fn kill_tree_ends_a_process_and_its_children() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let req = SpawnReq {
+            argv: if cfg!(windows) { vec!["cmd".into(), "/q".into()] } else { vec!["sh".into()] },
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            ops: vec![],
+            base: None,
+            cols: 80,
+            rows: 24,
+        };
+        let p = spawn(&req, |_| {}, move |c| { let _ = tx.send(c); }).unwrap();
+        p.write(if cfg!(windows) { b"ping -n 30 127.0.0.1\r" } else { b"sleep 30\n" }).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        p.kill();
+        assert!(rx.recv_timeout(Duration::from_secs(15)).is_ok());
+    }
 }
