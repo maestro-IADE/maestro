@@ -20,7 +20,7 @@ pub fn is_assistant(app: &AppHandle, caller: &str) -> bool {
 pub fn help_rows() -> Vec<Value> {
     let mut rows = vec![
         json!({ "command": "settings get", "usage": "[키]  사용자 설정의 지금 값 (키가 없으면 전부)" }),
-        json!({ "command": "settings set", "usage": "<키> <값>  사용자 설정을 바꿔요. 앱에 바로 보여요. 키와 값은 아래 줄들" }),
+        json!({ "command": "settings set", "usage": "<키> <값> | <키> --value \"값\"  사용자 설정을 바꿔요. 앱에 바로 보여요. 띄어쓰기가 있는 값은 --value. 키와 값은 아래 줄들" }),
     ];
     rows.extend(app_settings::all().map(|s| json!({ "command": format!("settings {}", s.key), "usage": app_settings::usage(s) })));
     rows.push(json!({ "command": "project list", "usage": "등록된 프로젝트 (이름, 폴더)" }));
@@ -60,7 +60,8 @@ fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String) -> Resul
         "set" => {
             let w = words(route, "settings/set");
             let key = w.first().map(|s| s.to_string()).unwrap_or(arg("key"));
-            let value = w.get(1..).filter(|v| !v.is_empty()).map(|v| v.join("/")).unwrap_or(arg("value"));
+            // --value first: a value with spaces or `?`/`#` can't ride in the route; one with `/` (a URL) is taken whole
+            let value = Some(arg("value")).filter(|v| !v.is_empty()).or_else(|| route.strip_prefix("settings/set/").and_then(|r| r.split_once('/')).map(|(_, v)| v.to_string())).unwrap_or_default();
             if key.is_empty() || value.is_empty() {
                 return Err("maestro settings set <키> <값> (`maestro settings --help`)".into());
             }
