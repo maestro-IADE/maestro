@@ -628,6 +628,11 @@ fn take_lock(p: &Paths) -> Result<(std::fs::File, std::fs::File), String> {
     Ok((one, alive))
 }
 
+/// Whether a daemon runs in this folder: it answers, or at least holds its lock (alive but slow).
+pub fn alive(p: &Paths) -> bool {
+    status(p).is_some() || lock_held(p)
+}
+
 /// Whether a daemon is alive in this folder (it holds `daemon.alive`).
 fn lock_held(p: &Paths) -> bool {
     let Ok(f) = std::fs::OpenOptions::new().write(true).open(p.alive()) else { return false };

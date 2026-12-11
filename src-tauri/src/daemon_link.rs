@@ -20,10 +20,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the app needs from its daemon.
 const NEED: &[&str] = &["events", "status", "pty"];
+
+/// How long the app waits for a lost daemon before it counts its terminals there as ended: the daemon has killed
+/// them by then anyway (`daemon_pty::LEASE`).
+const LOST_AFTER: Duration = Duration::from_secs(12);
 
 static LINK: OnceLock<Arc<Link>> = OnceLock::new();
 
@@ -44,12 +48,15 @@ pub fn start(home: &Path) {
     let link = LINK.get_or_init(|| Link::new(Paths::of_home(home))).clone();
     thread::spawn(move || {
         let mut wait = Duration::from_secs(2);
+        // since when the link is down (None: up, or never was)
+        let mut lost: Option<Instant> = None;
         loop {
             match daemon::ensure(&link.p, &exe, NEED) {
                 Ok(info) => {
                     wait = Duration::from_secs(2);
                     match daemon::connect(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT) {
                         Ok((conn, reader)) => {
+                            lost = None;
                             daemon::log(&link.p, &format!("app connected (app {}, daemon {})", daemon::VERSION, info.version));
                             *link.conn.lock().unwrap() = Some(conn);
                             crate::pty::set_host(Some(Arc::new(DaemonPty(link.clone()))));
@@ -64,13 +71,18 @@ pub fn start(home: &Path) {
                     // until it's back, new terminals start in the app
                     crate::pty::set_host(None);
                     *link.conn.lock().unwrap() = None;
+                    lost.get_or_insert_with(Instant::now);
                 }
                 Err(e) => {
                     eprintln!("[maestro] daemon: {e}");
                     wait = (wait * 2).min(Duration::from_secs(60));
+                    lost.get_or_insert_with(Instant::now);
                 }
             }
-            thread::sleep(wait);
+            link.settle(lost, LOST_AFTER);
+            // terminals waiting on the link are looked at often enough to end them in time
+            let pause = if link.remotes.lock().unwrap().is_empty() { wait } else { wait.min(Duration::from_secs(2)) };
+            thread::sleep(pause);
         }
     });
 }
@@ -147,6 +159,25 @@ impl Link {
         if let Some(f) = r.on_exit.lock().unwrap().take() {
             // off the socket's thread: an exit runs the agent's own callbacks
             thread::spawn(move || f(code));
+        }
+    }
+
+    /// While the link is down (since `lost`): the terminals in the daemon have ended once the daemon is gone (it
+    /// holds no lock and doesn't answer; its terminals went with it), or once it has been away for `after` (it has
+    /// killed them then, `daemon_pty::LEASE`). Without this they'd wait forever when no daemon comes back.
+    fn settle(&self, lost: Option<Instant>, after: Duration) {
+        let Some(since) = lost else { return };
+        if self.remotes.lock().unwrap().is_empty() {
+            return;
+        }
+        let gone = !daemon::alive(&self.p);
+        if !gone && since.elapsed() < after {
+            return;
+        }
+        let all: Vec<(String, Arc<Remote>)> = self.remotes.lock().unwrap().drain().collect();
+        daemon::log(&self.p, &format!("{} terminal(s) ended with the link ({})", all.len(), if gone { "the daemon is gone" } else { "away too long" }));
+        for (id, r) in all {
+            self.ended(&id, &r, 1);
         }
     }
 
@@ -445,6 +476,45 @@ mod tests {
         rt.kill();
         rx.recv_timeout(Duration::from_secs(15)).unwrap();
         assert_eq!(rec.named("pty://exit")[0]["worktreePath"], "test://runtime");
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[test]
+    fn terminals_end_when_their_daemon_is_gone_or_away_too_long() {
+        // gone: the link drops and the daemon stops (its terminals with it) with no one to tell
+        let p = temp("gone");
+        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let (_g, on_data, exited, on_exit) = collect();
+        let _proc = DaemonPty(link.clone()).spawn("test://gone", shell_req(), on_data, on_exit).unwrap();
+        link.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        let lost = Some(Instant::now());
+        // the daemon still runs: nothing ends yet
+        link.settle(lost, Duration::from_secs(60));
+        assert!(exited.try_recv().is_err());
+        d.shutdown();
+        d.wait();
+        link.settle(lost, Duration::from_secs(60));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+        assert!(link.remotes.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&p.dir);
+
+        // away too long: the daemon runs but the link stays down past the lease
+        let p = temp("away");
+        let (d, link, reader) = linked(&p, daemon_pty_lease());
+        let (_g, on_data, exited, on_exit) = collect();
+        let _proc = DaemonPty(link.clone()).spawn("test://away", shell_req(), on_data, on_exit).unwrap();
+        link.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        link.settle(Some(Instant::now()), Duration::from_secs(60));
+        assert!(exited.try_recv().is_err());
+        link.settle(Some(Instant::now() - Duration::from_secs(61)), Duration::from_secs(60));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+        // never lost, or nothing to end: no-ops
+        link.settle(None, Duration::ZERO);
+        link.settle(Some(Instant::now() - Duration::from_secs(61)), Duration::ZERO);
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
