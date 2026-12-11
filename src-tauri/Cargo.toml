@@ -26,10 +26,18 @@ regex = "1"
 globset = "0.4"
 # maestro screen shot (screen.rs): the desktop picture as PNG; in the lock already through tauri
 png = "0.18"
+# 음성 입력 (voice/, docs/features/voice-input.md): the microphone through cpal, on-device speech models through the
+# official sherpa-onnx crate (static: its build script fetches the prebuilt static libs for the target, nothing to ship
+# beside the exe). Models are fetched at run time with ureq into ~/.maestro/voice/models and unpacked with tar + bzip2.
+cpal = "0.18"
+sherpa-onnx = { version = "2.0.4", default-features = false, features = ["static"] }
+ureq = "2"
+tar = "0.4"
+bzip2 = "0.6"
 
 # the file tree's 휴지통으로 이동 (fileops.rs): the Recycle Bin through the shell, no extra download (in the lock already)
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_Security"] }
 # 웹's page pictures (webview.rs `web_snap`): WebView2's capture, the same versions and features wry already builds
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }

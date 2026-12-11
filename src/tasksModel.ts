@@ -349,7 +349,7 @@ export type AgentMain = {
   updated: number;
 };
 /** agent_tasks.rs `TaskFile`: one agent's tasks */
-export type AgentTaskFile = { agent: string; mains: AgentMain[] };
+export type AgentTaskFile = { agent: string; mains: AgentMain[]; unreadable?: boolean };
 /** A main on the board: its project and its agent (the agent's key: a worktree path, or `<folder>|<slug>`). */
 export type MainRow = AgentMain & { root: string; agent: string; key: string };
 

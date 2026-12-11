@@ -159,6 +159,10 @@ let shellName = "터미널";
 ipc.termShell().then((n) => (shellName = n || shellName), () => {});
 
 /** This webview is a pop-out window (`?ws=1`, from the backend's pool), not the main window. */
+/** The 유틸 채팅's assistant's path (UtilChat.tsx), once it is made: `select` opens its tab instead. */
+let assistantPath: string | null = null;
+export const setAssistantPath = (path: string) => void (assistantPath = path);
+
 export const IS_WINDOW = new URLSearchParams(location.search).has("ws");
 /** This window's name in the workspace */
 export const ME = IS_WINDOW ? getCurrentWindow().label : "main";
@@ -973,7 +977,11 @@ export const useStore = create<Store>((set, get) => ({
       const list = await ipc.listWorktrees(root);
       set((s) => {
         const prev = new Map(s.worktrees.map((w) => [w.path, w]));
-        return { worktrees: [...s.worktrees.filter((w) => w.root !== root), ...list.map((w) => fromInfo(root, w, prev.get(w.path)))] };
+        const next = list.map((w) => fromInfo(root, w, prev.get(w.path)));
+        // unchanged (a re-read on focus, mostly): keep the array so the sidebar and canvas don't draw again
+        const now = s.worktrees.filter((w) => w.root === root);
+        if (now.length === next.length && JSON.stringify(now) === JSON.stringify(next)) return {};
+        return { worktrees: [...s.worktrees.filter((w) => w.root !== root), ...next] };
       });
     } finally {
       if (!get().scanned.includes(root)) set((s) => ({ scanned: [...s.scanned, root] }));
@@ -1100,6 +1108,12 @@ export const useStore = create<Store>((set, get) => ({
   },
   select: (path, pin = false) => {
     set((s) => ({ worktrees: s.worktrees.map((w) => (w.path === path ? { ...w, unread: false } : w)) }));
+    // the 유틸 채팅's assistant (an item of 확인할 일, a notification): its tab, never a "project" of its own folder
+    if (path && assistantPath && samePath(path, assistantPath)) {
+      useTermList.getState().setTool("chat");
+      showUtil();
+      return;
+    }
     const root = path ? rootOf(get(), path) : get().activeRoot;
     // an agent's tab is its chat (its worktree's canvas is the worktree's own tab: `openFolder`). A new one goes right
     // after its worktree's tabs, so a worktree's canvas and its agents' chats sit side by side

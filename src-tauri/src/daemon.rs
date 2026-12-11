@@ -9,7 +9,10 @@
 //!   `/api/shutdown`) and a WebSocket (`/ws`) for events. Every request carries the token (`X-Maestro-Token`,
 //!   `Authorization: Bearer`, or `?token=` for a WebSocket that can't set headers).
 //! - One daemon per `~/.maestro`: it holds `daemon.lock` (an OS file lock, gone with the process) for its life; a
-//!   second one started meanwhile exits and its starter waits for the first.
+//!   second one started meanwhile exits and its starter waits for the first. The daemon puts `daemon.json` and
+//!   `daemon.token` back every `KEEP_EVERY` if they go missing or change, so it can always be found.
+//! - Started with no handles inherited (Windows: `CreateProcessW` with `bInheritHandles` false), so it never keeps a
+//!   starter's pipes open.
 //! - A client that doesn't read never holds the others up: each has its own bounded queue and writer thread, and
 //!   is dropped when its queue fills or a write times out. The daemon pings every `PING_EVERY`; a client hearing
 //!   nothing for `CLIENT_TIMEOUT` reconnects.
@@ -43,6 +46,8 @@ pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(90);
 /// Messages a client may have waiting before it's dropped, and how long one write may take.
 const QUEUE_MAX: usize = 256;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often a daemon checks that `daemon.json` and `daemon.token` are still its own.
+const KEEP_EVERY: Duration = Duration::from_secs(2);
 
 /// Where the daemon keeps its files: `<home>/.maestro`.
 #[derive(Clone, Debug)]
@@ -65,6 +70,9 @@ impl Paths {
     }
     pub fn lock(&self) -> PathBuf {
         self.dir.join("daemon.lock")
+    }
+    pub fn alive(&self) -> PathBuf {
+        self.dir.join("daemon.alive")
     }
     /// The binary a daemon of `version` runs from.
     pub fn exe(&self, version: &str) -> PathBuf {
@@ -244,11 +252,39 @@ fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value
     let body = body.map(Value::to_string).unwrap_or_default();
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
         .map_err(HttpError::Io)?;
-    let mut resp = String::new();
-    s.read_to_string(&mut resp).map_err(HttpError::Io)?;
-    let status = resp.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-    let body = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
-    Ok((status, serde_json::from_str(body).unwrap_or(Value::Null)))
+    // read to Content-Length, not to the end: a process started meanwhile may hold an inherited copy of the
+    // daemon's end of the socket (Windows), and waiting for it to close would end in a reset
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    r.read_line(&mut line).map_err(HttpError::Io)?;
+    let status = line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let mut len = None;
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).map_err(HttpError::Io)? == 0 {
+            break;
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                len = v.trim().parse::<usize>().ok();
+            }
+        }
+    }
+    let mut body = vec![];
+    match len {
+        Some(n) => {
+            body.resize(n, 0);
+            r.read_exact(&mut body).map_err(HttpError::Io)?;
+        }
+        None => {
+            r.read_to_end(&mut body).map_err(HttpError::Io)?;
+        }
+    }
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
 }
 
 // ---- WebSocket (RFC 6455, text frames only) -----------------------------------------------------------------
@@ -431,8 +467,17 @@ pub struct Daemon {
     stop: Arc<AtomicBool>,
     hub: Arc<Hub>,
     accept: Option<thread::JoinHandle<()>>,
-    /// `daemon.lock`, held while this daemon lives
-    _lock: std::fs::File,
+}
+
+/// Writes this daemon's `daemon.json` and token where they are missing or someone else's.
+fn keep_files(p: &Paths, info: &Info, token: &str) -> Result<(), String> {
+    if read_token(p).as_deref() != Some(token) {
+        write_atomic(&p.token(), token.as_bytes(), true).map_err(|e| format!("토큰 파일: {e}"))?;
+    }
+    if read_info(p).as_ref() != Some(info) {
+        write_atomic(&p.info(), serde_json::to_string_pretty(info).unwrap().as_bytes(), false).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 impl Daemon {
@@ -468,11 +513,27 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = new_token();
-    write_atomic(&p.token(), token.as_bytes(), true).map_err(|e| format!("토큰 파일: {e}"))?;
     let info = Info { pid: std::process::id(), port, version: VERSION.into(), protocol: PROTOCOL, started_at: now_ms() };
-    write_atomic(&p.info(), serde_json::to_string_pretty(&info).unwrap().as_bytes(), false).map_err(|e| e.to_string())?;
+    keep_files(p, &info, &token)?;
     log(p, &format!("started pid={} port={port} version={VERSION}", info.pid));
     let (stop, hub) = (Arc::new(AtomicBool::new(false)), Arc::new(Hub::default()));
+    // held while the files are written back or removed: a stop never races a rewrite
+    let files = Arc::new(Mutex::new(()));
+    {
+        // a lost or overwritten daemon.json would leave this daemon unfindable (and its lock keeps others out)
+        let (stop, files, p, info, token) = (stop.clone(), files.clone(), p.clone(), info.clone(), token.clone());
+        thread::spawn(move || loop {
+            thread::sleep(KEEP_EVERY);
+            let _g = files.lock().unwrap();
+            if stop.load(Ordering::SeqCst) {
+                break;
+            }
+            if read_info(&p).as_ref() != Some(&info) || read_token(&p).as_deref() != Some(token.as_str()) {
+                log(&p, "daemon.json or the token went missing or changed: written back");
+                let _ = keep_files(&p, &info, &token);
+            }
+        });
+    }
     {
         // pings: a client that hears nothing for `CLIENT_TIMEOUT` knows the daemon is gone or stuck
         let (stop, hub) = (stop.clone(), hub.clone());
@@ -484,7 +545,9 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
         });
     }
     let accept = {
-        let (stop, hub, p, token, info) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone());
+        let (stop, hub, p, token, info, files) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone());
+        // `daemon.lock` and `daemon.alive` are held exactly while it serves: taken above, let go below
+        let lock = lock;
         thread::spawn(move || {
             for conn in listener.incoming() {
                 if stop.load(Ordering::SeqCst) {
@@ -494,27 +557,48 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
                 let (stop, hub, p, token, info) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone());
                 thread::spawn(move || handle(s, &stop, &hub, &p, &token, &info));
             }
+            let _g = files.lock().unwrap();
             // only ours: a newer daemon may have written its own since
             if read_info(&p).is_some_and(|i| i.pid == info.pid && i.port == info.port) {
                 let _ = std::fs::remove_file(p.info());
             }
+            // Let go on purpose, not only by closing: on unix a lock belongs to the open file, and a process forked
+            // meanwhile (by this process, before its exec closes the copy) would keep it held after our close.
+            let _ = lock.1.unlock();
+            let _ = lock.0.unlock();
+            drop(lock);
             log(&p, "stopped");
         })
     };
-    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept), _lock: lock })
+    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept) })
 }
 
 const ALREADY: &str = "다른 데몬이 이미 떠 있어요";
 
 /// `daemon.lock`, exclusively: the OS lets it go when the process ends, so a crashed daemon leaves nothing to
-/// clean up.
-fn take_lock(p: &Paths) -> Result<std::fs::File, String> {
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.lock()).map_err(|e| format!("daemon.lock: {e}"))?;
-    match f.try_lock() {
-        Ok(()) => Ok(f),
-        Err(std::fs::TryLockError::WouldBlock) => Err(ALREADY.into()),
-        Err(std::fs::TryLockError::Error(e)) => Err(format!("daemon.lock: {e}")),
+/// clean up. Both files are opened close-on-exec (std does on unix; Windows handles aren't inheritable), so a
+/// process the daemon starts never holds them.
+///
+/// Two files: `daemon.lock` decides who serves (taken once, never waited for: a second daemon ends at once), and
+/// `daemon.alive` is what clients look at (`lock_held`). A client's look holds `daemon.alive` for an instant, so
+/// the daemon waits for it; it never touches `daemon.lock`, so a look can't turn a starting daemon away.
+fn take_lock(p: &Paths) -> Result<(std::fs::File, std::fs::File), String> {
+    let open = |path: PathBuf| std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()));
+    let one = open(p.lock())?;
+    match one.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(ALREADY.into()),
+        Err(std::fs::TryLockError::Error(e)) => return Err(format!("daemon.lock: {e}")),
     }
+    let alive = open(p.alive())?;
+    alive.lock().map_err(|e| format!("daemon.alive: {e}"))?;
+    Ok((one, alive))
+}
+
+/// Whether a daemon is alive in this folder (it holds `daemon.alive`).
+fn lock_held(p: &Paths) -> bool {
+    let Ok(f) = std::fs::OpenOptions::new().write(true).open(p.alive()) else { return false };
+    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// `maestro daemon run`: serves until asked to stop.
@@ -587,13 +671,23 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
 pub fn status(p: &Paths) -> Option<(Info, Value)> {
     let info = read_info(p)?;
     let token = read_token(p)?;
-    match request(info.port, &token, "GET", "/api/status", None) {
+    // a probe that fails once (a busy machine) isn't "gone" yet: asked up to three times
+    let mut got = request(info.port, &token, "GET", "/api/status", None);
+    for _ in 0..2 {
+        if got.is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+        got = request(info.port, &token, "GET", "/api/status", None);
+    }
+    match got {
         Ok((200, v)) if v["info"]["pid"].as_u64() == Some(info.pid as u64) => Some((info, v)),
         // slow to answer: still the daemon (and it holds the lock), so its file stays
         Err(HttpError::Io(_)) => None,
-        // nothing listens, or something else does
+        // nothing listens, or something else does: a file left behind, unless a daemon holds the lock (then it
+        // writes its own back within `KEEP_EVERY`)
         _ => {
-            if read_info(p).is_some_and(|i| i == info) {
+            if !lock_held(p) && read_info(p).is_some_and(|i| i == info) {
                 let _ = std::fs::remove_file(p.info());
             }
             None
@@ -620,7 +714,17 @@ fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
     let same_len = |a: &Path, b: &Path| std::fs::metadata(a).ok().map(|m| m.len()) == std::fs::metadata(b).ok().map(|m| m.len());
     if !to.is_file() || !same_len(exe, &to) {
         std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-        if let Err(e) = std::fs::copy(exe, &to) {
+        // copied whole beside it, then renamed in: a starter running it never sees half a file
+        // (a name of its own: starters may be threads of one process too)
+        let tmp = to.with_file_name(format!("maestro.{}.{}.tmp", std::process::id(), &new_token()[..8]));
+        let put = std::fs::copy(exe, &tmp).and_then(|_| std::fs::rename(&tmp, &to));
+        let _ = std::fs::remove_file(&tmp);
+        // a copy already there (another starter's, maybe running and locked on Windows) does
+        if let Err(e) = put {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !to.is_file() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
             if !to.is_file() {
                 return Err(format!("데몬 실행 파일을 두지 못했어요: {e}"));
             }
@@ -636,15 +740,9 @@ pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
     }
     std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
     let bin = install(p, exe)?;
-    let mut cmd = std::process::Command::new(&bin);
-    cmd.args(["daemon", "run", "--dir"]).arg(&p.dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: no console, and a Ctrl+C in the starting console doesn't reach it
-        cmd.creation_flags(0x0800_0000 | 0x0000_0200);
-    }
-    let mut child = cmd.spawn().map_err(|e| format!("데몬을 띄우지 못했어요: {e}"))?;
+    // a spawn that fails (another starter is putting the binary in place) or a daemon that ends (another took the
+    // lock) may still mean one answers soon: wait either way
+    let mut child = spawn_detached(&bin, &p.dir).map_err(|e| log(p, &format!("spawn failed: {e}"))).ok();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ended = None;
     while Instant::now() < deadline {
@@ -652,21 +750,123 @@ pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
             prune(p, &info.version);
             return Ok(info);
         }
-        // ours may have ended because another start took the lock first: that one answers soon
-        if ended.is_none() {
-            ended = child.try_wait().ok().flatten();
+        if let (None, Some(c)) = (ended, child.as_mut()) {
+            ended = c.try_wait();
         }
         thread::sleep(Duration::from_millis(50));
     }
-    if ended.is_none() {
+    match (child.as_mut(), ended) {
         // no orphan left behind
-        let _ = child.kill();
-        let _ = child.wait();
+        (Some(c), None) => {
+            c.kill();
+            Err("데몬이 10초 안에 답하지 않았어요".into())
+        }
+        (Some(_), Some(code)) => Err(format!("데몬이 끝났어요 (exit code: {code}). {}", p.log().display())),
+        (None, _) => Err(format!("데몬을 띄우지 못했어요. {}", p.log().display())),
     }
-    Err(match ended {
-        Some(code) => format!("데몬이 끝났어요 ({code}). {}", p.log().display()),
-        None => "데몬이 10초 안에 답하지 않았어요".into(),
-    })
+}
+
+/// A started daemon process, to see whether it ended or to end it.
+struct Spawned {
+    #[cfg(windows)]
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    #[cfg(not(windows))]
+    child: std::process::Child,
+}
+
+// the process handle is only waited on and closed
+#[cfg(windows)]
+unsafe impl Send for Spawned {}
+
+#[cfg(windows)]
+impl Spawned {
+    fn try_wait(&mut self) -> Option<i64> {
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        // SAFETY: `handle` is our open process handle until drop
+        unsafe {
+            if WaitForSingleObject(self.handle, 0) != windows_sys::Win32::Foundation::WAIT_OBJECT_0 {
+                return None;
+            }
+            let mut code = 0u32;
+            GetExitCodeProcess(self.handle, &mut code);
+            Some(code as i64)
+        }
+    }
+
+    fn kill(&mut self) {
+        // SAFETY: as above
+        unsafe {
+            windows_sys::Win32::System::Threading::TerminateProcess(self.handle, 1);
+            windows_sys::Win32::System::Threading::WaitForSingleObject(self.handle, 5000);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Spawned {
+    fn drop(&mut self) {
+        // SAFETY: closed once, here
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle) };
+    }
+}
+
+#[cfg(not(windows))]
+impl Spawned {
+    fn try_wait(&mut self) -> Option<i64> {
+        self.child.try_wait().ok().flatten().map(|s| s.code().unwrap_or(-1) as i64)
+    }
+
+    fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// `"…"` around an argument for a Windows command line (paths can't hold `"`; a trailing `\` is doubled).
+#[cfg(windows)]
+fn quote(a: &str) -> String {
+    let trail = a.len() - a.trim_end_matches('\\').len();
+    format!("\"{a}{}\"", "\\".repeat(trail))
+}
+
+/// `<bin> daemon run --dir <dir>` with no console and no handles inherited: neither the starter's pipes nor any other
+/// handle it holds stay open in the daemon.
+#[cfg(windows)]
+fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Threading::{CreateProcessW, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
+    let line = format!("{} daemon run --dir {}", quote(&bin.to_string_lossy()), quote(&dir.to_string_lossy()));
+    let mut wline: Vec<u16> = std::ffi::OsStr::new(&line).encode_wide().chain([0]).collect();
+    let app: Vec<u16> = bin.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: zeroed plain C structs, then filled by CreateProcessW; the strings outlive the call
+    unsafe {
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        // DETACHED_PROCESS: no console at all; CREATE_NEW_PROCESS_GROUP: a Ctrl+C in the starter's console stays there
+        let ok = CreateProcessW(app.as_ptr(), wline.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, std::ptr::null(), std::ptr::null(), &si, &mut pi);
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        windows_sys::Win32::Foundation::CloseHandle(pi.hThread);
+        Ok(Spawned { handle: pi.hProcess })
+    }
+}
+
+/// Unix: std opens its own descriptors close-on-exec; the daemon gets null stdio and its own process group.
+#[cfg(not(windows))]
+fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
+    use std::os::unix::process::CommandExt;
+    let child = std::process::Command::new(bin)
+        .args(["daemon", "run", "--dir"])
+        .arg(dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(Spawned { child })
 }
 
 /// Removes the binaries of other versions (`daemon/<version>/`); one still running (locked on Windows) stays.
@@ -924,20 +1124,35 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(d.hub.count(), 1);
+        // How much a client that doesn't read can take before it's dropped depends on the platform's socket
+        // buffers (Linux lets loopback buffers grow to megabytes), so this sends until it's dropped, by its full
+        // queue or by a write that times out (`WRITE_TIMEOUT`), and checks what must hold either way: no send waits
+        // on it, and others are answered meanwhile.
         let big = json!("x".repeat(64 * 1024));
-        let started = Instant::now();
-        for _ in 0..(QUEUE_MAX + 10) {
+        // (Linux lets a blocked write trickle on as its buffers grow, so a timeout can take a few times WRITE_TIMEOUT)
+        let deadline = Instant::now() + WRITE_TIMEOUT * 6;
+        let (mut slowest, mut sent) = (Duration::ZERO, 0);
+        while d.hub.count() > 0 && Instant::now() < deadline {
+            let t = Instant::now();
             d.emit("x://big", big.clone());
-            if d.hub.count() == 0 {
-                break;
+            slowest = slowest.max(t.elapsed());
+            sent += 1;
+            if sent == QUEUE_MAX / 2 {
+                // with it still connected (its writer stuck or not), status answers at once
+                let t = Instant::now();
+                let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+                assert!(matches!(got, Ok((200, _))), "{got:?}");
+                assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+            }
+            if sent >= QUEUE_MAX * 2 {
+                // its queue can't fill faster than its writer drains into the socket: let the write time out
+                thread::sleep(Duration::from_millis(50));
             }
         }
-        // its queue filled: it was dropped, and nothing waited on it
-        assert_eq!(d.hub.count(), 0);
-        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
-        let t = Instant::now();
-        assert!(status(&p).is_some());
-        assert!(t.elapsed() < Duration::from_secs(2));
+        assert_eq!(d.hub.count(), 0, "still connected after {sent} sends");
+        assert!(slowest < Duration::from_secs(1), "a send waited {slowest:?}");
+        let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+        assert!(matches!(got, Ok((200, _))), "{got:?}");
         drop(s);
         d.shutdown();
         d.wait();
@@ -972,12 +1187,124 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    #[test]
+    fn a_daemon_puts_back_a_lost_daemon_json_and_token() {
+        let p = temp("keep");
+        let d = serve(&p).unwrap();
+        std::fs::remove_file(p.info()).unwrap();
+        std::fs::write(p.token(), "someone else's").unwrap();
+        // gone: no status, and the file isn't counted as stale while the lock is held
+        assert!(status(&p).is_none());
+        assert!(lock_held(&p));
+        let deadline = Instant::now() + KEEP_EVERY * 3;
+        while status(&p).is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(status(&p).unwrap().0, d.info);
+        assert_eq!(read_token(&p).unwrap(), d.token);
+        // a daemon.json pointing at nothing, while the daemon holds the lock: kept until it's written back
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        std::fs::write(p.info(), serde_json::to_string(&Info { port, ..d.info.clone() }).unwrap()).unwrap();
+        assert!(status(&p).is_none());
+        assert!(p.info().exists());
+        d.shutdown();
+        d.wait();
+        assert!(!lock_held(&p));
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A process started while the daemon serves (as its terminals' will be) doesn't keep its lock: once it stops,
+    /// another daemon can serve at once, though that process still runs.
+    #[test]
+    fn a_stopped_daemon_lets_go_of_its_lock_though_its_children_live_on() {
+        let p = temp("child");
+        let d = serve(&p).unwrap();
+        let mut child = if cfg!(windows) {
+            std::process::Command::new("ping").args(["-n", "6", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap()
+        } else {
+            std::process::Command::new("sleep").arg("5").spawn().unwrap()
+        };
+        assert!(lock_held(&p));
+        d.shutdown();
+        d.wait();
+        assert!(child.try_wait().unwrap().is_none(), "the child should still run");
+        assert!(!lock_held(&p));
+        let again = serve(&p).unwrap();
+        again.shutdown();
+        again.wait();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// unix: what keeps a lock is the open file, so `lock_held` (a separate open) sees a lock this same process
+    /// holds, and an explicit unlock frees it even while a copy of the descriptor is still open.
+    #[cfg(unix)]
+    #[test]
+    fn unix_locks_are_seen_from_another_open_and_let_go_by_unlock() {
+        let p = temp("flock");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        let (one, alive) = take_lock(&p).unwrap();
+        assert!(lock_held(&p));
+        assert_eq!(take_lock(&p).err().as_deref(), Some(ALREADY));
+        // a copy of the descriptor (as a fork has until its exec): closing ours alone wouldn't let go
+        let copy = alive.try_clone().unwrap();
+        alive.unlock().unwrap();
+        drop(alive);
+        assert!(!lock_held(&p));
+        drop(copy);
+        drop(one);
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_arguments_are_quoted() {
+        assert_eq!(quote("C:\\a b\\x"), "\"C:\\a b\\x\"");
+        assert_eq!(quote("C:\\a b\\"), "\"C:\\a b\\\\\"");
+    }
+
+    fn cli_exe() -> PathBuf {
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        assert!(exe.is_file(), "build maestro-cli first");
+        exe
+    }
+
+    /// Needs `cargo build --bin maestro-cli` first: `cargo test --bin maestro daemon -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_start_finds_a_daemon_whose_json_was_lost() {
+        let p = temp("lost");
+        let d = serve(&p).unwrap();
+        std::fs::remove_file(p.info()).unwrap();
+        // the one it spawns finds the lock taken and ends; the running daemon puts its file back
+        assert_eq!(start(&p, &cli_exe()).unwrap(), d.info);
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// Needs `cargo build --bin maestro-cli` first.
+    #[test]
+    #[ignore]
+    fn the_daemon_keeps_no_pipe_of_its_starter_open() {
+        let p = temp("pipe");
+        let mut cli = std::process::Command::new(cli_exe());
+        cli.args(["daemon", "start", "--dir"]).arg(&p.dir).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        let (tx, rx) = std::sync::mpsc::channel();
+        // output() reads to EOF: it hangs while the daemon holds the pipe's write end
+        thread::spawn(move || { let _ = tx.send(cli.output()); });
+        let out = rx.recv_timeout(Duration::from_secs(15)).expect("the starter's pipes closed").unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     /// Needs `cargo build --bin maestro-cli` first: `cargo test --bin maestro daemon -- --ignored`.
     #[test]
     #[ignore]
     fn starts_at_once_leave_one_daemon() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
-        assert!(exe.is_file(), "build maestro-cli first");
+        let exe = cli_exe();
         let p = temp("race");
         let all: Vec<_> = (0..4).map(|_| { let (p, exe) = (p.clone(), exe.clone()); thread::spawn(move || start(&p, &exe)) }).collect();
         let infos: Vec<Info> = all.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
@@ -986,6 +1313,10 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         assert_eq!(std::fs::read_to_string(p.log()).unwrap().matches("started").count(), 1);
         assert!(stop(&p).unwrap());
+        // the ones that lost don't take over once it's gone
+        thread::sleep(Duration::from_millis(800));
+        assert!(status(&p).is_none());
+        assert_eq!(std::fs::read_to_string(p.log()).unwrap().matches("started").count(), 1);
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
@@ -993,8 +1324,7 @@ mod tests {
     #[test]
     #[ignore]
     fn ensure_starts_a_daemon_once_and_reuses_it() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
-        assert!(exe.is_file(), "build maestro-cli first");
+        let exe = cli_exe();
         let p = temp("ensure");
         let a = ensure(&p, &exe, &["events"]).unwrap();
         assert_ne!(a.pid, std::process::id());

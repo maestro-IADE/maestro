@@ -245,7 +245,9 @@ export function TasksBoard() {
   const select = useStore((s) => s.select);
   // an issue handed to an agent or shared from a task: its main, shown on the issue's row (the same task, one row)
   useEffect(() => {
-    if (prefs.kind === "issue") roots.forEach(wantTasks);
+    if (prefs.kind !== "issue") return;
+    const releases = roots.map((r) => wantTasks(r));
+    return () => releases.forEach((f) => f());
   }, [roots, prefs.kind]);
   const taskFiles = useAgentTaskFiles((s) => s.byRoot);
   const linked = useMemo(() => Object.values(taskFiles).flat(), [taskFiles]);

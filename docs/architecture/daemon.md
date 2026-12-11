@@ -65,14 +65,16 @@ updated: 2026-12-11
   - `daemon.token`: 시작할 때마다 새로 만들어요. 유닉스에서는 0600이에요.
   - `daemon.log`: 시작할 때 1 MB가 넘었으면 `daemon.log.1`로 넘겨요.
   - `daemon/<버전>/maestro(.exe)`: 데몬이 실제로 실행되는 복사본이에요. 데몬을 띄우고 나면 다른 버전 폴더는 지워요(실행 중이라 잠긴 폴더는 남아요).
-  - `daemon.lock`: 데몬이 살아 있는 동안 OS 파일 잠금으로 쥐고 있어요. 프로세스가 죽으면 OS가 풀어 줘서, 치울 것이 남지 않아요.
+  - `daemon.lock`, `daemon.alive`: 데몬이 살아 있는 동안 OS 파일 잠금으로 쥐고 있어요. 프로세스가 죽으면 OS가 풀어 줘서, 치울 것이 남지 않아요. `daemon.lock`은 누가 데몬이 될지 정하고, `daemon.alive`는 클라이언트가 "데몬이 살아 있나"를 볼 때 써요.
 - **서버**: `127.0.0.1`의 빈 포트 하나에서 받아요. 모든 요청에 토큰이 필요해요(`X-Maestro-Token`, `Authorization: Bearer`, 또는 WebSocket을 위한 `?token=`).
   - `GET /api/status`: `info`, 연결된 `clients` 수, `capabilities`.
   - `POST /api/hello`: 버전과 능력을 주고받아요. 보낸 쪽과 받는 쪽 모두 `{version, protocol, capabilities, pid}`를 실어요.
   - `POST /api/emit {event, payload}`: 연결된 모든 WebSocket 클라이언트에 보내요(단계 3부터 런타임이 이 길을 써요).
   - `POST /api/shutdown`: 멈춰요.
   - `GET /ws`: WebSocket이에요. 연결하면 먼저 `{"type":"hello","daemon":{…}}`를 받고, 그 뒤로 `{"type":"event","event","payload"}`를 받아요.
-- **데몬은 하나만**: `serve`는 무엇보다 먼저 `daemon.lock`을 잡아요. 잠금을 못 잡은 프로세스는 아무 파일도 건드리지 않고 끝나요. 그 프로세스를 띄운 `start()`는 이미 떠 있는 데몬이 답할 때까지 기다려요. 10초 안에 답이 없으면 띄운 프로세스를 kill해서 고아를 남기지 않아요. 임시 파일 이름은 `<파일>.<pid>.tmp`라서 두 프로세스가 같은 임시 파일을 쓰지 않아요.
+- **데몬은 하나만**: `serve`는 무엇보다 먼저 `daemon.lock`을 잡아요. 잠금을 못 잡은 프로세스는 아무 파일도 건드리지 않고 끝나요. 그 프로세스를 띄운 `start()`는 이미 떠 있는 데몬이 답할 때까지 기다려요. 10초 안에 답이 없으면 띄운 프로세스를 kill해서 고아를 남기지 않아요. 임시 파일 이름은 `<파일>.<pid>.tmp`라서 두 프로세스가 같은 임시 파일을 쓰지 않아요. 실행 파일도 임시 이름으로 복사한 뒤 rename으로 옮겨서, 다른 starter가 반쯤 복사된 파일을 실행하지 않아요. spawn이 실패해도(다른 starter가 파일을 쓰는 중) 바로 오류로 끝내지 않고, 다른 데몬이 답하는지 기다려요.
+- **찾을 수 없게 된 데몬**: 데몬은 2초마다 `daemon.json`과 토큰 파일이 자기 것인지 보고, 없어지거나 바뀌었으면 다시 써요. `status()`는 연결이 안 되더라도 `daemon.alive`가 잠겨 있으면(살아 있는 데몬이 있으면) `daemon.json`을 지우지 않아요.
+- **핸들을 물려주지 않음**: Windows에서는 `CreateProcessW`를 `bInheritHandles = FALSE`와 `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`로 불러요. std의 `Command`는 상속 가능한 핸들을 모두 물려줘서, 데몬이 시작한 쪽의 파이프를 쥐고 있게 돼요(`maestro daemon start | cat`이 끝나지 않음). 유닉스에서는 std가 자기 파일 기술자를 close-on-exec로 열고, stdio는 null, 프로세스 그룹은 따로예요.
 - **느린 클라이언트**: WebSocket 클라이언트마다 상한 256짜리 큐와 쓰기 스레드가 있어요(쓰기 한 번에 timeout 10초). `broadcast`는 잠금 안에서 큐에 넣기만 해요. 큐가 가득 차거나 쓰기가 실패하면 그 클라이언트만 닫아요. 그래서 읽지 않는 창 하나가 다른 클라이언트나 `/api/status`를 막지 않아요.
 - **살아 있는지 확인**: 데몬이 30초마다 ping을 보내요. 클라이언트(`listen`)는 90초 동안 아무 프레임도 받지 못하면 연결을 끊고 다시 붙어요. `status()`는 연결이 거절되거나 다른 프로세스가 답할 때만 `daemon.json`을 지워요. 답이 늦을 뿐이면 남겨 둬요.
 - **앱** (`daemon_link.rs`): 시작할 때 백그라운드 스레드에서 `daemon::ensure`를 불러요. 데몬이 없으면 띄우고, 있으면 hello를 주고받은 뒤 WebSocket으로 연결해 둬요. 연결이 끊기면 2초 뒤부터 다시 시도해요(실패가 이어지면 최대 60초 간격). 받은 메시지는 아직 쓰지 않아요. 에이전트·PTY·승인은 그대로 앱 안에 있어요. `MAESTRO_NO_DAEMON=1`이면 이 연결을 통째로 끕니다.
@@ -83,6 +85,7 @@ updated: 2026-12-11
 - **설치 폴더 밖의 복사본에서 실행**: 데몬은 `~/.maestro/daemon/<버전>/`의 복사본으로 실행해요. Windows는 실행 중인 exe를 잠가서, 앱 폴더의 파일로 실행하면 업데이터가 그 파일을 바꾸지 못해요. `~/.maestro/bin/maestro`도 쓰지 않아요. 그 파일은 앱이 시작할 때마다 덮어써요. 옛 버전 폴더는 새 데몬을 띄운 뒤 지워요.
 - **포트는 고정하지 않음**: `127.0.0.1:0`으로 빈 포트를 받아 `daemon.json`에 적어요. 다른 프로그램과 부딪힐 일이 없어요.
 - **잠금은 OS 파일 잠금(`File::try_lock`)**: pid를 적은 파일만으로는 죽은 데몬의 파일을 치울지 판단해야 해요. OS 잠금은 프로세스와 함께 풀려서 그 판단이 필요 없어요. Rust 1.89부터 std에 있어요.
+- **잠금 파일이 둘인 이유**: 살아 있는지 보려면 잠금을 잠깐 잡아 봐야 해요. 이걸 `daemon.lock`으로 하면 그 순간에 뜨던 데몬이 잠금을 못 잡고 끝나요. 그걸 막으려고 재시도를 넣으면, 경쟁에서 진 데몬이 재시도하는 사이 `stop`이 잠금을 풀어 몰래 떠 버려요(실제로 재현했어요). 그래서 `daemon.lock`은 한 번만 시도하고, 살아 있는지는 `daemon.alive`로 봐요. 데몬은 `daemon.alive`를 기다려서라도 잡아요.
 - **Windows 소켓 timeout은 읽는 핸들에**: Windows에서는 `try_clone`한 소켓끼리 timeout을 나눠 갖지 않아요. 그래서 읽기 timeout은 실제로 읽는 핸들에, 쓰기 timeout은 쓰기 스레드의 핸들에 걸어요.
 - **WebSocket·SHA-1은 직접 구현**: 핸드셰이크와 텍스트·ping·close 프레임만 있으면 돼서 의존성을 늘리지 않았어요. RFC 예시 값으로 테스트해요.
 - **버전 규칙** (`needs_restart`): 데몬 버전이 앱보다 낮거나, 프로토콜이 다르거나, 앱에 필요한 능력이 없으면 앱이 데몬을 다시 시작해요. 데몬 버전이 더 높으면 그대로 써요. 단계 2의 데몬에는 에이전트가 없어서 언제 다시 시작해도 안전해요. 단계 3부터는 "일하는 에이전트가 없을 때만"이라는 조건이 붙어요.
@@ -96,6 +99,8 @@ updated: 2026-12-11
 
 - `daemon.rs` 단위 테스트: SHA-1과 accept 키(RFC 값), 프레임 왕복, 버전 규칙, 서버(상태·hello·이벤트·잘못된 토큰·종료 후 정리), 남은 `daemon.json`, 로그 회전.
 - `ensure_starts_a_daemon_once_and_reuses_it`(`#[ignore]`, 먼저 `maestro-cli`를 빌드해야 해요): 처음 부르면 띄우고, 다시 부르면 같은 데몬을 쓰고, 능력이 모자라면 다시 시작해요.
+- 잃어버린 `daemon.json`·토큰 되살리기(`status`는 그동안 파일을 지우지 않음), Windows 인자 따옴표.
+- `#[ignore]` 테스트들(빌드한 `maestro-cli` 필요): `daemon.json`을 잃은 데몬을 `start`가 찾아냄, 시작한 쪽의 파이프를 쥐지 않음(출력을 끝까지 읽는 `output()`이 15초 안에 끝남), 동시 `start` 뒤 `stop`하면 아무 데몬도 다시 뜨지 않음.
 - 잠금(두 번째 `serve`는 아무것도 건드리지 않고 실패), 읽지 않는 클라이언트(큐가 차면 그 클라이언트만 닫히고 `status`는 바로 답함), 조용한 데몬(클라이언트가 timeout으로 끝냄), 옛 버전 폴더 정리.
 - `starts_at_once_leave_one_daemon`(`#[ignore]`): `start` 4개를 동시에 불러도 모두 같은 데몬을 받고, 로그의 started는 1줄이에요. 임시 `--dir`에서 CLI로 같은 것을 해 봤더니 데몬 프로세스는 하나였고, `stop` 뒤에는 하나도 남지 않았어요.
 - 임시 `USERPROFILE`에서 실제 `maestro daemon status/start/restart/stop`을 실행했어요(재시작하면 새 pid가 나오고, 멈추면 파일이 정리돼요).

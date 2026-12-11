@@ -220,9 +220,10 @@ fn claude_logged_in(home: &Path, dir: &Path, env: &dyn Fn(&str) -> bool) -> Opti
     if read_json(&dir.join(".credentials.json")).is_some_and(|c| c["claudeAiOauth"].is_object()) {
         return Some(true);
     }
-    // with CLAUDE_CONFIG_DIR the config file moves into it
-    let config = [dir.join(".claude.json"), home.join(".claude.json")].into_iter().find_map(|p| read_json(&p));
-    if config.is_some_and(|c| c["oauthAccount"].is_object() || c["primaryApiKey"].is_string()) {
+    // with CLAUDE_CONFIG_DIR the config file moves into it. Either file with an account counts: a stale one left in the
+    // config folder (no account in it) must not hide the real `~/.claude.json` (a Mac had one from months before)
+    let account = |p: PathBuf| read_json(&p).is_some_and(|c| c["oauthAccount"].is_object() || c["primaryApiKey"].is_string());
+    if account(dir.join(".claude.json")) || account(home.join(".claude.json")) {
         return Some(true);
     }
     Some(false)
@@ -839,6 +840,10 @@ mod tests {
         assert_eq!(claude_logged_in(&home, &dir, &none), Some(false));
         std::fs::write(home.join(".claude.json"), r#"{"oauthAccount":{"emailAddress":"x"}}"#).unwrap();
         assert_eq!(claude_logged_in(&home, &dir, &none), Some(true));
+        // a stale `.claude.json` in the config folder, without an account, doesn't hide the real one
+        std::fs::write(home.join(".claude/.claude.json"), r#"{"numStartups":3}"#).unwrap();
+        assert_eq!(claude_logged_in(&home, &dir, &none), Some(true));
+        std::fs::remove_file(home.join(".claude/.claude.json")).unwrap();
         std::fs::remove_file(home.join(".claude.json")).unwrap();
         std::fs::write(home.join(".claude/.credentials.json"), r#"{"claudeAiOauth":{"refreshToken":"t"}}"#).unwrap();
         assert_eq!(claude_logged_in(&home, &dir, &none), Some(true));

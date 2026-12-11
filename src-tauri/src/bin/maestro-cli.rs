@@ -28,10 +28,27 @@ fn parse(args: &[String]) -> Result<(String, serde_json::Map<String, serde_json:
                 }
             }
         } else {
-            words.push(a.as_str());
+            words.push(escape(a));
         }
     }
     Ok((words.join("/"), flags))
+}
+
+/// A word as it rides in the request line: what would end or cut the path there (space, `%`, `?`, `#`, control
+/// characters) as `%XX`; the server decodes it (`util::unescape_route`). `project open "My App"` stays one word.
+fn escape(w: &str) -> String {
+    let mut out = String::new();
+    for c in w.chars() {
+        if c == '%' || c == '?' || c == '#' || c.is_whitespace() || c.is_control() {
+            let mut b = [0u8; 4];
+            for byte in c.encode_utf8(&mut b).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn call(route: &str, body: &str) -> Result<(u16, String), String> {
@@ -133,6 +150,8 @@ mod tests {
         let a: Vec<String> = ["merge-request", "api", "--verified", "ok"].iter().map(|s| s.to_string()).collect();
         let (route, flags) = parse(&a).unwrap();
         assert_eq!(route, "merge-request/api");
+        let a: Vec<String> = ["project", "open", "My App%?"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse(&a).unwrap().0, "project/open/My%20App%25%3F");
         assert_eq!(flags["verified"], "ok");
         // a flag given again is a list
         let a: Vec<String> = ["task", "open", "--sub", "a", "--sub", "b", "--sub", "c"].iter().map(|s| s.to_string()).collect();

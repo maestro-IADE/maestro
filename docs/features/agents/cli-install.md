@@ -71,7 +71,7 @@ updated: 2026-12-11
 - Claude Code(`claude_logged_in`):
   - env `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` 중 하나가 있으면 로그인됨
   - `CLAUDE_CONFIG_DIR`(없거나 비어 있으면 `~/.claude`, `claude::config_dir`)의 `.credentials.json`에 `claudeAiOauth`가 있으면 로그인됨(Windows, Linux)
-  - `~/.claude.json`(또는 설정 폴더 안)에 `oauthAccount`나 `primaryApiKey`가 있으면 로그인됨(macOS는 토큰이 키체인에 있어서 이걸로 봐요)
+  - `~/.claude.json`이나 설정 폴더 안의 `.claude.json`, 둘 중 하나라도 `oauthAccount`나 `primaryApiKey`가 있으면 로그인됨(macOS는 토큰이 키체인에 있어서 이걸로 봐요). 설정 폴더에 계정 없는 오래된 파일이 있어도 `~/.claude.json`까지 봐요
   - 아니면 로그인 필요
 - Codex(`codex_logged_in`): `OPENAI_API_KEY`, 또는 `CODEX_HOME`(`~/.codex`)의 `auth.json`에 `tokens`/`OPENAI_API_KEY`. `config.toml`이 keyring 저장을 쓰면 "알 수 없음"
 - 파일이 아무것도 말해 주지 않으면("알 수 없음") 카탈로그 `login_check`(`LoginCheck { bin, args, says_out }`)가 있는 에이전트는 그 명령을 실행해요(`cli::login_check`). 출력은 읽지 않고 종료 코드만 봐요. 8초 안에 안 끝나거나 프로그램이 없으면 알 수 없음이에요.
@@ -114,6 +114,7 @@ updated: 2026-12-11
 
 ## 결정 기록
 
+- 2026-12-11 (맥에서 확인): Claude Code가 로그인돼 있는데 "로그인 필요"로 나왔어요. `~/.claude/.claude.json`에 계정 없는 오래된 파일(10월)이 있었고, 로그인 확인은 그 파일을 먼저 읽으면 `~/.claude.json`을 보지 않았어요. 이제 두 파일 중 하나라도 계정이 있으면 로그인됨이에요. 같은 맥에서 Claude Code 업데이트가 반쯤 끊겨 실행 파일이 망가졌을 때(종료 코드 126)도 "로그인 필요"로 보였는데, 이건 아직 따로 알아보지 않아요(사용자 결정 대기).
 - 2026-12-11 (#69 나머지): Antigravity를 앱이 아니라 CLI(`agy`)로 설치해요. Flutter 문서와 antigravity.google/docs/cli/install에 winget `Google.AntigravityCLI`와 `cli/install.sh`가 있어서예요. Homebrew cask도 있지만 macOS만이라 install.sh 하나로 맞췄어요. 쓸 데가 없어진 `Install::Guide`는 지웠어요.
 - 2026-12-11 (#69 나머지, 리뷰 수정): 앱에 딸린 옛 `agy`가 winget으로 깐 새 CLI를 가려 "버전 낮음"이 풀리지 않을 수 있었어요. winget 폴더를 앞에 두고, 옛 앱 사본이면 앱을 업데이트하라고 안내해요. 앱 사본을 건너뛰고 찾는 안은 PATH에서 먼저 찾는 규칙을 깨서 고르지 않았어요.
 - 2026-12-11 (#69 나머지): 남은 에이전트의 로그인 확인 명령을 찾았어요. 상태 명령이 문서에 있는 건 Hermes(`hermes auth status`)뿐이고, Copilot은 자기 명령 대신 `gh auth status`로 한 갈래만 봐요. 종료 코드 뜻이 확실하지 않은 명령은 0만 로그인됨으로 믿고(`says_out: false`), 틀려도 "로그인 필요"로 잘못 막지 않게 했어요. 명령이 없는 에이전트(Grok, Kimi, Vibe, Droid, Windows 밖 Antigravity)는 로그인 화면을 띄우지 않고는 알 길이 없어서 지금처럼 파일·env로 두었어요.

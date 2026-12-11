@@ -2,9 +2,9 @@
 title: 창 프레임과 위쪽 막대
 area: ui
 status: done
-files: [src/App.tsx, src/Workspace.tsx, src/nodes/Attention.tsx, src/UpdateNotice.tsx, src/shortcuts.ts, src/ui/useShortcuts.ts, src/ui/useOsNotify.ts, src/styles.css, src-tauri/tauri.conf.json, src-tauri/tauri.macos.conf.json, src-tauri/src/workspace.rs, src/main.tsx, src-tauri/src/webview.rs, src-tauri/Cargo.toml, src-tauri/capabilities/default.json, src/quitAsk.ts, src-tauri/src/main.rs]
+files: [src-tauri/icons/icon-source-mac.svg, src/App.tsx, src/Workspace.tsx, src/nodes/Attention.tsx, src/UpdateNotice.tsx, src/shortcuts.ts, src/ui/useShortcuts.ts, src/ui/useOsNotify.ts, src/styles.css, src-tauri/tauri.conf.json, src-tauri/tauri.macos.conf.json, src-tauri/src/workspace.rs, src/main.tsx, src-tauri/src/webview.rs, src-tauri/Cargo.toml, src-tauri/capabilities/default.json, src/quitAsk.ts, src-tauri/src/main.rs]
 related: [features/ui/macos-system.md, features/ui/attention.md, features/ui/os-notifications.md, features/ui/side-panels.md, features/ui/themes-and-motion.md, features/ui/shortcuts.md, features/ui/settings-dialog.md, features/ui/auto-update.md, features/ui/split-and-windows.md, features/ui/dev-tools.md]
-updated: 2026-12-08
+updated: 2026-12-11
 ---
 
 # 창 프레임과 위쪽 막대
@@ -59,7 +59,7 @@ Maestro는 운영체제의 기본 제목 표시줄을 끄고(`decorations: false
 - 끄기 전 확인: main.rs의 `RunEvent::WindowEvent { label: "main", CloseRequested }`에서 `working_agents`(에이전트이고 살아 있고 상태가 `Running`)를 보고, `may_close(quit_ok, working, quit_asked)`가 거짓이면 `api.prevent_close()` 하고 메인 창에 `app://quit-ask`(그 워크트리 경로 목록)을 보내요. `useQuitAsk`(src/quitAsk.ts, `App`에서만)가 `ask()`로 묻고 `quit_app(quit)`로 답해요. `quit: true`면 `quit_ok`를 세우고 메인 창을 다시 닫아서, 평소 닫기와 같은 길(`Destroyed` → `app.exit(0)` → `RunEvent::Exit`에서 모든 에이전트 끝내기)로 가요. `quit_asked`는 물은 시각이고 답이 오면 지워요. 시험: main.rs `closing_asks_only_while_agents_work_and_a_stuck_ask_lets_it_go`.
 - 권한(capabilities/default.json): start-dragging, minimize, toggle-maximize, close, set-title, request-user-attention, 알림 셋(`notification:allow-is-permission-granted`, `allow-request-permission`, `allow-notify`). 권한 없이 부르면 실행 중에 거부돼요
 - 로고(`LogoMotion`, LogoMotion.tsx): 검은 공으로 만든 메타볼 M이에요. 양쪽 두 덩어리(오케스트라)는 위·아래 공이 목으로 이어져 있고, 가운데 아래 작은 공이 지휘자예요. 공들을 흐린 뒤 알파 경계로 다시 자르는 SVG 필터로 이음새를 매끄럽게 해요. 색은 테마의 글자색(`--mae-text`, 글자 옆에서는 그 글자색)을 따라서 타일 없이 그려요. 정사각형이에요(viewBox `-4 -6.5 56 56`). 위쪽 막대에서는 정지 상태예요. 움직이는 로딩 로고는 멈춰 있을 땐 정지 로고와 똑같고, 돌기 시작하면 색이 있는 빛 버전으로 서서히 바뀌었다가(`lit`) 제자리에 돌아오기 직전 다시 원래 색으로 돌아와요. 각 덩어리는 한 바퀴를 다 돌아 자기 자리로 돌아와요. 빛 버전은 공 다섯 개에 색(`BALL_COLORS`)을 주고 공마다 중심이 흰색이에요. 덩어리끼리 겹치는 곳은 `mix-blend-mode: plus-lighter`(가산 혼합)로 더해지고, 은은한 빛 번짐과 로고 중심의 흰빛이 있어요(시험 중).
-- 앱 아이콘(검은 둥근 모서리 사각형 타일 위 옅은 로고. 2026-11-15에 원 타일에서 바꿨어요, 사용자 요청. 타일 색은 2026-11-18에 진회색 `#111`에서 검정 `#000`으로 바꿨어요, 사용자 요청 "데스크탑 로고 배경이 약간 진회색이지? 검은색으로"): 같은 모양을 `src-tauri/icons/icon-source.svg`로 둬요. SVG에서 바로 각 크기를 만들면 로고를 잇는 goo 필터(흐림 + 가파른 알파 문턱)가 가장자리 중간색을 없애 작은 크기에서 계단이 져요. 그래서 `npx tauri icon src-tauri/icons/icon-source.svg -o <임시폴더> --png 4096`으로 크게 한 장 그리고, 1024로 Lanczos 축소한 PNG를 `npx tauri icon <그 PNG>`에 넣어 모든 크기를 만들어요(2026-11-18). 안드로이드·iOS 폴더는 지웠어요. 웹사이트 파비콘(maestro-web `public/icon.png`, 256px)도 같은 4096 그림을 줄여 만들어요. 아이콘을 바꾼 뒤에는 앱을 다시 빌드해야 실행 파일에 들어가요(`build.rs`를 건드려 다시 빌드).
+- 앱 아이콘(검은 둥근 모서리 사각형 타일 위 옅은 로고. 2026-11-15에 원 타일에서 바꿨어요, 사용자 요청. 타일 색은 2026-11-18에 진회색 `#111`에서 검정 `#000`으로 바꿨어요, 사용자 요청 "데스크탑 로고 배경이 약간 진회색이지? 검은색으로"): 같은 모양을 `src-tauri/icons/icon-source.svg`로 둬요. SVG에서 바로 각 크기를 만들면 로고를 잇는 goo 필터(흐림 + 가파른 알파 문턱)가 가장자리 중간색을 없애 작은 크기에서 계단이 져요. 그래서 `npx tauri icon src-tauri/icons/icon-source.svg -o <임시폴더> --png 4096`으로 크게 한 장 그리고, 1024로 Lanczos 축소한 PNG를 `npx tauri icon <그 PNG>`에 넣어 모든 크기를 만들어요(2026-11-18). 안드로이드·iOS 폴더는 지웠어요. 웹사이트 파비콘(maestro-web `public/icon.png`, 256px)도 같은 4096 그림을 줄여 만들어요. 아이콘을 바꾼 뒤에는 앱을 다시 빌드해야 실행 파일에 들어가요(`build.rs`를 건드려 다시 빌드). **macOS 아이콘은 따로예요**: `src-tauri/icons/icon-source-mac.svg`는 같은 타일과 로고를 애플 아이콘 격자에 맞춘 것이에요(1024 캔버스 안에 824 크기, 모서리 185, 둘레 100은 비워요). 같은 방법(4096으로 그려 1024로 줄이기)으로 만든 PNG에서 `icon.icns`만 가져와요. `tauri.conf.json`의 `bundle.icon`에 `icons/icon.icns`가 있어야 맥 번들이 그것을 써요(없으면 128px PNG를 키워 써요). Windows 아이콘은 지금처럼 큰 타일이에요.
 - 로딩 화면(`LogoLoading`): 2026-12-09부터 28px 회전 원이에요(사용자: "기존 로고 에니메이션으로 로딩하던 것들 다 그냥 원형로딩으로 바꾸자.. 조금 부담스러운거 같아. 대신 로고 애니메이션이 초기화면에 들어갔으니 이걸로 만족할래"). 아래는 그 전까지 쓰던 움직이는 로고 루프의 기록이에요(`LogoMotion`의 `moving`, 지금은 쓰는 곳이 없어요). 움직이는 로고는 빈 가운데 화면의 `LogoLive`(웹사이트와 같은 코드)로 옮겨 갔어요.
   - 로고 모양으로 잠깐 멈춰요.
   - 지휘자가 먼저 출발하고 오케스트라가 조금 늦게 따라와요.
@@ -77,6 +77,7 @@ Maestro는 운영체제의 기본 제목 표시줄을 끄고(`decorations: false
 
 ## 결정 기록
 
+- 2026-12-11 (사용자: 맥 Dock 아이콘 사진과 함께 "로고가 사진처럼 뭐에 감싸져 있어"): macOS 26은 애플 격자(1024 안의 824 타일)를 채우지 않는 아이콘을 회색 타일 안에 넣어 보여요. 우리 타일은 캔버스의 93%를 채웠고, 번들 아이콘 목록에 `icon.icns`가 없어서 맥은 128px PNG에서 아이콘을 만들었어요. 맥용 소스를 격자에 맞춰 따로 두고 `icon.icns`를 목록에 넣었어요. 맥에서 아직 보지 않았어요.
 - 2026-12-08 (사용자: "우리 특정상황에서 탭을 창 탭까지 올려버리게 했는데 이러면 창잡고 드래그 등등 유용한 이펙트가 안되고 넘 특정상황에서만 위로 올라오니까 그냥 한 칸 밑에 있는 걸 유지해보리자"): 위쪽 막대에 탭이 올라오지 않아요. 막대의 가운데는 늘 창을 끄는 빈 곳(`BarSpace`, `.tb-space`)이고, 왼쪽·오른쪽 버튼 묶음은 와이드에서도 내용만큼의 폭이에요. → [가운데 화면 탭](stage-tabs.md)
 - 2026-12-08 (사용자가 Mac에서 보고: 버튼 위쪽 여유가 부족함, 창의 둥근 모서리 뒤로 각진 배경이 보임, 오른쪽 패널 버튼이 창 끝에 붙어 잘림, 그리고 "전체 화면일 때는 그 여백을 없애서"): 버튼을 2pt 내리고(y 18 → 20), 페이지를 창 모서리에 맞춰 자르고, 막대 오른쪽에 8px을 두고, 전체 화면에서는 왼쪽 자리를 비우지 않게 했어요.
 - 2026-12-08 (사용자: Mac에서 개발 빌드를 띄워 보고 "흠 보니까 알겠네 가장 중요한 문제가 있어. mac의 창버튼이 아니네"): macOS에서는 Windows 모양의 창 버튼을 그리지 않고 macOS의 창 버튼을 써요. 제목 표시줄을 다시 켜지 않고 Overlay로 깐 것은 막대(탭, 패널 토글, 끌기)를 그대로 두려는 것이에요. 버튼은 macOS 앱들처럼 막대 왼쪽 끝이에요. → 이슈 #68

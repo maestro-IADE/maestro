@@ -50,4 +50,5 @@ updated: 2026-12-11
 - 검사: 시작 전 `status`(종료 코드 3), `start` 뒤 파일(`daemon.json`, `daemon.token`, `daemon.lock`, 버전 폴더), 틀린 토큰은 401(HTTP·WebSocket 모두), `status`·`hello`의 버전과 능력, WebSocket 두 개가 hello 뒤 `emit`을 받음, 나간 클라이언트는 세지 않음, `restart`(새 pid·새 토큰, 옛 연결이 끊기고 새 연결이 다시 이벤트를 받음), 두 번째 `start`는 같은 데몬, `stop` 뒤 파일과 포트 정리.
 - `Harness`가 끝날 때(`Drop`) 데몬을 멈추고 폴더를 지워서, 실패해도 데몬이 남지 않아요.
 - 단계 3·4·5는 같은 장치에 자기 검사를 더하면 돼요(예: 위 "단계 5에서 할 일" 5).
-- **CLI 출력은 파일로 받아요.** Windows에서 `maestro daemon start`의 stdout을 파이프로 받으면 끝나지 않아요. `start`가 띄운 데몬이 CLI의 상속 가능한 stdout 핸들(파이프의 쓰기 끝)을 물려받아, 읽는 쪽이 데몬이 죽을 때까지 EOF를 못 봐요. 데몬 쪽 `Stdio::null`로는 막히지 않아요. 고치는 일은 daemon 워커에게 알렸어요(`daemon.rs`).
+- **CLI 출력은 파이프로 받아요**(`Command::output()`). 처음엔 Windows에서 `start`가 띄운 데몬이 CLI의 stdout 파이프를 물려받아 끝나지 않았어요. 이 장치가 그걸 찾았고, 지금 데몬은 핸들을 물려받지 않고 떠요(`daemon.rs`: `CreateProcessW`, `bInheritHandles` 거짓). 다시 생기면 이 테스트가 멈춰요.
+- `status`·`stop`은 출력 전체가 아니라 키 하나(`running`, `stopped`)와 종료 코드로 봐요. 출력에 키가 더해져도 깨지지 않게요.

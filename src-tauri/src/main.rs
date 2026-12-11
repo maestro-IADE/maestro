@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod acp;
+mod app_routes;
+mod app_settings;
 mod acp_agent;
 mod acp_log;
 mod acp_runtime;
@@ -60,6 +62,7 @@ mod star;
 mod tui_wait;
 mod usage;
 mod util;
+mod voice;
 mod workspace;
 mod worktree;
 
@@ -3780,6 +3783,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_routes::settings_mirror,
+            app_routes::assistant_ensure,
             list_repos,
             project_icon,
             project_owner,
@@ -3954,6 +3959,20 @@ fn main() {
             webview::web_close,
             webview::web_hide_all,
             webview::web_snap,
+            // 음성 입력 (voice/mod.rs)
+            voice::voice_devices,
+            voice::voice_models,
+            voice::voice_suggested,
+            voice::voice_model_download,
+            voice::voice_model_cancel,
+            voice::voice_model_remove,
+            voice::voice_cloud_key_set,
+            voice::voice_cloud_key_has,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
+            voice::voice_test,
+            voice::voice_cleanup,
             webagent::dev_web,
         ])
         .build(tauri::generate_context!())

@@ -28,16 +28,12 @@ impl Harness {
         Harness { dir }
     }
 
-    /// `maestro daemon <cmd> --dir <dir>`: (exit code, its JSON output). Its output goes to a file, not a pipe: the
-    /// daemon `start` leaves running would hold a pipe's write end open (Windows hands inheritable handles down),
-    /// and reading it to the end would wait for the daemon to exit.
+    /// `maestro daemon <cmd> --dir <dir>`: (exit code, its JSON output). Read through a pipe: the daemon `start`
+    /// leaves running inherits no handles, so the pipe ends when the CLI does.
     fn cli(&self, cmd: &str) -> (i32, Value) {
-        let out = self.dir.parent().unwrap().join(format!("{}.{cmd}.out", self.dir.file_name().unwrap().to_string_lossy()));
-        let file = std::fs::File::create(&out).unwrap();
-        let status = Command::new(CLI).args(["daemon", cmd, "--dir"]).arg(&self.dir).stdout(file).stderr(std::process::Stdio::null()).status().expect("maestro-cli runs");
-        let text = std::fs::read_to_string(&out).unwrap_or_default();
-        let _ = std::fs::remove_file(&out);
-        (status.code().unwrap_or(-1), serde_json::from_str(text.trim()).unwrap_or(Value::Null))
+        let out = Command::new(CLI).args(["daemon", cmd, "--dir"]).arg(&self.dir).output().expect("maestro-cli runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        (out.status.code().unwrap_or(-1), serde_json::from_str(text.trim()).unwrap_or(Value::Null))
     }
 
     fn info(&self) -> Value {
@@ -160,7 +156,8 @@ fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
 fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
     let h = Harness::new("life");
     // none yet: status says so with exit code 3
-    assert_eq!(h.cli("status"), (3, json!({ "running": false })));
+    let (code, st) = h.cli("status");
+    assert_eq!((code, &st["running"]), (3, &json!(false)), "{st}");
 
     // start: its files, and the copy it runs from (not the CLI that started it)
     let (code, started) = h.cli("start");
@@ -224,7 +221,8 @@ fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
     assert_eq!(same["pid"], again["pid"]);
 
     // stop: its files go and the port closes
-    assert_eq!(h.cli("stop"), (0, json!({ "stopped": true })));
+    let (code, stopped) = h.cli("stop");
+    assert_eq!((code, &stopped["stopped"]), (0, &json!(true)), "{stopped}");
     wait_until("the port to close", || !alive(port2));
     assert!(!h.dir.join("daemon.json").exists());
     assert_eq!(h.cli("status").0, 3);

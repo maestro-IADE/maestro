@@ -19,8 +19,8 @@ type TermList = {
   /** the terminal the panel shows; null: the folder's cards */
   on: string | null;
   /** the panel's tab: 터미널 (the cards, a terminal), or 웹 (the worktree's page, WebView.tsx) */
-  tool: "term" | "web" | "tasks";
-  setTool: (tool: "term" | "web" | "tasks") => void;
+  tool: "term" | "web" | "tasks" | "chat";
+  setTool: (tool: "term" | "web" | "tasks" | "chat") => void;
   add: (t: TermTab) => void;
   remove: (id: string) => void;
   rename: (id: string, name: string) => void;
