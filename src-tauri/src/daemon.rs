@@ -20,7 +20,7 @@
 //!   process was started with (`owner`); a client
 //!   writes and resizes over its WebSocket (`{"type": "pty.write", "id", "b64"}`, `{"type": "pty.resize", "id",
 //!   "cols", "rows"}`) so keys keep their order. A WebSocket gives its owner key in `X-Maestro-Client`: only then
-//!   does it get that key's processes' output, write to them, and keep them alive.
+//!   does it get that key's processes' output, write to them, and keep them alive, and only the app may (`peer::of`).
 //! - Starting a process (`/api/pty/spawn`, `/api/proc/spawn`) and `kill-owner` are for the app only: the app that
 //!   started the daemon names its executable (`daemon run --app <path>`), and the daemon asks the OS which
 //!   executable holds the other end of each such request (`peer::of`). The token and a made-up key aren't enough.
@@ -752,6 +752,12 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             respond(&mut s, code, &v);
         }
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
+            // a connection that names an owner key gets its processes' output and types into them: the app's only
+            // (the OS says who's at the other end); one without a key gets the daemon's general events alone
+            if req.header("x-maestro-client").is_some() && !from_app(&s, app) {
+                log(p, "/ws with an owner key refused: not from the app");
+                return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
+            }
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));
             r.get_ref().set_read_timeout(None).ok();

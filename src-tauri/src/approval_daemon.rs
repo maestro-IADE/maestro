@@ -24,8 +24,9 @@ pub struct DaemonApprovals {
     key: String,
 }
 
-/// This app run's key: random, never written anywhere.
-fn run_key() -> String {
+/// This app run's key: random, never written anywhere. The same key owns its terminals and runtimes in the daemon
+/// (daemon_link.rs).
+pub(crate) fn run_key() -> String {
     static KEY: OnceLock<String> = OnceLock::new();
     KEY.get_or_init(new_key).clone()
 }

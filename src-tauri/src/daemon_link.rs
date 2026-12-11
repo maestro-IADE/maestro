@@ -45,7 +45,8 @@ pub fn start(home: &Path) {
         eprintln!("[maestro] daemon: maestro-cli not found next to the app");
         return;
     };
-    let link = LINK.get_or_init(|| Link::new(Paths::of_home(home))).clone();
+    // the app run's one key: approvals (approval_daemon.rs) and processes alike
+    let link = LINK.get_or_init(|| Link::with_key(Paths::of_home(home), crate::approval_daemon::run_key())).clone();
     // this app's executable: the daemon starts processes for it alone
     let Ok(app) = std::env::current_exe() else { return };
     thread::spawn(move || {
@@ -136,11 +137,16 @@ pub struct Link {
 }
 
 impl Link {
+    /// A link with a key of its own (tests: two apps).
+    #[cfg(test)]
     fn new(p: Paths) -> Arc<Link> {
         // std's RandomState is seeded randomly per instance (no crate needed); four of them make 256 bits
         let part = |i: u64| std::collections::hash_map::RandomState::new().hash_one((i, std::process::id(), std::time::SystemTime::now()));
-        let owner: String = (0..4).map(|i| format!("{:016x}", part(i))).collect();
-        let tag = format!("app-{:08x}", part(9) as u32);
+        Link::with_key(p, (0..4).map(|i| format!("{:016x}", part(i))).collect())
+    }
+
+    fn with_key(p: Paths, owner: String) -> Arc<Link> {
+        let tag = format!("app-{:08x}", std::collections::hash_map::RandomState::new().hash_one(std::process::id()) as u32);
         Arc::new(Link { p, owner, tag, conn: Mutex::new(None), remotes: Mutex::new(HashMap::new()), seq: AtomicU64::new(0) })
     }
 
@@ -945,7 +951,8 @@ mod tests {
         let p = temp("other-app");
         let d = daemon::serve_for(&p, daemon_pty_lease(), Some(if cfg!(windows) { "C:\\nowhere\\maestro.exe".into() } else { "/nowhere/maestro".into() })).unwrap();
         let link = Link::new(p.clone());
-        let _reader = connect(&link);
+        // it won't even take our WebSocket with a key (we're not its app)
+        assert!(daemon::connect(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT).is_err());
         let (got, on_data, exited, on_exit) = collect();
         let proc = DaemonPty(link.clone()).spawn("test://other-app", echo_req("in-the-app"), on_data, on_exit).unwrap();
         assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
@@ -1027,6 +1034,13 @@ mod tests {
         }
         thread::sleep(Duration::from_millis(500));
         assert!(!marker.exists(), "an intruder's command ran");
+        // nor open a WebSocket with a key: the OS says it's not the app
+        let out = std::process::Command::new("curl")
+            .args(["-s", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{http_code}", "--max-time", "5", "-H", &format!("X-Maestro-Token: {token}"), "-H", "Upgrade: websocket", "-H", "Connection: Upgrade", "-H", "Sec-WebSocket-Version: 13", "-H", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "-H", &format!("X-Maestro-Client: {}", link.owner)])
+            .arg(format!("http://127.0.0.1:{}/ws", info.port))
+            .output()
+            .expect("curl");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "403", "a keyed WebSocket from curl");
         // nor end ours
         let out = std::process::Command::new("curl")
             .args(["-s", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{http_code}", "-X", "POST", "-H", &format!("X-Maestro-Token: {token}"), "--data-binary", &json!({ "owner": link.owner }).to_string()])
