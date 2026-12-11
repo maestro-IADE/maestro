@@ -1,9 +1,10 @@
 //! Who is at the other end of a local connection (issue #72; docs/architecture/daemon-approvals.md "누가 답하나").
 //!
 //! The daemon's token is in a file every process of the user can read, agents included, so a request carrying it
-//! says nothing about who sent it. For what only the user may do (answer a permission prompt, see what waits, type
-//! into a terminal) the daemon asks the OS which process holds the other end of the TCP connection and which
-//! executable it runs:
+//! says nothing about who sent it. For what only the user may do the daemon asks the OS which process holds the other
+//! end of the TCP connection and which executable it runs. Used today for answering and listing permission prompts
+//! (daemon_approval.rs); the terminal routes (`/api/pty/*`, `pty.write` on the WebSocket) don't check it yet and
+//! should, the same way:
 //!
 //! - Windows: `GetExtendedTcpTable` (the connection's owning pid), then `QueryFullProcessImageNameW`.
 //! - Linux: `/proc/net/tcp` (the connection's socket inode), the process holding `socket:[inode]` among
