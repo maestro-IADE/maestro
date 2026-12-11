@@ -54,6 +54,7 @@ updated: 2026-12-11
 - 모델은 실행 중에 ureq로 `~/.maestro/voice/models`에 받아요(다른 Maestro 데이터처럼 `~/.maestro`). sherpa-onnx `asr-models` 릴리스의 `.tar.bz2`를 받고, int8 파일과 tokens만 남겨요. SenseVoice 2024-07-17(약 1GB 받고 약 230MB 남김), Whisper tiny(약 116MB), Parakeet TDT 0.6B v2 int8(약 482MB).
 - 구절 나누기는 Silero VAD 대신 에너지 게이트: 모델을 하나 더 받지 않아도 되고 테스트하기 쉬워요. 시끄러운 곳에서 부족하면 sherpa-onnx의 VAD로 바꿀 자리예요.
 - 리뷰(2026-12-11) 반영: 취소 뒤 늦게 들어오던 구절, 앞 세션의 늦은 stopped, 끝내기 때 버려지던 소리, 두 번 보내기, 다른 창으로 새던 말, 열린 채 남던 마이크, 빠진 마이크에서 끝나지 않던 듣기, 메인 스레드를 막던 시작을 고쳤어요. 세션 id는 화면이 정해요(시작 응답보다 먼저 오는 loading 이벤트도 알아보려고).
+- 기다린 뒤 보내는 글: 입력창 글은 늘 기다린 뒤의 입력창 값을 다시 읽어요(한글 조합 직후 Enter처럼 state가 한 박자 늦어도). 입력창 밖에서 온 글(`/model X` 고르기)만 `send`의 `apart` 표시로 그대로 보내요. 값 비교로 가르면 마지막 음절이 state에 아직 없을 때 마지막 받아쓴 말이 빠지고 지워졌어요(재리뷰).
 - Linux 빌드: cpal이 ALSA(`alsa-sys`)를 써서 CI와 릴리스의 apt 목록에 `libasound2-dev`를 더했어요.
 - 기기 안 모델은 스트리밍이 아니라서 "대기 중인 말"은 글자가 아니라 "…"로 보여요.
 - 음성 설정은 `maestro.settings`가 아니라 자기 저장소 `maestro.voice`: 다른 작업(util-chat #40의 설정 키 레지스트리)과 같은 줄을 건드리지 않게.

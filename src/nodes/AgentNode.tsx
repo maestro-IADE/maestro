@@ -1703,7 +1703,7 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   const pick = (c: MenuRow) => {
     setHi(0);
     if (isMention(c)) return setText(`@${c.name} `);
-    if (c.kind === "model") return send(`/model ${c.name}`);
+    if (c.kind === "model") return send(`/model ${c.name}`, false, true);
     // a playbook, named like a skill: it is picked (a chip over the message), and the message is written after it
     if (c.kind === "book") {
       pickBook(path, books.find((b) => b.title === c.name) ?? null);
@@ -1755,7 +1755,9 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
   // a terminal's output (termRefs.ts, a card's 에이전트에게): the same, as chips
   const termRefs = useTermRefs((s) => termRefsOf(s, path));
   const queued = useQueued(path, acp);
-  const send = async (t = text, steer = false): Promise<void> => {
+  // `apart`: `t` is not the box's words (a picked `/model X`); otherwise it is, however it was read (state or, after
+  // an IME Enter, the box itself)
+  const send = async (t = text, steer = false, apart = false): Promise<void> => {
     // dictating: the last words first, then what the box holds by then
     // (a second Enter or 보내기 while waiting does nothing: one send, not two)
     if (voiceWait.current) return;
@@ -1766,8 +1768,8 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
       } finally {
         voiceWait.current = false;
       }
-      // the box's words (the last phrase came in meanwhile); a message given apart from the box (`/model X`) as it was
-      return send(t === text ? (box.current?.value ?? t) : t, steer);
+      // the box's words as they are now (the last phrase came in meanwhile); a message apart from the box as it was
+      return send(apart ? t : (box.current?.value ?? t), steer, apart);
     }
     // `@name …`: to that worker (or agent beside this one), as typed into its own chat (a closed one starts again);
     // nothing of this agent's goes along (its runbook line, its canvas selection), and its own terminal waiting
