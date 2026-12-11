@@ -16,7 +16,9 @@
 //! - A client that doesn't read never holds the others up: each has its own bounded queue and writer thread, and
 //!   is dropped when its queue fills or a write times out. The daemon pings every `PING_EVERY`; a client hearing
 //!   nothing for `CLIENT_TIMEOUT` reconnects.
-//! - Step 2 holds no agents yet: the app connects and that's all.
+//! - Terminals (step 3, daemon_pty.rs): `/api/pty/spawn|kill|replay|kill-owner`, `GET /api/pty/list`; a client
+//!   writes and resizes over its WebSocket (`{"type": "pty.write", "id", "b64"}`, `{"type": "pty.resize", "id",
+//!   "cols", "rows"}`) so keys keep their order. A WebSocket says whose it is with `?client=<id>`.
 
 #![allow(dead_code)]
 
@@ -37,7 +39,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped when a message changes shape; a client and a daemon on different protocols restart the daemon.
 pub const PROTOCOL: u64 = 1;
 /// What this daemon can do; a client missing one it needs asks for a restart (`needs_restart`).
-pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown"];
+pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown", "pty"];
 const LOG_MAX: u64 = 1024 * 1024;
 /// How often the daemon pings its WebSocket clients, and how long a client waits for any frame before it
 /// reconnects.
@@ -173,6 +175,10 @@ impl Request {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
+    fn param(&self, name: &str) -> Option<&str> {
+        self.query.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))
+    }
+
     fn token(&self) -> Option<&str> {
         self.header("x-maestro-token")
             .or_else(|| self.header("authorization").and_then(|a| a.strip_prefix("Bearer ")))
@@ -244,7 +250,7 @@ pub fn http(port: u16, token: &str, method: &str, path: &str, body: Option<&Valu
     request(port, token, method, path, body).map_err(|e| e.to_string())
 }
 
-fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
+pub fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(HttpError::Connect)?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
@@ -399,6 +405,8 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
 /// A WebSocket client: its queue (its writer thread sends from it) and its socket, to close it.
 struct Client {
     id: u64,
+    /// the client id it gave (`?client=`): whose terminals it keeps alive
+    owner: Option<String>,
     queue: SyncSender<Arc<Vec<u8>>>,
     socket: TcpStream,
 }
@@ -413,7 +421,7 @@ struct Hub {
 impl Hub {
     /// A new client on `s`: frames queued for it are written by its own thread, each write bounded by
     /// `WRITE_TIMEOUT`; a write that fails closes the socket (its reader then ends and removes it).
-    fn add(&self, s: &TcpStream) -> Option<(u64, SyncSender<Arc<Vec<u8>>>)> {
+    fn add(&self, s: &TcpStream, owner: Option<String>) -> Option<(u64, SyncSender<Arc<Vec<u8>>>)> {
         let (mut out, socket) = (s.try_clone().ok()?, s.try_clone().ok()?);
         out.set_write_timeout(Some(WRITE_TIMEOUT)).ok()?;
         let (tx, rx) = sync_channel::<Arc<Vec<u8>>>(QUEUE_MAX);
@@ -426,7 +434,7 @@ impl Hub {
             }
         });
         let id = self.next.fetch_add(1, Ordering::SeqCst);
-        self.clients.lock().unwrap().push(Client { id, queue: tx.clone(), socket });
+        self.clients.lock().unwrap().push(Client { id, owner, queue: tx.clone(), socket });
         Some((id, tx))
     }
 
@@ -436,6 +444,10 @@ impl Hub {
 
     fn count(&self) -> usize {
         self.clients.lock().unwrap().len()
+    }
+
+    fn owners(&self) -> std::collections::HashSet<String> {
+        self.clients.lock().unwrap().iter().filter_map(|c| c.owner.clone()).collect()
     }
 
     /// Queues `f` for every client; one whose queue is full (it isn't reading) is closed and dropped.
@@ -466,6 +478,7 @@ pub struct Daemon {
     paths: Paths,
     stop: Arc<AtomicBool>,
     hub: Arc<Hub>,
+    pub ptys: Arc<crate::daemon_pty::Ptys>,
     accept: Option<thread::JoinHandle<()>>,
 }
 
@@ -507,6 +520,11 @@ fn shut(stop: &AtomicBool, port: u16) {
 
 /// Starts serving: a new token, `daemon.json` written once the port is open.
 pub fn serve(p: &Paths) -> Result<Daemon, String> {
+    serve_with(p, crate::daemon_pty::LEASE)
+}
+
+/// `serve`, with the time a client may be gone before its terminals are killed.
+pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
     std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
     let lock = take_lock(p)?;
     rotate_log(p);
@@ -517,6 +535,19 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
     keep_files(p, &info, &token)?;
     log(p, &format!("started pid={} port={port} version={VERSION}", info.pid));
     let (stop, hub) = (Arc::new(AtomicBool::new(false)), Arc::new(Hub::default()));
+    let ptys = Arc::new(crate::daemon_pty::Ptys::default());
+    {
+        // terminals whose client is gone for `lease` end (closing the app ends them, as before the daemon)
+        let (stop, hub, ptys, p) = (stop.clone(), hub.clone(), ptys.clone(), p.clone());
+        thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(500).min(lease));
+                for id in ptys.tend(&hub.owners(), lease) {
+                    log(&p, &format!("pty {id}: its client is gone, killed"));
+                }
+            }
+        });
+    }
     // held while the files are written back or removed: a stop never races a rewrite
     let files = Arc::new(Mutex::new(()));
     {
@@ -545,7 +576,7 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
         });
     }
     let accept = {
-        let (stop, hub, p, token, info, files) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone());
+        let (stop, hub, p, token, info, files, ptys) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone(), ptys.clone());
         // `daemon.lock` and `daemon.alive` are held exactly while it serves: taken above, let go below
         let lock = lock;
         thread::spawn(move || {
@@ -554,9 +585,11 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
                     break;
                 }
                 let Ok(s) = conn else { continue };
-                let (stop, hub, p, token, info) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone());
-                thread::spawn(move || handle(s, &stop, &hub, &p, &token, &info));
+                let (stop, hub, p, token, info, ptys) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), ptys.clone());
+                thread::spawn(move || handle(s, &stop, &hub, &ptys, &p, &token, &info));
             }
+            // its terminals don't outlive it
+            ptys.kill_all();
             let _g = files.lock().unwrap();
             // only ours: a newer daemon may have written its own since
             if read_info(&p).is_some_and(|i| i.pid == info.pid && i.port == info.port) {
@@ -570,7 +603,7 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
             log(&p, "stopped");
         })
     };
-    Ok(Daemon { info, token, paths: p.clone(), stop, hub, accept: Some(accept) })
+    Ok(Daemon { info, token, paths: p.clone(), stop, hub, ptys, accept: Some(accept) })
 }
 
 const ALREADY: &str = "다른 데몬이 이미 떠 있어요";
@@ -595,6 +628,11 @@ fn take_lock(p: &Paths) -> Result<(std::fs::File, std::fs::File), String> {
     Ok((one, alive))
 }
 
+/// Whether a daemon runs in this folder: it answers, or at least holds its lock (alive but slow).
+pub fn alive(p: &Paths) -> bool {
+    status(p).is_some() || lock_held(p)
+}
+
 /// Whether a daemon is alive in this folder (it holds `daemon.alive`).
 fn lock_held(p: &Paths) -> bool {
     let Ok(f) = std::fs::OpenOptions::new().write(true).open(p.alive()) else { return false };
@@ -611,7 +649,26 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &str, info: &Info) {
+/// A terminal message from a client's WebSocket: keys and sizes, in the order sent.
+fn on_client_message(ptys: &crate::daemon_pty::Ptys, m: &Value) {
+    let id = m["id"].as_str().unwrap_or("");
+    match m["type"].as_str() {
+        Some("pty.write") => {
+            if let Ok(data) = B64.decode(m["b64"].as_str().unwrap_or("")) {
+                let _ = ptys.write(id, &data);
+            }
+        }
+        Some("pty.resize") => {
+            let (cols, rows) = (m["cols"].as_u64().unwrap_or(0) as u16, m["rows"].as_u64().unwrap_or(0) as u16);
+            if cols > 0 && rows > 0 {
+                let _ = ptys.resize(id, cols, rows);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::daemon_pty::Ptys>, p: &Paths, token: &str, info: &Info) {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let Ok(read) = s.try_clone() else { return };
     // the request's read is bounded on the handle it reads from (a clone's timeout isn't shared on Windows)
@@ -629,7 +686,7 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));
             r.get_ref().set_read_timeout(None).ok();
-            let Some((id, out)) = hub.add(&s) else { return };
+            let Some((id, out)) = hub.add(&s, req.param("client").map(String::from)) else { return };
             let hello = json!({ "type": "hello", "daemon": hello_body() });
             let _ = out.try_send(Arc::new(frame(0x1, hello.to_string().as_bytes(), None)));
             // the client's frames: a ping is answered, a close (or a dropped connection) ends it
@@ -639,13 +696,39 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
                         let _ = out.try_send(Arc::new(frame(0xA, &data, None)));
                     }
                     Ok((0x8, _)) | Err(_) => break,
+                    Ok((0x1, data)) => on_client_message(ptys, &serde_json::from_slice(&data).unwrap_or(Value::Null)),
                     Ok(_) => {}
                 }
             }
             hub.remove(id);
             let _ = s.shutdown(Shutdown::Both);
         }
-        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "capabilities": CAPABILITIES })),
+        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "capabilities": CAPABILITIES, "ptys": ptys.live() })),
+        ("POST", "/api/pty/spawn") => {
+            let (Some(id), Some(owner)) = (body["id"].as_str(), body["owner"].as_str()) else { return respond(&mut s, 400, &json!({ "error": "id와 owner가 필요해요" })) };
+            let req: crate::ptyproc::SpawnReq = match serde_json::from_value(body["req"].clone()) {
+                Ok(r) => r,
+                Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
+            };
+            let h = hub.clone();
+            match ptys.spawn(id, owner, &req, Arc::new(move |m: &Value| { h.broadcast(m); })) {
+                Ok(pid) => {
+                    log(p, &format!("pty {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
+                    respond(&mut s, 200, &json!({ "pid": pid }))
+                }
+                Err(e) => respond(&mut s, 500, &json!({ "error": e })),
+            }
+        }
+        ("POST", "/api/pty/kill") => match ptys.kill(body["id"].as_str().unwrap_or("")) {
+            Ok(()) => respond(&mut s, 200, &json!({ "ok": true })),
+            Err(e) => respond(&mut s, 404, &json!({ "error": e })),
+        },
+        ("POST", "/api/pty/kill-owner") => respond(&mut s, 200, &json!({ "killed": ptys.kill_owner(body["owner"].as_str().unwrap_or("")) })),
+        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["from"].as_u64().unwrap_or(0)) {
+            Some(v) => respond(&mut s, 200, &v),
+            None => respond(&mut s, 404, &json!({ "error": "없는 터미널이에요" })),
+        },
+        ("GET", "/api/pty/list") => respond(&mut s, 200, &ptys.list()),
         ("POST", "/api/hello") => {
             log(p, &format!("hello from {} {}", body["client"].as_str().unwrap_or("?"), body["version"].as_str().unwrap_or("?")));
             respond(&mut s, 200, &hello_body());
@@ -883,7 +966,10 @@ fn prune(p: &Paths, keep: &str) {
 pub fn stop(p: &Paths) -> Result<bool, String> {
     let Some((info, _)) = status(p) else { return Ok(false) };
     let token = read_token(p).ok_or("토큰이 없어요")?;
-    http(info.port, &token, "POST", "/api/shutdown", None)?;
+    // an answer lost on the way (a reset) may still mean it was asked: whether it stops is what's watched below
+    if let Err(e) = http(info.port, &token, "POST", "/api/shutdown", None) {
+        log(p, &format!("stop: no answer to shutdown ({e}), waiting for it to go anyway"));
+    }
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_millis(200)).is_err() || read_info(p).is_none_or(|i| i != info) {
@@ -901,6 +987,12 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
         match hello(p, "app") {
             Ok(v) if !needs_restart(&v, need) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
             Ok(v) => {
+                // its terminals would go with it: the app uses its own until they're done
+                if let Some((_, st)) = status(p) {
+                    if st["ptys"].as_u64().unwrap_or(0) > 0 {
+                        return Err(format!("데몬을 다시 시작해야 하지만 터미널이 돌고 있어요 (daemon {})", v["version"]));
+                    }
+                }
                 log(p, &format!("restart: client {VERSION} p{PROTOCOL}, daemon {v}"));
                 stop(p)?;
             }
@@ -919,12 +1011,60 @@ pub fn listen(p: &Paths, on_message: impl FnMut(Value)) -> Result<(), String> {
 }
 
 /// `listen`, giving up when no frame (not even a ping) comes for `timeout`.
-fn listen_with(p: &Paths, timeout: Duration, mut on_message: impl FnMut(Value)) -> Result<(), String> {
+fn listen_with(p: &Paths, timeout: Duration, on_message: impl FnMut(Value)) -> Result<(), String> {
+    let (_, reader) = connect(p, None, timeout)?;
+    reader.run(on_message)
+}
+
+/// The writing half of a client's WebSocket: messages to the daemon, one at a time, in order.
+pub struct Conn {
+    w: Mutex<TcpStream>,
+}
+
+impl Conn {
+    pub fn send(&self, m: &Value) -> Result<(), String> {
+        let mask = RandomState::new().hash_one(now_ms()).to_le_bytes();
+        let f = frame(0x1, m.to_string().as_bytes(), Some([mask[0], mask[1], mask[2], mask[3]]));
+        self.w.lock().unwrap().write_all(&f).map_err(|e| e.to_string())
+    }
+
+    fn pong(&self, data: &[u8]) {
+        let _ = self.w.lock().unwrap().write_all(&frame(0xA, data, Some([1, 2, 3, 4])));
+    }
+
+    /// Ends the connection (its reader returns).
+    pub fn close(&self) {
+        let _ = self.w.lock().unwrap().shutdown(Shutdown::Both);
+    }
+}
+
+/// The reading half: `run` until the connection ends or `timeout` passes with no frame.
+pub struct Reader {
+    r: BufReader<TcpStream>,
+    conn: Arc<Conn>,
+}
+
+impl Reader {
+    pub fn run(mut self, mut on_message: impl FnMut(Value)) -> Result<(), String> {
+        loop {
+            match read_frame(&mut self.r).map_err(|e| e.to_string())? {
+                (0x1, data) => on_message(serde_json::from_slice(&data).unwrap_or(Value::Null)),
+                (0x9, data) => self.conn.pong(&data),
+                (0x8, _) => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Opens a WebSocket to the daemon, as `client` (whose terminals it keeps alive) if given.
+pub fn connect(p: &Paths, client: Option<&str>, timeout: Duration) -> Result<(Arc<Conn>, Reader), String> {
     let info = read_info(p).ok_or("데몬이 없어요")?;
     let token = read_token(p).ok_or("토큰이 없어요")?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
     let key = B64.encode(new_token().as_bytes().get(..16).unwrap_or(b"maestro-ws-key!!"));
-    write!(s, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n\r\n", info.port)
+    let query = client.map(|c| format!("?client={c}")).unwrap_or_default();
+    write!(s, "GET /ws{query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n\r\n", info.port)
         .map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s.try_clone().map_err(|e| e.to_string())?);
     // on the handle it reads from (a cloned socket's timeout isn't shared on Windows)
@@ -954,16 +1094,8 @@ fn listen_with(p: &Paths, timeout: Duration, mut on_message: impl FnMut(Value)) 
         return Err("WebSocket 응답 키가 맞지 않아요".into());
     }
     s.set_write_timeout(Some(WRITE_TIMEOUT)).ok();
-    loop {
-        match read_frame(&mut r).map_err(|e| e.to_string())? {
-            (0x1, data) => on_message(serde_json::from_slice(&data).unwrap_or(Value::Null)),
-            (0x9, data) => {
-                let _ = s.write_all(&frame(0xA, &data, Some([1, 2, 3, 4])));
-            }
-            (0x8, _) => return Ok(()),
-            _ => {}
-        }
-    }
+    let conn = Arc::new(Conn { w: Mutex::new(s) });
+    Ok((conn.clone(), Reader { r, conn }))
 }
 
 /// `maestro daemon <start|stop|restart|status|run>` for the CLI: (exit code, what to print).
@@ -971,7 +1103,7 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
     let dir = args.iter().position(|a| a == "--dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let p = dir.map(|dir| Paths { dir }).unwrap_or_else(|| Paths::of_home(home));
     let show = |info: &Info, v: Option<&Value>| {
-        json!({ "running": true, "pid": info.pid, "port": info.port, "version": info.version, "protocol": info.protocol, "startedAt": info.started_at, "clients": v.map(|v| v["clients"].clone()), "log": p.log() })
+        json!({ "running": true, "pid": info.pid, "port": info.port, "version": info.version, "protocol": info.protocol, "startedAt": info.started_at, "clients": v.map(|v| v["clients"].clone()), "ptys": v.map(|v| v["ptys"].clone()), "log": p.log() })
     };
     match args.first().map(String::as_str) {
         Some("run") => match run(&p) {
@@ -1002,6 +1134,17 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `request`, once more after a reset. Only in tests: other tests in this process start child processes, and
+    /// one started just as the daemon accepts may get a copy of that socket (std makes an accepted socket
+    /// non-inheritable right after `accept`, not atomically); when that child is killed, Windows resets the
+    /// connection. The daemon itself starts children without inheriting anything (`spawn_detached`).
+    fn req(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
+        match request(port, token, method, path, body) {
+            Err(HttpError::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => request(port, token, method, path, body),
+            other => other,
+        }
+    }
 
     fn temp(name: &str) -> Paths {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
@@ -1046,12 +1189,12 @@ mod tests {
         assert_eq!(read_token(&p).unwrap(), d.token);
         assert!(std::fs::read_to_string(p.log()).unwrap().contains("started"));
         // a wrong token gets nothing
-        assert_eq!(http(d.info.port, "wrong", "GET", "/api/status", None).unwrap().0, 401);
+        assert_eq!(req(d.info.port, "wrong", "GET", "/api/status", None).unwrap().0, 401);
         // status and hello
         let (info, v) = status(&p).unwrap();
         assert_eq!(info.pid, std::process::id());
         assert_eq!(v["clients"], 0);
-        let h = hello(&p, "test").unwrap();
+        let h = hello(&p, "test").or_else(|_| hello(&p, "test")).unwrap();
         assert_eq!(h["version"], VERSION);
         assert!(!needs_restart(&h, &["events"]));
         // events reach a WebSocket client
@@ -1066,7 +1209,7 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(d.emit("agent://state", json!({ "worktreePath": "C:/wt" })), 1);
-        let (_, sent) = http(d.info.port, &d.token, "POST", "/api/emit", Some(&json!({ "event": "x://y", "payload": [1, 2] }))).unwrap();
+        let (_, sent) = req(d.info.port, &d.token, "POST", "/api/emit", Some(&json!({ "event": "x://y", "payload": [1, 2] }))).unwrap();
         assert_eq!(sent["sent"], 1);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), json!({ "type": "event", "event": "agent://state", "payload": { "worktreePath": "C:/wt" } }));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap()["payload"], json!([1, 2]));
@@ -1140,7 +1283,7 @@ mod tests {
             if sent == QUEUE_MAX / 2 {
                 // with it still connected (its writer stuck or not), status answers at once
                 let t = Instant::now();
-                let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+                let got = req(d.info.port, &d.token, "GET", "/api/status", None);
                 assert!(matches!(got, Ok((200, _))), "{got:?}");
                 assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
             }
@@ -1151,7 +1294,7 @@ mod tests {
         }
         assert_eq!(d.hub.count(), 0, "still connected after {sent} sends");
         assert!(slowest < Duration::from_secs(1), "a send waited {slowest:?}");
-        let got = request(d.info.port, &d.token, "GET", "/api/status", None);
+        let got = req(d.info.port, &d.token, "GET", "/api/status", None);
         assert!(matches!(got, Ok((200, _))), "{got:?}");
         drop(s);
         d.shutdown();

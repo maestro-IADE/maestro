@@ -10,6 +10,10 @@ use std::process::ExitCode;
 
 #[path = "../daemon.rs"]
 mod daemon;
+#[path = "../daemon_pty.rs"]
+mod daemon_pty;
+#[path = "../ptyproc.rs"]
+mod ptyproc;
 
 /// ["worktree", "create", "--name", "x", "--prompt", "y"] → ("worktree/create", {"name":"x","prompt":"y"})
 fn parse(args: &[String]) -> Result<(String, serde_json::Map<String, serde_json::Value>), String> {
