@@ -282,6 +282,8 @@ impl Approvals {
         let Some((path, headers, body)) = read_request(&stream) else { return };
         // the maestro CLI: caller's worktree in a header, and that worktree's own token (control.rs)
         if let Some(route) = path.strip_prefix("/api/") {
+            // a word with a space in it (`maestro project open "My App"`) comes %-escaped (maestro-cli.rs `escape`)
+            let route = &crate::util::unescape_route(route);
             let caller = headers.get("x-maestro-worktree").cloned().unwrap_or_default();
             let token = headers.get("x-maestro-token");
             let is_helper = token != Some(&self.agent_token(&caller));

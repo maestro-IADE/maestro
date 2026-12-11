@@ -110,8 +110,11 @@ fn agent(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String) -> Result<V
     let roots = if project.is_empty() { crate::read_repos(app)? } else { vec![find_root(app, &project)?] };
     let mut all = vec![];
     for root in &roots {
-        for w in crate::worktree_infos(app, &state, root)? {
-            all.push((root.clone(), w));
+        // a project whose folder moved or went (still listed) is left out, unless it is the one asked for
+        match crate::worktree_infos(app, &state, root) {
+            Ok(ws) => all.extend(ws.into_iter().map(|w| (root.clone(), w))),
+            Err(e) if !project.is_empty() => return Err(e),
+            Err(_) => {}
         }
     }
     if route == "agent/list" {
@@ -148,6 +151,16 @@ pub const BRIEF: &str = "# Maestro 도우미\n\n\
 - 명령이 없는 일(새 에이전트 만들기 등)은 앱의 어디서 하는지 짧게 알려 줘.\n\
 - 답은 짧게, 한국어로. 무엇을 바꿨는지 한 줄로 말해.\n";
 
+/// The command typed into the assistant's shell. Only Claude Code's launch line (`preview`, which starts with its
+/// executable) is its interactive CLI: Codex's and the ACP agents' are servers for the chat runtime. So another
+/// default agent falls back to Claude Code, without that agent's model.
+pub fn assistant_line(agent: &str, model: &str, permission_mode: &str) -> Result<String, String> {
+    const CLAUDE: &str = "claude-code";
+    let claude = crate::catalog::get(CLAUDE).ok_or("Claude Code를 찾지 못했어요")?;
+    let model = Some(model).filter(|m| !m.is_empty() && agent == CLAUDE);
+    Ok(crate::runtime::pty_agent(claude.id).preview(claude, permission_mode, model).join(" "))
+}
+
 /// The settings the window sends on every change (`settings.ts`): what `maestro settings get` reads.
 #[tauri::command]
 pub fn settings_mirror(prefs: Value) {
@@ -173,15 +186,13 @@ pub async fn assistant_start(app: AppHandle, id: String, agent: String, model: S
     for f in ["CLAUDE.md", "AGENTS.md"] {
         std::fs::write(dir.join(f), BRIEF).map_err(|e| format!("도우미 안내를 쓰지 못했어요: {e}"))?;
     }
-    let def = crate::catalog::get(&agent).or_else(|| crate::catalog::get(crate::catalog::default_id())).ok_or("에이전트를 찾지 못했어요")?;
-    let mut line = vec![def.bin.to_string()];
-    line.extend(crate::runtime::pty_agent(def.id).preview(def, &permission_mode, Some(model.as_str()).filter(|m| !m.is_empty())));
+    let line = assistant_line(&agent, &model, &permission_mode)?;
     let folder = dir.to_string_lossy().replace('\\', "/");
     let approvals = app.state::<crate::Approvals>();
     let (argv, mut env) = crate::term::with_results(crate::term::shell_argv_of(None), &std::env::temp_dir().join("maestro-terms").join("shell"));
     env.extend(crate::agent::maestro_env(&home, &folder, &approvals));
     let a = crate::Agent::run(app.clone(), &key, &argv, &dir, &env)?;
-    let _ = a.write(format!("{}\r", line.join(" ")).as_bytes());
+    let _ = a.write(format!("{line}\r").as_bytes());
     state.agents.lock().unwrap().insert(key.clone(), std::sync::Arc::new(a));
     state.terms.lock().unwrap().insert(key.clone(), folder);
     Ok(key)
@@ -197,5 +208,14 @@ mod tests {
         assert!(words("settings/get", "settings/get").is_empty());
         assert_eq!(name_of("C:/a/maestro"), "maestro");
         assert!(BRIEF.contains("maestro settings set theme light"));
+    }
+
+    #[test]
+    fn the_assistant_runs_claude_once_and_interactive() {
+        let l = assistant_line("claude-code", "opus", "bypassPermissions").unwrap();
+        assert!(l.starts_with("claude ") && !l.starts_with("claude claude") && l.contains("--model opus"), "{l}");
+        // codex's launch line is its app-server: the assistant uses Claude Code instead, without codex's model
+        let l = assistant_line("codex", "gpt-5", "bypassPermissions").unwrap();
+        assert!(l.starts_with("claude ") && !l.contains("app-server") && !l.contains("gpt-5"), "{l}");
     }
 }

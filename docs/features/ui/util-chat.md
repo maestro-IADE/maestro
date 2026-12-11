@@ -16,7 +16,7 @@ updated: 2026-12-11
 ## 동작
 
 - **하나만:** 앱에 하나예요(프로젝트마다가 아님). 어느 워크트리가 화면에 있어도 같은 도우미예요. 탭을 처음 열 때 시작하고, 다른 탭으로 가도 숨겨진 채 계속 돌아요.
-- **에이전트:** 설정의 기본 에이전트(`defaultAgent`, 그 에이전트의 기본 모델 `agentModels`, 권한 `defaultPermission`)를 Maestro 소유 폴더 `~/.maestro/assistant`에서 터미널로 띄워요. 프로젝트도 워크트리도 git도 아니에요. 시작할 때마다 그 폴더에 `CLAUDE.md`와 `AGENTS.md`(같은 내용, `app_routes::BRIEF`)를 써서 무엇을 위한 에이전트인지와 쓸 수 있는 명령을 알려요.
+- **에이전트:** Claude Code를 Maestro 소유 폴더 `~/.maestro/assistant`에서 터미널로 띄워요(권한 `defaultPermission`, 기본 에이전트가 Claude Code면 그 모델 `agentModels`). 다른 기본 에이전트(Codex, ACP 에이전트)는 실행 줄이 채팅 런타임용 서버라 터미널에 대화형 CLI가 뜨지 않아서 Claude Code로 대신해요. 프로젝트도 워크트리도 git도 아니에요. 시작할 때마다 그 폴더에 `CLAUDE.md`와 `AGENTS.md`(같은 내용, `app_routes::BRIEF`)를 써서 무엇을 위한 에이전트인지와 쓸 수 있는 명령을 알려요.
 - **끝나면:** "도우미가 끝났어요 · 다시 시작" 줄이 떠요.
 - **⋯ 메뉴:** 채팅 탭에서는 위치만 있어요. +는 없어요.
 
@@ -28,7 +28,8 @@ updated: 2026-12-11
 - `maestro settings set <키> <값>`: 레지스트리로 값을 확인하고 `maestro://settings-set`을 창에 보내요. 창이 `useSettings`에 바로 넣어 화면에 보여요. `--key`/`--value` 플래그도 돼요.
 - `maestro settings --help`: 키마다 한 줄(허용 값 · 설명).
 - `maestro project list`, `maestro project open <이름|폴더>`: 프로젝트를 화면에 열어요(`maestro://open-project`).
-- `maestro agent list [--project 이름]`, `maestro agent open <이름|브랜치> [--project 이름]`: 에이전트를 화면에 열어요(`maestro://open-agent`).
+- `maestro agent list [--project 이름]`, `maestro agent open <이름|브랜치> [--project 이름]`: 에이전트를 화면에 열어요(`maestro://open-agent`). 폴더가 옮겨졌거나 사라진 프로젝트는 건너뛰어요(`--project`로 그 프로젝트를 고르면 오류).
+- 띄어쓰기가 든 위치 인자(`project open "My App"`)도 한 단어예요: CLI가 요청 줄에 실을 때 공백·`%`·`?`·`#`를 `%XX`로 바꾸고 서버가 되돌려요(`util::unescape_route`).
 
 ## 설정 키 레지스트리
 
@@ -43,8 +44,11 @@ updated: 2026-12-11
 - 2026-12-11: 안내는 시스템 프롬프트 대신 폴더의 `CLAUDE.md`/`AGENTS.md`예요. 어느 에이전트 CLI든 따로 손대지 않고 읽어요.
 - 2026-12-11: 테마는 내장 id 말고 `custom:<id>`(내 팔레트)도 받아요. 없는 팔레트면 창이 기본 테마로 돌아가요.
 
+- 2026-12-11 (리뷰): 도우미는 Claude Code로 고정해요. `preview()`는 실행 파일 이름으로 시작하고, Codex·ACP는 서버 명령이라서요.
+- 2026-12-11 (리뷰): 위치 인자는 CLI에서 퍼센트 인코딩해요. BRIEF와 help의 위치 인자 형태를 그대로 쓸 수 있어요.
+
 ## 남은 일
 
-- 터미널 대신 Maestro 채팅 화면으로 보이기.
+- 터미널 대신 Maestro 채팅 화면으로 보이기. 그때 기본 에이전트(Codex 등)도 채팅 런타임으로 쓸 수 있어요.
 - 에이전트 만들기, 뷰 열기 같은 다른 UI 동작의 명령.
 - 레지스트리에 없는 설정(기본 에이전트, 팔레트 편집, 프로젝트 아이콘 등)의 명령.
