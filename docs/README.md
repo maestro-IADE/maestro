@@ -4,7 +4,7 @@ area: meta
 status: done
 files: []
 related: []
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 
 # Maestro 문서
@@ -20,7 +20,7 @@ Maestro는 CLI 코딩 에이전트(Claude Code, Codex, Antigravity)를 프로젝
 
 | 폴더 | 내용 |
 |---|---|
-| [architecture/](architecture/) | 전체 구조, 프로세스 모델, 에이전트 실행 방식(런타임 인터페이스, PTY·ACP 런타임, 채팅↔CLI 전환), 공통 이벤트([runtime-events.md](architecture/runtime-events.md)), ACP 조사([acp-runtime-research.md](architecture/acp-runtime-research.md)), 로컬 서버, 백그라운드 데몬 계획([daemon.md](architecture/daemon.md), 승인을 데몬으로 [daemon-approvals.md](architecture/daemon-approvals.md), 업데이트 설계 [daemon-update.md](architecture/daemon-update.md)) |
+| [architecture/](architecture/) | 전체 구조, 프로세스 모델, 에이전트 실행 방식(런타임 인터페이스, PTY·ACP 런타임, 채팅↔CLI 전환), 공통 이벤트([runtime-events.md](architecture/runtime-events.md)), ACP 조사([acp-runtime-research.md](architecture/acp-runtime-research.md)), 로컬 서버, 백그라운드 데몬 계획([daemon.md](architecture/daemon.md), 승인을 데몬으로 [daemon-approvals.md](architecture/daemon-approvals.md), 업데이트 설계 [daemon-update.md](architecture/daemon-update.md), 실제 앱으로 직접 확인하는 순서 [daemon-checklist.md](architecture/daemon-checklist.md)) |
 | [features/agents/](features/agents/) | 에이전트: 채팅/터미널 보기, 채팅 런타임(ACP와 프로젝트마다 한 번 묻는 신뢰, [chat-runtime.md](features/agents/chat-runtime.md)), 만든 뒤 설정 바꾸기([agent-settings.md](features/agents/agent-settings.md)), Codex(채팅 보기 `codex app-server`, 터미널 보기 Codex TUI, [codex.md](features/agents/codex.md)), pi(채팅 보기 `pi --mode rpc`, [pi-chat.md](features/agents/pi-chat.md)), 정보량(설명을 얼마나 그림으로 보이나: 텍스트·시각·텍스트+시각·시각 max, [info-level.md](features/agents/info-level.md)), auto(Maestro 방식을 권하지 않고 바로 쓰는 스위치, [auto-toggle.md](features/agents/auto-toggle.md)), 채팅 선택지와 Maestro 흐름 권하기([chat-choices.md](features/agents/chat-choices.md)), 채팅 창구(그린 것을 채팅에서 먼저 보고 캔버스에 올리기·버리기, [chat-visuals.md](features/agents/chat-visuals.md)), 대화 포크([fork.md](features/agents/fork.md)), 승인, 데스크톱 앱 사용(`maestro screen` 캡처·클릭·입력, 매번 승인 카드, [computer-use.md](features/agents/computer-use.md)), 슬래시 명령, 요약, 자리 비움, 어댑터, CLI 찾기·설치·로그인 확인([cli-install.md](features/agents/cli-install.md)) |
 | [features/canvas/](features/canvas/) | 프로젝트 캔버스, 워크트리 캔버스, 미니맵, 블록 종류, 구조 그리기와 배치, 관계, 캔버스 읽기와 그림 검사([canvas-reading.md](features/canvas/canvas-reading.md)), 에이전트가 묻는 질문 블록([question-block.md](features/canvas/question-block.md)), 영역의 크기·접기·단계와 상태·묶음([zones.md](features/canvas/zones.md)), 이미지·HTML 파일을 띄우는 보기 블록([view-block.md](features/canvas/view-block.md)), 플레이리스트(보여 준 것을 플레이로 저장하고 다시 보기, 플레이 만들기, [canvas-flows.md](features/canvas/canvas-flows.md)), 내용의 종류마다 그리는 모양과 싸게 그리기([draw-strategies.md](features/canvas/draw-strategies.md)) |
 | [features/worktrees/](features/worktrees/) | 워크트리 만들기, 워크트리의 에이전트(한 워크트리에 에이전트 여럿: 첫 에이전트·사용자가 더한 에이전트·도우미, 에이전트 추가, 워크트리의 것과 에이전트의 것, [worktree-agents.md](features/worktrees/worktree-agents.md)), 워크트리 준비(로컬 파일 복사와 준비 명령, `orca.yaml`·`.worktreeinclude`, 준비 터미널 탭, [worktree-setup.md](features/worktrees/worktree-setup.md)), 브랜치 선택, 외부 워크트리, 안전한 폐기 |

@@ -3,7 +3,7 @@ title: 백그라운드 데몬 (maestro daemon)
 area: architecture
 status: in-progress
 files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/pipeproc.rs, src-tauri/src/proctree.rs, src-tauri/src/acp.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs, src-tauri/src/runtime_host.rs]
-related: [architecture/daemon-approvals.md, architecture/daemon-update.md, architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
+related: [architecture/daemon-checklist.md, architecture/daemon-approvals.md, architecture/daemon-update.md, architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
 updated: 2026-12-12
 ---
 
@@ -14,6 +14,8 @@ updated: 2026-12-12
 이슈 #72의 결정(옵션 C, Paseo 방식)이에요. 에이전트 프로세스·PTY·터미널·채팅 런타임(ACP/Codex/pi)·워크트리·제어 서버·승인·살아 있는 상태를 백그라운드 프로세스 `maestro daemon`이 맡고, 앱은 그 클라이언트가 돼요. 앱을 닫아도 에이전트는 계속 돌고, 다시 열면 다시 연결해 최근 출력을 보여 줘요.
 
 한 번에 옮기지 않고 단계마다 따로 PR로 내요. 단계마다 앱은 지금과 똑같이 동작해야 해요.
+
+실제 앱으로 손으로 확인하는 순서는 [daemon-checklist.md](daemon-checklist.md)에 있어요.
 
 ## 단계
 
