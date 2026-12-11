@@ -520,9 +520,19 @@ pub fn spawn_kept_pipe(cmd: &std::process::Command, name: &str) -> Option<std::i
     LINK.get()?.clone().spawn_pipe_as(cmd, Some(name), true)
 }
 
-/// The folder the daemon keeps its files in (`~/.maestro`), while the app has a daemon.
-pub fn dir() -> Option<PathBuf> {
-    Some(LINK.get()?.p.dir.clone())
+/// The folder the daemon keeps its files in (`~/.maestro`), while the app is connected to its daemon. None: no
+/// daemon (`MAESTRO_NO_DAEMON`, an OS that can't tell who's at the other end, no `maestro-cli`), or the link is down.
+pub fn connected_dir() -> Option<PathBuf> {
+    let link = LINK.get()?;
+    link.conn.lock().unwrap().as_ref()?;
+    Some(link.p.dir.clone())
+}
+
+/// A line in the daemon's log (`daemon.log`), while the app has a daemon.
+pub fn log(msg: &str) {
+    if let Some(link) = LINK.get() {
+        daemon::log(&link.p, msg);
+    }
 }
 
 /// Takes over the piped process `name` an earlier run of the app left in the daemon (`spawn_kept_pipe`): its pipes

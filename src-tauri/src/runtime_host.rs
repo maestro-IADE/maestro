@@ -430,11 +430,18 @@ pub struct HostLink {
 }
 
 /// A host in the daemon for `worktree`: the one an earlier run of the app left there (taken over: true), or a new
-/// one. None: hosting is off, or no daemon (the runtime runs in the app, as before).
+/// one. None: hosting is off, no daemon connected, or the host's executable couldn't be put in place (the runtime
+/// runs in the app, as before).
 pub fn connect(worktree: &str) -> Option<std::io::Result<(HostLink, bool)>> {
-    if !enabled() {
+    connect_if(enabled(), worktree, crate::daemon_link::connected_dir())
+}
+
+fn connect_if(on: bool, worktree: &str, dir: Option<PathBuf>) -> Option<std::io::Result<(HostLink, bool)>> {
+    if !on {
         return None;
     }
+    // no daemon: in the app, before anything is copied
+    let dir = dir?;
     let name = name_of(worktree);
     let link = |rp: crate::daemon_link::RemotePipe| {
         let (c1, c2) = (rp.control.clone(), rp.control);
@@ -448,10 +455,13 @@ pub fn connect(worktree: &str) -> Option<std::io::Result<(HostLink, bool)>> {
     if let Some(rp) = crate::daemon_link::adopt_pipe(&name) {
         return Some(Ok((link(rp), true)));
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string()).and_then(|app| host_exe(&crate::daemon_link::dir().ok_or("데몬이 없어요")?, &app));
-    let exe = match exe {
+    let exe = match std::env::current_exe().map_err(|e| e.to_string()).and_then(|app| host_exe(&dir, &app)) {
         Ok(e) => e,
-        Err(e) => return Some(Err(std::io::Error::other(e))),
+        // the copy couldn't be made (disk, an antivirus holding it): in the app
+        Err(e) => {
+            crate::daemon_link::log(&format!("{name}: no runtime host ({e}), the runtime runs in the app"));
+            return None;
+        }
     };
     let mut cmd = std::process::Command::new(exe);
     cmd.arg(ARG).current_dir(crate::util::folder_of(worktree));
@@ -460,7 +470,7 @@ pub fn connect(worktree: &str) -> Option<std::io::Result<(HostLink, bool)>> {
 
 /// The host's executable: a copy of the app's `app` under `<dir>/daemon/<version>/`, named `maestro-host(.exe)`. A
 /// host the daemon keeps never runs the installed app's own file: an update can replace that file (Windows locks a
-/// running image), and the installer's running-app check (by name) doesn't end a host mid-turn. Reused while its
+/// running image), and the installer's running-app check (Restart Manager, by that file) doesn't end a host mid-turn. Reused while its
 /// bytes are the app's; another build of the same version whose copy is running (locked) gets one of its own beside
 /// it.
 pub fn host_exe(dir: &Path, app: &Path) -> Result<PathBuf, String> {
@@ -476,6 +486,11 @@ pub fn host_exe(dir: &Path, app: &Path) -> Result<PathBuf, String> {
     let tmp = folder.join(format!("maestro-host.{}.{stamp:x}.tmp", std::process::id()));
     std::fs::copy(app, &tmp).map_err(|e| format!("런타임 호스트를 두지 못했어요: {e}"))?;
     if std::fs::rename(&tmp, &to).is_ok() {
+        return Ok(to);
+    }
+    // put there meanwhile by another start of this build (and running, so it couldn't be replaced): that one
+    if to.is_file() && crate::daemon::same_content(app, &to) {
+        let _ = std::fs::remove_file(&tmp);
         return Ok(to);
     }
     // the copy there runs (another build of this version): this build's own, named by its size and time
@@ -982,6 +997,20 @@ mod tests {
         // no copy left half-made
         assert!(std::fs::read_dir(&folder).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Hosting on, but no daemon connected (`MAESTRO_NO_DAEMON`, an OS that can't tell peers, no `maestro-cli`, the
+    /// link down): the runtime runs in the app, and no copy is made.
+    #[test]
+    fn with_no_daemon_the_runtime_runs_in_the_app() {
+        assert!(connect_if(true, "C:/some/worktree", None).is_none());
+        assert!(connect_if(false, "C:/some/worktree", Some(std::env::temp_dir())).is_none());
+        // the host's executable can't be put in place (here: its folder would be under a file): in the app too
+        let file = std::env::temp_dir().join(format!("maestro-host-blocked-{}", std::process::id()));
+        std::fs::write(&file, b"not a folder").unwrap();
+        assert!(host_exe(&file, &std::env::current_exe().unwrap()).is_err());
+        assert!(connect_if(true, "C:/some/worktree", Some(file.clone())).is_none());
+        let _ = std::fs::remove_file(&file);
     }
 
     /// Writes into one pipe from several apps in turn (the daemon keeps the host's stdin open across them).
