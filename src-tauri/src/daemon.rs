@@ -16,9 +16,11 @@
 //! - A client that doesn't read never holds the others up: each has its own bounded queue and writer thread, and
 //!   is dropped when its queue fills or a write times out. The daemon pings every `PING_EVERY`; a client hearing
 //!   nothing for `CLIENT_TIMEOUT` reconnects.
-//! - Terminals (step 3, daemon_pty.rs): `/api/pty/spawn|kill|replay|kill-owner`, `GET /api/pty/list`; a client
+//! - Terminals (step 3, daemon_pty.rs): `/api/pty/spawn|kill|replay|kill-owner|list`, each with the owner key the
+//!   process was started with (`owner`); a client
 //!   writes and resizes over its WebSocket (`{"type": "pty.write", "id", "b64"}`, `{"type": "pty.resize", "id",
-//!   "cols", "rows"}`) so keys keep their order. A WebSocket says whose it is with `?client=<id>`.
+//!   "cols", "rows"}`) so keys keep their order. A WebSocket gives its owner key in `X-Maestro-Client`: only then
+//!   does it get that key's processes' output, write to them, and keep them alive.
 //! - Chat runtimes' processes (step 4, daemon_pty.rs): `/api/proc/spawn`, the same kill and replay (with a
 //!   `stream`: 0 stdout, 1 stderr); a client writes with `{"type": "proc.write", "id", "b64"}` and ends the input with
 //!   `{"type": "proc.close", "id"}`.
@@ -226,6 +228,7 @@ fn respond(s: &mut TcpStream, status: u16, body: &Value) {
     let reason = match status {
         200 => "OK",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         _ => "Error",
     };
@@ -408,7 +411,7 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
 /// A WebSocket client: its queue (its writer thread sends from it) and its socket, to close it.
 struct Client {
     id: u64,
-    /// the client id it gave (`?client=`): whose terminals it keeps alive
+    /// the owner key it gave (`X-Maestro-Client`): whose processes' output it gets and keeps alive
     owner: Option<String>,
     queue: SyncSender<Arc<Vec<u8>>>,
     socket: TcpStream,
@@ -449,8 +452,26 @@ impl Hub {
         self.clients.lock().unwrap().len()
     }
 
-    fn owners(&self) -> std::collections::HashSet<String> {
+    fn owners(&self) -> Vec<String> {
         self.clients.lock().unwrap().iter().filter_map(|c| c.owner.clone()).collect()
+    }
+
+    /// Queues `msg` for the clients that gave `owner`'s key only (a process's output is its owner's).
+    fn send_to(&self, owner: &str, msg: &Value) {
+        let f = Arc::new(frame(0x1, msg.to_string().as_bytes(), None));
+        let mut clients = self.clients.lock().unwrap();
+        clients.retain(|c| {
+            if !c.owner.as_deref().is_some_and(|o| crate::daemon_pty::same(o, owner)) {
+                return true;
+            }
+            match c.queue.try_send(f.clone()) {
+                Ok(()) => true,
+                Err(_) => {
+                    let _ = c.socket.shutdown(Shutdown::Both);
+                    false
+                }
+            }
+        });
     }
 
     /// Queues `f` for every client; one whose queue is full (it isn't reading) is closed and dropped.
@@ -653,25 +674,33 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// A message from a client's WebSocket to one of its processes: input, sizes, the end of input, in the order sent.
-fn on_client_message(ptys: &crate::daemon_pty::Ptys, m: &Value) {
+/// Only for a client that gave the process's owner key.
+fn on_client_message(ptys: &crate::daemon_pty::Ptys, key: Option<&str>, m: &Value) {
+    let Some(key) = key else { return };
     let id = m["id"].as_str().unwrap_or("");
     match m["type"].as_str() {
         Some("pty.write") | Some("proc.write") => {
             if let Ok(data) = B64.decode(m["b64"].as_str().unwrap_or("")) {
-                let _ = ptys.write(id, &data);
+                let _ = ptys.write(id, key, &data);
             }
         }
         Some("pty.resize") => {
             let (cols, rows) = (m["cols"].as_u64().unwrap_or(0) as u16, m["rows"].as_u64().unwrap_or(0) as u16);
             if cols > 0 && rows > 0 {
-                let _ = ptys.resize(id, cols, rows);
+                let _ = ptys.resize(id, key, cols, rows);
             }
         }
         Some("proc.close") => {
-            let _ = ptys.close_input(id);
+            let _ = ptys.close_input(id, key);
         }
         _ => {}
     }
+}
+
+/// A request about a process refused: 404 when there's none, 403 when the key isn't its owner's.
+fn refuse(s: &mut TcpStream, e: crate::daemon_pty::Refused) {
+    let code = if e == crate::daemon_pty::Refused::Missing { 404 } else { 403 };
+    respond(s, code, &json!({ "error": e.to_string() }));
 }
 
 fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::daemon_pty::Ptys>, p: &Paths, token: &str, info: &Info) {
@@ -692,7 +721,8 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));
             r.get_ref().set_read_timeout(None).ok();
-            let Some((id, out)) = hub.add(&s, req.param("client").map(String::from)) else { return };
+            let key = req.header("x-maestro-client").filter(|k| k.len() >= crate::daemon_pty::KEY_MIN).map(String::from);
+            let Some((id, out)) = hub.add(&s, key.clone()) else { return };
             let hello = json!({ "type": "hello", "daemon": hello_body() });
             let _ = out.try_send(Arc::new(frame(0x1, hello.to_string().as_bytes(), None)));
             // the client's frames: a ping is answered, a close (or a dropped connection) ends it
@@ -702,7 +732,7 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                         let _ = out.try_send(Arc::new(frame(0xA, &data, None)));
                     }
                     Ok((0x8, _)) | Err(_) => break,
-                    Ok((0x1, data)) => on_client_message(ptys, &serde_json::from_slice(&data).unwrap_or(Value::Null)),
+                    Ok((0x1, data)) => on_client_message(ptys, key.as_deref(), &serde_json::from_slice(&data).unwrap_or(Value::Null)),
                     Ok(_) => {}
                 }
             }
@@ -716,8 +746,8 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Ok(r) => r,
                 Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
             };
-            let h = hub.clone();
-            match ptys.spawn(id, owner, &req, Arc::new(move |m: &Value| { h.broadcast(m); })) {
+            let (h, o) = (hub.clone(), owner.to_string());
+            match ptys.spawn(id, owner, &req, Arc::new(move |m: &Value| h.send_to(&o, m))) {
                 Ok(pid) => {
                     log(p, &format!("pty {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
                     respond(&mut s, 200, &json!({ "pid": pid }))
@@ -731,8 +761,8 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Ok(r) => r,
                 Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
             };
-            let h = hub.clone();
-            match ptys.spawn_pipe(id, owner, &req, Arc::new(move |m: &Value| { h.broadcast(m); })) {
+            let (h, o) = (hub.clone(), owner.to_string());
+            match ptys.spawn_pipe(id, owner, &req, Arc::new(move |m: &Value| h.send_to(&o, m))) {
                 Ok(pid) => {
                     log(p, &format!("proc {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
                     respond(&mut s, 200, &json!({ "pid": pid }))
@@ -740,17 +770,20 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Err(e) => respond(&mut s, 500, &json!({ "error": e })),
             }
         }
-        ("POST", "/api/proc/tree-gone") => respond(&mut s, 200, &json!({ "gone": ptys.tree_gone(body["id"].as_str().unwrap_or("")) })),
-        ("POST", "/api/pty/kill") => match ptys.kill(body["id"].as_str().unwrap_or("")) {
+        ("POST", "/api/proc/tree-gone") => match ptys.tree_gone(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or("")) {
+            Ok(gone) => respond(&mut s, 200, &json!({ "gone": gone })),
+            Err(e) => refuse(&mut s, e),
+        },
+        ("POST", "/api/pty/kill") => match ptys.kill(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or("")) {
             Ok(()) => respond(&mut s, 200, &json!({ "ok": true })),
-            Err(e) => respond(&mut s, 404, &json!({ "error": e })),
+            Err(e) => refuse(&mut s, e),
         },
         ("POST", "/api/pty/kill-owner") => respond(&mut s, 200, &json!({ "killed": ptys.kill_owner(body["owner"].as_str().unwrap_or("")) })),
-        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["stream"].as_u64().unwrap_or(0) as usize, body["from"].as_u64().unwrap_or(0)) {
-            Some(v) => respond(&mut s, 200, &v),
-            None => respond(&mut s, 404, &json!({ "error": "없는 터미널이에요" })),
+        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or(""), body["stream"].as_u64().unwrap_or(0) as usize, body["from"].as_u64().unwrap_or(0)) {
+            Ok(v) => respond(&mut s, 200, &v),
+            Err(e) => refuse(&mut s, e),
         },
-        ("GET", "/api/pty/list") => respond(&mut s, 200, &ptys.list()),
+        ("POST", "/api/pty/list") => respond(&mut s, 200, &ptys.list(body["owner"].as_str().unwrap_or(""))),
         ("POST", "/api/hello") => {
             log(p, &format!("hello from {} {}", body["client"].as_str().unwrap_or("?"), body["version"].as_str().unwrap_or("?")));
             respond(&mut s, 200, &hello_body());
@@ -1079,14 +1112,16 @@ impl Reader {
     }
 }
 
-/// Opens a WebSocket to the daemon, as `client` (whose terminals it keeps alive) if given.
+/// Opens a WebSocket to the daemon, with `client`'s owner key if given (then it gets that key's processes' output,
+/// writes to them and keeps them alive).
 pub fn connect(p: &Paths, client: Option<&str>, timeout: Duration) -> Result<(Arc<Conn>, Reader), String> {
     let info = read_info(p).ok_or("데몬이 없어요")?;
     let token = read_token(p).ok_or("토큰이 없어요")?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
     let key = B64.encode(new_token().as_bytes().get(..16).unwrap_or(b"maestro-ws-key!!"));
-    let query = client.map(|c| format!("?client={c}")).unwrap_or_default();
-    write!(s, "GET /ws{query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n\r\n", info.port)
+    // in a header, not the URL: a key is never part of what a server might log
+    let owner = client.map(|c| format!("X-Maestro-Client: {c}\r\n")).unwrap_or_default();
+    write!(s, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n{owner}\r\n", info.port)
         .map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s.try_clone().map_err(|e| e.to_string())?);
     // on the handle it reads from (a cloned socket's timeout isn't shared on Windows)

@@ -6,8 +6,11 @@
 //!   byte offset of its first byte), its end as `{"type": "pty.exit", "id", "code"}`. A piped process's as
 //!   `{"type": "proc.data", "id", "stream", "at", "b64"}` (stream 0 stdout, 1 stderr) and `{"type": "proc.exit",
 //!   "id", "code"}` (code null: killed by a signal), sent once both streams are read to the end.
-//! - Owned by a client id: while that client has no WebSocket open for `LEASE`, its processes are killed (closing
-//!   the app ends them, as before the daemon; step 6 drops the lease).
+//! - Owned by a key: the app makes one per run, in memory only, and gives it when it starts a process. Only that
+//!   key writes to it, resizes, kills, replays or lists it, and only a WebSocket that gave it gets its output and
+//!   keeps it alive (the token alone, readable from `~/.maestro`, isn't enough). While no WebSocket with the key is
+//!   open for `LEASE`, its processes are killed (closing the app ends them, as before the daemon; step 6 drops the
+//!   lease). The key is never logged, listed or sent in an event; it's compared in constant time.
 //! - Shared with the app crate only to compile; only the daemon (the `maestro` CLI) runs it.
 
 #![allow(dead_code)]
@@ -16,7 +19,7 @@ use crate::pipeproc::{self, Pipe, PipeReq};
 use crate::ptyproc::{self, Proc, SpawnReq};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +31,34 @@ pub const PIPE_KEEP: usize = 8 * 1024 * 1024;
 pub const LEASE: Duration = Duration::from_secs(10);
 /// How long an ended process is kept for a client that reconnects to learn it ended.
 const KEEP_ENDED: Duration = Duration::from_secs(60);
+/// The shortest owner key taken (the app's is 64 hex digits).
+pub const KEY_MIN: usize = 32;
+
+/// Constant-time comparison (keys and tokens).
+pub fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Why a request about a process was refused.
+#[derive(Debug, PartialEq)]
+pub enum Refused {
+    /// no such process (the daemon restarted, or it ended long ago)
+    Missing,
+    /// not the key it was started with
+    NotOwner,
+    /// a key too short to be one
+    BadKey,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Refused::Missing => "없는 프로세스예요",
+            Refused::NotOwner => "이 프로세스를 띄운 앱이 아니에요",
+            Refused::BadKey => "주인 키가 필요해요",
+        })
+    }
+}
 
 /// One output stream: the bytes kept and the offset of the first.
 #[derive(Default)]
@@ -115,6 +146,13 @@ pub struct Ptys {
 }
 
 impl Ptys {
+    fn check_key(key: &str) -> Result<(), String> {
+        if key.len() < KEY_MIN {
+            return Err(Refused::BadKey.to_string());
+        }
+        Ok(())
+    }
+
     fn taken(&self, id: &str) -> Result<(), String> {
         if self.terms.lock().unwrap().contains_key(id) {
             return Err(format!("프로세스 {id}이(가) 이미 있어요"));
@@ -124,6 +162,7 @@ impl Ptys {
 
     /// Starts `req` as terminal `id` for `owner`: its pid.
     pub fn spawn(&self, id: &str, owner: &str, req: &SpawnReq, send: Broadcast) -> Result<Option<u32>, String> {
+        Ptys::check_key(owner)?;
         self.taken(id)?;
         let out: Arc<Mutex<Out>> = Arc::default();
         let ended: Arc<Mutex<Ended>> = Arc::default();
@@ -142,6 +181,7 @@ impl Ptys {
 
     /// Starts `req` as piped process `id` for `owner` (a chat runtime): its pid.
     pub fn spawn_pipe(&self, id: &str, owner: &str, req: &PipeReq, send: Broadcast) -> Result<Option<u32>, String> {
+        Ptys::check_key(owner)?;
         self.taken(id)?;
         let outs: Vec<Arc<Mutex<Out>>> = vec![Arc::default(), Arc::default()];
         let ended: Arc<Mutex<Ended>> = Arc::default();
@@ -160,24 +200,29 @@ impl Ptys {
         Ok(pid)
     }
 
-    fn get(&self, id: &str) -> Result<Arc<Term>, String> {
-        self.terms.lock().unwrap().get(id).cloned().ok_or(format!("프로세스 {id}이(가) 없어요"))
+    /// Process `id`, for the holder of `key` only.
+    fn get(&self, id: &str, key: &str) -> Result<Arc<Term>, Refused> {
+        let t = self.terms.lock().unwrap().get(id).cloned().ok_or(Refused::Missing)?;
+        if !same(&t.owner, key) {
+            return Err(Refused::NotOwner);
+        }
+        Ok(t)
     }
 
-    pub fn write(&self, id: &str, data: &[u8]) -> Result<(), String> {
-        self.get(id)?.child.write(data)
+    pub fn write(&self, id: &str, key: &str, data: &[u8]) -> Result<(), String> {
+        self.get(id, key).map_err(|e| e.to_string())?.child.write(data)
     }
 
-    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
-        match &self.get(id)?.child {
+    pub fn resize(&self, id: &str, key: &str, cols: u16, rows: u16) -> Result<(), String> {
+        match &self.get(id, key).map_err(|e| e.to_string())?.child {
             Child::Pty(p) => p.resize(cols, rows),
             Child::Pipe(_) => Err("터미널이 아니에요".into()),
         }
     }
 
     /// A piped process's stdin ends (EOF).
-    pub fn close_input(&self, id: &str) -> Result<(), String> {
-        match &self.get(id)?.child {
+    pub fn close_input(&self, id: &str, key: &str) -> Result<(), String> {
+        match &self.get(id, key).map_err(|e| e.to_string())?.child {
             Child::Pipe(p) => {
                 p.close_input();
                 Ok(())
@@ -186,22 +231,25 @@ impl Ptys {
         }
     }
 
-    pub fn kill(&self, id: &str) -> Result<(), String> {
-        self.get(id)?.child.kill();
+    pub fn kill(&self, id: &str, key: &str) -> Result<(), Refused> {
+        self.get(id, key)?.child.kill();
         Ok(())
     }
 
     /// No process of a piped process's tree is left; None: it can't be told.
-    pub fn tree_gone(&self, id: &str) -> Option<bool> {
-        match &self.get(id).ok()?.child {
+    pub fn tree_gone(&self, id: &str, key: &str) -> Result<Option<bool>, Refused> {
+        Ok(match &self.get(id, key)?.child {
             Child::Pipe(p) => p.tree_gone(),
             Child::Pty(_) => None,
-        }
+        })
     }
 
     /// Kills every process of `owner` (the app quitting): how many.
     pub fn kill_owner(&self, owner: &str) -> usize {
-        let mine: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| t.owner == owner && t.running()).cloned().collect();
+        if owner.len() < KEY_MIN {
+            return 0;
+        }
+        let mine: Vec<Arc<Term>> = self.terms.lock().unwrap().values().filter(|t| same(&t.owner, owner) && t.running()).cloned().collect();
         std::thread::scope(|s| {
             for t in &mine {
                 s.spawn(move || t.child.kill());
@@ -222,13 +270,13 @@ impl Ptys {
     /// What process `id` printed on `stream` from byte `from` on (or from the oldest byte kept, `at`), and its exit
     /// if it ended (`exit`: the code, or null with `ended` true). None: no such process (the daemon restarted, or
     /// it ended long ago), or no such stream.
-    pub fn replay(&self, id: &str, stream: usize, from: u64) -> Option<Value> {
-        let t = self.terms.lock().unwrap().get(id).cloned()?;
-        let o = t.outs.get(stream)?.lock().unwrap();
+    pub fn replay(&self, id: &str, key: &str, stream: usize, from: u64) -> Result<Value, Refused> {
+        let t = self.get(id, key)?;
+        let o = t.outs.get(stream).ok_or(Refused::Missing)?.lock().unwrap();
         let at = from.max(o.start);
         let skip = ((at - o.start) as usize).min(o.data.len());
         let e = t.ended.lock().unwrap();
-        Some(json!({ "at": at, "b64": B64.encode(&o.data[skip..]), "exit": e.code, "ended": e.at.is_some() }))
+        Ok(json!({ "at": at, "b64": B64.encode(&o.data[skip..]), "exit": e.code, "ended": e.at.is_some() }))
     }
 
     /// Processes still running.
@@ -236,21 +284,23 @@ impl Ptys {
         self.terms.lock().unwrap().values().filter(|t| t.running()).count()
     }
 
-    pub fn list(&self) -> Value {
+    /// The processes of `key`'s holder (no one else's, and no keys).
+    pub fn list(&self, key: &str) -> Value {
         let terms = self.terms.lock().unwrap();
         Value::Array(
             terms
                 .iter()
+                .filter(|(_, t)| key.len() >= KEY_MIN && same(&t.owner, key))
                 .map(|(id, t)| {
                     let e = t.ended.lock().unwrap();
-                    json!({ "id": id, "owner": t.owner, "kind": match t.child { Child::Pty(_) => "pty", Child::Pipe(_) => "pipe" }, "pid": t.child.pid(), "ended": e.at.is_some(), "exit": e.code })
+                    json!({ "id": id, "kind": match t.child { Child::Pty(_) => "pty", Child::Pipe(_) => "pipe" }, "pid": t.child.pid(), "ended": e.at.is_some(), "exit": e.code })
                 })
                 .collect(),
         )
     }
 
     /// Once a second: kills the processes of owners gone for `lease`, forgets those ended for `KEEP_ENDED`.
-    pub fn tend(&self, connected: &HashSet<String>, lease: Duration) -> Vec<String> {
+    pub fn tend(&self, connected: &[String], lease: Duration) -> Vec<String> {
         let now = Instant::now();
         let mut killed = vec![];
         let mut terms = self.terms.lock().unwrap();
@@ -260,7 +310,7 @@ impl Ptys {
                 continue;
             }
             let mut since = t.orphan_since.lock().unwrap();
-            if connected.contains(&t.owner) {
+            if connected.iter().any(|k| same(k, &t.owner)) {
                 *since = None;
             } else if since.get_or_insert(now).elapsed() >= lease {
                 *since = None;

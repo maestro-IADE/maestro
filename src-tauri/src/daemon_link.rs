@@ -122,8 +122,12 @@ impl Remote {
 
 pub struct Link {
     p: Paths,
-    /// this app run's client id: the daemon keeps its terminals while a WebSocket with it is open
+    /// this app run's owner key (64 hex digits, in memory only): the daemon lets only its holder write to, kill,
+    /// replay or list the processes started with it, sends their output only to a WebSocket that gave it, and keeps
+    /// them only while such a WebSocket is open. Never logged, and not part of any process id.
     owner: String,
+    /// this app run's tag in process ids (not secret)
+    tag: String,
     conn: Mutex<Option<Arc<Conn>>>,
     remotes: Mutex<HashMap<String, Arc<Remote>>>,
     seq: AtomicU64,
@@ -131,15 +135,25 @@ pub struct Link {
 
 impl Link {
     fn new(p: Paths) -> Arc<Link> {
-        let owner = format!("app-{:016x}", std::collections::hash_map::RandomState::new().hash_one(std::process::id()));
-        Arc::new(Link { p, owner, conn: Mutex::new(None), remotes: Mutex::new(HashMap::new()), seq: AtomicU64::new(0) })
+        // std's RandomState is seeded randomly per instance (no crate needed); four of them make 256 bits
+        let part = |i: u64| std::collections::hash_map::RandomState::new().hash_one((i, std::process::id(), std::time::SystemTime::now()));
+        let owner: String = (0..4).map(|i| format!("{:016x}", part(i))).collect();
+        let tag = format!("app-{:08x}", part(9) as u32);
+        Arc::new(Link { p, owner, tag, conn: Mutex::new(None), remotes: Mutex::new(HashMap::new()), seq: AtomicU64::new(0) })
     }
 
-    /// An HTTP request to the daemon: Err when it can't be reached.
+    /// The body of a request about our processes: with our owner key.
+    fn owned(&self, body: &Value) -> Value {
+        let mut b = body.clone();
+        b["owner"] = self.owner.clone().into();
+        b
+    }
+
+    /// An HTTP request to the daemon, with our owner key: Err when it can't be reached.
     fn request(&self, path: &str, body: &Value) -> Result<(u16, Value), String> {
         let info = daemon::read_info(&self.p).ok_or("데몬이 없어요")?;
         let token = daemon::read_token(&self.p).ok_or("토큰이 없어요")?;
-        daemon::http(info.port, &token, "POST", path, Some(body))
+        daemon::http(info.port, &token, "POST", path, Some(&self.owned(body)))
     }
 
     fn send(&self, m: &Value) -> Result<(), String> {
@@ -252,7 +266,7 @@ struct DaemonPty(Arc<Link>);
 impl PtyHost for DaemonPty {
     fn spawn(&self, key: &str, mut req: SpawnReq, on_data: OnData, on_exit: OnExit) -> Result<Arc<dyn PtyProc>, String> {
         let link = &self.0;
-        let id = format!("{}-{}", link.owner, link.seq.fetch_add(1, Ordering::SeqCst));
+        let id = format!("{}-{}", link.tag, link.seq.fetch_add(1, Ordering::SeqCst));
         // the app's environment, not the daemon's (it may have been started from another one)
         req.base = Some(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect());
         // known before the request: output can come before its answer
@@ -395,7 +409,7 @@ impl Link {
     fn spawn_pipe(self: Arc<Self>, cmd: &std::process::Command) -> Option<std::io::Result<RemotePipe>> {
     let link = self;
     link.conn.lock().unwrap().as_ref()?;
-    let id = format!("{}-{}", link.owner, link.seq.fetch_add(1, Ordering::SeqCst));
+    let id = format!("{}-{}", link.tag, link.seq.fetch_add(1, Ordering::SeqCst));
     let mut req = crate::pipeproc::PipeReq::of(cmd);
     // the app's environment, not the daemon's
     req.base = Some(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect());
@@ -547,7 +561,7 @@ mod tests {
         reader.join().unwrap();
         assert!(proc.write(b"x").is_err());
         let before = got.lock().unwrap().len();
-        d.ptys.write(&format!("{}-0", link.owner), b"echo while-away\r").unwrap();
+        d.ptys.write(&format!("{}-0", link.tag), &link.owner, b"echo while-away\r").unwrap();
         thread::sleep(Duration::from_millis(800));
         assert_eq!(got.lock().unwrap().len(), before);
         // back: what was missed comes first, once
@@ -557,8 +571,8 @@ mod tests {
         assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).matches("after-back").count() >= 2));
         // nothing lost, nothing twice: the app has exactly what the terminal printed (the daemon keeps it all, under
         // 1 MB), whatever the terminal repaints
-        let id = format!("{}-0", link.owner);
-        let printed = || B64.decode(d.ptys.replay(&id, 0, 0).unwrap()["b64"].as_str().unwrap()).unwrap();
+        let id = format!("{}-0", link.tag);
+        let printed = || B64.decode(d.ptys.replay(&id, &link.owner, 0, 0).unwrap()["b64"].as_str().unwrap()).unwrap();
         assert!(wait_for(|| *got.lock().unwrap() == printed()), "app {:?}\ndaemon {:?}", String::from_utf8_lossy(&got.lock().unwrap()), String::from_utf8_lossy(&printed()));
         proc.kill();
         d.shutdown();
@@ -836,6 +850,123 @@ mod tests {
         assert_eq!(rp.exited.recv_timeout(Duration::from_secs(5)).unwrap(), Some(1));
         // not connected: none is started there
         assert!(link.clone().spawn_pipe(&pipe_cmd(script)).is_none());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// What the token alone (readable from `~/.maestro`), or another app's key, can do to our processes: nothing.
+    /// Asked of `d`, a daemon our `link` started a terminal and a runtime process in.
+    fn others_get_nothing(port: u16, token: &str, link: &Arc<Link>, ids: &[String]) {
+        let other = "f".repeat(64);
+        for id in ids {
+            for (who, body) in [("token only", json!({ "id": id })), ("another key", json!({ "id": id, "owner": other })), ("a short key", json!({ "id": id, "owner": "abc" }))] {
+                for path in ["/api/pty/kill", "/api/pty/replay", "/api/proc/tree-gone"] {
+                    let (code, v) = daemon::http(port, token, "POST", path, Some(&body)).unwrap();
+                    assert_eq!(code, 403, "{who} {path}: {v}");
+                }
+            }
+        }
+        // listing shows them to their owner only, and never a key
+        let (_, mine) = link.request("/api/pty/list", &json!({})).unwrap();
+        assert_eq!(mine.as_array().unwrap().len(), ids.len());
+        assert!(!mine.to_string().contains(&link.owner));
+        for body in [json!({}), json!({ "owner": other })] {
+            let (_, v) = daemon::http(port, token, "POST", "/api/pty/list", Some(&body)).unwrap();
+            assert_eq!(v, json!([]));
+        }
+        // kill-owner with another key kills nothing
+        let (_, v) = daemon::http(port, token, "POST", "/api/pty/kill-owner", Some(&json!({ "owner": other }))).unwrap();
+        assert_eq!(v["killed"], 0);
+    }
+
+    #[test]
+    fn only_the_owner_key_reaches_its_processes() {
+        use std::io::Write;
+        let p = temp("owner-key");
+        let (d, link, _reader) = linked(&p, daemon_pty_lease());
+        let (got, on_data, _exited, on_exit) = collect();
+        let _term = DaemonPty(link.clone()).spawn("test://key-term", shell_req(), on_data, on_exit).unwrap();
+        let script = if cfg!(windows) { "set /p L=" } else { "read L" };
+        let mut pipe = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
+        let ids = vec![format!("{}-0", link.tag), format!("{}-1", link.tag)];
+        // the key is in no process id
+        assert!(ids.iter().all(|i| !i.contains(&link.owner)));
+        others_get_nothing(d.info.port, &d.token, &link, &ids);
+        // WebSockets with the token only, or another key: no output of ours, and what they write goes nowhere
+        let other_key = "e".repeat(64);
+        let (spy_tx, spy_rx) = mpsc::channel::<Value>();
+        let mut spies = vec![];
+        for key in [None, Some(other_key.as_str())] {
+            let (conn, reader) = daemon::connect(&p, key, daemon::CLIENT_TIMEOUT).unwrap();
+            let tx = spy_tx.clone();
+            thread::spawn(move || {
+                let _ = reader.run(|m| {
+                    let _ = tx.send(m);
+                });
+            });
+            conn.send(&json!({ "type": "pty.write", "id": ids[0], "b64": B64.encode(b"echo spy-typed\r") })).unwrap();
+            conn.send(&json!({ "type": "proc.close", "id": ids[1] })).unwrap();
+            spies.push(conn);
+        }
+        // ours still works: typed by us, it comes back to us
+        _term.write(b"echo owner-typed\r").unwrap();
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).matches("owner-typed").count() >= 2));
+        thread::sleep(Duration::from_millis(300));
+        assert!(!String::from_utf8_lossy(&got.lock().unwrap()).contains("spy-typed"));
+        // the spies heard only their hellos
+        let heard: Vec<Value> = spy_rx.try_iter().collect();
+        assert!(heard.iter().all(|m| m["type"] == "hello"), "{heard:?}");
+        // the runtime's input wasn't ended by them: it still takes ours
+        pipe.stdin.write_all(b"line\n").unwrap();
+        assert_eq!(pipe.exited.recv_timeout(Duration::from_secs(15)).unwrap(), Some(0));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A WebSocket with another key doesn't keep our processes alive once we're gone.
+    #[test]
+    fn another_key_keeps_nothing_alive() {
+        let p = temp("lease-key");
+        let (d, link, reader) = linked(&p, Duration::from_millis(600));
+        let (_g, on_data, exited, on_exit) = collect();
+        let _proc = DaemonPty(link.clone()).spawn("test://lease-key", shell_req(), on_data, on_exit).unwrap();
+        let (_spy, spy_reader) = daemon::connect(&p, Some(&"e".repeat(64)), daemon::CLIENT_TIMEOUT).unwrap();
+        thread::spawn(move || {
+            let _ = spy_reader.run(|_| {});
+        });
+        link.conn.lock().unwrap().take().unwrap().close();
+        reader.join().unwrap();
+        assert!(wait_for(|| d.ptys.live() == 0));
+        let _reader = connect(&link);
+        assert!(exited.recv_timeout(Duration::from_secs(15)).is_ok());
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The same refusals from a real daemon process. Needs `cargo build --bin maestro-cli` first.
+    #[test]
+    #[ignore]
+    fn a_real_daemon_refuses_the_token_alone() {
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        assert!(exe.is_file(), "build maestro-cli first");
+        let p = temp("real-key");
+        let info = daemon::start(&p, &exe).unwrap();
+        let link = Link::new(p.clone());
+        let _reader = connect(&link);
+        let (_got, on_data, _exited, on_exit) = collect();
+        let term = DaemonPty(link.clone()).spawn("test://real-key", shell_req(), on_data, on_exit).unwrap();
+        let script = if cfg!(windows) { "set /p L=" } else { "read L" };
+        let _pipe = link.clone().spawn_pipe(&pipe_cmd(script)).expect("connected").unwrap();
+        let token = daemon::read_token(&p).unwrap();
+        others_get_nothing(info.port, &token, &link, &[format!("{}-0", link.tag), format!("{}-1", link.tag)]);
+        // the key went to no file the daemon keeps
+        for f in ["daemon.json", "daemon.log", "daemon.token"] {
+            let text = std::fs::read_to_string(p.dir.join(f)).unwrap_or_default();
+            assert!(!text.contains(&link.owner), "{f}");
+        }
+        term.kill();
+        assert!(daemon::stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
