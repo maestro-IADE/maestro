@@ -3,7 +3,7 @@ title: 백그라운드 데몬 (maestro daemon)
 area: architecture
 status: in-progress
 files: [src-tauri/src/daemon.rs, src-tauri/src/daemon_link.rs, src-tauri/src/daemon_pty.rs, src-tauri/src/ptyproc.rs, src-tauri/src/bin/maestro-cli.rs, src-tauri/src/sink.rs, src-tauri/src/agent.rs, src-tauri/src/pty.rs, src-tauri/src/tui_wait.rs, src-tauri/src/stream.rs]
-related: [architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
+related: [architecture/daemon-approvals.md, architecture/daemon-update.md, architecture/agent-runtime.md, architecture/local-server.md, architecture/runtime-events.md]
 updated: 2026-12-11
 ---
 
@@ -23,9 +23,9 @@ updated: 2026-12-11
 | 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
 | 3 | PTY 터미널을 데몬으로 | 완료 |
 | 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 예정 |
-| 5 | 승인을 데몬으로 | 예정 |
+| 5 | 승인을 데몬으로 (준비: [daemon-approvals.md](daemon-approvals.md)) | 예정 |
 | 6 | 앱을 닫아도 데몬과 에이전트가 계속 돎, "Maestro 완전히 종료" | 예정 |
-| 7 | 업데이트: 데몬 바이너리를 앱과 따로 설치, 일하는 에이전트가 없을 때만 데몬 교체 | 예정 |
+| 7 | 업데이트: 데몬 바이너리를 앱과 따로 설치, 일하는 에이전트가 없을 때만 데몬 교체 (설계: [daemon-update.md](daemon-update.md)) | 예정 |
 
 ## 결정된 큰 그림 (이슈 #72)
 
