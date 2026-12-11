@@ -625,6 +625,14 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, p: &Paths, token: &st
     }
     let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
     match (req.method.as_str(), req.path.as_str()) {
+        // permission prompts (daemon_approval.rs, step 5)
+        (m, path) if crate::daemon_approval::is_route(path) => {
+            let emit = |event: &str, payload: Value| {
+                hub.broadcast(&json!({ "type": "event", "event": event, "payload": payload }));
+            };
+            let (code, v) = crate::daemon_approval::ledger(info.port).route(m, path, &body, &emit);
+            respond(&mut s, code, &v);
+        }
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));

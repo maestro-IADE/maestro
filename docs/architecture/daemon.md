@@ -23,7 +23,7 @@ updated: 2026-12-11
 | 2 | 데몬 프로세스와 서버(`maestro daemon start/stop/restart/status`, `~/.maestro/daemon.json`, 로그, 토큰 파일, WebSocket 이벤트 + HTTP 명령, 버전·능력 교환), 앱이 데몬을 띄우고 연결 | 완료 |
 | 3 | PTY 터미널을 데몬으로 | 예정 |
 | 4 | 채팅 런타임(ACP/Codex/pi)을 데몬으로 | 예정 |
-| 5 | 승인을 데몬으로 | 예정 |
+| 5 | 승인을 데몬으로: 장부는 데몬, 묻는 쪽(런타임)은 아직 앱([daemon-approvals.md](daemon-approvals.md)) | 완료 |
 | 6 | 앱을 닫아도 데몬과 에이전트가 계속 돎, "Maestro 완전히 종료" | 예정 |
 | 7 | 업데이트: 데몬 바이너리를 앱과 따로 설치, 일하는 에이전트가 없을 때만 데몬 교체 | 예정 |
 

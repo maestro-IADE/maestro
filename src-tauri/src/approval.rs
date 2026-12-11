@@ -141,9 +141,11 @@ impl Approvals {
     }
 
     /// Shows a permission prompt in the app's windows and waits for the answer (`Broker::request`). Every runtime's
-    /// prompts go through here. The choice is None when nobody chose.
+    /// prompts go through here. Kept by the daemon too when it runs (approval_daemon.rs: any of its clients can
+    /// answer); in the app alone when it doesn't. The choice is None when nobody chose.
     pub fn request(&self, app: &AppHandle, worktree_path: &str, req: ApprovalReq, still_waiting: impl Fn() -> bool) -> (Resolution, Option<Choice>) {
-        self.broker.request(crate::sink::of_app(app), worktree_path, req, still_waiting)
+        let remote = crate::home(app).ok().and_then(|h| crate::approval_daemon::of_home(&h));
+        self.broker.request_via(crate::sink::of_app(app), worktree_path, req, remote, still_waiting)
     }
 
     fn handle(&self, mut stream: TcpStream, app: &AppHandle) {

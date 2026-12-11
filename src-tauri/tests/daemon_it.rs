@@ -4,7 +4,7 @@
 //! `emit` reaching a WebSocket client, a restart (new pid, new token, the old client cut off and a new one taking
 //! events again) and `stop` cleaning up.
 //!
-//! Every later step (PTY, chat runtimes, approvals) can add its own checks here against the same harness.
+//! Later steps add their own checks against the same harness (approvals, step 5: the last test).
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -227,4 +227,40 @@ fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
     assert!(!h.dir.join("daemon.json").exists());
     assert_eq!(h.cli("status").0, 3);
     assert_eq!(h.cli("stop").1["stopped"], false);
+}
+
+/// Step 5: a prompt the daemon keeps reaches its WebSocket clients, one of them answers over HTTP (once), the asker
+/// gets that answer, and taking it down tells the clients.
+#[test]
+fn a_prompt_in_the_daemon_is_shown_to_its_clients_and_answered_by_one() {
+    let h = Harness::new("approval");
+    assert_eq!(h.cli("start").0, 0);
+    let (port, token) = (h.port(), h.token());
+    let mut ws = Ws::connect(port, &token).unwrap();
+    assert_eq!(ws.next().unwrap()["type"], "hello");
+
+    // the asker (today the app) puts it up
+    let ask = json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "rm x" }, "canAlways": true, "turnId": "t1", "toolCallId": "c1", "cliAnswer": true });
+    let (code, asked) = http(port, &token, "POST", "/api/approval/ask", Some(&ask));
+    assert_eq!(code, 200, "{asked}");
+    let id = asked["id"].as_u64().unwrap();
+    let card = ws.event("agent://approval");
+    assert_eq!(card["id"], id);
+    assert_eq!(card["toolInput"]["command"], "rm x");
+    assert_eq!(http(port, &token, "GET", "/api/approvals", None).1[0]["id"], id);
+    // not answered yet
+    assert_eq!(http(port, &token, "POST", "/api/approval/wait", Some(&json!({ "id": id, "ms": 50 }))).1["state"], "waiting");
+
+    // a client answers, once
+    assert_eq!(http(port, &token, "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow" }))).1["ok"], true);
+    assert_eq!(http(port, &token, "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "deny" }))).1["ok"], false);
+    assert_eq!(http(port, &token, "POST", "/api/approval/wait", Some(&json!({ "id": id }))).1, json!({ "state": "answered", "choice": "allow" }));
+
+    // taken down: the clients hear it, and nothing waits any more
+    http(port, &token, "POST", "/api/approval/done", Some(&json!({ "id": id })));
+    assert_eq!(ws.event("agent://approval-done"), json!({ "id": id, "worktreePath": "C:/w" }));
+    assert_eq!(http(port, &token, "GET", "/api/approvals", None).1, json!([]));
+    assert_eq!(http(port, &token, "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow" }))).0, 404);
+    // and the token is still required
+    assert_eq!(http(port, "wrong", "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow" }))).0, 401);
 }
