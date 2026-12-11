@@ -160,6 +160,12 @@ pub trait Runtime: Send + Sync {
         None
     }
     /// The terminal behind it, for the CLI view; None for a runtime without one.
+    /// It runs in the daemon and stays when the app closes (a terminal, issue #72 step 6): the app's exit leaves it
+    /// for the app to take over when it's back.
+    fn kept(&self) -> bool {
+        false
+    }
+
     fn terminal(&self) -> Option<&dyn Terminal> {
         None
     }

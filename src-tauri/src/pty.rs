@@ -725,6 +725,10 @@ pub trait PtyProc: Send + Sync {
     /// The whole process tree.
     fn kill(&self);
     fn pid(&self) -> Option<u32>;
+    /// It runs in the daemon and outlives the app (`Runtime::kept`).
+    fn kept(&self) -> bool {
+        false
+    }
 }
 
 /// Each output batch, in order.
@@ -1078,6 +1082,10 @@ impl Runtime for PtyRuntime {
 
     fn terminal(&self) -> Option<&dyn Terminal> {
         Some(self)
+    }
+
+    fn kept(&self) -> bool {
+        self.proc.kept()
     }
 
     fn sync(&self) {

@@ -295,6 +295,8 @@ export const ipc = {
   openIn: (path: string, app: string) => invoke<void>("open_in", { path, app }),
   /** the answer to "app://quit-ask": quit anyway, or keep the app open */
   quitApp: (quit: boolean) => invoke<void>("quit_app", { quit }),
+  /** "완전히 끝내기": every agent and terminal ends, those the daemon keeps after closing too, and the daemon stops */
+  quitAll: () => invoke<void>("quit_all"),
   /** the conversation as common events, and the stream (epoch, seq) it was read at */
   transcript: (projectRoot: string, worktreePath: string) => invoke<{ epoch: number; seq: number; events: RuntimeEvent[] }>("get_transcript", { projectRoot, worktreePath }),
   /** what discarding would lose: uncommitted files and commits the base branch lacks (empty for the Maestro and outside worktrees) */

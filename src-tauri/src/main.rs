@@ -110,6 +110,8 @@ pub(crate) struct AppState {
     quit_asked: Mutex<Option<std::time::Instant>>,
     /// the user said quit anyway (`quit_app`): the next close goes through
     quit_ok: std::sync::atomic::AtomicBool,
+    /// "완전히 끝내기": on the way out the daemon stops too, with the terminals it kept (#72 step 6)
+    quit_all: std::sync::atomic::AtomicBool,
 }
 
 /// Which projects are on screen (per window: splits can show several, pop-out windows more), when each other
@@ -2410,8 +2412,12 @@ async fn term_stop(state: State<'_, AppState>, id: String) -> Result<(), String>
     let key = term::key(&id);
     state.terms.lock().unwrap().remove(&key);
     let gone = state.agents.lock().unwrap().remove(&key);
-    if let Some(a) = gone {
-        a.kill();
+    match gone {
+        Some(a) => a.kill(),
+        // not taken over yet: one an earlier run of the app left running in the daemon (#72 step 6)
+        None => {
+            daemon_link::kill_left(Some(&key), None);
+        }
     }
     let _ = std::fs::remove_file(term::done_file(&id));
     Ok(())
@@ -2531,7 +2537,9 @@ fn stop_terms_under(state: &AppState, folder: &str) -> bool {
             a.kill();
         }
     }
-    !keys.is_empty()
+    // and those an earlier run of the app left running in the daemon there, not taken over yet (#72 step 6)
+    let left = daemon_link::kill_left(None, Some(folder));
+    !keys.is_empty() || left > 0
 }
 
 #[tauri::command]
@@ -2845,10 +2853,21 @@ fn open_in(path: String, app: String) -> Result<(), String> {
     openin::open_in(&path, &app)
 }
 
-/// Agents in the middle of a turn: closing the app would cut them off (`app://quit-ask`).
+/// Agents in the middle of a turn: closing the app would cut them off (`app://quit-ask`). Not those whose terminal
+/// runs in the daemon: they go on after the app closes (#72 step 6).
 fn working_agents(state: &AppState) -> Vec<String> {
     let all: Vec<Arc<Agent>> = state.agents.lock().unwrap().values().cloned().collect();
-    all.into_iter().filter(|a| a.notes.is_some() && a.alive() && *a.state.lock().unwrap() == AgentState::Running).map(|a| a.worktree_path.clone()).collect()
+    all.into_iter().filter(|a| a.notes.is_some() && a.alive() && !a.kept() && *a.state.lock().unwrap() == AgentState::Running).map(|a| a.worktree_path.clone()).collect()
+}
+
+/// "완전히 끝내기" (설정 → 일반): every agent and terminal ends, the daemon's included, and the daemon stops.
+#[tauri::command]
+fn quit_all(app: AppHandle, state: State<AppState>) {
+    state.quit_all.store(true, std::sync::atomic::Ordering::SeqCst);
+    state.quit_ok.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.close();
+    }
 }
 
 /// Whether the main window may close now. Asked already and not answered for a while (the page never showed the
@@ -2941,6 +2960,8 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
         }
     }
     let gone = state.agents.lock().unwrap().remove(&worktree_path.to_lowercase());
+    // its agent's terminal an earlier run of the app left running in the daemon, not taken over yet (#72 step 6)
+    let left = daemon_link::kill_left(Some(&worktree_path), None);
     // a setup command still running there (워크트리 준비) is stopped, and its note never sent
     let setup_stopped = prep::forget(&worktree_path);
     if let Some(a) = &gone {
@@ -2954,7 +2975,7 @@ async fn discard_worktree(app: AppHandle, state: State<'_, AppState>, project_ro
     // stopped now (they hold the folder), forgotten only once the folder is gone (below)
     stop_agents(&state, &with);
     let helpers = with.len();
-    if gone.is_some() || setup_stopped || helpers > 0 {
+    if gone.is_some() || setup_stopped || helpers > 0 || left > 0 {
         std::thread::sleep(Duration::from_millis(300)); // let the processes release file handles (Windows)
     }
     let mut saved = None;
@@ -3025,8 +3046,14 @@ fn goes_with(target: &str, agents: &[(String, Vec<String>)]) -> Vec<String> {
 /// after the folder is removed, so a discard that fails there loses none of them.
 fn stop_agents(state: &AppState, keys: &[String]) {
     for k in keys {
-        if let Some(a) = state.agents.lock().unwrap().remove(&k.to_lowercase()) {
-            a.retire();
+        let gone = state.agents.lock().unwrap().remove(&k.to_lowercase());
+        match gone {
+            Some(a) => a.retire(),
+            // not taken over yet: its terminal an earlier run of the app left running in the daemon (#72 step 6).
+            // By name: a folder that stays (`folder|slug` agents, the Lead's, an outside worktree) isn't cleared below
+            None => {
+                daemon_link::kill_left(Some(k), None);
+            }
         }
     }
 }
@@ -3933,6 +3960,7 @@ fn main() {
             editors,
             open_in,
             quit_app,
+            quit_all,
             get_transcript,
             check_discard,
             discard_worktree,
@@ -3998,15 +4026,21 @@ fn main() {
             // the layout is written as it is before the windows close (workspace.json)
             tauri::RunEvent::ExitRequested { .. } => app.state::<workspace::Workspace>().app_closing(),
             tauri::RunEvent::Exit => {
+                // closing the app leaves the terminals the daemon runs, for the app to take over when it's back (#72
+                // step 6); everything else ends. "완전히 끝내기" ends those too, and the daemon.
+                let all_too = app.state::<AppState>().quit_all.load(std::sync::atomic::Ordering::SeqCst);
+                let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().filter(|a| all_too || !a.kept()).cloned().collect();
                 // in parallel: each kill waits for taskkill
-                let all: Vec<Arc<Agent>> = app.state::<AppState>().agents.lock().unwrap().values().cloned().collect();
                 std::thread::scope(|s| {
                     for a in &all {
                         s.spawn(move || a.kill());
                     }
                 });
-                // and whatever else of ours still runs in the daemon (#72): closing the app ends its terminals
-                daemon_link::shutdown();
+                if all_too {
+                    daemon_link::quit_all();
+                } else {
+                    daemon_link::shutdown();
+                }
             }
             // closing the main window ends every agent: one in the middle of its work asks first (as Orca does)
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
