@@ -1,0 +1,230 @@
+//! The daemon from the outside (issue #72; docs/architecture/daemon.md "확인한 것"): the built `maestro` CLI starts a
+//! real daemon in a temporary `--dir`, and this test talks to it as the app and other clients will, over plain
+//! TCP, with nothing shared with the daemon's code. It checks the files it leaves, the token, `status`, `hello`,
+//! `emit` reaching a WebSocket client, a restart (new pid, new token, the old client cut off and a new one taking
+//! events again) and `stop` cleaning up.
+//!
+//! Every later step (PTY, chat runtimes, approvals) can add its own checks here against the same harness.
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+const CLI: &str = env!("CARGO_BIN_EXE_maestro-cli");
+
+/// A daemon of its own in a temporary folder, stopped (and the folder removed) when dropped.
+struct Harness {
+    dir: PathBuf,
+}
+
+impl Harness {
+    fn new(name: &str) -> Harness {
+        let dir = std::env::temp_dir().join(format!("maestro-daemon-it-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Harness { dir }
+    }
+
+    /// `maestro daemon <cmd> --dir <dir>`: (exit code, its JSON output). Read through a pipe: the daemon `start`
+    /// leaves running inherits no handles, so the pipe ends when the CLI does.
+    fn cli(&self, cmd: &str) -> (i32, Value) {
+        let out = Command::new(CLI).args(["daemon", cmd, "--dir"]).arg(&self.dir).output().expect("maestro-cli runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        (out.status.code().unwrap_or(-1), serde_json::from_str(text.trim()).unwrap_or(Value::Null))
+    }
+
+    fn info(&self) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(self.dir.join("daemon.json")).expect("daemon.json")).unwrap()
+    }
+
+    fn token(&self) -> String {
+        std::fs::read_to_string(self.dir.join("daemon.token")).expect("daemon.token").trim().to_string()
+    }
+
+    fn port(&self) -> u16 {
+        self.info()["port"].as_u64().unwrap() as u16
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let _ = self.cli("stop");
+        // the copy it ran from may stay locked a moment on Windows
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.dir).is_ok() || !self.dir.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// One HTTP/1.1 request: (status, body as JSON or Null).
+fn http(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("daemon answers");
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let body = body.map(|b| b.to_string()).unwrap_or_default();
+    write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    let mut raw = String::new();
+    let _ = s.read_to_string(&mut raw);
+    let status = raw.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let json = raw.split_once("\r\n\r\n").and_then(|(_, b)| serde_json::from_str(b.trim()).ok()).unwrap_or(Value::Null);
+    (status, json)
+}
+
+/// A WebSocket client of the daemon (`GET /ws?token=`): text frames in, as JSON.
+struct Ws {
+    s: BufReader<TcpStream>,
+}
+
+impl Ws {
+    fn connect(port: u16, token: &str) -> Result<Ws, String> {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(s, "GET /ws?token={token} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").map_err(|e| e.to_string())?;
+        let mut r = BufReader::new(s);
+        let mut line = String::new();
+        r.read_line(&mut line).map_err(|e| e.to_string())?;
+        if !line.contains(" 101 ") {
+            return Err(line);
+        }
+        loop {
+            line.clear();
+            r.read_line(&mut line).map_err(|e| e.to_string())?;
+            if line.trim().is_empty() {
+                break;
+            }
+        }
+        Ok(Ws { s: r })
+    }
+
+    /// The next text message (pings and other frames skipped); Err when the connection ends.
+    fn next(&mut self) -> Result<Value, String> {
+        loop {
+            let mut head = [0u8; 2];
+            self.s.read_exact(&mut head).map_err(|e| e.to_string())?;
+            let op = head[0] & 0x0f;
+            let mut len = (head[1] & 0x7f) as u64;
+            if len == 126 {
+                let mut b = [0u8; 2];
+                self.s.read_exact(&mut b).map_err(|e| e.to_string())?;
+                len = u16::from_be_bytes(b) as u64;
+            } else if len == 127 {
+                let mut b = [0u8; 8];
+                self.s.read_exact(&mut b).map_err(|e| e.to_string())?;
+                len = u64::from_be_bytes(b);
+            }
+            let mut data = vec![0u8; len as usize];
+            self.s.read_exact(&mut data).map_err(|e| e.to_string())?;
+            match op {
+                0x1 => return serde_json::from_slice(&data).map_err(|e| e.to_string()),
+                0x8 => return Err("closed".into()),
+                _ => {}
+            }
+        }
+    }
+
+    /// The next message of type `event` named `name`.
+    fn event(&mut self, name: &str) -> Value {
+        loop {
+            let m = self.next().expect("an event");
+            if m["type"] == "event" && m["event"] == name {
+                return m["payload"].clone();
+            }
+        }
+    }
+}
+
+fn alive(port: u16) -> bool {
+    TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_ok()
+}
+
+fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..100 {
+        if f() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[test]
+fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
+    let h = Harness::new("life");
+    // none yet: status says so with exit code 3
+    let (code, st) = h.cli("status");
+    assert_eq!((code, &st["running"]), (3, &json!(false)), "{st}");
+
+    // start: its files, and the copy it runs from (not the CLI that started it)
+    let (code, started) = h.cli("start");
+    assert_eq!(code, 0, "{started}");
+    assert_eq!(started["running"], true);
+    let info = h.info();
+    assert_eq!(info["pid"], started["pid"]);
+    assert_eq!(info["port"], started["port"]);
+    assert!(Path::new(&h.dir).join("daemon.lock").exists());
+    let version = info["version"].as_str().unwrap();
+    assert!(h.dir.join("daemon").join(version).is_dir());
+    let (port, token) = (h.port(), h.token());
+    assert!(token.len() >= 16);
+
+    // the token is required
+    assert_eq!(http(port, "wrong", "GET", "/api/status", None).0, 401);
+    assert!(Ws::connect(port, "wrong").is_err());
+
+    // status and hello: versions and capabilities both ways
+    let (code, st) = http(port, &token, "GET", "/api/status", None);
+    assert_eq!(code, 200);
+    assert_eq!(st["info"]["pid"], info["pid"]);
+    assert!(st["capabilities"].is_array());
+    let (code, hello) = http(port, &token, "POST", "/api/hello", Some(&json!({ "version": version, "protocol": info["protocol"], "capabilities": [], "pid": std::process::id() })));
+    assert_eq!(code, 200, "{hello}");
+    assert_eq!(hello["version"], info["version"]);
+    assert_eq!(hello["protocol"], info["protocol"]);
+
+    // a WebSocket client: hello first, then what anyone emits
+    let mut ws = Ws::connect(port, &token).unwrap();
+    let first = ws.next().unwrap();
+    assert_eq!(first["type"], "hello");
+    assert_eq!(first["daemon"]["pid"], info["pid"]);
+    let mut other = Ws::connect(port, &token).unwrap();
+    other.next().unwrap();
+    wait_until("two clients", || http(port, &token, "GET", "/api/status", None).1["clients"] == 2);
+    let (code, _) = http(port, &token, "POST", "/api/emit", Some(&json!({ "event": "pty://data", "payload": { "path": "term:a", "data": "aGk=" } })));
+    assert_eq!(code, 200);
+    assert_eq!(ws.event("pty://data"), json!({ "path": "term:a", "data": "aGk=" }));
+    assert_eq!(other.event("pty://data")["path"], "term:a");
+    // a client that leaves is no longer counted
+    drop(other);
+    wait_until("one client", || http(port, &token, "GET", "/api/status", None).1["clients"] == 1);
+
+    // restart: a new daemon (pid, token), the old client cut off, a new one gets events again
+    let old_pid = info["pid"].clone();
+    let (code, again) = h.cli("restart");
+    assert_eq!(code, 0, "{again}");
+    assert_ne!(again["pid"], old_pid);
+    assert!(ws.next().is_err() || ws.next().is_err(), "the old connection ends");
+    let (port2, token2) = (h.port(), h.token());
+    assert_ne!(token2, token);
+    let mut ws2 = Ws::connect(port2, &token2).unwrap();
+    assert_eq!(ws2.next().unwrap()["daemon"]["pid"], again["pid"]);
+    http(port2, &token2, "POST", "/api/emit", Some(&json!({ "event": "agent://state", "payload": { "path": "x", "state": "Idle" } })));
+    assert_eq!(ws2.event("agent://state")["state"], "Idle");
+
+    // a second start finds it and starts nothing new
+    let (code, same) = h.cli("start");
+    assert_eq!(code, 0);
+    assert_eq!(same["pid"], again["pid"]);
+
+    // stop: its files go and the port closes
+    let (code, stopped) = h.cli("stop");
+    assert_eq!((code, &stopped["stopped"]), (0, &json!(true)), "{stopped}");
+    wait_until("the port to close", || !alive(port2));
+    assert!(!h.dir.join("daemon.json").exists());
+    assert_eq!(h.cli("status").0, 3);
+    assert_eq!(h.cli("stop").1["stopped"], false);
+}
