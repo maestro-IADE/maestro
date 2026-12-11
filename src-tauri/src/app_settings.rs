@@ -133,6 +133,12 @@ pub fn check(key: &str, value: &str) -> Result<(&'static str, Value), String> {
     Ok((s.key, v))
 }
 
+/// Keys that decide what new agents may do (their kind, their permission): set only by the 유틸 채팅's assistant,
+/// which the user drives, never by a project agent (it could raise the permission of the agents made after it).
+pub fn only_assistant(key: &str) -> bool {
+    matches!(key, "defaultAgent" | "defaultPermission")
+}
+
 /// The agents that can run as one (catalog.rs), by id.
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {
     crate::catalog::AGENTS.iter().filter(|d| d.launchable()).map(|d| d.id)
@@ -195,6 +201,7 @@ mod tests {
     fn agents_palettes_and_colours() {
         assert_eq!(check("defaultAgent", "Codex").unwrap().1, json!("codex"));
         assert_eq!(check("defaultAgent", "auto").unwrap().1, json!("auto"));
+        assert!(only_assistant("defaultPermission") && only_assistant("defaultAgent") && !only_assistant("theme"));
         assert!(check("defaultAgent", "nope").is_err());
         let themes = json!([{ "id": "a1", "name": "바다" }, { "id": "b2", "name": "Forest" }]);
         assert_eq!(palette_by_name(&themes, "forest").as_deref(), Some("custom:b2"));

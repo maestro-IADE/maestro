@@ -20,7 +20,7 @@ updated: 2026-12-11
   - 처음 열 때 설정의 기본 에이전트로 만들어요: `defaultAgentOf`(기본 에이전트를 쓸 수 없으면 쓸 수 있는 첫 에이전트), 그 에이전트의 모델 `agentModels`, 권한 `defaultPermission`(그 에이전트가 못 받으면 `permissionFor`).
   - 폴더는 Maestro 소유 `~/.maestro/assistant`예요. 프로젝트도 워크트리도 git도 아니에요. `assistant_ensure`가 그 폴더를 "프로젝트이자 폴더"로 보고 메타(`~/.maestro/projects/assistant_<해시>/agents/maestro.json`, role `assistant`, 이름 "도우미")를 처음 한 번 써요. 그 뒤로는 그 메타를 그대로 써요. 도우미가 꺼져 있을 때 기본 에이전트가 바뀌었으면 새 에이전트로 바꿔요(대화는 새로 시작).
   - 안내(브리프)는 `agent::system_brief`가 role `assistant`일 때 `app_routes::BRIEF`만 줘요(워크트리·캔버스 안내 없이).
-  - 창의 스토어에 그 에이전트 카드를 넣어(`upsert`) 상태·답이 다른 에이전트처럼 흘러요. 사이드바에는 안 나와요(등록된 프로젝트가 아니라서).
+  - 창의 스토어에 그 에이전트 카드를 넣어(`upsert`) 상태·답이 다른 에이전트처럼 흘러요. 사이드바에는 안 나와요(등록된 프로젝트가 아니라서). 확인할 일 항목이나 알림에서 도우미를 열면(`select`) 화면을 그 폴더로 바꾸지 않고 유틸 패널의 채팅 탭을 열어요(`setAssistantPath`).
 - **쓸 에이전트가 없을 때:** 설치되어 쓸 수 있는 에이전트가 하나도 없으면 "도우미가 쓸 에이전트가 없어요" 안내와 [에이전트 설정] [다시 확인]이 떠요. 에이전트가 떴는데 시작에 실패하면(로그인 등) 채팅 화면의 오류 줄과 [다시 시도]가 그대로 보여요.
 - **⋯ 메뉴:** 채팅 탭에서는 위치만 있어요. +는 없어요.
 
@@ -34,6 +34,7 @@ updated: 2026-12-11
 - 레지스트리 밖 설정: `maestro settings model <에이전트> [모델]`(에이전트별 기본 모델, 모델 없이: CLI 기본), `maestro settings palette list`(내 팔레트 이름과 theme 값), `maestro settings project-icon <프로젝트> --color #rrggbb | --image <파일> | --clear true`. 맵 전체(`agentModels`, `projectIcons`)를 고쳐 같은 `maestro://settings-set`으로 보내요.
 - `maestro project list`, `maestro project open <이름|폴더>`: 프로젝트를 화면에 열어요(`maestro://open-project`).
 - `maestro agent list [--project 이름]`, `maestro agent open <이름|브랜치> [--project 이름]`: 에이전트를 화면에 열어요(`maestro://open-agent`). 폴더가 옮겨졌거나 사라진 프로젝트는 건너뛰어요(`--project`로 그 프로젝트를 고르면 오류).
+- `maestro agent create`는 도우미만 써요(프로젝트 에이전트는 자기 권한을 넘지 않는 `worktree create`). `defaultAgent`·`defaultPermission`의 `settings set`도 도우미만 해요(`app_settings::only_assistant`): 프로젝트 에이전트가 뒤에 만들어질 에이전트의 권한을 올리지 못하게.
 - `maestro agent create --project 이름 --name 이름 [--agent] [--model] [--description] [--prompt 첫 지시] [--open false]`: 새 워크트리와 에이전트를 만들고 화면에 열어요. 에이전트·모델·권한은 설정의 기본값이고, 브랜치는 `<에이전트>-N`, 기준은 프로젝트의 기준 브랜치예요(`worktree create`와 같은 `create_worktree`).
 - `maestro view open <settings[/섹션]|tasks|docs|playbooks> [--project 이름]`: 설정(섹션), 작업 보드(그 프로젝트 또는 화면의 프로젝트), Maestro 문서·플레이북을 열어요(`maestro://open-view`).
 - 띄어쓰기가 든 위치 인자(`project open "My App"`)도 한 단어예요: CLI가 요청 줄에 실을 때 공백·`%`·`?`·`#`를 `%XX`로 바꾸고 서버가 되돌려요(`util::unescape_route`).
@@ -58,6 +59,8 @@ updated: 2026-12-11
 - 2026-12-11 (2부): 도우미의 메타는 assistant 폴더를 프로젝트 루트로 둔 `files()` 규칙을 그대로 써요. 따로 저장 자리를 만드는 것보다 작아요.
 - 2026-12-11 (2부): `settings set`의 값은 키 뒤의 글자 전부예요(`set_args`, `/`와 끝의 `/`도 그대로). 테스트가 있어요.
 - 2026-12-11 (2부): 팔레트는 고르기(theme)와 목록만 명령으로 둬요. 팔레트 만들기·고치기는 설정 화면에 남겨요(색 세 개를 고르는 편집기라 말로 하기 어려워요).
+
+- 2026-12-11 (리뷰): 사용자가 시키는 도우미는 사용자 손과 같아서 기본값을 따르지만, 프로젝트 에이전트가 같은 명령으로 권한을 넓히지 못하게 `agent create`와 기본 에이전트·권한 바꾸기를 도우미에게만 열어요.
 
 ## 남은 일
 

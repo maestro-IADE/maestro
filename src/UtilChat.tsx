@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AgentPanel } from "./nodes/AgentNode";
 import { agentLabel, agentUsable, defaultAgentOf, permissionFor } from "./agents";
 import { useSettings } from "./settings";
-import { useStore } from "./store";
+import { setAssistantPath, useStore } from "./store";
 import type { WorktreeInfo } from "./types";
 
 /** Which agent the assistant runs: the one new agents start with, if any can be used now. Pure, for the check. */
@@ -32,6 +32,7 @@ export function UtilChat({ active }: { active: boolean }) {
     setShown({ kind: "wait" });
     invoke<WorktreeInfo>("assistant_ensure", { agent, model: s.agentModels[agent] ?? "", permissionMode: permissionFor(agent, s.defaultPermission) }).then(
       (info) => {
+        setAssistantPath(info.path);
         useStore.getState().upsert(info.path, info);
         setShown({ kind: "ready", path: info.path });
       },

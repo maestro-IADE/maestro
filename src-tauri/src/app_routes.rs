@@ -45,9 +45,12 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Opti
     let arg = |k: &str| input[k].as_str().unwrap_or("").trim().to_string();
     let first = route.split('/').next().unwrap_or("");
     let out = match first {
-        "settings" => settings(app, route, &arg),
+        "settings" => settings(app, route, &arg, is_assistant(app, caller)),
         "project" => project(app, route, &arg),
         "agent" if matches!(route.split('/').nth(1), Some("list" | "open")) => agent(app, route, &arg),
+        // a project agent has `worktree create` (its own permission at most, its worker): this one makes an agent with
+        // the user's defaults, so only the assistant, which the user drives, may
+        "agent" if route == "agent/create" && !is_assistant(app, caller) => Err("agent create 는 유틸 채팅의 도우미만 써요. 프로젝트 에이전트는 `maestro worktree create` 를 써요".into()),
         "agent" if route == "agent/create" => create(app, caller, &arg),
         "view" => view(app, route, &arg),
         _ if is_assistant(app, caller) => Err(format!("이 채팅에서는 앱 명령만 써요: settings, project, agent, view (`maestro --help`). '{}'는 프로젝트 안의 에이전트가 써요", route.replace('/', " "))),
@@ -56,7 +59,7 @@ pub fn handle(app: &AppHandle, route: &str, caller: &str, input: &Value) -> Opti
     Some(out)
 }
 
-fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String) -> Result<Value, String> {
+fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String, assistant: bool) -> Result<Value, String> {
     let sub = route.split('/').nth(1).unwrap_or("get");
     match sub {
         "get" => {
@@ -73,6 +76,9 @@ fn settings(app: &AppHandle, route: &str, arg: &dyn Fn(&str) -> String) -> Resul
                 value
             };
             let (key, value) = app_settings::check(&key, &value)?;
+            if app_settings::only_assistant(key) && !assistant {
+                return Err(format!("{key} 는 새 에이전트의 권한·종류를 정해서 유틸 채팅의 도우미만 바꿔요"));
+            }
             app.emit("maestro://settings-set", json!({ "key": key, "value": value })).map_err(|e| e.to_string())?;
             Ok(json!({ "set": { key: value } }))
         }
