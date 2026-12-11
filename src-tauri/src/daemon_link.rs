@@ -121,7 +121,8 @@ pub fn start(home: &Path) {
         // since when the link is down (None: up, or never was)
         let mut lost: Option<Instant> = None;
         loop {
-            match daemon::ensure(&link.p, &exe, NEED, &app) {
+            // another version's daemon is swapped once it's idle (daemon_update.rs, step 7)
+            match crate::daemon_update::ensure(&link.p, &exe, NEED, &app) {
                 Ok(info) => {
                     wait = Duration::from_secs(2);
                     match daemon::connect_as(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT, link.cli.as_deref()) {
@@ -466,9 +467,10 @@ impl DaemonPty {
             other => {
                 link.remotes.lock().unwrap().remove(&id);
                 match other {
-                    // the daemon serves another app (or doesn't know it's us): in the app, as before the daemon
-                    Ok((403, _)) => {
-                        daemon::log(&link.p, &format!("pty {key}: the daemon won't start it for this app, started in the app"));
+                    // the daemon serves another app (or doesn't know it's us), or is about to restart (503,
+                    // daemon_update.rs): in the app, as before the daemon
+                    Ok((code @ (403 | 503), _)) => {
+                        daemon::log(&link.p, &format!("pty {key}: the daemon won't start it ({code}), started in the app"));
                         let on_data = fallback_data.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
                         let on_exit = fallback_exit.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
                         req.base = None;
@@ -674,9 +676,10 @@ impl Link {
         other => {
             link.remotes.lock().unwrap().remove(&id);
             match other {
-                // the daemon serves another app: in the app, as before the daemon
-                Ok((403, _)) => {
-                    daemon::log(&link.p, "a runtime: the daemon won't start it for this app, started in the app");
+                // the daemon serves another app, or is about to restart (503, daemon_update.rs): in the app, as
+                // before the daemon
+                Ok((code @ (403 | 503), _)) => {
+                    daemon::log(&link.p, &format!("a runtime: the daemon won't start it ({code}), started in the app"));
                     None
                 }
                 Ok((_, v)) => Some(Err(std::io::Error::other(v["error"].as_str().unwrap_or("실행하지 못했어요").to_string()))),
@@ -1205,6 +1208,27 @@ mod tests {
             let (_, v) = link.request("/api/pty/list", &json!({})).unwrap();
             assert_eq!(v, json!([]));
         }
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A daemon about to restart (daemon_update.rs: 503 for new work) starts nothing: our terminal and runtime start
+    /// in the app instead, as with no daemon.
+    #[test]
+    fn a_daemon_about_to_restart_starts_nothing_for_us() {
+        let p = temp("draining");
+        let Some((d, link, _reader)) = linked(&p, daemon_pty_lease()) else { return };
+        crate::daemon_update::drain(d.info.port, true);
+        let (got, on_data, exited, on_exit) = collect();
+        let proc = DaemonPty(link.clone()).spawn("test://draining", echo_req("in-the-app"), on_data, on_exit).unwrap();
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("in-the-app")));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+        assert!(proc.pid().is_some());
+        assert!(link.clone().spawn_pipe(&pipe_cmd("exit 0")).is_none());
+        assert_eq!(d.ptys.live(), 0, "nothing ran in the daemon");
+        assert!(link.remotes.lock().unwrap().is_empty());
+        crate::daemon_update::drain(d.info.port, false);
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);

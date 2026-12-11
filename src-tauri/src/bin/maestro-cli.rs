@@ -8,6 +8,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::ExitCode;
 
+#[path = "../daemon_update.rs"]
+mod daemon_update;
 #[path = "../daemon_approval.rs"]
 mod daemon_approval;
 #[path = "../peer.rs"]
@@ -87,8 +89,9 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("daemon") {
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from).unwrap_or_default();
         let exe = std::env::current_exe().unwrap_or_default();
-        let (code, out) = daemon::cli(&args[1..], &home, &exe);
-        if code == 0 || code == 3 {
+        // a restart of a busy daemon waits for `--force` or `--when-idle` (daemon_update.rs)
+        let (code, out) = daemon_update::cli(&args[1..], &home).unwrap_or_else(|| daemon::cli(&args[1..], &home, &exe));
+        if code == 0 || code == 3 || code == daemon_update::EXIT_BUSY {
             if !out.is_empty() {
                 println!("{out}");
             }

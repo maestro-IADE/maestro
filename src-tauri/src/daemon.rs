@@ -870,11 +870,28 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
         return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
     }
     match (req.method.as_str(), req.path.as_str()) {
+        // about to restart (daemon_update.rs, step 7): nothing new starts in it, a prompt included
+        (_, path) if crate::daemon_update::refuses(info.port, path) => respond(&mut s, 503, &json!({ "error": crate::daemon_update::DRAINING })),
         // permission prompts (daemon_approval.rs, step 5)
         (m, path) if crate::daemon_approval::is_route(path) => {
             // who is asking or answering, as the OS tells it (peer.rs): the token alone says nothing
             let peer = || crate::peer::of(&s).map(|(_, exe)| exe);
             let (code, v) = crate::daemon_approval::ledger(info.port).route(m, path, &body, &peer);
+            respond(&mut s, code, &v);
+        }
+        // another version's app (daemon_update.rs, step 7): how busy, restart when idle
+        (m, path) if crate::daemon_update::is_route(path) => {
+            let (h, pt) = (hub.clone(), ptys.clone());
+            let here = crate::daemon_update::Here {
+                paths: p.clone(),
+                port: info.port,
+                token: token.to_string(),
+                terminals: Arc::new(move || pt.live()),
+                announce: Arc::new(move |m: &Value| {
+                    h.broadcast(m);
+                }),
+            };
+            let (code, v) = crate::daemon_update::route(m, path, &body, here);
             respond(&mut s, code, &v);
         }
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
