@@ -205,8 +205,18 @@ export async function finishAndWait(): Promise<void> {
   if (!dictating()) return;
   const p = new Promise<void>((r) => waiters.push(r));
   finishDictation();
-  // the backend's last words (a stuck backend never holds the send forever)
-  await Promise.race([p, new Promise<void>((r) => setTimeout(r, 15000))]);
+  // the backend's last words (a stuck backend never holds the send forever: given up on, it is cancelled and any
+  // phrase it sends later is dropped, not put in the box after the send)
+  const stopped = await Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 15000))]);
+  if (!stopped && session) {
+    void invoke("voice_cancel");
+    session = null;
+    target = null;
+    void queue.then(() => {
+      if (session === null) useDictation.setState({ state: "idle", pending: false, for: null });
+      settle();
+    });
+  }
   // then every phrase still being put in (AI 정리: each gives up after CLEANUP_MS), however many there are: none of
   // them may land in the box after it was sent
   await queue;

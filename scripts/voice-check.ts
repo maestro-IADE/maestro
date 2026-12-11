@@ -32,7 +32,11 @@ equal(applyVocab("use effect 고쳐 줘", "useEffect"), "useEffect 고쳐 줘");
 equal(applyVocab("pr을 열어 줘.", "PR"), "PR을 열어 줘.");
 equal(applyVocab("Use-Effect.", "useEffect"), "useEffect.");
 equal(applyVocab("타입 스크립트 설정", "TypeScript"), "타입 스크립트 설정");
-equal(applyVocab("type script config", "TypeScript\nconfig"), "TypeScript config");
+equal(applyVocab("type script 설정 고쳐", "TypeScript\nconfig"), "TypeScript 설정 고쳐");
+// an English phrase: words are not joined (React hooks read as plain English there)
+equal(applyVocab("type script config", "TypeScript\nconfig"), "type script config");
+equal(applyVocab("we use state machines here", "useState"), "we use state machines here");
+equal(applyVocab("make sure you use effect sparingly", "useEffect"), "make sure you use effect sparingly");
 equal(applyVocab("a b c", "a"), "a b c");
 equal(applyVocab("아무 말", ""), "아무 말");
 equal(applyVocab("use  effect  끝", "useEffect"), "useEffect  끝");

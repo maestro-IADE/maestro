@@ -138,6 +138,9 @@ fn summarize_with_claude(exe: Vec<String>, system: &str, conversation: &str, mod
     let out = match rx.recv_timeout(ASSIST_LIMIT) {
         Ok(b) => b,
         Err(_) => {
+            // the whole tree: started through `cmd.exe /c call claude.cmd`, the real CLI is a grandchild that a
+            // plain kill would leave running (and holding the pipe the reader waits on)
+            crate::proc::kill_tree(child.id());
             let _ = child.kill();
             let _ = child.wait();
             return Err("보조 모델이 답하지 않아 그만뒀어요".into());

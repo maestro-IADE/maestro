@@ -95,8 +95,9 @@ const isIdent = (w: string) => /[a-z]/.test(w) && /[A-Z]/.test(w.slice(1));
 /**
  * 어휘 for every model: words heard apart or in another case, written as given. Careful with ordinary words, since
  * many terms are spelled like them (setup / set up, login / log in, Go / go, IT / it):
- * - several heard words become one (up to four, matched without case, spaces, - _ or .) only for an identifier:
- *   "use effect" → "useEffect", "type script" → "TypeScript"; "set up" stays.
+ * - several heard words become one (up to four, matched without case, spaces, - _ or .) only for an identifier in a
+ *   Korean phrase: "use effect 고쳐" → "useEffect 고쳐"; "set up" stays, and so does English "we use state machines"
+ *   (React's useX hooks read as plain English there; cloud transcription and AI 정리 get the words as hints).
  * - one heard word is respelled when it is an identifier ("useeffect"), carries a Korean particle ("pr을" →
  *   "PR을"), or sits in a Korean phrase ("pr 열어 줘" → "PR 열어 줘"); in an English phrase "go" and "it" stay.
  * A Korean particle right after it stays. Words of one letter are left alone.
@@ -120,7 +121,7 @@ export function applyVocab(text: string, vocab: string): string {
         const f = fold(w);
         if (before.length >= f.length || !heard.startsWith(f) || !HANGUL_TAIL.test(heard.slice(f.length))) continue;
         const tail = heard.slice(f.length);
-        if (n > 1 ? !isIdent(w) : !(isIdent(w) || tail || korean)) continue;
+        if (n > 1 ? !(isIdent(w) && korean) : !(isIdent(w) || tail || korean)) continue;
         toks.splice(i, end - i + 1, w + tail + trail);
         done = true;
         break;
