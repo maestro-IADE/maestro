@@ -229,38 +229,48 @@ fn a_daemon_from_start_to_stop_as_its_clients_see_it() {
     assert_eq!(h.cli("stop").1["stopped"], false);
 }
 
-/// Step 5: a prompt the daemon keeps reaches its WebSocket clients, one of them answers over HTTP (once), the asker
-/// gets that answer, and taking it down tells the clients.
+/// Step 5: a prompt the daemon keeps reaches its WebSocket clients; only the asker's key answers it (over HTTP,
+/// once), not the daemon's token alone (in a file agents can read too); the asker gets that answer, and taking it
+/// down tells the clients.
 #[test]
-fn a_prompt_in_the_daemon_is_shown_to_its_clients_and_answered_by_one() {
+fn a_prompt_in_the_daemon_is_shown_to_its_clients_and_answered_with_the_askers_key() {
     let h = Harness::new("approval");
     assert_eq!(h.cli("start").0, 0);
     let (port, token) = (h.port(), h.token());
     let mut ws = Ws::connect(port, &token).unwrap();
     assert_eq!(ws.next().unwrap()["type"], "hello");
+    let key = "the-asking-apps-own-key";
+    let post = |route: &str, body: Value| http(port, &token, "POST", route, Some(&body));
 
     // the asker (today the app) puts it up
-    let ask = json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "rm x" }, "canAlways": true, "turnId": "t1", "toolCallId": "c1", "cliAnswer": true });
-    let (code, asked) = http(port, &token, "POST", "/api/approval/ask", Some(&ask));
+    let ask = json!({ "worktreePath": "C:/w", "toolName": "Bash", "toolInput": { "command": "rm x" }, "canAlways": true, "turnId": "t1", "toolCallId": "c1", "cliAnswer": true, "key": key });
+    let (code, asked) = post("/api/approval/ask", ask);
     assert_eq!(code, 200, "{asked}");
     let id = asked["id"].as_u64().unwrap();
     let card = ws.event("agent://approval");
     assert_eq!(card["id"], id);
     assert_eq!(card["toolInput"]["command"], "rm x");
-    assert_eq!(http(port, &token, "GET", "/api/approvals", None).1[0]["id"], id);
+    assert!(card.get("key").is_none(), "the key never goes out");
+    assert_eq!(post("/api/approval/list", json!({ "key": key })).1[0]["id"], id);
     // not answered yet
-    assert_eq!(http(port, &token, "POST", "/api/approval/wait", Some(&json!({ "id": id, "ms": 50 }))).1["state"], "waiting");
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
 
-    // a client answers, once
-    assert_eq!(http(port, &token, "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow" }))).1["ok"], true);
-    assert_eq!(http(port, &token, "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "deny" }))).1["ok"], false);
-    assert_eq!(http(port, &token, "POST", "/api/approval/wait", Some(&json!({ "id": id }))).1, json!({ "state": "answered", "choice": "allow" }));
+    // the daemon's token alone (what an agent can read) answers nothing, sees nothing
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow" })).0, 403);
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": "guessed-key-0000000" })).0, 403);
+    assert_eq!(post("/api/approval/list", json!({})).1, json!([]));
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "ms": 50, "key": key })).1["state"], "waiting");
+
+    // with the key, once
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "deny", "key": key })).1["ok"], true);
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key })).1["ok"], false);
+    assert_eq!(post("/api/approval/wait", json!({ "id": id, "key": key })).1, json!({ "state": "answered", "choice": "deny" }));
 
     // taken down: the clients hear it, and nothing waits any more
-    http(port, &token, "POST", "/api/approval/done", Some(&json!({ "id": id })));
+    assert_eq!(post("/api/approval/done", json!({ "id": id, "key": key })).1["answer"], "deny");
     assert_eq!(ws.event("agent://approval-done"), json!({ "id": id, "worktreePath": "C:/w" }));
-    assert_eq!(http(port, &token, "GET", "/api/approvals", None).1, json!([]));
-    assert_eq!(http(port, &token, "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow" }))).0, 404);
+    assert_eq!(post("/api/approval/list", json!({ "key": key })).1, json!([]));
+    assert_eq!(post("/api/approval/answer", json!({ "id": id, "choice": "allow", "key": key })).0, 404);
     // and the token is still required
-    assert_eq!(http(port, "wrong", "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow" }))).0, 401);
+    assert_eq!(http(port, "wrong", "POST", "/api/approval/answer", Some(&json!({ "id": id, "choice": "allow", "key": key }))).0, 401);
 }

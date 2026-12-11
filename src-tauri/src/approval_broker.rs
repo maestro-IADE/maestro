@@ -6,9 +6,10 @@
 //! asked waits on the ticket (`Ticket::wait`), which ends with `agent://approval-done`. Nothing here knows the Tauri
 //! app: the sink is the app and the answer comes from its `answer_approval` command.
 //!
-//! Step 5: a prompt can also be kept by the daemon (`Remote`, approval_daemon.rs → daemon_approval.rs), so any of
-//! its clients can answer it. The broker still holds it here too (the asker, the card, a TUI `settle`), and when
-//! the daemon can't be reached (`MAESTRO_NO_DAEMON=1`, gone, restarted) the prompt goes on here as before.
+//! Step 5: a prompt can also be kept by the daemon (`Remote`, approval_daemon.rs → daemon_approval.rs), so a client
+//! holding the asker's key can answer it. The broker still holds it here too (the asker, the card, a TUI
+//! `settle`), and when the daemon can't be reached (`MAESTRO_NO_DAEMON=1`, gone, restarted) the prompt goes on
+//! here as before.
 
 use crate::events::{Resolution, RuntimeEvent};
 use crate::sink::{EmitExt, EventSink};
@@ -92,18 +93,30 @@ pub struct ApprovalReq {
     pub wait_max: Option<Duration>,
 }
 
-/// Where a prompt is also kept, so other clients can answer it: the daemon (approval_daemon.rs). Err = it can't be
-/// reached, or no longer knows the prompt; the prompt then goes on in the app alone.
+/// Where a prompt is also kept: the daemon (approval_daemon.rs), answered there with the asker's key.
 pub trait Remote: Send + Sync {
     /// Puts the prompt up there: its id there (used here too), or None to keep it in the app alone.
     fn ask(&self, approval: &Approval) -> Option<u64>;
     /// An answer given there, held up to `max` for it: Some(choice), or None not yet.
-    fn wait(&self, id: u64, max: Duration) -> Result<Option<String>, ()>;
-    /// Ok(true) when this was the answer, Ok(false) when it was answered already.
+    fn wait(&self, id: u64, max: Duration) -> Result<Option<String>, Lost>;
+    /// Ok(true) when this was the answer, Ok(false) when it was answered already. Err: not answered there (can't
+    /// be reached, or doesn't know it), so it's answered here.
     fn answer(&self, id: u64, choice: &str) -> Result<bool, ()>;
-    /// Takes it down there.
-    fn done(&self, id: u64);
+    /// Takes it down there: the answer given there meanwhile, if any.
+    fn done(&self, id: u64) -> Option<String>;
 }
+
+/// Why a wait on the daemon heard nothing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lost {
+    /// it no longer knows the prompt (restarted): the prompt goes on in the app alone at once
+    Gone,
+    /// no reply this time (busy, a moment away): asked again, up to `NO_REPLY_MAX` times in a row
+    NoReply,
+}
+
+/// Waits on the daemon that get no reply, in a row, before the prompt goes on in the app alone.
+const NO_REPLY_MAX: u32 = 3;
 
 struct Pending {
     approval: Approval,
@@ -257,21 +270,35 @@ impl Ticket {
         let step = POLL.min(self.wait_max.unwrap_or(POLL));
         let id = self.approval.id;
         let mut remote = self.remote.clone();
+        let mut no_reply = 0;
         let (resolution, choice) = loop {
-            // kept in the daemon: the answer is waited for there; here only a settle (or, once the daemon is
-            // lost, the answer too)
+            // kept in the daemon: the answer is waited for there; here a settle, or an answer given while the
+            // daemon didn't reply (Broker::answer), or everything once the daemon is lost
             let mut here = step;
-            if let Some(r) = &remote {
+            if let Some(r) = remote.clone() {
                 match r.wait(id, step) {
                     Ok(Some(c)) => {
                         self.broker.inner.lock().unwrap().pending.remove(&id);
                         let c = Choice::parse(&c);
                         break (c.resolution(), Some(c));
                     }
-                    Ok(None) => here = Duration::ZERO,
-                    Err(()) => {
-                        remote = None;
-                        self.broker.keep_here(id);
+                    Ok(None) => {
+                        no_reply = 0;
+                        here = Duration::ZERO;
+                    }
+                    Err(lost) => {
+                        no_reply += 1;
+                        if lost == Lost::Gone || no_reply >= NO_REPLY_MAX {
+                            // from now on here alone; taken down there if it still has it (its card in other
+                            // clients goes), and an answer it took meanwhile still counts
+                            remote = None;
+                            self.broker.keep_here(id);
+                            if let Some(c) = r.done(id) {
+                                self.broker.inner.lock().unwrap().pending.remove(&id);
+                                let c = Choice::parse(&c);
+                                break (c.resolution(), Some(c));
+                            }
+                        }
                     }
                 }
             }
@@ -361,6 +388,8 @@ mod tests {
     struct FakeDaemon {
         said: Mutex<Option<String>>,
         gone: std::sync::atomic::AtomicBool,
+        /// waits left that get no reply
+        silent: std::sync::atomic::AtomicU32,
         done: Mutex<Vec<u64>>,
     }
 
@@ -368,9 +397,13 @@ mod tests {
         fn ask(&self, _: &Approval) -> Option<u64> {
             (!self.gone.load(std::sync::atomic::Ordering::SeqCst)).then_some(7_000_000_000_000)
         }
-        fn wait(&self, _: u64, max: Duration) -> Result<Option<String>, ()> {
+        fn wait(&self, _: u64, max: Duration) -> Result<Option<String>, Lost> {
             if self.gone.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(());
+                return Err(Lost::Gone);
+            }
+            if self.silent.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                self.silent.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                return Err(Lost::NoReply);
             }
             std::thread::sleep(max.min(Duration::from_millis(20)));
             Ok(self.said.lock().unwrap().clone())
@@ -385,8 +418,9 @@ mod tests {
                 true
             })
         }
-        fn done(&self, id: u64) {
+        fn done(&self, id: u64) -> Option<String> {
             self.done.lock().unwrap().push(id);
+            self.said.lock().unwrap().clone()
         }
     }
 
@@ -405,6 +439,38 @@ mod tests {
         let ticket = b.ask_via(Recorder::new(), "C:/p/wt", req(None), Some(d.clone()));
         b.settle("C:/p/wt", "t1", Some("c1"));
         assert_eq!(ticket.wait(|| true), (Resolution::Withdrawn, None));
+        assert_eq!(d.done.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_daemon_that_misses_a_reply_or_two_keeps_the_prompt() {
+        let (b, d) = (Broker::new(), Arc::new(FakeDaemon::default()));
+        let ticket = b.ask_via(Recorder::new(), "C:/p/wt", req(None), Some(d.clone()));
+        // two waits without a reply: still the daemon's, so an answer from another of its clients counts
+        d.silent.store(NO_REPLY_MAX - 1, std::sync::atomic::Ordering::SeqCst);
+        *d.said.lock().unwrap() = Some("allow".into());
+        assert_eq!(ticket.wait(|| true), (Resolution::Allow, Some(Choice::Allow)));
+        // taken down there once, when it ended
+        assert_eq!(d.done.lock().unwrap().len(), 1);
+        // no reply again and again: an answer it took meanwhile still counts when it's taken down there
+        let d = Arc::new(FakeDaemon::default());
+        let ticket = b.ask_via(Recorder::new(), "C:/p/wt", req(None), Some(d.clone()));
+        d.silent.store(100, std::sync::atomic::Ordering::SeqCst);
+        assert!(b.answer(ticket.id(), "deny"));
+        assert_eq!(ticket.wait(|| true), (Resolution::Deny, Some(Choice::Deny)));
+        assert_eq!(d.done.lock().unwrap().len(), 1);
+        // none taken: here alone, answered here
+        let d = Arc::new(FakeDaemon::default());
+        let ticket = b.ask_via(Recorder::new(), "C:/p/wt", req(None), Some(d.clone()));
+        d.silent.store(100, std::sync::atomic::Ordering::SeqCst);
+        let (other, id) = (b.clone(), ticket.id());
+        let t = std::thread::spawn(move || {
+            // after it has given the daemon up (three waits, a second apart here)
+            std::thread::sleep(Duration::from_millis(3500));
+            other.answer(id, "allow")
+        });
+        assert_eq!(ticket.wait(|| true), (Resolution::Allow, Some(Choice::Allow)));
+        assert!(t.join().unwrap());
         assert_eq!(d.done.lock().unwrap().len(), 1);
     }
 
