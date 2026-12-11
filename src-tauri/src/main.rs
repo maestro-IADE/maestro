@@ -3966,6 +3966,7 @@ fn main() {
             voice::voice_stop,
             voice::voice_cancel,
             voice::voice_test,
+            voice::voice_cleanup,
             webagent::dev_web,
         ])
         .build(tauri::generate_context!())

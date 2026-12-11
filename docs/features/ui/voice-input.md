@@ -1,8 +1,8 @@
 ---
 title: 음성 입력
 area: ui
-status: partial
-files: [src-tauri/src/app_settings.rs, src/settingsBridge.ts, src/voice/voiceModel.ts, src/voice/voiceSettings.ts, src/voice/dictation.ts, src/voice/DictationPill.tsx, src/settings/VoiceSection.tsx, src/settings/SettingsDialog.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/Workspace.tsx, src-tauri/src/voice/mod.rs, src-tauri/src/voice/models.rs, src-tauri/src/voice/vad.rs, src-tauri/src/voice/engine.rs, src-tauri/Info.plist, scripts/voice-check.ts]
+status: done
+files: [src-tauri/src/voice/cleanup.rs, src-tauri/src/agent.rs, src/settings/AboutSection.tsx, src-tauri/src/app_settings.rs, src/settingsBridge.ts, src/voice/voiceModel.ts, src/voice/voiceSettings.ts, src/voice/dictation.ts, src/voice/DictationPill.tsx, src/settings/VoiceSection.tsx, src/settings/SettingsDialog.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/Workspace.tsx, src-tauri/src/voice/mod.rs, src-tauri/src/voice/models.rs, src-tauri/src/voice/vad.rs, src-tauri/src/voice/engine.rs, src-tauri/Info.plist, scripts/voice-check.ts]
 related: [features/ui/settings-dialog.md, features/ui/shortcuts.md, features/agents/chat-view.md, features/ui/terminal-tab.md]
 updated: 2026-12-11
 ---
@@ -23,7 +23,8 @@ updated: 2026-12-11
 - **모드**(단축키): 토글(누르면 시작, 다시 누르면 끝) / 누르고 있기(누르는 동안만) / 자동(400ms 넘게 누르면 누르고 있기, 짧게 누르면 토글). 마이크 버튼은 모드와 상관없이 토글이에요.
 - **언어**: 한국어(기본) / English / 日本語 / 中文 / 자동 감지.
 - **음성 모델**: 모델마다 받기(진행률 · 취소) · 고르기 · 내리기. 맨 아래 "클라우드"는 전사 주소를 넣으면 고를 수 있어요.
-- **어휘**: 한 줄에 하나. 클라우드 전사의 `prompt`로 보내요(기기 안 모델은 아직 쓰지 않아요).
+- **어휘**: 한 줄에 하나. 모든 모델에서 들린 말을 이 철자로 고쳐요(`applyVocab`: 띄어 들리거나 대소문자가 다른 말, 4낱말까지 한 낱말로, 뒤에 붙은 한글 조사는 남겨요 — "use effect 고쳐" → "useEffect 고쳐", "pr을" → "PR을"). 클라우드 전사에는 `prompt`로도 보내요.
+- **AI 정리**(기본 끔): 구절마다 보조 모델(설정 → 에이전트, `agent::assist`, 기본 Claude Haiku)에 보내 군말·고쳐 말한 앞부분을 빼고 띄어쓰기·문장부호를 다듬어요. 어휘도 함께 보내요. 켤 때 "글이 이 컴퓨터 밖으로 나가요" 확인을 받아요. 보조 모델이 꺼져 있으면 켤 수 없어요. 실패하거나 10초가 넘거나 답이 그 구절 같지 않으면(비었거나 훨씬 길거나 줄이 많으면) 원래 말을 넣어요. 구절은 순서대로 넣고, Enter·보내기는 정리가 끝난 마지막 구절까지 기다려요.
 - **클라우드 전사**: OpenAI 호환 주소(`…/v1` 또는 `…/audio/transcriptions`), 모델(비우면 `whisper-1`), 키. 키는 `~/.maestro/voice/cloud-key`에만 저장해요. provider_key.rs처럼 임시 파일에 써서 이름을 바꿔 넣고, macOS·Linux에서는 만들 때부터 0600이라 다른 사용자가 잠깐이라도 읽을 수 없어요. 키는 화면으로 다시 읽어 오지 않고, 설정 값(`maestro.voice`, `maestro settings get`의 사본)에도 들어가지 않아요. (provider_key.rs 자체는 에이전트의 auth.json에 쓰는 곳이라 그대로 쓰지 않았어요.) 주소가 https가 아니면 행 설명이 경고해요.
 
 **받아쓰는 동안**
@@ -56,12 +57,13 @@ updated: 2026-12-11
 - 리뷰(2026-12-11) 반영: 취소 뒤 늦게 들어오던 구절, 앞 세션의 늦은 stopped, 끝내기 때 버려지던 소리, 두 번 보내기, 다른 창으로 새던 말, 열린 채 남던 마이크, 빠진 마이크에서 끝나지 않던 듣기, 메인 스레드를 막던 시작을 고쳤어요. 세션 id는 화면이 정해요(시작 응답보다 먼저 오는 loading 이벤트도 알아보려고).
 - 기다린 뒤 보내는 글: 입력창 글은 늘 기다린 뒤의 입력창 값을 다시 읽어요(한글 조합 직후 Enter처럼 state가 한 박자 늦어도). 입력창 밖에서 온 글(`/model X` 고르기)만 `send`의 `apart` 표시로 그대로 보내요. 값 비교로 가르면 마지막 음절이 state에 아직 없을 때 마지막 받아쓴 말이 빠지고 지워졌어요(재리뷰).
 - Linux 빌드: cpal이 ALSA(`alsa-sys`)를 써서 CI와 릴리스의 apt 목록에 `libasound2-dev`를 더했어요.
+- 기기 안 모델의 어휘는 sherpa-onnx 핫워드가 아니라 받아쓴 뒤 철자 고치기(`applyVocab`)로 했어요. 핫워드는 transducer(Parakeet)만 되고 modified_beam_search와 BPE 어휘 파일이 더 필요해요. SenseVoice·Whisper는 아예 안 돼요. 고치기는 모든 모델에 같게 되고, 테스트하기 쉽고, 되돌리기도 쉬워요.
+- AI 정리는 새 연결 없이 답변 요약과 같은 보조 모델(`agent::assist`)을 써요. 켜는 확인은 화면에서만 받아요. `maestro settings set voice.cleanup true`는 확인 없이 켜요(사람이 시킨 에이전트의 명령이라서요).
+- 단축키는 설정 → 단축키 표 맨 아래에 "받아쓰기"로 보여요. 표(`SHORTCUTS`)에는 넣지 않았어요: 누르고 있기·자동 모드는 키를 뗄 때도 알아야 해서 알약이 직접 받아요.
 - 기기 안 모델은 스트리밍이 아니라서 "대기 중인 말"은 글자가 아니라 "…"로 보여요.
 - 음성 설정은 `maestro.settings`가 아니라 자기 저장소 `maestro.voice`: 다른 작업(util-chat #40의 설정 키 레지스트리)과 같은 줄을 건드리지 않게.
 - 단축키는 `shortcuts.ts`의 표가 아니라 알약의 캡처 리스너에서 받아요: 누르고 있기·자동 모드는 keyup이 필요하고, 터미널 안에서도 먼저 받아야 해서요. Ctrl+Shift+Space는 `shortcuts.ts`·`termKeys.ts`에서 비어 있어요.
 
 ## 남은 일
 
-- AI 정리(기본 끔, 에이전트에 보내기 전에 묻기, 실패하면 원래 말) — 아직 없어요.
-- 기기 안 모델의 어휘(핫워드) — transducer 모델의 hotwords로 할 수 있어요.
-- 단축키를 단축키 설정 페이지 표에 보이기.
+- 실제 기기에서 확인: 마이크(Windows·macOS 권한 창), 세 모델의 받기·받아쓰기, 클라우드 전사, AI 정리의 실제 답.

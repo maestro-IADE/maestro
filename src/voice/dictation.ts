@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useStore } from "../store";
 import { useVoice } from "./voiceSettings";
-import type { VoicePrefs } from "./voiceModel";
+import { applyVocab, type VoicePrefs } from "./voiceModel";
+import { useSettings } from "../settings";
 
 // Dictation (docs/features/ui/voice-input.md): the backend (src-tauri/src/voice) listens and reads; here each phrase
 // goes into the place being typed in: a chat composer or a terminal that registered itself as a target. Nothing is
@@ -91,6 +92,30 @@ let wired = false;
 /** this window's dictation now (its events carry it); null: none, and any late event is dropped */
 let session: string | null = null;
 let seq = 0;
+/** phrases being put in, in order (AI 정리 may take a moment each) */
+let queue: Promise<void> = Promise.resolve();
+/** 취소 count: a phrase still queued when it is pressed is dropped */
+let cancels = 0;
+/** the longest AI 정리 may take before the raw phrase goes in */
+const CLEANUP_MS = 10_000;
+
+/** A phrase put in: 어휘 applied, then tidied by AI 정리 when it is on (the raw words if that fails). */
+async function put(raw: string, to: Target | null, at: number) {
+  const p = useVoice.getState();
+  let text = applyVocab(raw, p.vocab);
+  if (p.cleanup) {
+    const { assistantAgent, assistantModel } = useSettings.getState();
+    try {
+      const tidy = invoke<string>("voice_cleanup", { text, vocab: p.vocab, agent: assistantAgent, model: assistantModel });
+      text = await Promise.race([tidy, new Promise<string>((_, no) => setTimeout(() => no(new Error("timeout")), CLEANUP_MS))]);
+    } catch {
+      // (the raw words, as heard)
+    }
+  }
+  if (at !== cancels) return;
+  useDictation.setState((s) => ({ said: [...s.said, text] }));
+  to?.insert(text);
+}
 
 function settle() {
   const w = waiters;
@@ -110,17 +135,20 @@ function wire() {
     if (s === "stopped") {
       session = null;
       target = null;
-      useDictation.setState({ state: "idle", pending: false, for: null });
-      settle();
+      // the last phrases may still be on their way in (AI 정리): idle, and Enter goes, once they are
+      void queue.then(() => {
+        if (session === null) useDictation.setState({ state: "idle", pending: false, for: null });
+        settle();
+      });
     } else if (s === "listening" && useDictation.getState().state === "loading") useDictation.setState({ state: "listening" });
   });
   void win.listen<{ id: string; on: boolean }>("voice://pending", (e) => mine(e.payload) && useDictation.setState({ pending: e.payload.on }));
   void win.listen<{ id: string; text: string }>("voice://phrase", (e) => {
     if (!mine(e.payload)) return;
-    const t = e.payload.text;
-    useDictation.setState((s) => ({ said: [...s.said, t] }));
     const to = target && targets.has(target) ? target : current();
-    to?.insert(t);
+    const at = cancels;
+    // one after another, so phrases keep their order however long each one's tidying takes
+    queue = queue.then(() => put(e.payload.text, to, at));
   });
   void win.listen<{ id: string; error: string }>("voice://error", (e) => mine(e.payload) && useStore.getState().setError(e.payload.error));
 }
@@ -163,6 +191,7 @@ export function finishDictation() {
 /** 취소: stop now; the words not read yet, or being read, are dropped (what went in stays). */
 export function cancelDictation() {
   void invoke("voice_cancel");
+  cancels++;
   session = null;
   target = null;
   useDictation.setState({ state: "idle", pending: false, for: null });

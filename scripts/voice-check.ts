@@ -1,7 +1,7 @@
 // 음성 입력's pure parts (src/voice/voiceModel.ts): where a dictated phrase goes in a text box, the shortcut, the
 // settings keys `maestro settings` offers, and what the pill and a model row show. Run: `npm test`.
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { insertPhrase, isVoiceKey, progressText, tail, VOICE_DEFAULTS, VOICE_SETTING_KEYS } from "../src/voice/voiceModel.ts";
+import { applyVocab, insertPhrase, isVoiceKey, progressText, tail, VOICE_DEFAULTS, VOICE_SETTING_KEYS } from "../src/voice/voiceModel.ts";
 
 // at the caret, a space only where words would touch; a selection is replaced
 deepStrictEqual(insertPhrase("", 0, 0, " 안녕하세요 "), { value: "안녕하세요", caret: 5 });
@@ -26,6 +26,16 @@ for (const s of VOICE_SETTING_KEYS) {
   if (s.values && VOICE_DEFAULTS[name] !== "") ok(s.values.includes(VOICE_DEFAULTS[name]), s.key);
 }
 equal(VOICE_DEFAULTS.enabled, false);
+
+// 어휘: heard apart or in another case, written as given; a Korean particle stays; other words untouched
+equal(applyVocab("use effect 고쳐 줘", "useEffect"), "useEffect 고쳐 줘");
+equal(applyVocab("pr을 열어 줘.", "PR"), "PR을 열어 줘.");
+equal(applyVocab("Use-Effect.", "useEffect"), "useEffect.");
+equal(applyVocab("타입 스크립트 설정", "TypeScript"), "타입 스크립트 설정");
+equal(applyVocab("type script config", "TypeScript\nconfig"), "TypeScript config");
+equal(applyVocab("a b c", "a"), "a b c");
+equal(applyVocab("아무 말", ""), "아무 말");
+equal(applyVocab("use  effect  끝", "useEffect"), "useEffect  끝");
 
 equal(progressText(50, 200), "25%");
 equal(progressText(300, 200), "100%");

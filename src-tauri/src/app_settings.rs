@@ -101,6 +101,7 @@ const VOICE: &[Setting] = &[
     s("voice.mode", Choice(&["toggle", "hold", "auto"]), "단축키 모드 (toggle 토글, hold 누르고 있기, auto 자동)"),
     s("voice.lang", Choice(&["ko", "en", "ja", "zh", "auto"]), "받아쓰기 언어"),
     s("voice.model", Choice(&["sensevoice", "whisper-tiny", "parakeet", "cloud"]), "음성 모델 (받은 것만 쓸 수 있어요)"),
+    s("voice.cleanup", Bool, "AI 정리 (받아쓴 말을 보조 모델에 보내 다듬어요)"),
     s("voice.vocab", Text, "어휘 (줄마다 하나, 클라우드 전사의 힌트)"),
     s("voice.cloudUrl", Text, "OpenAI 호환 전사 주소"),
     s("voice.cloudModel", Text, "전사 모델 (비우면 whisper-1)"),
