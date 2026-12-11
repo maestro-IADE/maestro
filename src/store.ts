@@ -60,6 +60,8 @@ export type Worktree = {
   closed: boolean;
   /** an agent the user added to a worktree that already had one (here is true too): nobody's worker, never closes */
   peer: boolean;
+  /** why its 대화 포크 is disabled (its agent said it can't copy a conversation); undefined = it may fork */
+  forkOff?: string;
 };
 
 /**
@@ -434,6 +436,7 @@ const fromInfo = (root: string, w: WorktreeInfo, prev?: Worktree): Worktree => (
   here: !!w.here,
   closed: !!w.closed,
   peer: !!w.peer,
+  forkOff: w.forkOff || undefined,
 });
 
 const same = (a: string, b: string | null) => !!b && a.toLowerCase() === b.toLowerCase();

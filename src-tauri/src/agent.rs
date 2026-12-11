@@ -89,6 +89,10 @@ pub struct AgentMeta {
     /// the folder was trusted in Maestro for the ACP chat (the TUI's own dialog never shows there)
     #[serde(default)]
     pub acp_trusted: bool,
+    /// its chat runtime's last `initialize` advertised `session/fork` (fork.rs `acp_forks`); None = not asked yet.
+    /// Only the menu reads it: 대화 포크 disabled when false (`fork::blocked`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_fork: Option<bool>,
     /// where Claude itself said a conversation's transcript is (its hooks' `transcript_path`): it knows
     /// `CLAUDE_CONFIG_DIR` and the hashed folder names Maestro doesn't compute
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2117,7 +2121,9 @@ impl Agent {
         if def.id == crate::opencode::ID {
             env.1.extend(crate::opencode::env(&ctx.home, &meta, &ctx.files, &self.worktree_path)?);
         }
-        let new_id = crate::acp_runtime::fork_session(&plan, &env, crate::util::folder_of(&self.worktree_path), &id, &system_brief(&ctx.home, &meta, &self.worktree_path), meta.model.as_deref())?;
+        let dialect = def.acp.as_ref().map_or(catalog::Dialect::Claude, |a| a.dialect);
+        let session_meta = crate::acp_runtime::session_meta_for(dialect, &system_brief(&ctx.home, &meta, &self.worktree_path), meta.model.as_deref(), None);
+        let new_id = crate::acp_runtime::fork_session(&plan, &env, crate::util::folder_of(&self.worktree_path), &id, session_meta)?;
         let _one = self.switching.lock().unwrap_or_else(|e| e.into_inner());
         // the copy took seconds: the stuck process may have exited meanwhile (it was sent a kill), and the agent is
         // off then. It must stay off: whoever starts it next (`fork_session` on "off") starts the one runtime on the

@@ -4,7 +4,7 @@ area: agents
 status: done
 files: [src-tauri/src/pi_runtime.rs, src-tauri/src/pi.rs, src-tauri/src/acp.rs, src-tauri/src/agent.rs, src-tauri/src/catalog.rs, src-tauri/src/cli.rs, src/agents.tsx]
 related: [features/agents/agent-adapters.md, features/agents/chat-runtime.md, features/agents/codex.md, features/agents/chat-view.md, features/agents/cli-view.md, architecture/runtime-events.md]
-updated: 2026-12-08
+updated: 2026-12-11
 ---
 
 # pi 채팅 보기
@@ -26,6 +26,7 @@ pi 에이전트도 채팅 보기로 돌아요. 채팅 보기는 `pi --mode rpc`(
 - 로그인한 제공자가 없으면 보낸 글이 "pi에 로그인된 제공자가 없어요. CLI 보기에서 /login 으로 제공자를 연결해 주세요"로 끝나요.
 - pi는 도구를 묻지 않고 돌려서 승인 카드가 없어요. 확장이 띄우는 대화상자(`select`, `confirm`, `input`, `editor`)는 채팅에서 답할 곳이 없어 "취소"로 답해요.
 - `!` 셸 명령은 채팅에서 못 써요. 갈래 만들기("stuck" 전환의 복사)는 아직 안 돼요.
+- 대화 포크(새 워크트리로 복사)는 돼요: 새 워크트리에서 `pi --fork <세션 파일>`이 대화를 복사해요. → [대화 포크](fork.md)
 
 ## 구현
 

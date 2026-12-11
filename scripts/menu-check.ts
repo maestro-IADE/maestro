@@ -87,6 +87,14 @@ deepStrictEqual(without(menuIds("agent", other), ["dropAgent"]), ["settings", "a
 deepStrictEqual(without(menuIds("worktree", three), ["open", "openPinned", "split", "window", "discard"]), ["terminal", "openIn", "sep", "addAgent", "merge", "copyBranch", "copyFolder"]);
 deepStrictEqual(without(menuIds("worktree", worker), ["open", "openPinned", "split", "window", "discard"]), ["terminal", "openIn", "sep", "settings", "addAgent", "addWorker", "view", "sleep", "merge", "unread", "copyBranch", "copyFolder"]);
 
+// 대화 포크 (docs/features/agents/fork.md): an agent's item, after 아래에 새 워크트리, for every agent kind (one that can't
+// copy its conversation shows it disabled, agentMenu.tsx); never on a worktree menu of several agents
+const forkable = { ...worker, fork: true };
+deepStrictEqual(menuIds("agent", forkable), [...UNION.slice(0, UNION.indexOf("addWorker") + 1), "fork", ...UNION.slice(UNION.indexOf("addWorker") + 1)]);
+deepStrictEqual(menuIds("agent", { ...three, fork: true }), ["settings", "addWorker", "fork", "view", "sleep", "unread"]);
+ok(!menuIds("worktree", { ...three, fork: true }).includes("fork"));
+ok(!menuIds("agent", worker).includes("fork"));
+
 // no list starts or ends with a separator or has two in a row, whatever the facts
 const bools = [false, true];
 for (const scope of ["worktree", "agent"] as MenuScope[])
