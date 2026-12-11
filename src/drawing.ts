@@ -1,7 +1,7 @@
 import { GRID } from "./nodes/AgentNode";
 import { ARROW } from "./Canvas";
 import { BLOCK_SIZE, ZONE_METRICS, ZONE_SIZE, ZONE_Z } from "./nodes/StructNodes";
-import { clearNewcomers, commonPhased, goPhase, openSize, phaseLabel, phasesOf, removePhase, rowsOf, tidyArea, withOpenSize, type PhaseData } from "./zones";
+import { commonPhased, goPhase, openSize, phaseLabel, phasesOf, removePhase, rowsOf, tidyArea, withOpenSize, type PhaseData } from "./zones";
 import type { RelColor } from "./relationModel";
 import { QUESTION_WIDTH } from "./nodes/QuestionBlock";
 import { VIEW_SIZE } from "./nodes/ViewBlock";
@@ -260,17 +260,15 @@ export type PhaseMove = { area: string; to: number | string };
 
 /**
  * The canvas after such a move; unchanged when the area or the step isn't there (the backend checked, the canvas may
- * have changed since). What the move brings into sight is kept clear of what stays (zones.ts `clearNewcomers`),
- * unless the area is `active` (the user is working in it): then nothing moves, only what shows changes.
+ * have changed since). Nothing is moved here: the area is fitted to what the step shows once things settle, and what
+ * is beside it moves with its sides (zones.ts `settleZones`, zones.md "펼치고 줄일 때 배치").
  */
-export function applyPhaseMove(p: PhaseMove, ns: CanvasNode[], active?: (zoneId: string) => boolean): CanvasNode[] {
+export function applyPhaseMove(p: PhaseMove, ns: CanvasNode[]): CanvasNode[] {
   const zone = ns.find((n) => n.type === "zone" && (n.data.title ?? "").trim() === p.area.trim() && phasesOf(n).length > 0);
   if (!zone) return ns;
   const ps = phasesOf(zone);
   const to = p.to === "next" || p.to === "prev" ? p.to : typeof p.to === "number" ? ps[p.to - 1]?.id : ps.find((x) => phaseLabel(zone, x.id) === String(p.to).trim())?.id;
-  if (!to) return ns;
-  const next = goPhase(ns, zone.id, to);
-  return next === ns || active?.(zone.id) ? next : clearNewcomers(ns, next, zone.id, ZONE_METRICS, GRID);
+  return to ? goPhase(ns, zone.id, to) : ns;
 }
 
 /** A question an agent asks with `maestro ask` (checked by the backend). */

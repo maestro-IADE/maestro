@@ -26,7 +26,7 @@ import { AgentBar, AgentNode, BarButton, CanvasBackground, barOpen as openBars, 
 import { CARD_COMPACT, CARD_SIZE, WorktreeCard } from "./nodes/WorktreeCard";
 import { MD_SIZE, MarkdownBlock } from "./nodes/MarkdownBlock";
 import { ArrowEdge, BLOCK_SIZE, STACK_GAP, StructBlock, StructEditor, ZONE_CHIP, ZONE_METRICS, ZONE_SIZE, ZONE_Z, ZoneFrame, useDropHost, useZoneFold, ZONE_EDIT } from "./nodes/StructNodes";
-import { addPhase, apartFromRows, inside as insideZone, boxOf, centreOf, commonPhased, currentOf, dropInto, fitZone, foldedInto, goPhase, growZones, hiddenByPhase, hostAt, isStack, layStacks, lineEnds, lineHiddenByPhase, phaseLabel, phasesOf, removePhase, renamePhase, seatIn, setPhaseMode, settleZones, setWhen, stackOnto, stackedInto, toggleWhen, wrapZone, type Held } from "./zones";
+import { addPhase, apartFromRows, boxOf, centreOf, commonPhased, currentOf, dropInto, fitZone, foldedInto, goPhase, growZones, hiddenByPhase, hostAt, isStack, layStacks, lineEnds, lineHiddenByPhase, phaseLabel, phasesOf, removePhase, renamePhase, seatIn, setPhaseMode, settleZones, setWhen, stackOnto, stackedInto, toggleWhen, wrapZone, type Seen } from "./zones";
 import { LibraryPanel, MD_MIME, PlaybookPanel } from "./LibraryPanel";
 import { listen } from "@tauri-apps/api/event";
 import { applyAsk, applyAskSet, applyDrawing, applyErase, applyPhaseMove, applyShow, tidyCanvas, type Drawing } from "./drawing";
@@ -651,6 +651,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
       if (!loaded || d.root !== root || d.key !== canvasKey || d.from === instance.current || d.body === lastBody.current) return;
       if (live.current.nodes.some((n) => n.dragging || n.resizing)) return;
       lastBody.current = d.body;
+      // (taken as it comes, like a canvas opened: the other side already fitted its areas and moved aside what is
+      // beside them; doing it again here would move those things twice)
+      zoneSeen.current = new Map();
       const s = d.state;
       for (const [k, v] of Object.entries(s.handles ?? {})) pinned.current.set(k, v as [string, string]);
       notes.current = new Map(Object.entries(s.lines ?? {}));
@@ -1021,8 +1024,10 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   };
   // Every time things come to rest, each stack is laid out again and each area is brought in line with what it
   // holds (zones.md "크기"): an area whose contents changed (something came in or went out, moved or changed size, or
-  // the area went to another step) is fitted to them again; the others only grow if they must. Who holds what is
-  // not read from where things lie: that changes only when something is dragged in or out (`settleDrop` below).
+  // the area went to another step) is fitted to them again; the others only grow if they must. An area that came
+  // out bigger or smaller (that, folded or opened, or a side pulled) moves what is beside it by as much, and the area
+  // around it follows (zones.md "펼치고 줄일 때 배치"). Who holds what is not read from where things lie: that changes
+  // only when something is dragged in or out (`settleDrop` below).
   // Nothing settles while something is being dragged or resized (a block dragged past an area's edge can still be
   // on its way out)
   const boxes = nodes
@@ -1034,9 +1039,10 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     })
     .join("|");
   const moving = nodes.some((n) => n.dragging || n.resizing);
-  // what each area held when it was last settled (zones.ts `settleZones`); forgotten when the canvas is loaded or a
-  // step is undone, so a state brought back is taken as it is
-  const zoneSeen = useRef(new Map<string, Held>());
+  // what each area held and where it was when it was last settled (zones.ts `settleZones`); forgotten when the
+  // canvas is loaded, a step is undone, the same canvas comes in from a split or a tab, or the layout is tidied, so a
+  // state brought back is taken as it is
+  const zoneSeen = useRef(new Map<string, Seen>());
   useEffect(() => {
     if (!loaded || moving) return;
     // (a stack lays what it holds in a column and is exactly that big; one left with nothing goes: zones.md "묶음")
@@ -1466,13 +1472,9 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
     const sc = scenes.current.shift();
     if (!sc) return;
     const moves = sc.later.filter((d) => d.phase || d.tidy);
-    // (an area the user is working in, something in it picked or held, keeps its layout: only what shows changes;
-    // zones.md "단계가 바뀔 때 배치")
-    const active = (ns: CanvasNode[]) => (id: string) => {
-      const mine = insideZone(ns, id).add(id);
-      return ns.some((n) => mine.has(n.id) && (n.selected || n.dragging || n.resizing));
-    };
-    if (moves.length) setNodes((ns) => moves.reduce((acc, d) => (d.phase ? applyPhaseMove(d.phase, acc, active(acc)) : tidyCanvas(acc, d.tidy?.area ?? undefined)), ns));
+    // (tidying lays things out afresh: the areas are taken as it leaves them, nothing is moved aside after it)
+    if (moves.some((d) => d.tidy)) zoneSeen.current = new Map();
+    if (moves.length) setNodes((ns) => moves.reduce((acc, d) => (d.phase ? applyPhaseMove(d.phase, acc) : tidyCanvas(acc, d.tidy?.area ?? undefined)), ns));
     // (by name, on the canvas as it is when the view gets to it: what was drawn a moment ago is there by then)
     const pointed = sc.later.flatMap((d) => (d.focus ? [d.focus.title.trim()] : []));
     const moved = sc.later.flatMap((d) => (d.phase ? [d.phase.area.trim()] : d.tidy?.area ? [d.tidy.area.trim()] : []));
@@ -1647,6 +1649,7 @@ export function Canvas({ root, scope, onNewAgent, onFull, bare, area }: {
   };
   // 배치 정리 (structure-drawing.md): the layout put straight once, then the lines' sides picked again for the new places
   const straighten = (area?: { id: string }) => {
+    zoneSeen.current = new Map(); // (laid out afresh: the areas are taken as it leaves them, nothing is moved aside)
     setNodes((ns) => tidyCanvas(ns, area));
     window.setTimeout(tidy, 80);
   };
