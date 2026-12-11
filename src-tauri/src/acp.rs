@@ -200,6 +200,8 @@ pub struct Client {
     tree: Mutex<Option<crate::proc::Tree>>,
     /// `agent::now_ms` right before the spawn (0: a fake)
     started: AtomicU64,
+    /// the process runs in the daemon (issue #72, step 4): its tree is killed and asked about there
+    remote: Mutex<Option<Arc<crate::daemon_link::PipeControl>>>,
 }
 
 fn push_tail(tail: &Mutex<String>, text: &str) {
@@ -222,8 +224,14 @@ impl Client {
 
     /// `spawn` with lines framed as `wire` says.
     pub fn spawn_wire(mut cmd: Command, wire: Wire, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> std::io::Result<Arc<Client>> {
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let started = crate::agent::now_ms();
+        // in the daemon while the app is connected to one (step 4): the same lines, read from what it sends on
+        if let Some(remote) = crate::daemon_link::spawn_pipe(&cmd) {
+            let client = Client::over_remote(remote?, wire, on_incoming, on_exit);
+            client.started.store(started, Ordering::SeqCst);
+            return Ok(client);
+        }
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = crate::cli::quiet(crate::proc::contain(&mut cmd)).spawn()?;
         // at once: node takes far longer to start claude than this
         let tree = crate::proc::Tree::adopt(&child);
@@ -243,6 +251,34 @@ impl Client {
         });
         Client::watch(&client, child);
         Ok(client)
+    }
+
+    /// A process the daemon runs for this app (`daemon_link::spawn_pipe`, issue #72 step 4): the same lines, read
+    /// from what the daemon sends on and written through it.
+    pub(crate) fn over_remote(rp: crate::daemon_link::RemotePipe, wire: Wire, on_incoming: impl Fn(&Arc<Client>, Incoming) + Send + Sync + 'static, on_exit: impl FnOnce(ExitInfo) + Send + 'static) -> Arc<Client> {
+        let client = Client::start(BufReader::new(rp.stdout), rp.stdin, wire, rp.pid, Box::new(on_incoming), Box::new(on_exit));
+        *client.remote.lock().unwrap() = Some(rp.control);
+        // stderr: kept as a tail for error messages
+        let tail = client.stderr_tail.clone();
+        let mut stderr = BufReader::new(rp.stderr);
+        thread::spawn(move || {
+            let mut buf = vec![];
+            while stderr.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+                push_tail(&tail, &String::from_utf8_lossy(&buf));
+                buf.clear();
+            }
+        });
+        let c = Arc::downgrade(&client);
+        let exited = rp.exited;
+        thread::spawn(move || {
+            // as `watch`: the exit, then a moment for the reader to drain what came before
+            let code = exited.recv().ok().flatten();
+            thread::sleep(Duration::from_millis(1000));
+            if let Some(c) = c.upgrade() {
+                c.finish(code);
+            }
+        });
+        client
     }
 
     /// Over any reader and writer (tests: a fake agent).
@@ -271,6 +307,7 @@ impl Client {
             finished: AtomicBool::new(false),
             tree: Mutex::new(None),
             started: AtomicU64::new(0),
+            remote: Mutex::new(None),
         });
         let c = client.clone();
         thread::spawn(move || {
@@ -418,6 +455,9 @@ impl Client {
     /// from it (first: once node and claude are gone, their orphans can't be found by parent id any more), then
     /// through its job (`proc::Tree`).
     pub fn kill(&self) {
+        if let Some(r) = self.remote.lock().unwrap().clone() {
+            return r.kill();
+        }
         if self.alive() {
             if let Some(pid) = self.pid {
                 crate::proc::kill_tree(pid);
@@ -432,6 +472,9 @@ impl Client {
     /// parent id (the root's own pid may already be someone else's). Only those started since the root: an older
     /// process whose parent once had the same pid isn't ours. Called once, from `finish`.
     fn kill_rest(&self) {
+        if let Some(r) = self.remote.lock().unwrap().clone() {
+            return r.kill();
+        }
         if let Some(t) = &*self.tree.lock().unwrap() {
             return t.kill();
         }
@@ -444,6 +487,9 @@ impl Client {
 
     /// No process of its tree is left (its job's count); None without a job.
     pub fn tree_gone(&self) -> Option<bool> {
+        if let Some(r) = self.remote.lock().unwrap().clone() {
+            return r.tree_gone();
+        }
         self.tree.lock().unwrap().as_ref().and_then(|t| t.empty())
     }
 

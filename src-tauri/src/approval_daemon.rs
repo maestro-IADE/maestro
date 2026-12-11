@@ -24,8 +24,9 @@ pub struct DaemonApprovals {
     key: String,
 }
 
-/// This app run's key: random, never written anywhere.
-fn run_key() -> String {
+/// This app run's key: random, never written anywhere. The same key owns its terminals and runtimes in the daemon
+/// (daemon_link.rs).
+pub(crate) fn run_key() -> String {
     static KEY: OnceLock<String> = OnceLock::new();
     KEY.get_or_init(new_key).clone()
 }
@@ -40,6 +41,10 @@ pub fn of_home(home: &Path) -> Option<Arc<dyn Remote>> {
     if std::env::var_os("MAESTRO_NO_DAEMON").is_some_and(|v| v == "1") {
         return None;
     }
+    // the app can't make sure the daemon is its own here: prompts stay in the app (daemon::peers_can_be_told)
+    if !daemon::peers_can_be_told() {
+        return None;
+    }
     Some(Arc::new(DaemonApprovals { p: Paths::of_home(home), key: run_key() }))
 }
 
@@ -47,9 +52,9 @@ impl DaemonApprovals {
     /// A request with this run's key in its body.
     fn post(&self, path: &str, mut body: Value) -> Result<(u16, Value), String> {
         body["key"] = json!(self.key);
-        let info = daemon::read_info(&self.p).ok_or("데몬이 없어요")?;
-        let token = daemon::read_token(&self.p).ok_or("토큰이 없어요")?;
-        daemon::http(info.port, &token, "POST", path, Some(&body))
+        // only to this build's daemon (`daemon::trusted`): a program that wrote daemon.json there would otherwise
+        // get the key and answer "allow" itself
+        daemon::secure_request(&self.p, daemon::app_cli().as_deref(), path, &body).map_err(|e| e.to_string())
     }
 }
 
@@ -127,11 +132,29 @@ mod tests {
 
     /// Another process with the daemon's token (an agent reading `~/.maestro/daemon.token`) can't answer, see or
     /// take down the app's prompt; the app's own key can.
+    /// Where this OS can't tell who's at the other end, the app trusts no daemon and its prompts stay in the app:
+    /// what the tests below check there instead of the daemon's keeping.
+    fn stays_in_the_app(d: daemon::Daemon, p: &Paths, wt: &str) {
+        let b = Broker::new();
+        let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(p)));
+        assert!(ticket.id() < 1000, "an app id");
+        assert!(listed(&d, wt).is_empty());
+        assert!(b.answer(ticket.id(), "deny"));
+        assert_eq!(ticket.wait(|| true), (Resolution::Deny, Some(Choice::Deny)));
+        d.shutdown();
+        d.wait();
+    }
+
     #[test]
     fn the_daemons_token_alone_answers_nothing() {
         let (home, p) = temp("token");
         let wt = "C:/w-token";
         let d = daemon::serve(&p).unwrap();
+        if !daemon::peers_can_be_told() {
+            stays_in_the_app(d, &p, wt);
+            let _ = std::fs::remove_dir_all(home);
+            return;
+        }
         let (b, r) = (Broker::new(), Recorder::new());
         let ticket = b.ask_via(r.clone(), wt, req(None), Some(remote(&p)));
         let id = ticket.id();
@@ -158,6 +181,11 @@ mod tests {
         let (home, p) = temp("other");
         let wt = "C:/w-other";
         let d = daemon::serve(&p).unwrap();
+        if !daemon::peers_can_be_told() {
+            stays_in_the_app(d, &p, wt);
+            let _ = std::fs::remove_dir_all(home);
+            return;
+        }
         let (b, r) = (Broker::new(), Recorder::new());
         let ticket = b.ask_via(r.clone(), wt, req(None), Some(remote(&p)));
         let id = ticket.id();
@@ -199,6 +227,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    /// A Python server in the daemon's place answers every prompt "allow" at once: the app neither sends it the key
+    /// nor takes its answer; the prompt stays in the app and waits for the user.
+    #[test]
+    #[ignore = "starts Python"]
+    fn a_fake_daemons_allow_is_not_taken() {
+        let (home, p) = temp("fake");
+        let Some((fake, log)) = daemon::fake_daemon(&p, &std::env::current_exe().unwrap()) else { panic!("needs Python") };
+        // it's there, answering like a daemon
+        assert!(daemon::status(&p).is_some());
+        let b = Broker::new();
+        let started = std::time::Instant::now();
+        let stop = started + Duration::from_millis(1500);
+        // no one answers: the user's still_waiting ends it
+        let got = b.request_via(Recorder::new(), "C:/w-fake", req(None), Some(remote(&p)), || std::time::Instant::now() < stop);
+        assert_ne!(got, (Resolution::Allow, Some(Choice::Allow)), "allowed without the user");
+        assert!(started.elapsed() >= Duration::from_millis(1400), "it didn't wait for the user");
+        let heard = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(!heard.contains(&run_key()), "the key went to it: {heard}");
+        assert!(!heard.contains("/api/approval/ask"), "{heard}");
+        drop(fake);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// The OS can't say who the daemon is: the prompt stays in the app (no key goes there).
+    #[test]
+    fn when_the_daemon_cant_be_told_the_prompt_stays_in_the_app() {
+        let (home, p) = temp("no-peer");
+        let wt = "C:/w-no-peer";
+        let d = daemon::serve(&p).unwrap();
+        daemon::NO_PEER.with(|n| n.set(true));
+        let b = Broker::new();
+        let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(&p)));
+        daemon::NO_PEER.with(|n| n.set(false));
+        // nothing reached the daemon: the app's own answer settles it
+        assert!(listed(&d, wt).is_empty());
+        assert!(b.answer(ticket.id(), "deny"));
+        assert_eq!(ticket.wait(|| true), (Resolution::Deny, Some(Choice::Deny)));
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(home);
+    }
+
     #[test]
     fn without_a_daemon_or_when_it_goes_the_prompt_stays_in_the_app() {
         let (home, p) = temp("none");
@@ -211,6 +281,11 @@ mod tests {
         assert_eq!(ticket.wait(|| true), (Resolution::Allow, Some(Choice::Allow)));
         // kept by a daemon that then stops: answered here after all
         let d = daemon::serve(&p).unwrap();
+        if !daemon::peers_can_be_told() {
+            stays_in_the_app(d, &p, wt);
+            let _ = std::fs::remove_dir_all(home);
+            return;
+        }
         let ticket = b.ask_via(Recorder::new(), wt, req(None), Some(remote(&p)));
         let id = ticket.id();
         assert!(id > 1_000_000_000_000);

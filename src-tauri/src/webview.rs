@@ -41,6 +41,8 @@ pub(crate) fn nav_count(key: &str) -> u64 {
 pub(crate) fn nav_fail(key: &str) -> Option<String> {
     NAVS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, ..)| k == key).and_then(|(.., f)| f.clone())
 }
+// (told by WebView2's NavigationCompleted: Windows only)
+#[cfg(windows)]
 fn nav_done(key: &str, fail: Option<String>) {
     let mut n = NAVS.lock().unwrap_or_else(|e| e.into_inner());
     match n.iter_mut().find(|(k, ..)| k == key) {
@@ -241,6 +243,7 @@ fn source(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -
 }
 
 /// an address on this computer (localhost, 127.x, 0.0.0.0, [::1])
+#[cfg(any(windows, test))]
 fn local(url: &str) -> bool {
     let host = url.split("://").nth(1).unwrap_or(url).split(['/', '?', '#']).next().unwrap_or("");
     let host = if host.starts_with('[') { host.split(']').next().map(|h| format!("{h}]")).unwrap_or_default() } else { host.split(':').next().unwrap_or("").to_string() };

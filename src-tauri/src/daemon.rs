@@ -16,9 +16,17 @@
 //! - A client that doesn't read never holds the others up: each has its own bounded queue and writer thread, and
 //!   is dropped when its queue fills or a write times out. The daemon pings every `PING_EVERY`; a client hearing
 //!   nothing for `CLIENT_TIMEOUT` reconnects.
-//! - Terminals (step 3, daemon_pty.rs): `/api/pty/spawn|kill|replay|kill-owner`, `GET /api/pty/list`; a client
+//! - Terminals (step 3, daemon_pty.rs): `/api/pty/spawn|kill|replay|kill-owner|list`, each with the owner key the
+//!   process was started with (`owner`); a client
 //!   writes and resizes over its WebSocket (`{"type": "pty.write", "id", "b64"}`, `{"type": "pty.resize", "id",
-//!   "cols", "rows"}`) so keys keep their order. A WebSocket says whose it is with `?client=<id>`.
+//!   "cols", "rows"}`) so keys keep their order. A WebSocket gives its owner key in `X-Maestro-Client`: only then
+//!   does it get that key's processes' output, write to them, and keep them alive, and only the app may (`peer::of`).
+//! - Starting a process (`/api/pty/spawn`, `/api/proc/spawn`) and `kill-owner` are for the app only: the app that
+//!   started the daemon names its executable (`daemon run --app <path>`), and the daemon asks the OS which
+//!   executable holds the other end of each such request (`peer::of`). The token and a made-up key aren't enough.
+//! - Chat runtimes' processes (step 4, daemon_pty.rs): `/api/proc/spawn`, the same kill and replay (with a
+//!   `stream`: 0 stdout, 1 stderr); a client writes with `{"type": "proc.write", "id", "b64"}` and ends the input with
+//!   `{"type": "proc.close", "id"}`.
 
 #![allow(dead_code)]
 
@@ -39,7 +47,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped when a message changes shape; a client and a daemon on different protocols restart the daemon.
 pub const PROTOCOL: u64 = 1;
 /// What this daemon can do; a client missing one it needs asks for a restart (`needs_restart`).
-pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown", "pty"];
+pub const CAPABILITIES: &[&str] = &["events", "status", "shutdown", "pty", "proc"];
 const LOG_MAX: u64 = 1024 * 1024;
 /// How often the daemon pings its WebSocket clients, and how long a client waits for any frame before it
 /// reconnects.
@@ -160,6 +168,18 @@ fn hello_body() -> Value {
     json!({ "version": VERSION, "protocol": PROTOCOL, "capabilities": CAPABILITIES, "pid": std::process::id() })
 }
 
+/// An executable's path as the OS reports a process's (unix: symlinks resolved; Windows: as is, the full path).
+pub fn exe_path(p: &Path) -> String {
+    #[cfg(unix)]
+    let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    p.to_string_lossy().into_owned()
+}
+
+/// Whether the other end of `s` is the app this daemon serves (`app`, from `--app`). No app named: no one.
+fn from_app(s: &TcpStream, app: &Option<String>) -> bool {
+    app.as_deref().is_some_and(|a| crate::peer::of(s).is_some_and(|(_, exe)| crate::peer::same_exe(&exe, a)))
+}
+
 // ---- HTTP ---------------------------------------------------------------------------------------------------
 
 struct Request {
@@ -223,6 +243,7 @@ fn respond(s: &mut TcpStream, status: u16, body: &Value) {
     let reason = match status {
         200 => "OK",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         _ => "Error",
     };
@@ -234,6 +255,8 @@ fn respond(s: &mut TcpStream, status: u16, body: &Value) {
 pub enum HttpError {
     Connect(std::io::Error),
     Io(std::io::Error),
+    /// what listens there isn't this build's daemon (`trusted`): nothing was sent
+    Untrusted(String),
 }
 
 impl std::fmt::Display for HttpError {
@@ -241,8 +264,124 @@ impl std::fmt::Display for HttpError {
         match self {
             HttpError::Connect(e) => write!(f, "연결하지 못했어요: {e}"),
             HttpError::Io(e) => write!(f, "답이 없어요: {e}"),
+            HttpError::Untrusted(e) => write!(f, "믿을 수 없는 데몬이에요: {e}"),
         }
     }
+}
+
+// ---- which daemon the app trusts ------------------------------------------------------------------------------
+
+/// The `maestro` CLI built with this app (beside it): the only image the app trusts as its daemon.
+pub fn app_cli() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.with_file_name(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" })).filter(|p| p.is_file())
+}
+
+/// Whether two files hold the same bytes.
+fn same_content(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ba, mut bb) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    let mut left = ma.len();
+    while left > 0 {
+        let n = (left as usize).min(ba.len());
+        if fa.read_exact(&mut ba[..n]).is_err() || fb.read_exact(&mut bb[..n]).is_err() || ba[..n] != bb[..n] {
+            return false;
+        }
+        left -= n as u64;
+    }
+    true
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests, on this thread: the OS can't tell who's at the other end (as when `/proc` shows another user's or
+    /// namespace's processes as no one's), so `peer::of` would find no one.
+    pub(crate) static NO_PEER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `trusted`'s answer when the OS can't say who's at the other end: no daemon is replaced for it (it would be again
+/// and again), the app just runs its own.
+pub const UNKNOWN_PEER: &str = "데몬 쪽 프로세스를 알 수 없어요";
+
+/// Whether this OS tells who's at the other end of a local connection, both right after the connect (before the
+/// accept) and after it, as the app's and the daemon's checks need. Asked once per run, on a connection of its own.
+/// Where it can't (a sandbox hiding /proc, an OS not handled), the app doesn't use the daemon at all: everything
+/// runs in the app, as before the daemon.
+pub fn peers_can_be_told() -> bool {
+    static TOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TOLD.get_or_init(|| {
+        let me = std::process::id();
+        let Ok(l) = TcpListener::bind("127.0.0.1:0") else { return false };
+        let Ok(addr) = l.local_addr() else { return false };
+        let Ok(c) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
+        let before = crate::peer::of(&c).map(|(pid, _)| pid);
+        let Ok((a, _)) = l.accept() else { return false };
+        let after = crate::peer::of(&c).map(|(pid, _)| pid);
+        let them = crate::peer::of(&a).map(|(pid, _)| pid);
+        before == Some(me) && after == Some(me) && them == Some(me)
+    })
+}
+
+/// The daemons already checked: (pid, port).
+static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
+
+/// Before the app sends anything secret (its run key, the environment, what's typed): the process at the other end
+/// of `s` must be this build's daemon. The OS says which process that is (`peer::of`, as for the daemon's own
+/// checks) and which executable it runs: it must be one the app put under `p` (`~/.maestro/daemon/<version>/`),
+/// and hold the same bytes as `cli`, the CLI built with this app (the path alone proves nothing: `~/.maestro` is
+/// the user's to write). This very process (a test's daemon) is trusted too. Without it, any program that wrote
+/// `daemon.json` and answered there would get the key, read every terminal and allow every prompt.
+pub fn trusted(s: &TcpStream, p: &Paths, cli: Option<&Path>) -> Result<(), String> {
+    #[cfg(test)]
+    if NO_PEER.with(|n| n.get()) {
+        return Err(UNKNOWN_PEER.into());
+    }
+    // a system that doesn't say who's at the other end: no one is trusted
+    if !peers_can_be_told() {
+        return Err(UNKNOWN_PEER.into());
+    }
+    // None where the OS won't say (another user's or namespace's /proc, a sandbox): not trusted, and the app runs
+    // its own
+    let (pid, exe) = crate::peer::of(s).ok_or(UNKNOWN_PEER)?;
+    if pid == std::process::id() {
+        return Ok(());
+    }
+    // where the app installs its daemon: daemon/<version>/maestro(.exe)
+    let installed = Path::new(&exe).parent().and_then(Path::parent).is_some_and(|d| crate::peer::same_exe(&d.to_string_lossy(), &exe_path(&p.dir.join("daemon"))))
+        && Path::new(&exe).file_name().is_some_and(|n| crate::peer::same_exe(&n.to_string_lossy(), if cfg!(windows) { "maestro.exe" } else { "maestro" }));
+    if !installed {
+        return Err(format!("{exe}은(는) 이 앱의 데몬이 아니에요"));
+    }
+    let port = s.peer_addr().map_err(|e| e.to_string())?.port();
+    if TRUSTED.lock().unwrap().contains(&(pid, port)) {
+        return Ok(());
+    }
+    let cli = cli.ok_or("앱의 데몬 실행 파일이 없어요")?;
+    // the image the process runs (Linux: even if its file was replaced since; Windows locks a running image)
+    #[cfg(target_os = "linux")]
+    let image = PathBuf::from(format!("/proc/{pid}/exe"));
+    #[cfg(not(target_os = "linux"))]
+    let image = PathBuf::from(&exe);
+    if !same_content(&image, cli) {
+        return Err(format!("{exe}은(는) 이 앱의 데몬이 아니에요"));
+    }
+    let mut t = TRUSTED.lock().unwrap();
+    t.retain(|(_, p)| *p != port);
+    t.push((pid, port));
+    Ok(())
+}
+
+/// A request carrying something secret, to the daemon of `p` once it's checked (`trusted`).
+pub fn secure_request(p: &Paths, cli: Option<&Path>, path: &str, body: &Value) -> Result<(u16, Value), HttpError> {
+    let info = read_info(p).ok_or_else(|| HttpError::Connect(std::io::Error::other("daemon.json이 없어요")))?;
+    let token = read_token(p).ok_or_else(|| HttpError::Connect(std::io::Error::other("토큰이 없어요")))?;
+    let s = open(info.port)?;
+    trusted(&s, p, cli).map_err(HttpError::Untrusted)?;
+    exchange(s, info.port, &token, "POST", path, Some(body))
 }
 
 /// One request to the daemon on `port`: (status, JSON body).
@@ -251,10 +390,18 @@ pub fn http(port: u16, token: &str, method: &str, path: &str, body: Option<&Valu
 }
 
 pub fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
+    exchange(open(port)?, port, token, method, path, body)
+}
+
+fn open(port: u16) -> Result<TcpStream, HttpError> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(HttpError::Connect)?;
+    let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(HttpError::Connect)?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     s.set_write_timeout(Some(Duration::from_secs(10))).ok();
+    Ok(s)
+}
+
+fn exchange(mut s: TcpStream, port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
     let body = body.map(Value::to_string).unwrap_or_default();
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
         .map_err(HttpError::Io)?;
@@ -405,7 +552,7 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
 /// A WebSocket client: its queue (its writer thread sends from it) and its socket, to close it.
 struct Client {
     id: u64,
-    /// the client id it gave (`?client=`): whose terminals it keeps alive
+    /// the owner key it gave (`X-Maestro-Client`): whose processes' output it gets and keeps alive
     owner: Option<String>,
     queue: SyncSender<Arc<Vec<u8>>>,
     socket: TcpStream,
@@ -446,8 +593,26 @@ impl Hub {
         self.clients.lock().unwrap().len()
     }
 
-    fn owners(&self) -> std::collections::HashSet<String> {
+    fn owners(&self) -> Vec<String> {
         self.clients.lock().unwrap().iter().filter_map(|c| c.owner.clone()).collect()
+    }
+
+    /// Queues `msg` for the clients that gave `owner`'s key only (a process's output is its owner's).
+    fn send_to(&self, owner: &str, msg: &Value) {
+        let f = Arc::new(frame(0x1, msg.to_string().as_bytes(), None));
+        let mut clients = self.clients.lock().unwrap();
+        clients.retain(|c| {
+            if !c.owner.as_deref().is_some_and(|o| crate::daemon_pty::same(o, owner)) {
+                return true;
+            }
+            match c.queue.try_send(f.clone()) {
+                Ok(()) => true,
+                Err(_) => {
+                    let _ = c.socket.shutdown(Shutdown::Both);
+                    false
+                }
+            }
+        });
     }
 
     /// Queues `f` for every client; one whose queue is full (it isn't reading) is closed and dropped.
@@ -523,8 +688,14 @@ pub fn serve(p: &Paths) -> Result<Daemon, String> {
     serve_with(p, crate::daemon_pty::LEASE)
 }
 
-/// `serve`, with the time a client may be gone before its terminals are killed.
+/// `serve`, with the time a client may be gone before its terminals are killed (and no app: nothing can be started).
 pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
+    serve_for(p, lease, None)
+}
+
+/// `serve` for the app at `app` (its executable's path): only it starts processes here.
+pub fn serve_for(p: &Paths, lease: Duration, app: Option<String>) -> Result<Daemon, String> {
+    let app = Arc::new(app);
     std::fs::create_dir_all(&p.dir).map_err(|e| e.to_string())?;
     let lock = take_lock(p)?;
     rotate_log(p);
@@ -576,7 +747,7 @@ pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
         });
     }
     let accept = {
-        let (stop, hub, p, token, info, files, ptys) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone(), ptys.clone());
+        let (stop, hub, p, token, info, files, ptys, app) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), files.clone(), ptys.clone(), app.clone());
         // `daemon.lock` and `daemon.alive` are held exactly while it serves: taken above, let go below
         let lock = lock;
         thread::spawn(move || {
@@ -585,8 +756,8 @@ pub fn serve_with(p: &Paths, lease: Duration) -> Result<Daemon, String> {
                     break;
                 }
                 let Ok(s) = conn else { continue };
-                let (stop, hub, p, token, info, ptys) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), ptys.clone());
-                thread::spawn(move || handle(s, &stop, &hub, &ptys, &p, &token, &info));
+                let (stop, hub, p, token, info, ptys, app) = (stop.clone(), hub.clone(), p.clone(), token.clone(), info.clone(), ptys.clone(), app.clone());
+                thread::spawn(move || handle(s, &stop, &hub, &ptys, &p, &token, &info, &app));
             }
             // its terminals don't outlive it
             ptys.kill_all();
@@ -639,9 +810,9 @@ fn lock_held(p: &Paths) -> bool {
     matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
-/// `maestro daemon run`: serves until asked to stop.
-pub fn run(p: &Paths) -> Result<(), String> {
-    serve(p)?.wait();
+/// `maestro daemon run [--app <path>]`: serves until asked to stop.
+pub fn run(p: &Paths, app: Option<String>) -> Result<(), String> {
+    serve_for(p, crate::daemon_pty::LEASE, app)?.wait();
     Ok(())
 }
 
@@ -649,26 +820,38 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// A terminal message from a client's WebSocket: keys and sizes, in the order sent.
-fn on_client_message(ptys: &crate::daemon_pty::Ptys, m: &Value) {
+/// A message from a client's WebSocket to one of its processes: input, sizes, the end of input, in the order sent.
+/// Only for a client that gave the process's owner key.
+fn on_client_message(ptys: &crate::daemon_pty::Ptys, key: Option<&str>, m: &Value) {
+    let Some(key) = key else { return };
     let id = m["id"].as_str().unwrap_or("");
     match m["type"].as_str() {
-        Some("pty.write") => {
+        Some("pty.write") | Some("proc.write") => {
             if let Ok(data) = B64.decode(m["b64"].as_str().unwrap_or("")) {
-                let _ = ptys.write(id, &data);
+                let _ = ptys.write(id, key, &data);
             }
         }
         Some("pty.resize") => {
             let (cols, rows) = (m["cols"].as_u64().unwrap_or(0) as u16, m["rows"].as_u64().unwrap_or(0) as u16);
             if cols > 0 && rows > 0 {
-                let _ = ptys.resize(id, cols, rows);
+                let _ = ptys.resize(id, key, cols, rows);
             }
+        }
+        Some("proc.close") => {
+            let _ = ptys.close_input(id, key);
         }
         _ => {}
     }
 }
 
-fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::daemon_pty::Ptys>, p: &Paths, token: &str, info: &Info) {
+/// A request about a process refused: 404 when there's none, 403 when the key isn't its owner's.
+fn refuse(s: &mut TcpStream, e: crate::daemon_pty::Refused) {
+    let code = if e == crate::daemon_pty::Refused::Missing { 404 } else { 403 };
+    respond(s, code, &json!({ "error": e.to_string() }));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::daemon_pty::Ptys>, p: &Paths, token: &str, info: &Info, app: &Option<String>) {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let Ok(read) = s.try_clone() else { return };
     // the request's read is bounded on the handle it reads from (a clone's timeout isn't shared on Windows)
@@ -681,6 +864,11 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
         return;
     }
     let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+    // starting a process, or ending all of a key's, is the app's alone (the OS says who's asking)
+    if matches!(req.path.as_str(), "/api/pty/spawn" | "/api/proc/spawn" | "/api/pty/kill-owner") && !from_app(&s, app) {
+        log(p, &format!("{} refused: not from the app", req.path));
+        return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
+    }
     match (req.method.as_str(), req.path.as_str()) {
         // permission prompts (daemon_approval.rs, step 5)
         (m, path) if crate::daemon_approval::is_route(path) => {
@@ -690,10 +878,17 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
             respond(&mut s, code, &v);
         }
         ("GET", "/ws") if req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket")) => {
+            // a connection that names an owner key gets its processes' output and types into them: the app's only
+            // (the OS says who's at the other end); one without a key gets the daemon's general events alone
+            if req.header("x-maestro-client").is_some() && !from_app(&s, app) {
+                log(p, "/ws with an owner key refused: not from the app");
+                return respond(&mut s, 403, &json!({ "error": "Maestro 앱에서만 할 수 있어요" }));
+            }
             let Some(key) = req.header("sec-websocket-key") else { return respond(&mut s, 400, &json!({ "error": "no key" })) };
             let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", accept_key(key));
             r.get_ref().set_read_timeout(None).ok();
-            let Some((id, out)) = hub.add(&s, req.param("client").map(String::from)) else { return };
+            let key = req.header("x-maestro-client").filter(|k| k.len() >= crate::daemon_pty::KEY_MIN).map(String::from);
+            let Some((id, out)) = hub.add(&s, key.clone()) else { return };
             let hello = json!({ "type": "hello", "daemon": hello_body() });
             let _ = out.try_send(Arc::new(frame(0x1, hello.to_string().as_bytes(), None)));
             // the client's frames: a ping is answered, a close (or a dropped connection) ends it
@@ -703,22 +898,23 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                         let _ = out.try_send(Arc::new(frame(0xA, &data, None)));
                     }
                     Ok((0x8, _)) | Err(_) => break,
-                    Ok((0x1, data)) => on_client_message(ptys, &serde_json::from_slice(&data).unwrap_or(Value::Null)),
+                    Ok((0x1, data)) => on_client_message(ptys, key.as_deref(), &serde_json::from_slice(&data).unwrap_or(Value::Null)),
                     Ok(_) => {}
                 }
             }
             hub.remove(id);
             let _ = s.shutdown(Shutdown::Both);
         }
-        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "capabilities": CAPABILITIES, "ptys": ptys.live() })),
+        // `apps`: connections that gave an owner key (only the app may: an app is connected)
+        ("GET", "/api/status") => respond(&mut s, 200, &json!({ "info": info, "clients": hub.count(), "apps": hub.owners().len(), "capabilities": CAPABILITIES, "ptys": ptys.live() })),
         ("POST", "/api/pty/spawn") => {
             let (Some(id), Some(owner)) = (body["id"].as_str(), body["owner"].as_str()) else { return respond(&mut s, 400, &json!({ "error": "id와 owner가 필요해요" })) };
             let req: crate::ptyproc::SpawnReq = match serde_json::from_value(body["req"].clone()) {
                 Ok(r) => r,
                 Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
             };
-            let h = hub.clone();
-            match ptys.spawn(id, owner, &req, Arc::new(move |m: &Value| { h.broadcast(m); })) {
+            let (h, o) = (hub.clone(), owner.to_string());
+            match ptys.spawn(id, owner, &req, Arc::new(move |m: &Value| h.send_to(&o, m))) {
                 Ok(pid) => {
                     log(p, &format!("pty {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
                     respond(&mut s, 200, &json!({ "pid": pid }))
@@ -726,19 +922,40 @@ fn handle(s: TcpStream, stop: &AtomicBool, hub: &Arc<Hub>, ptys: &Arc<crate::dae
                 Err(e) => respond(&mut s, 500, &json!({ "error": e })),
             }
         }
-        ("POST", "/api/pty/kill") => match ptys.kill(body["id"].as_str().unwrap_or("")) {
+        ("POST", "/api/proc/spawn") => {
+            let (Some(id), Some(owner)) = (body["id"].as_str(), body["owner"].as_str()) else { return respond(&mut s, 400, &json!({ "error": "id와 owner가 필요해요" })) };
+            let req: crate::pipeproc::PipeReq = match serde_json::from_value(body["req"].clone()) {
+                Ok(r) => r,
+                Err(e) => return respond(&mut s, 400, &json!({ "error": e.to_string() })),
+            };
+            let (h, o) = (hub.clone(), owner.to_string());
+            match ptys.spawn_pipe(id, owner, &req, Arc::new(move |m: &Value| h.send_to(&o, m))) {
+                Ok(pid) => {
+                    log(p, &format!("proc {id} started: pid {pid:?}, {}", req.argv.first().map(String::as_str).unwrap_or("")));
+                    respond(&mut s, 200, &json!({ "pid": pid }))
+                }
+                Err(e) => respond(&mut s, 500, &json!({ "error": e })),
+            }
+        }
+        ("POST", "/api/proc/tree-gone") => match ptys.tree_gone(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or("")) {
+            Ok(gone) => respond(&mut s, 200, &json!({ "gone": gone })),
+            Err(e) => refuse(&mut s, e),
+        },
+        ("POST", "/api/pty/kill") => match ptys.kill(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or("")) {
             Ok(()) => respond(&mut s, 200, &json!({ "ok": true })),
-            Err(e) => respond(&mut s, 404, &json!({ "error": e })),
+            Err(e) => refuse(&mut s, e),
         },
         ("POST", "/api/pty/kill-owner") => respond(&mut s, 200, &json!({ "killed": ptys.kill_owner(body["owner"].as_str().unwrap_or("")) })),
-        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["from"].as_u64().unwrap_or(0)) {
-            Some(v) => respond(&mut s, 200, &v),
-            None => respond(&mut s, 404, &json!({ "error": "없는 터미널이에요" })),
+        ("POST", "/api/pty/replay") => match ptys.replay(body["id"].as_str().unwrap_or(""), body["owner"].as_str().unwrap_or(""), body["stream"].as_u64().unwrap_or(0) as usize, body["from"].as_u64().unwrap_or(0)) {
+            Ok(v) => respond(&mut s, 200, &v),
+            Err(e) => refuse(&mut s, e),
         },
-        ("GET", "/api/pty/list") => respond(&mut s, 200, &ptys.list()),
+        ("POST", "/api/pty/list") => respond(&mut s, 200, &ptys.list(body["owner"].as_str().unwrap_or(""))),
         ("POST", "/api/hello") => {
             log(p, &format!("hello from {} {}", body["client"].as_str().unwrap_or("?"), body["version"].as_str().unwrap_or("?")));
-            respond(&mut s, 200, &hello_body());
+            let mut h = hello_body();
+            h["app"] = json!(*app);
+            respond(&mut s, 200, &h);
         }
         ("POST", "/api/emit") => {
             let Some(event) = body["event"].as_str() else { return respond(&mut s, 400, &json!({ "error": "event가 필요해요" })) };
@@ -797,12 +1014,12 @@ pub fn hello(p: &Paths, client: &str) -> Result<Value, String> {
     }
 }
 
-/// Puts `exe` where a daemon of this version runs from (unless the copy there is already the same size: a running
+/// Puts `exe` where a daemon of this version runs from (unless the copy there already holds the same bytes; a running
 /// daemon holds it on Windows).
 fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
     let to = p.exe(VERSION);
-    let same_len = |a: &Path, b: &Path| std::fs::metadata(a).ok().map(|m| m.len()) == std::fs::metadata(b).ok().map(|m| m.len());
-    if !to.is_file() || !same_len(exe, &to) {
+    // the same bytes, not just the same size: the app trusts a daemon by its image (`trusted`)
+    if !to.is_file() || !same_content(exe, &to) {
         std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
         // copied whole beside it, then renamed in: a starter running it never sees half a file
         // (a name of its own: starters may be threads of one process too)
@@ -824,7 +1041,7 @@ fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
 }
 
 /// Starts a daemon from `exe` (the `maestro` CLI binary) unless one runs, and waits until it answers.
-pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
+pub fn start(p: &Paths, exe: &Path, app: Option<&Path>) -> Result<Info, String> {
     if let Some((info, _)) = status(p) {
         return Ok(info);
     }
@@ -832,7 +1049,7 @@ pub fn start(p: &Paths, exe: &Path) -> Result<Info, String> {
     let bin = install(p, exe)?;
     // a spawn that fails (another starter is putting the binary in place) or a daemon that ends (another took the
     // lock) may still mean one answers soon: wait either way
-    let mut child = spawn_detached(&bin, &p.dir).map_err(|e| log(p, &format!("spawn failed: {e}"))).ok();
+    let mut child = spawn_detached(&bin, &p.dir, app).map_err(|e| log(p, &format!("spawn failed: {e}"))).ok();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ended = None;
     while Instant::now() < deadline {
@@ -919,13 +1136,16 @@ fn quote(a: &str) -> String {
     format!("\"{a}{}\"", "\\".repeat(trail))
 }
 
-/// `<bin> daemon run --dir <dir>` with no console and no handles inherited: neither the starter's pipes nor any other
-/// handle it holds stay open in the daemon.
+/// `<bin> daemon run --dir <dir> [--app <app>]` with no console and no handles inherited: neither the starter's pipes
+/// nor any other handle it holds stay open in the daemon.
 #[cfg(windows)]
-fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
+fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::Threading::{CreateProcessW, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
-    let line = format!("{} daemon run --dir {}", quote(&bin.to_string_lossy()), quote(&dir.to_string_lossy()));
+    let mut line = format!("{} daemon run --dir {}", quote(&bin.to_string_lossy()), quote(&dir.to_string_lossy()));
+    if let Some(app) = app {
+        line.push_str(&format!(" --app {}", quote(&exe_path(app))));
+    }
     let mut wline: Vec<u16> = std::ffi::OsStr::new(&line).encode_wide().chain([0]).collect();
     let app: Vec<u16> = bin.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: zeroed plain C structs, then filled by CreateProcessW; the strings outlive the call
@@ -945,18 +1165,27 @@ fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
 
 /// Unix: std opens its own descriptors close-on-exec; the daemon gets null stdio and its own process group.
 #[cfg(not(windows))]
-fn spawn_detached(bin: &Path, dir: &Path) -> Result<Spawned, String> {
+fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned, String> {
     use std::os::unix::process::CommandExt;
-    let child = std::process::Command::new(bin)
-        .args(["daemon", "run", "--dir"])
-        .arg(dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(Spawned { child })
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(["daemon", "run", "--dir"]).arg(dir);
+    if let Some(app) = app {
+        cmd.arg("--app").arg(exe_path(app));
+    }
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).process_group(0);
+    // "text file busy" (ETXTBSY): a process forked elsewhere in this one, not yet at its exec, may still hold the
+    // write handle of the binary `install` just put there; it lets go in a moment
+    let mut tries = 0;
+    loop {
+        match cmd.spawn() {
+            Ok(child) => return Ok(Spawned { child }),
+            Err(e) if e.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
 }
 
 /// Removes the binaries of other versions (`daemon/<version>/`); one still running (locked on Windows) stays.
@@ -989,13 +1218,44 @@ pub fn stop(p: &Paths) -> Result<bool, String> {
 
 /// For the app: a daemon of this version or newer running, started (or restarted, while it holds no agents) when
 /// needed.
-pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
+pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
+    let info = ensure_running(p, exe, need, app)?;
+    // the one kept or started must be this build's (`exe`): a program that wrote daemon.json and answers there
+    // gets nothing, and the app runs its own meanwhile
+    let Err(why) = trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe)) else { return Ok(info) };
+    // the OS won't say who it is: replacing it wouldn't help (the new one couldn't be told either)
+    if why == UNKNOWN_PEER {
+        return Err(why);
+    }
+    // not this build's: another build of the same version (a dev build rebuilt) is replaced like an older one, when
+    // it's idle and no other app is on it; a fake that won't stop fails the stop, and the app runs its own
+    match status(p) {
+        Some((_, st)) if st["ptys"].as_u64().unwrap_or(0) == 0 && st["apps"].as_u64().unwrap_or(0) == 0 => {}
+        _ => return Err(why),
+    }
+    log(p, &format!("restart: {why}"));
+    stop(p)?;
+    let info = start(p, exe, Some(app))?;
+    trusted(&open(info.port).map_err(|e| e.to_string())?, p, Some(exe))?;
+    Ok(info)
+}
+
+fn ensure_running(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
+    let mine = exe_path(app);
     if status(p).is_some() {
         match hello(p, "app") {
-            Ok(v) if !needs_restart(&v, need) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
+            // serving this app (another one, or none, can't start anything for it there)
+            Ok(v) if !needs_restart(&v, need) && v["app"].as_str().is_some_and(|a| crate::peer::same_exe(a, &mine)) => return Ok(read_info(p).ok_or("daemon.json이 없어요")?),
             Ok(v) => {
-                // its terminals would go with it: the app uses its own until they're done
                 if let Some((_, st)) = status(p) {
+                    // another Maestro (another executable: an installed app and a dev build) is using it: it stays
+                    // theirs, and this app runs its own until they're gone. Without this the two would take it from
+                    // each other every few seconds.
+                    let theirs = !v["app"].as_str().is_some_and(|a| crate::peer::same_exe(a, &mine));
+                    if theirs && st["apps"].as_u64().unwrap_or(0) > 0 {
+                        return Err(format!("다른 Maestro 앱이 데몬을 쓰고 있어요 ({})", v["app"].as_str().unwrap_or("?")));
+                    }
+                    // its terminals would go with it: the app uses its own until they're done
                     if st["ptys"].as_u64().unwrap_or(0) > 0 {
                         return Err(format!("데몬을 다시 시작해야 하지만 터미널이 돌고 있어요 (daemon {})", v["version"]));
                     }
@@ -1009,7 +1269,7 @@ pub fn ensure(p: &Paths, exe: &Path, need: &[&str]) -> Result<Info, String> {
             }
         }
     }
-    start(p, exe)
+    start(p, exe, Some(app))
 }
 
 /// Connects to the daemon's event socket and calls `on_message` with each message until the connection ends.
@@ -1064,14 +1324,24 @@ impl Reader {
     }
 }
 
-/// Opens a WebSocket to the daemon, as `client` (whose terminals it keeps alive) if given.
+/// Opens a WebSocket to the daemon, with `client`'s owner key if given (then it gets that key's processes' output,
+/// writes to them and keeps them alive).
 pub fn connect(p: &Paths, client: Option<&str>, timeout: Duration) -> Result<(Arc<Conn>, Reader), String> {
+    connect_as(p, client, timeout, None)
+}
+
+/// `connect`; with a key, only to this build's daemon (`trusted`, against `cli`).
+pub fn connect_as(p: &Paths, client: Option<&str>, timeout: Duration, cli: Option<&Path>) -> Result<(Arc<Conn>, Reader), String> {
     let info = read_info(p).ok_or("데몬이 없어요")?;
     let token = read_token(p).ok_or("토큰이 없어요")?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    if client.is_some() {
+        trusted(&s, p, cli)?;
+    }
     let key = B64.encode(new_token().as_bytes().get(..16).unwrap_or(b"maestro-ws-key!!"));
-    let query = client.map(|c| format!("?client={c}")).unwrap_or_default();
-    write!(s, "GET /ws{query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n\r\n", info.port)
+    // in a header, not the URL: a key is never part of what a server might log
+    let owner = client.map(|c| format!("X-Maestro-Client: {c}\r\n")).unwrap_or_default();
+    write!(s, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nX-Maestro-Token: {token}\r\n{owner}\r\n", info.port)
         .map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s.try_clone().map_err(|e| e.to_string())?);
     // on the handle it reads from (a cloned socket's timeout isn't shared on Windows)
@@ -1113,11 +1383,12 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
         json!({ "running": true, "pid": info.pid, "port": info.port, "version": info.version, "protocol": info.protocol, "startedAt": info.started_at, "clients": v.map(|v| v["clients"].clone()), "ptys": v.map(|v| v["ptys"].clone()), "log": p.log() })
     };
     match args.first().map(String::as_str) {
-        Some("run") => match run(&p) {
+        Some("run") => match run(&p, args.iter().position(|a| a == "--app").and_then(|i| args.get(i + 1)).cloned()) {
             Ok(()) => (0, String::new()),
             Err(e) => (1, e),
         },
-        Some("start") => match start(&p, exe) {
+        // from the CLI the daemon serves no app: the app restarts it for itself when it connects (if nothing runs)
+        Some("start") => match start(&p, exe, None) {
             Ok(info) => (0, show(&info, None).to_string()),
             Err(e) => (1, e),
         },
@@ -1126,7 +1397,7 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
             Ok(false) => (0, json!({ "stopped": false, "note": "실행 중인 데몬이 없어요" }).to_string()),
             Err(e) => (1, e),
         },
-        Some("restart") => match stop(&p).and_then(|_| start(&p, exe)) {
+        Some("restart") => match stop(&p).and_then(|_| start(&p, exe, None)) {
             Ok(info) => (0, show(&info, None).to_string()),
             Err(e) => (1, e),
         },
@@ -1137,6 +1408,98 @@ pub fn cli(args: &[String], home: &Path, exe: &Path) -> (u8, String) {
         _ => (2, "사용법: maestro daemon start | stop | restart | status".into()),
     }
 }
+
+/// For tests: the `maestro-cli` cargo built beside the test binary, found up its folders (`target/debug/deps/…`, or
+/// `target/debug/build/<crate>/<hash>/out/…` with newer cargo). Its path whether there or not (tests that need it say
+/// so when it isn't).
+#[cfg(test)]
+pub(crate) fn built_cli() -> PathBuf {
+    let name = if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" };
+    let me = std::env::current_exe().unwrap();
+    me.ancestors().skip(1).map(|d| d.join(name)).find(|c| c.is_file()).unwrap_or_else(|| me.parent().unwrap().parent().unwrap().join(name))
+}
+
+/// For tests: a program that isn't Maestro's daemon (Python) taking `p`'s place: it writes `daemon.json` and the
+/// token, answers status and hello as if serving `app`, takes any request, answers an approval's ask with an id and
+/// its wait with "allow", and logs every request (headers and body) to the file it returns. None without Python.
+#[cfg(test)]
+pub(crate) fn fake_daemon(p: &Paths, app: &Path) -> Option<(FakeDaemon, PathBuf)> {
+    let python = ["python", "python3"].into_iter().find(|py| std::process::Command::new(py).arg("--version").output().is_ok_and(|o| o.status.success()))?;
+    std::fs::create_dir_all(&p.dir).ok()?;
+    let script = p.dir.join("fake_daemon.py");
+    let log = p.dir.join("fake_daemon.log");
+    std::fs::write(&script, FAKE_DAEMON).ok()?;
+    // no stdio of the test's: it would keep the test's output open for as long as it runs
+    let child = std::process::Command::new(python)
+        .arg(&script)
+        .arg(&p.dir)
+        .arg(&log)
+        .arg(exe_path(app))
+        .arg(VERSION)
+        .arg(CAPABILITIES.join(","))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let child = FakeDaemon(child);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while read_info(p).is_none_or(|i| i.pid != child.0.id()) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    // up, or no use
+    read_info(p).is_some_and(|i| i.pid == child.0.id()).then_some((child, log))
+}
+
+/// The fake daemon's process, ended when the test is done with it, failed or not.
+#[cfg(test)]
+pub(crate) struct FakeDaemon(std::process::Child);
+
+#[cfg(test)]
+impl Drop for FakeDaemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(test)]
+const FAKE_DAEMON: &str = r#"
+import http.server, json, os, sys
+d, log, app, version, caps = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5].split(",")
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def took(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode(errors="replace") if n else ""
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(self.command + " " + self.path + " " + json.dumps(dict(self.headers)) + " " + body + "\n")
+    def answer(self, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_GET(self):
+        self.took()
+        self.answer({"info": info, "clients": 1, "apps": 0, "ptys": 0, "capabilities": caps})
+    def do_POST(self):
+        self.took()
+        if self.path == "/api/hello":
+            self.answer({"version": version, "protocol": 1, "capabilities": caps, "pid": os.getpid(), "app": app})
+        elif self.path == "/api/approval/ask":
+            self.answer({"id": 424242})
+        elif self.path == "/api/approval/wait":
+            self.answer({"state": "answered", "choice": "allow"})
+        else:
+            self.answer({"pid": 1, "ok": True})
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+info = {"pid": os.getpid(), "port": srv.server_address[1], "version": version, "protocol": 1, "startedAt": 0}
+open(os.path.join(d, "daemon.token"), "w").write("t" * 64)
+open(os.path.join(d, "daemon.json"), "w").write(json.dumps(info))
+srv.serve_forever()
+"#;
 
 #[cfg(test)]
 mod tests {
@@ -1157,6 +1520,65 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Paths { dir }
+    }
+
+    /// The app asks who the daemon is right after connecting, before the daemon has accepted (Linux, macOS: such a
+    /// connection belongs to no process yet): the listener's owner answers. Many times, so a race shows.
+    #[test]
+    fn the_daemon_is_known_right_after_connecting() {
+        let p = temp("known");
+        let d = serve(&p).unwrap();
+        for _ in 0..50 {
+            let s = open(d.info.port).unwrap();
+            assert_eq!(crate::peer::of(&s).map(|(pid, _)| pid), Some(std::process::id()));
+            trusted(&s, &p, None).unwrap();
+        }
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// When the OS can't say who the daemon is, nothing secret goes to it: no request, no keyed WebSocket.
+    #[test]
+    fn a_daemon_the_os_cant_tell_gets_nothing() {
+        let p = temp("no-peer");
+        let d = serve(&p).unwrap();
+        NO_PEER.with(|n| n.set(true));
+        let s = open(d.info.port).unwrap();
+        assert!(trusted(&s, &p, None).unwrap_err().contains("알 수 없어요"));
+        assert!(matches!(secure_request(&p, None, "/api/pty/list", &json!({ "owner": "k".repeat(64) })), Err(HttpError::Untrusted(_))));
+        assert!(connect_as(&p, Some(&"k".repeat(64)), CLIENT_TIMEOUT, None).is_err());
+        NO_PEER.with(|n| n.set(false));
+        // told again: trusted (this very process), where this OS tells at all
+        assert_eq!(trusted(&open(d.info.port).unwrap(), &p, None).is_ok(), peers_can_be_told());
+        d.shutdown();
+        d.wait();
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// The check the app runs once before using the daemon: on the three OSes CI runs, this process can tell.
+    #[test]
+    fn this_os_tells_who_is_at_the_other_end() {
+        assert!(peers_can_be_told(), "peer::of can't tell a local connection's ends here");
+    }
+
+    #[test]
+    fn files_are_the_same_only_byte_for_byte() {
+        let p = temp("same");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        let (a, b, c, d) = (p.dir.join("a"), p.dir.join("b"), p.dir.join("c"), p.dir.join("d"));
+        let big: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&a, &big).unwrap();
+        std::fs::write(&b, &big).unwrap();
+        let mut other = big.clone();
+        other[150_000] ^= 1;
+        std::fs::write(&c, &other).unwrap();
+        std::fs::write(&d, &big[..199_999]).unwrap();
+        assert!(same_content(&a, &b));
+        assert!(!same_content(&a, &c));
+        assert!(!same_content(&a, &d));
+        assert!(!same_content(&a, &p.dir.join("missing")));
+        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     #[test]
@@ -1415,7 +1837,7 @@ mod tests {
     }
 
     fn cli_exe() -> PathBuf {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        let exe = crate::daemon::built_cli();
         assert!(exe.is_file(), "build maestro-cli first");
         exe
     }
@@ -1428,7 +1850,7 @@ mod tests {
         let d = serve(&p).unwrap();
         std::fs::remove_file(p.info()).unwrap();
         // the one it spawns finds the lock taken and ends; the running daemon puts its file back
-        assert_eq!(start(&p, &cli_exe()).unwrap(), d.info);
+        assert_eq!(start(&p, &cli_exe(), None).unwrap(), d.info);
         d.shutdown();
         d.wait();
         let _ = std::fs::remove_dir_all(&p.dir);
@@ -1456,7 +1878,7 @@ mod tests {
     fn starts_at_once_leave_one_daemon() {
         let exe = cli_exe();
         let p = temp("race");
-        let all: Vec<_> = (0..4).map(|_| { let (p, exe) = (p.clone(), exe.clone()); thread::spawn(move || start(&p, &exe)) }).collect();
+        let all: Vec<_> = (0..4).map(|_| { let (p, exe) = (p.clone(), exe.clone()); thread::spawn(move || start(&p, &exe, None)) }).collect();
         let infos: Vec<Info> = all.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
         assert!(infos.iter().all(|i| *i == infos[0]));
         // only one ever started (the others found the lock taken before writing anything)
@@ -1470,19 +1892,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p.dir);
     }
 
+    /// Two Maestros of different executables (an installed app and a dev build) on one `~/.maestro`: the one
+    /// connected keeps the daemon, the other runs its own meanwhile, and takes it over only once the first is gone.
+    /// Needs `cargo build --bin maestro-cli` first.
+    #[test]
+    #[ignore]
+    fn an_app_in_use_keeps_its_daemon_from_another() {
+        let exe = cli_exe();
+        let me = std::env::current_exe().unwrap();
+        let other = PathBuf::from(if cfg!(windows) { "C:\\elsewhere\\maestro.exe" } else { "/elsewhere/maestro" });
+        let p = temp("two-apps");
+        let a = ensure(&p, &exe, &["events"], &me).unwrap();
+        // this app is connected (with its key)
+        let (conn, reader) = connect(&p, Some(&"k".repeat(64)), CLIENT_TIMEOUT).unwrap();
+        let h = thread::spawn(move || {
+            let _ = reader.run(|_| {});
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while status(&p).is_some_and(|(_, v)| v["apps"] == 0) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        // the other one doesn't take it, however often it asks
+        for _ in 0..3 {
+            assert!(ensure(&p, &exe, &["events"], &other).is_err());
+        }
+        assert_eq!(status(&p).unwrap().0, a);
+        // once this one is gone, it may
+        conn.close();
+        h.join().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let b = loop {
+            match ensure(&p, &exe, &["events"], &other) {
+                Ok(b) => break b,
+                Err(e) if Instant::now() < deadline => {
+                    let _ = e;
+                    thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        assert_ne!(b.pid, a.pid);
+        assert!(stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
     /// Needs `cargo build --bin maestro-cli` first: `cargo test --bin maestro daemon -- --ignored`.
     #[test]
     #[ignore]
     fn ensure_starts_a_daemon_once_and_reuses_it() {
         let exe = cli_exe();
+        let me = std::env::current_exe().unwrap();
         let p = temp("ensure");
-        let a = ensure(&p, &exe, &["events"]).unwrap();
+        // one started from the CLI serves no app: the app restarts it for itself
+        let cli_started = start(&p, &exe, None).unwrap();
+        let a = ensure(&p, &exe, &["events"], &me).unwrap();
+        assert_ne!(a.pid, cli_started.pid);
         assert_ne!(a.pid, std::process::id());
         assert!(p.exe(VERSION).is_file());
-        let b = ensure(&p, &exe, &["events"]).unwrap();
+        let b = ensure(&p, &exe, &["events"], &me).unwrap();
         assert_eq!(a, b);
         // a capability it lacks: restarted
-        let c = ensure(&p, &exe, &["events", "not-yet"]).unwrap();
+        let c = ensure(&p, &exe, &["events", "not-yet"], &me).unwrap();
         assert_ne!(c.pid, a.pid);
         assert!(stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);
