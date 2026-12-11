@@ -46,7 +46,7 @@ updated: 2026-12-12
 ### 3. 채팅 에이전트가 앱을 닫아도 일하는지(`MAESTRO_HOSTED_RUNTIMES=1`)
 
 - **할 일**:
-  1. 앱을 끄고, 이 변수를 켠 셸에서 다시 띄워요. **다시 열 때도 같은 셸에서 켠 채로** 띄워요.
+  1. 앱을 끄고, 이 변수를 켠 셸에서 다시 띄워요. 다시 열 때도 같은 셸에서 켠 채로 띄우면, 그다음에 닫을 때도 호스트가 남아요.
      - Windows PowerShell: `$env:MAESTRO_HOSTED_RUNTIMES = "1"; npm run tauri dev`
      - Windows cmd: `set MAESTRO_HOSTED_RUNTIMES=1` 다음 `npm run tauri dev`
      - macOS(zsh): `MAESTRO_HOSTED_RUNTIMES=1 npm run tauri dev`
@@ -57,7 +57,7 @@ updated: 2026-12-12
 - **안 되면**:
   - `daemon.log`에 `no runtime host (…), the runtime runs in the app`가 있으면 호스트 사본(`~/.maestro/daemon/<버전>/maestro-host`)을 두지 못한 거예요(디스크, 백신).
   - `not taken over (…)`가 있으면 그 이유를 봐요.
-  - 변수가 꺼진 채 다시 열었다면 "제약과 알려진 문제"를 봐요.
+  - 변수를 끈 채 다시 열어도 남은 호스트는 넘겨받아요(앱 안에 두 번째 런타임은 뜨지 않아요). 다만 그 호스트는 이번에 앱을 닫을 때 함께 끝나요.
 
 ### 4. 완전히 끝내기
 
@@ -93,7 +93,7 @@ updated: 2026-12-12
 
 ### 문제가 있으면 끄는 법
 
-- 채팅 에이전트를 데몬 호스트에서 돌리지 않기: `MAESTRO_HOSTED_RUNTIMES`를 지우고 띄워요(PowerShell `Remove-Item Env:MAESTRO_HOSTED_RUNTIMES`, cmd `set MAESTRO_HOSTED_RUNTIMES=`, macOS는 그 변수 없이 실행). 기본은 꺼져 있어요.
+- 채팅 에이전트를 데몬 호스트에서 돌리지 않기: `MAESTRO_HOSTED_RUNTIMES`를 지우고 띄워요(PowerShell `Remove-Item Env:MAESTRO_HOSTED_RUNTIMES`, cmd `set MAESTRO_HOSTED_RUNTIMES=`, macOS는 그 변수 없이 실행). 기본은 꺼져 있어요. 이미 남아 있던 호스트는 넘겨받고, 이번에 앱을 닫을 때 함께 끝나요.
 - 데몬을 아예 쓰지 않기: `MAESTRO_NO_DAEMON=1`로 띄워요. 터미널과 런타임이 모두 앱 안에서 돌고, 앱을 닫으면 끝나요.
 - 이미 도는 데몬과 그 프로세스를 멈추기: 설정 → 일반 → `완전히 끝내기`, 또는 `maestro daemon stop`.
 
@@ -106,6 +106,5 @@ updated: 2026-12-12
 
 ## 제약과 알려진 문제
 
-- `MAESTRO_HOSTED_RUNTIMES=1`로 닫은 뒤 **변수 없이** 다시 열면, 남은 호스트는 넘겨받지도 끝내지도 않아요. 그 에이전트를 열면 앱 안에서 새 채팅 런타임이 떠서, 호스트와 같은 대화를 함께 쓸 수 있어요. 확인할 때는 다시 열 때도 변수를 켜거나, 먼저 `완전히 끝내기`로 끄세요.
 - 업데이트(다른 빌드) 뒤에는 옛 데몬의 터미널과 호스트를 넘겨받지 않아요. 그것들이 끝나면 데몬이 바뀌어요.
 - 이 체크리스트는 코드에서 명령·문구·경로를 확인해 썼어요. 실제 앱으로 끝까지 따라 해 보지는 않았어요(이 문서가 그 확인을 위한 것이에요).
