@@ -8,6 +8,9 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::ExitCode;
 
+#[path = "../daemon.rs"]
+mod daemon;
+
 /// ["worktree", "create", "--name", "x", "--prompt", "y"] → ("worktree/create", {"name":"x","prompt":"y"})
 fn parse(args: &[String]) -> Result<(String, serde_json::Map<String, serde_json::Value>), String> {
     let mut words = vec![];
@@ -68,6 +71,20 @@ fn call(route: &str, body: &str) -> Result<(u16, String), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `maestro daemon …` runs here, with no Maestro to call (it is the daemon, or starts it)
+    if args.first().map(String::as_str) == Some("daemon") {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from).unwrap_or_default();
+        let exe = std::env::current_exe().unwrap_or_default();
+        let (code, out) = daemon::cli(&args[1..], &home, &exe);
+        if code == 0 || code == 3 {
+            if !out.is_empty() {
+                println!("{out}");
+            }
+        } else {
+            eprintln!("{out}");
+        }
+        return ExitCode::from(code);
+    }
     let help = args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h" || a == "help");
     let (route, flags) = if help { ("help".to_string(), Default::default()) } else {
         match parse(&args) {
