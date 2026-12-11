@@ -1,36 +1,52 @@
 // The 작업 panel reads the task files again (src/taskFresh.ts). Run: `npm test`.
 import { deepStrictEqual, equal } from "node:assert/strict";
-import { isGone, rereadAll } from "../src/taskFresh.ts";
+import { dueOnFocus, isGone, mergeRead, rereadAll, type Listed } from "../src/taskFresh.ts";
+
+type F = Listed & { ids: number[] };
+const has = (fs: readonly F[] | undefined, agent: string, id: number) => !!fs?.find((f) => f.agent === agent)?.ids.includes(id);
 
 // "disk" another process writes to; the app's copy is what `put` received
-const disk: Record<string, number[]> = { "C:/a": [1, 2] };
-const copy: Record<string, number[]> = {};
+const disk: Record<string, F[] | "fail"> = { "C:/a": [{ agent: "w1", ids: [1, 2] }] };
+const copy: Record<string, F[]> = {};
 const fetch = async (root: string) => {
-  if (!(root in disk)) throw new Error("no file");
-  return [...disk[root]];
+  const d = disk[root];
+  if (!d || d === "fail") throw new Error("no read");
+  return structuredClone(d);
 };
-const put = (root: string, files: number[]) => (copy[root] = files);
+const read = (roots: string[]) => rereadAll(roots, fetch, (r) => copy[r], (r, f) => (copy[r] = f));
 
-await rereadAll(["C:/a"], fetch, put);
-deepStrictEqual(copy["C:/a"], [1, 2]);
+equal((await read(["C:/a"])).get("C:/a"), true);
 
-// another process makes task 3: the old copy lacks it, but that is not "gone" until a fresh read says so
-disk["C:/a"] = [1, 2, 3];
-equal(copy["C:/a"].includes(3), false);
-equal(isGone(false, false), false, "a stale copy never closes the panel");
-await rereadAll(["C:/a"], fetch, put);
-equal(isGone(true, copy["C:/a"].includes(3)), false, "made elsewhere: found after the re-read");
+// another process makes task 3: the old copy lacks it, but that is not "gone" until a whole fresh read says so
+disk["C:/a"] = [{ agent: "w1", ids: [1, 2, 3] }];
+equal(isGone(false, has(copy["C:/a"], "w1", 3)), false, "a stale copy never closes the panel");
+const w = (await read(["C:/a"])).get("C:/a")!;
+equal(isGone(w, has(copy["C:/a"], "w1", 3)), false, "made elsewhere: found after the re-read");
 
-// another process removes task 1: gone only after the fresh read
-disk["C:/a"] = [2, 3];
-await rereadAll(["C:/a", "C:/a"], fetch, put);
-equal(isGone(true, copy["C:/a"].includes(1)), true);
+// another process removes task 1: gone only after the whole fresh read
+disk["C:/a"] = [{ agent: "w1", ids: [2, 3] }];
+equal(isGone((await read(["C:/a", "C:/a"])).get("C:/a")!, has(copy["C:/a"], "w1", 1)), true);
 
-// a failed read keeps the old copy, and the others still read
-disk["C:/b"] = [9];
-await rereadAll(["C:/a", "C:/missing", "C:/b"], fetch, put);
-deepStrictEqual(copy["C:/a"], [2, 3]);
-deepStrictEqual(copy["C:/b"], [9]);
-equal("C:/missing" in copy, false);
+// a hand edit breaks w1's file: the list has an unreadable entry; w1 keeps its copy and nothing is "gone"
+disk["C:/a"] = [{ agent: "", unreadable: true, ids: [] }, { agent: "w2", ids: [7] }];
+const broke = (await read(["C:/a"])).get("C:/a")!;
+equal(broke, false);
+equal(has(copy["C:/a"], "w1", 3), true, "the unreadable agent keeps its last copy");
+equal(has(copy["C:/a"], "w2", 7), true);
+equal(isGone(broke, has(copy["C:/a"], "w1", 9)), false, "a task not in the old copy isn't closed either");
+
+// the whole read fails: old copy kept, not whole
+disk["C:/a"] = "fail";
+equal((await read(["C:/a"])).get("C:/a"), false);
+equal(has(copy["C:/a"], "w2", 7), true);
+
+// mergeRead: a whole read replaces the copy (a removed agent leaves)
+deepStrictEqual(mergeRead<F>([{ agent: "x", ids: [1] }], [{ agent: "y", ids: [2] }]), { files: [{ agent: "y", ids: [2] }], whole: true });
+
+// dueOnFocus: each root at most once per gap
+const last = new Map<string, number>();
+deepStrictEqual(dueOnFocus(["a", "b"], last, 1000), ["a", "b"]);
+deepStrictEqual(dueOnFocus(["a", "b", "c"], last, 5000), ["c"]);
+deepStrictEqual(dueOnFocus(["a", "b", "c"], last, 31_000), ["a", "b"]);
 
 console.log("task-fresh-check ok");

@@ -977,7 +977,11 @@ export const useStore = create<Store>((set, get) => ({
       const list = await ipc.listWorktrees(root);
       set((s) => {
         const prev = new Map(s.worktrees.map((w) => [w.path, w]));
-        return { worktrees: [...s.worktrees.filter((w) => w.root !== root), ...list.map((w) => fromInfo(root, w, prev.get(w.path)))] };
+        const next = list.map((w) => fromInfo(root, w, prev.get(w.path)));
+        // unchanged (a re-read on focus, mostly): keep the array so the sidebar and canvas don't draw again
+        const now = s.worktrees.filter((w) => w.root === root);
+        if (now.length === next.length && JSON.stringify(now) === JSON.stringify(next)) return {};
+        return { worktrees: [...s.worktrees.filter((w) => w.root !== root), ...next] };
       });
     } finally {
       if (!get().scanned.includes(root)) set((s) => ({ scanned: [...s.scanned, root] }));

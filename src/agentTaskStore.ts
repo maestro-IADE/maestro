@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { ipc } from "./ipc";
 import { useStore } from "./store";
-import { rereadAll } from "./taskFresh";
+import { dueOnFocus, rereadAll } from "./taskFresh";
 import type { AgentTaskFile } from "./tasksModel";
 
 /** whose chat this is, for its task cards (the task file is the agent's); here, not in the card's file, so the
@@ -19,14 +19,18 @@ export const useAgentTaskFiles = create<{ byRoot: Record<string, AgentTaskFile[]
 
 const asked = new Set<string>();
 const put = (root: string, files: AgentTaskFile[]) => useAgentTaskFiles.setState((s) => ({ byRoot: { ...s.byRoot, [root]: files } }));
-const read = (root: string) => void rereadAll([root], ipc.agentTasks, put);
+const old = (root: string) => useAgentTaskFiles.getState().byRoot[root];
+const readNow = (root: string) => rereadAll([root], ipc.agentTasks, old, put).then((w) => w.get(root) === true);
+const read = (root: string) => void readNow(root);
 
-/** Reads a project's tasks and its worktrees now (a 작업 opened); resolves once the tasks are in. */
-export function refreshTasks(root: string): Promise<void> {
+/** Reads a project's tasks and its worktrees now (a 작업 opened); resolves to whether every file was read. */
+export function refreshTasks(root: string): Promise<boolean> {
   asked.add(root);
   void useStore.getState().refreshWorktrees(root).catch(() => {});
-  return rereadAll([root], ipc.agentTasks, put);
+  return readNow(root);
 }
+
+const focused = new Map<string, number>();
 
 let listening = false;
 /** Reads a project's tasks the first time something asks (then on every change). */
@@ -35,9 +39,12 @@ export function wantTasks(root: string) {
     listening = true;
     void listen("maestro://tasks", () => asked.forEach(read));
     // another process (a second Maestro, an edit by hand) sends no event: read again when the window comes back
+    // (each project at most once in 30 s, so switching windows doesn't start git for every project each time)
     window.addEventListener("focus", () => {
-      asked.forEach(read);
-      asked.forEach((r) => void useStore.getState().refreshWorktrees(r).catch(() => {}));
+      for (const r of dueOnFocus(asked, focused, Date.now())) {
+        read(r);
+        void useStore.getState().refreshWorktrees(r).catch(() => {});
+      }
     });
   }
   if (asked.has(root)) return;

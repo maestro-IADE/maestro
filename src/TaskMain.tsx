@@ -152,11 +152,18 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
   const m = useAgentTaskFiles((s) => taskFileOf(s, at.root, at.agent)?.mains.find((x) => x.id === at.id));
   // the cached copy may be older than the task (made or changed by another process): read again on open, and only
   // a read made since then may say it is gone
+  // `fresh`: a whole read since opening; `partial`: that read failed or had an unreadable file (kept the old copy)
   const [fresh, setFresh] = useState(false);
+  const [partial, setPartial] = useState(false);
   useEffect(() => {
     let live = true;
     setFresh(false);
-    void refreshTasks(at.root).then(() => live && setFresh(true));
+    setPartial(false);
+    void refreshTasks(at.root).then((whole) => {
+      if (!live) return;
+      setFresh(whole);
+      setPartial(!whole);
+    });
     return () => {
       live = false;
     };
@@ -179,7 +186,7 @@ export function TaskMainView({ at, back }: { at: MainRef; back?: boolean }) {
       <div className="tasks-side">
         <header className="tasks-side-head">
           {back && <BackButton />}
-          <h3 className="muted">{loaded ? "없는 작업이에요" : "읽는 중…"}</h3>
+          <h3 className="muted">{loaded ? "없는 작업이에요" : partial ? "작업 파일을 읽을 수 없어요" : "읽는 중…"}</h3>
           {!back && <CloseButton onClick={close} />}
         </header>
       </div>
