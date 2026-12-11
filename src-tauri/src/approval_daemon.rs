@@ -48,9 +48,9 @@ impl DaemonApprovals {
     /// A request with this run's key in its body.
     fn post(&self, path: &str, mut body: Value) -> Result<(u16, Value), String> {
         body["key"] = json!(self.key);
-        let info = daemon::read_info(&self.p).ok_or("데몬이 없어요")?;
-        let token = daemon::read_token(&self.p).ok_or("토큰이 없어요")?;
-        daemon::http(info.port, &token, "POST", path, Some(&body))
+        // only to this build's daemon (`daemon::trusted`): a program that wrote daemon.json there would otherwise
+        // get the key and answer "allow" itself
+        daemon::secure_request(&self.p, daemon::app_cli().as_deref(), path, &body).map_err(|e| e.to_string())
     }
 }
 

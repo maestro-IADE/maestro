@@ -255,6 +255,8 @@ fn respond(s: &mut TcpStream, status: u16, body: &Value) {
 pub enum HttpError {
     Connect(std::io::Error),
     Io(std::io::Error),
+    /// what listens there isn't this build's daemon (`trusted`): nothing was sent
+    Untrusted(String),
 }
 
 impl std::fmt::Display for HttpError {
@@ -262,8 +264,78 @@ impl std::fmt::Display for HttpError {
         match self {
             HttpError::Connect(e) => write!(f, "연결하지 못했어요: {e}"),
             HttpError::Io(e) => write!(f, "답이 없어요: {e}"),
+            HttpError::Untrusted(e) => write!(f, "믿을 수 없는 데몬이에요: {e}"),
         }
     }
+}
+
+// ---- which daemon the app trusts ------------------------------------------------------------------------------
+
+/// The `maestro` CLI built with this app (beside it): the only image the app trusts as its daemon.
+pub fn app_cli() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.with_file_name(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" })).filter(|p| p.is_file())
+}
+
+/// Whether two files hold the same bytes.
+fn same_content(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ba, mut bb) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    let mut left = ma.len();
+    while left > 0 {
+        let n = (left as usize).min(ba.len());
+        if fa.read_exact(&mut ba[..n]).is_err() || fb.read_exact(&mut bb[..n]).is_err() || ba[..n] != bb[..n] {
+            return false;
+        }
+        left -= n as u64;
+    }
+    true
+}
+
+/// The daemons already checked: (pid, port).
+static TRUSTED: Mutex<Vec<(u32, u16)>> = Mutex::new(Vec::new());
+
+/// Before the app sends anything secret (its run key, the environment, what's typed): the process at the other end
+/// of `s` must be this build's daemon. The OS says which process that is (`peer::of`, as for the daemon's own
+/// checks) and which image it runs; that image must hold the same bytes as `cli`, the CLI built with this app (the
+/// path alone proves nothing: `~/.maestro` is the user's to write). This very process (a test's daemon) is trusted
+/// too. Without it, any program that wrote `daemon.json` and answered there would get the key, read every
+/// terminal and allow every prompt.
+pub fn trusted(s: &TcpStream, cli: Option<&Path>) -> Result<(), String> {
+    let (pid, exe) = crate::peer::of(s).ok_or("데몬 쪽 프로세스를 알 수 없어요")?;
+    if pid == std::process::id() {
+        return Ok(());
+    }
+    let port = s.peer_addr().map_err(|e| e.to_string())?.port();
+    if TRUSTED.lock().unwrap().contains(&(pid, port)) {
+        return Ok(());
+    }
+    let cli = cli.ok_or("앱의 데몬 실행 파일이 없어요")?;
+    // the image the process runs (Linux: even if its file was replaced since; Windows locks a running image)
+    #[cfg(target_os = "linux")]
+    let image = PathBuf::from(format!("/proc/{pid}/exe"));
+    #[cfg(not(target_os = "linux"))]
+    let image = PathBuf::from(&exe);
+    if !same_content(&image, cli) {
+        return Err(format!("{exe}은(는) 이 앱의 데몬이 아니에요"));
+    }
+    let mut t = TRUSTED.lock().unwrap();
+    t.retain(|(_, p)| *p != port);
+    t.push((pid, port));
+    Ok(())
+}
+
+/// A request carrying something secret, to the daemon of `p` once it's checked (`trusted`).
+pub fn secure_request(p: &Paths, cli: Option<&Path>, path: &str, body: &Value) -> Result<(u16, Value), HttpError> {
+    let info = read_info(p).ok_or_else(|| HttpError::Connect(std::io::Error::other("daemon.json이 없어요")))?;
+    let token = read_token(p).ok_or_else(|| HttpError::Connect(std::io::Error::other("토큰이 없어요")))?;
+    let s = open(info.port)?;
+    trusted(&s, cli).map_err(HttpError::Untrusted)?;
+    exchange(s, info.port, &token, "POST", path, Some(body))
 }
 
 /// One request to the daemon on `port`: (status, JSON body).
@@ -272,10 +344,18 @@ pub fn http(port: u16, token: &str, method: &str, path: &str, body: Option<&Valu
 }
 
 pub fn request(port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
+    exchange(open(port)?, port, token, method, path, body)
+}
+
+fn open(port: u16) -> Result<TcpStream, HttpError> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(HttpError::Connect)?;
+    let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(HttpError::Connect)?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     s.set_write_timeout(Some(Duration::from_secs(10))).ok();
+    Ok(s)
+}
+
+fn exchange(mut s: TcpStream, port: u16, token: &str, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), HttpError> {
     let body = body.map(Value::to_string).unwrap_or_default();
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Maestro-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
         .map_err(HttpError::Io)?;
@@ -888,12 +968,12 @@ pub fn hello(p: &Paths, client: &str) -> Result<Value, String> {
     }
 }
 
-/// Puts `exe` where a daemon of this version runs from (unless the copy there is already the same size: a running
+/// Puts `exe` where a daemon of this version runs from (unless the copy there already holds the same bytes; a running
 /// daemon holds it on Windows).
 fn install(p: &Paths, exe: &Path) -> Result<PathBuf, String> {
     let to = p.exe(VERSION);
-    let same_len = |a: &Path, b: &Path| std::fs::metadata(a).ok().map(|m| m.len()) == std::fs::metadata(b).ok().map(|m| m.len());
-    if !to.is_file() || !same_len(exe, &to) {
+    // the same bytes, not just the same size: the app trusts a daemon by its image (`trusted`)
+    if !to.is_file() || !same_content(exe, &to) {
         std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
         // copied whole beside it, then renamed in: a starter running it never sees half a file
         // (a name of its own: starters may be threads of one process too)
@@ -1087,6 +1167,14 @@ pub fn stop(p: &Paths) -> Result<bool, String> {
 /// For the app: a daemon of this version or newer running, started (or restarted, while it holds no agents) when
 /// needed.
 pub fn ensure(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
+    let info = ensure_running(p, exe, need, app)?;
+    // the one kept or started must be this build's (`exe`): a program that wrote daemon.json and answers there
+    // gets nothing, and the app runs its own meanwhile
+    trusted(&open(info.port).map_err(|e| e.to_string())?, Some(exe))?;
+    Ok(info)
+}
+
+fn ensure_running(p: &Paths, exe: &Path, need: &[&str], app: &Path) -> Result<Info, String> {
     let mine = exe_path(app);
     if status(p).is_some() {
         match hello(p, "app") {
@@ -1173,9 +1261,17 @@ impl Reader {
 /// Opens a WebSocket to the daemon, with `client`'s owner key if given (then it gets that key's processes' output,
 /// writes to them and keeps them alive).
 pub fn connect(p: &Paths, client: Option<&str>, timeout: Duration) -> Result<(Arc<Conn>, Reader), String> {
+    connect_as(p, client, timeout, None)
+}
+
+/// `connect`; with a key, only to this build's daemon (`trusted`, against `cli`).
+pub fn connect_as(p: &Paths, client: Option<&str>, timeout: Duration, cli: Option<&Path>) -> Result<(Arc<Conn>, Reader), String> {
     let info = read_info(p).ok_or("데몬이 없어요")?;
     let token = read_token(p).ok_or("토큰이 없어요")?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], info.port)), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    if client.is_some() {
+        trusted(&s, cli)?;
+    }
     let key = B64.encode(new_token().as_bytes().get(..16).unwrap_or(b"maestro-ws-key!!"));
     // in a header, not the URL: a key is never part of what a server might log
     let owner = client.map(|c| format!("X-Maestro-Client: {c}\r\n")).unwrap_or_default();
@@ -1266,6 +1362,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("maestro-daemon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Paths { dir }
+    }
+
+    #[test]
+    fn files_are_the_same_only_byte_for_byte() {
+        let p = temp("same");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        let (a, b, c, d) = (p.dir.join("a"), p.dir.join("b"), p.dir.join("c"), p.dir.join("d"));
+        let big: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&a, &big).unwrap();
+        std::fs::write(&b, &big).unwrap();
+        let mut other = big.clone();
+        other[150_000] ^= 1;
+        std::fs::write(&c, &other).unwrap();
+        std::fs::write(&d, &big[..199_999]).unwrap();
+        assert!(same_content(&a, &b));
+        assert!(!same_content(&a, &c));
+        assert!(!same_content(&a, &d));
+        assert!(!same_content(&a, &p.dir.join("missing")));
+        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     #[test]

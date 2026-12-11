@@ -31,10 +31,9 @@ const LOST_AFTER: Duration = Duration::from_secs(12);
 
 static LINK: OnceLock<Arc<Link>> = OnceLock::new();
 
-/// The `maestro` CLI built next to this app: it's also the daemon.
+/// The `maestro` CLI built next to this app: it's also the daemon, and the only one the app trusts.
 fn cli_exe() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.with_file_name(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" })).filter(|p| p.is_file())
+    daemon::app_cli()
 }
 
 pub fn start(home: &Path) {
@@ -46,7 +45,7 @@ pub fn start(home: &Path) {
         return;
     };
     // the app run's one key: approvals (approval_daemon.rs) and processes alike
-    let link = LINK.get_or_init(|| Link::with_key(Paths::of_home(home), crate::approval_daemon::run_key())).clone();
+    let link = LINK.get_or_init(|| Link::with_key(Paths::of_home(home), crate::approval_daemon::run_key(), Some(exe.clone()))).clone();
     // this app's executable: the daemon starts processes for it alone
     let Ok(app) = std::env::current_exe() else { return };
     thread::spawn(move || {
@@ -57,7 +56,7 @@ pub fn start(home: &Path) {
             match daemon::ensure(&link.p, &exe, NEED, &app) {
                 Ok(info) => {
                     wait = Duration::from_secs(2);
-                    match daemon::connect(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT) {
+                    match daemon::connect_as(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT, link.cli.as_deref()) {
                         Ok((conn, reader)) => {
                             lost = None;
                             daemon::log(&link.p, &format!("app connected (app {}, daemon {})", daemon::VERSION, info.version));
@@ -131,6 +130,8 @@ pub struct Link {
     owner: String,
     /// this app run's tag in process ids (not secret)
     tag: String,
+    /// the CLI built with this app: what the daemon's image must be before the key goes to it (`daemon::trusted`)
+    cli: Option<PathBuf>,
     conn: Mutex<Option<Arc<Conn>>>,
     remotes: Mutex<HashMap<String, Arc<Remote>>>,
     seq: AtomicU64,
@@ -142,12 +143,13 @@ impl Link {
     fn new(p: Paths) -> Arc<Link> {
         // std's RandomState is seeded randomly per instance (no crate needed); four of them make 256 bits
         let part = |i: u64| std::collections::hash_map::RandomState::new().hash_one((i, std::process::id(), std::time::SystemTime::now()));
-        Link::with_key(p, (0..4).map(|i| format!("{:016x}", part(i))).collect())
+        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        Link::with_key(p, (0..4).map(|i| format!("{:016x}", part(i))).collect(), Some(cli))
     }
 
-    fn with_key(p: Paths, owner: String) -> Arc<Link> {
+    fn with_key(p: Paths, owner: String, cli: Option<PathBuf>) -> Arc<Link> {
         let tag = format!("app-{:08x}", std::collections::hash_map::RandomState::new().hash_one(std::process::id()) as u32);
-        Arc::new(Link { p, owner, tag, conn: Mutex::new(None), remotes: Mutex::new(HashMap::new()), seq: AtomicU64::new(0) })
+        Arc::new(Link { p, owner, tag, cli, conn: Mutex::new(None), remotes: Mutex::new(HashMap::new()), seq: AtomicU64::new(0) })
     }
 
     /// The body of a request about our processes: with our owner key.
@@ -157,11 +159,14 @@ impl Link {
         b
     }
 
-    /// An HTTP request to the daemon, with our owner key: Err when it can't be reached.
+    /// An HTTP request to the daemon, with our owner key, once it's checked to be ours: Err when it can't be reached
+    /// or isn't.
     fn request(&self, path: &str, body: &Value) -> Result<(u16, Value), String> {
-        let info = daemon::read_info(&self.p).ok_or("데몬이 없어요")?;
-        let token = daemon::read_token(&self.p).ok_or("토큰이 없어요")?;
-        daemon::http(info.port, &token, "POST", path, Some(&self.owned(body)))
+        self.secure(path, body).map_err(|e| e.to_string())
+    }
+
+    fn secure(&self, path: &str, body: &Value) -> Result<(u16, Value), HttpError> {
+        daemon::secure_request(&self.p, self.cli.as_deref(), path, &self.owned(body))
     }
 
     fn send(&self, m: &Value) -> Result<(), String> {
@@ -295,10 +300,7 @@ impl PtyHost for DaemonPty {
                 }),
             ),
         );
-        let answer = match (daemon::read_info(&link.p), daemon::read_token(&link.p)) {
-            (Some(info), Some(token)) => daemon::request(info.port, &token, "POST", "/api/pty/spawn", Some(&json!({ "id": id, "owner": link.owner, "req": req }))),
-            _ => Err(HttpError::Connect(std::io::Error::other("daemon.json이 없어요"))),
-        };
+        let answer = link.secure("/api/pty/spawn", &json!({ "id": id, "req": req }));
         match answer {
             Ok((200, v)) => Ok(Arc::new(RemoteProc { link: link.clone(), id, pid: v["pid"].as_u64().map(|p| p as u32) })),
             other => {
@@ -319,8 +321,8 @@ impl PtyHost for DaemonPty {
                         let _ = link.request("/api/pty/kill", &json!({ "id": id }));
                         Err(format!("터미널을 시작하지 못했어요: {e}"))
                     }
-                    // the daemon can't be reached: in the app after all
-                    Err(e @ HttpError::Connect(_)) => {
+                    // the daemon can't be reached, or isn't ours: in the app after all
+                    Err(e @ (HttpError::Connect(_) | HttpError::Untrusted(_))) => {
                         daemon::log(&link.p, &format!("pty {key}: the daemon can't be reached ({e}), started in the app"));
                         let on_data = fallback_data.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
                         let on_exit = fallback_exit.lock().unwrap().take().ok_or("터미널을 시작하지 못했어요")?;
@@ -440,10 +442,7 @@ impl Link {
             Box::new(move |c| { let _ = exit_tx.send(c.map(|c| c as i32)); }),
         ),
     );
-    let answer = match (daemon::read_info(&link.p), daemon::read_token(&link.p)) {
-        (Some(info), Some(token)) => daemon::request(info.port, &token, "POST", "/api/proc/spawn", Some(&json!({ "id": id, "owner": link.owner, "req": req }))),
-        _ => Err(HttpError::Connect(std::io::Error::other("daemon.json이 없어요"))),
-    };
+    let answer = link.secure("/api/proc/spawn", &json!({ "id": id, "req": req }));
     match answer {
         Ok((200, v)) => Some(Ok(RemotePipe {
             stdout: ChanReader { rx: out_rx, buf: vec![], pos: 0 },
@@ -466,8 +465,8 @@ impl Link {
                     let _ = link.request("/api/pty/kill", &json!({ "id": id }));
                     Some(Err(e))
                 }
-                Err(e @ HttpError::Connect(_)) => {
-                    daemon::log(&link.p, &format!("{}: the daemon can't be reached ({e}), started in the app", req.argv.first().map(String::as_str).unwrap_or("")));
+                Err(e @ (HttpError::Connect(_) | HttpError::Untrusted(_))) => {
+                    daemon::log(&link.p, &format!("{}: the daemon can't be reached or isn't ours ({e}), started in the app", req.argv.first().map(String::as_str).unwrap_or("")));
                     None
                 }
             }
@@ -528,7 +527,7 @@ mod tests {
     }
 
     fn connect(link: &Arc<Link>) -> thread::JoinHandle<()> {
-        let (conn, reader) = daemon::connect(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT).unwrap();
+        let (conn, reader) = daemon::connect_as(&link.p, Some(&link.owner), daemon::CLIENT_TIMEOUT, link.cli.as_deref()).unwrap();
         *link.conn.lock().unwrap() = Some(conn);
         link.catch_up();
         let l = link.clone();
@@ -1090,6 +1089,51 @@ Connection: close
         assert!(results.iter().all(|r| r.contains("Ok(") && r.contains("200 OK")), "{}", results.join("\n"));
         // let the pings end before the daemon goes
         thread::sleep(Duration::from_secs(4));
+        assert!(daemon::stop(&p).unwrap());
+        let _ = std::fs::remove_dir_all(&p.dir);
+    }
+
+    /// A daemon that isn't this build's (here: the same program with one byte more, as anything that wrote
+    /// daemon.json and answered there would be) gets nothing secret: no key on a WebSocket, no spawn, no request with
+    /// the key, no approval; the app runs its terminal itself. Needs `cargo build --bin maestro-cli` first.
+    #[test]
+    #[ignore]
+    fn a_daemon_that_isnt_this_builds_gets_no_secret() {
+        let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "maestro-cli.exe" } else { "maestro-cli" });
+        assert!(cli.is_file(), "build maestro-cli first");
+        let p = temp("look-alike");
+        std::fs::create_dir_all(&p.dir).unwrap();
+        let fake = p.dir.join(if cfg!(windows) { "look-alike.exe" } else { "look-alike" });
+        let mut bytes = std::fs::read(&cli).unwrap();
+        bytes.push(b'x');
+        std::fs::write(&fake, bytes).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let me = std::env::current_exe().unwrap();
+        let info = daemon::start(&p, &fake, Some(&me)).unwrap();
+        assert_ne!(info.pid, std::process::id());
+        // the app won't take it as its daemon
+        let e = daemon::ensure(&p, &cli, &["events"], &me).unwrap_err();
+        assert!(e.contains("데몬이 아니에요"), "{e}");
+        // nothing secret goes there
+        let link = Link::with_key(p.clone(), "s".repeat(64), Some(cli.clone()));
+        assert!(daemon::connect_as(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT, Some(&cli)).is_err());
+        assert!(matches!(link.secure("/api/pty/list", &json!({})), Err(HttpError::Untrusted(_))));
+        assert!(matches!(daemon::secure_request(&p, Some(&cli), "/api/approval/list", &json!({ "key": link.owner })), Err(HttpError::Untrusted(_))));
+        // a terminal starts in the app instead
+        let (got, on_data, exited, on_exit) = collect();
+        let _proc = DaemonPty(link.clone()).spawn("test://look-alike", echo_req("not-there"), on_data, on_exit).unwrap();
+        assert!(wait_for(|| String::from_utf8_lossy(&got.lock().unwrap()).contains("not-there")));
+        assert_eq!(exited.recv_timeout(Duration::from_secs(15)).unwrap(), 0);
+        assert_eq!(daemon::status(&p).unwrap().1["ptys"], 0);
+        // the real build is trusted (and the same checks pass)
+        assert!(daemon::stop(&p).unwrap());
+        let info = daemon::start(&p, &cli, Some(&me)).unwrap();
+        assert_eq!(daemon::ensure(&p, &cli, &["events"], &me).unwrap(), info);
+        assert!(daemon::connect_as(&p, Some(&link.owner), daemon::CLIENT_TIMEOUT, Some(&cli)).is_ok());
         assert!(daemon::stop(&p).unwrap());
         let _ = std::fs::remove_dir_all(&p.dir);
     }
