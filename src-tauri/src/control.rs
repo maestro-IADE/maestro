@@ -1934,7 +1934,7 @@ fn deliver(app: &AppHandle, state: &AppState, root: &str, path: &str, text: &str
 
 /// A new worker's kept first instruction, sent: already gone on Claude's command line (`take_for_argv`), or pasted once
 /// its prompt is up. Err: it didn't go (it stays kept).
-fn flush_kept(app: &AppHandle, state: &AppState, root: &str, path: &str) -> Result<(), String> {
+pub(crate) fn flush_kept(app: &AppHandle, state: &AppState, root: &str, path: &str) -> Result<(), String> {
     let (agent, _) = ensure(app, state, root, path)?;
     if !agent.has_kept_notes() {
         return Ok(());
