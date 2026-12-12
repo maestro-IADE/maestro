@@ -3140,8 +3140,8 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
   .set-nav-start { margin: 0 6px 0 0; }
 }
 
-/* 음성 입력 (voice/DictationPill.tsx, settings/VoiceSection.tsx; docs/features/ui/voice-input.md): the pill floats above
-   the canvas's bottom composer, centred; the mic button in the composer's tool row lights while it listens */
+/* 음성 입력 (voice/DictationPill.tsx, settings/VoiceSection.tsx; docs/features/ui/voice-input.md): the pill floats just
+   above the composer it types into (its left/bottom set inline), bottom centre without one; the mic button in the composer's tool row lights while it listens */
 .voice-pill { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 61; display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; font-size: var(--fs-body); background: var(--mae-toast-bg); color: var(--mae-toast-text); border: 1px solid var(--mae-line-strong); border-radius: 999px; box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
 .voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mae-err); }
 .voice-pill[data-state="listening"] .voice-dot { animation: voice-pulse 1.2s ease-in-out infinite; }
