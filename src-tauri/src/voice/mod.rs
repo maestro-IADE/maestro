@@ -256,9 +256,14 @@ fn capture(device: &str, tx: mpsc::Sender<Vec<f32>>, stop: Arc<AtomicBool>) -> R
             let ch = cfg.channels() as usize;
             let mut rs = vad::Resampler::new(cfg.sample_rate());
             let dead = stop.clone();
-            let err = move |e| {
+            // a skipped bit of sound (the capture thread ran late for a moment), refused
+            // real-time priority or a reroute to another device leave the stream going: only the rest end it
+            let err = move |e: cpal::Error| {
+                use cpal::ErrorKind::{DeviceChanged, RealtimeDenied, Xrun};
                 eprintln!("[voice] {e}");
-                dead.store(true, Ordering::Relaxed);
+                if !matches!(e.kind(), Xrun | RealtimeDenied | DeviceChanged) {
+                    dead.store(true, Ordering::Relaxed);
+                }
             };
             let sc: cpal::StreamConfig = cfg.config();
             let s = match cfg.sample_format() {
