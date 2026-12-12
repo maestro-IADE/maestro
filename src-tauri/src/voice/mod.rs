@@ -369,6 +369,9 @@ fn start(app: AppHandle, label: String, id: String, opts: Opts) -> Result<bool, 
         // 침묵 후 멈춤 by the clock, so no frames coming in counts as quiet too
         let mut heard = Instant::now();
         let mut last_sound = Instant::now();
+        // how loud it is, for the composer's wave: the loudest bit since the last one sent, about 16 a second
+        let mut level = 0f32;
+        let mut level_at = Instant::now();
         let reason = loop {
             if cancel.load(Ordering::Relaxed) {
                 break "cancel";
@@ -397,6 +400,15 @@ fn start(app: AppHandle, label: String, id: String, opts: Opts) -> Result<bool, 
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(chunk) => {
                     last_sound = Instant::now();
+                    if !chunk.is_empty() {
+                        let rms = (chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len() as f32).sqrt();
+                        level = level.max((rms * 12.0).min(1.0));
+                    }
+                    if level_at.elapsed() >= Duration::from_millis(60) {
+                        emit("voice://level", json!({ "level": level }));
+                        level = 0.0;
+                        level_at = Instant::now();
+                    }
                     buf.extend(chunk);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {

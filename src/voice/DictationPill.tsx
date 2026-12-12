@@ -5,8 +5,8 @@ import { useVoice } from "./voiceSettings";
 import { HOLD_MS, isVoiceKey, tail } from "./voiceModel";
 
 /**
- * The dictation pill (docs/features/ui/voice-input.md): while dictating, just above the chat composer it types into
- * (centred on it), or inside the bottom of a terminal; bottom centre of the window when there's no target, the words put in so far and a
+ * The dictation pill (docs/features/ui/voice-input.md): while dictating into a terminal, inside its bottom edge;
+ * bottom centre of the window when there's no target (a chat composer shows DictationBar in its tool row instead), the words put in so far and a
  * "…" for the phrase still being spoken or read, with 끝내기 and 취소. Also listens for the shortcut
  * (Ctrl+Shift+Space) by the 모드 set: 토글, 누르고 있기, 자동. Mounted once per window, in Workspace.
  */
@@ -43,7 +43,8 @@ export function DictationPill() {
     };
   }, []);
 
-  if (state === "idle") return null;
+  // a chat composer shows it in its own tool row (DictationBar); the pill is for terminals and no target
+  if (state === "idle" || el?.querySelector("textarea")) return null;
   const words = tail(said);
   return (
     <div className="voice-pill" role="status" aria-live="polite" data-state={state} style={place}>
@@ -63,8 +64,8 @@ export function DictationPill() {
   );
 }
 
-/** Where the pill sits for `el`, kept in step as it grows or moves: centred on it, 8px above a composer (it holds a
- * textarea) or 12px inside a terminal's bottom edge, kept inside the window. None: the stylesheet's bottom centre. */
+/** Where the pill sits for `el`, kept in step as it grows or moves: centred on it, 12px inside its bottom edge, kept
+ * inside the window. None: the stylesheet's bottom centre. */
 function usePlace(el: HTMLElement | null): CSSProperties | undefined {
   const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
@@ -72,8 +73,7 @@ function usePlace(el: HTMLElement | null): CSSProperties | undefined {
     const update = () => {
       if (!el.isConnected) return setPlace(undefined);
       const r = el.getBoundingClientRect();
-      const above = !!el.querySelector("textarea");
-      const bottom = above ? window.innerHeight - r.top + 8 : window.innerHeight - r.bottom + 12;
+      const bottom = window.innerHeight - r.bottom + 12;
       const left = Math.min(Math.max(r.left + r.width / 2, 16), window.innerWidth - 16);
       setPlace({ left, bottom: Math.min(Math.max(bottom, 8), window.innerHeight - 48) });
     };

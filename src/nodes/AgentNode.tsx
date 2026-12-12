@@ -2,7 +2,8 @@ import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, 
 import { keys } from "../shortcuts";
 import { isImeComposing } from "../ime";
 import { LogoMotion, Spinner } from "../LogoMotion";
-import { dictating, finishAndWait, toggleDictation, useDictation, useDictationTarget } from "../voice/dictation";
+import { cancelDictation, dictating, finishAndWait, toggleDictation, useDictation, useDictationTarget } from "../voice/dictation";
+import { DictationBar } from "../voice/DictationBar";
 import { insertPhrase, VOICE_KEYS } from "../voice/voiceModel";
 import { useVoice } from "../voice/voiceSettings";
 import { ArrowUp, BookOpen, CaretIcon, ChevronDown, ChevronUp, Copy, CornerDownRight, DocIcon, Ellipsis, LayoutGrid, Maximize2, MessageSquare, Mic, Minimize2, Paperclip, PersonaIcon, Pencil, Plus, Settings2, Check, Slash, Square, SquareDashedMousePointer, SquareTerminal, X } from "../icons";
@@ -1988,6 +1989,10 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
             } else send(text, true);
             return;
           }
+          if (e.key === "Escape" && listening) {
+            e.preventDefault();
+            return cancelDictation();
+          }
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
@@ -1995,23 +2000,12 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         }}
       />
       <div className="composer-row">
+        {/* 받아쓰기 while it listens: the row becomes its wave, 취소 and 끝내기 (voice/DictationBar.tsx) */}
+        {listening ? <DictationBar /> : <>
         <button className="composer-btn plain" data-kind="plus" title="파일 첨부 · 명령어(/) · 셸 명령(!)" aria-label="더하기" aria-haspopup="menu" onClick={(e) => plusMenu(e.currentTarget)}>
           <Plus size={18} />
         </button>
         <span className="spacer" />
-        {voiceOn && (
-          <button
-            className="composer-btn plain"
-            data-kind="mic"
-            data-on={listening || undefined}
-            title={listening ? "받아쓰기 끝내기" : `받아쓰기 (${keys(VOICE_KEYS)})`}
-            aria-label="받아쓰기"
-            aria-pressed={listening}
-            onClick={() => toggleDictation(box.current ?? undefined)}
-          >
-            <Mic size={16} />
-          </button>
-        )}
         {wt?.adapterId && (
           <span className="composer-chips" data-due={run.due || undefined} title={run.due ? "지금 하는 일이 끝나면 바뀐 설정으로 다시 시작해요" : undefined}>
             <button
@@ -2044,6 +2038,18 @@ function Composer({ root, path, running, acp = false, prefix, chat }: { root: st
         )}
         {/* this agent's own usage (its CLI's rate limits): a ring filled as far as it is used, before stop and send */}
         {wt?.adapterId && <AgentUsage agent={wt.adapterId} running={running} />}
+        {voiceOn && (
+          <button
+            className="composer-btn plain"
+            data-kind="mic"
+            title={`받아쓰기 (${keys(VOICE_KEYS)})`}
+            aria-label="받아쓰기"
+            onClick={() => toggleDictation(box.current ?? undefined)}
+          >
+            <Mic size={16} />
+          </button>
+        )}
+        </>}
         {/* one button in one place: 중단 while it works and nothing is typed, else 보내기 */}
         {running && !text.trim() ? (
           <button className="composer-btn send" data-stop title={acp ? "중단 · 지금 작업을 멈춰요" : "중단 · 지금 작업을 멈춰요 (터미널의 Esc)"} aria-label="중단" onClick={() => ipc.stop(path).catch(setError)}>
