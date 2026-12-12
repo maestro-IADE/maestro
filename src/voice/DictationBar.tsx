@@ -6,7 +6,8 @@ const BARS = 28;
 
 /**
  * 받아쓰기 in a chat composer (docs/features/ui/voice-input.md): while it listens, the composer's tool row becomes
- * this: a dot, a wave of how loud it is, the time, then 취소 and 끝내기 next to 보내기. The theme's accent colour.
+ * this: a dot, a wave of how loud it is, the time, then 취소 and 끝내기 next to 보내기. In the theme's
+ * --mae-status-recording.
  */
 export function DictationBar() {
   const { state, pending, level, since } = useDictation();

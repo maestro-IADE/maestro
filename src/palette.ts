@@ -24,7 +24,7 @@ export type PaletteSeed = Pick<CustomTheme, "base" | "accent" | "contrast">;
 export const PALETTE_KEYS = [
   "--mae-frame-bg", "--mae-bg", "--mae-canvas", "--mae-panel", "--mae-node", "--mae-panel-2", "--mae-hover",
   "--mae-selected", "--mae-text", "--mae-text-2", "--mae-muted", "--mae-accent", "--mae-on-accent",
-  "--mae-status-running", "--mae-status-terminated",
+  "--mae-status-running", "--mae-status-recording", "--mae-status-terminated",
 ] as const;
 
 export const CUSTOM_PREFIX = "custom:";
@@ -151,6 +151,7 @@ export function derivePalette(seed: PaletteSeed): Palette {
       "--mae-accent": accent,
       "--mae-on-accent": onAccent,
       "--mae-status-running": accent,
+      "--mae-status-recording": accent,
       "--mae-status-terminated": terminated,
     },
   };
