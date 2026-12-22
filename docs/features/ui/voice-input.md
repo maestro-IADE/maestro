@@ -2,7 +2,7 @@
 title: 음성 입력
 area: ui
 status: done
-files: [src-tauri/src/voice/cleanup.rs, src-tauri/src/agent.rs, src/settings/AboutSection.tsx, src-tauri/src/app_settings.rs, src/settingsBridge.ts, src/voice/voiceModel.ts, src/voice/voiceSettings.ts, src/voice/dictation.ts, src/voice/DictationPill.tsx, src/settings/VoiceSection.tsx, src/settings/SettingsDialog.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/Workspace.tsx, src-tauri/src/voice/mod.rs, src-tauri/src/voice/models.rs, src-tauri/src/voice/vad.rs, src-tauri/src/voice/engine.rs, src-tauri/Info.plist, scripts/voice-check.ts]
+files: [src-tauri/src/voice/cleanup.rs, src-tauri/src/agent.rs, src/settings/AboutSection.tsx, src-tauri/src/app_settings.rs, src/settingsBridge.ts, src/voice/voiceModel.ts, src/voice/voiceSettings.ts, src/voice/dictation.ts, src/voice/DictationPill.tsx, src/voice/DictationBar.tsx, src/settings/VoiceSection.tsx, src/settings/SettingsDialog.tsx, src/nodes/AgentNode.tsx, src/nodes/XTerm.tsx, src/Workspace.tsx, src-tauri/src/voice/mod.rs, src-tauri/src/voice/models.rs, src-tauri/src/voice/vad.rs, src-tauri/src/voice/engine.rs, src-tauri/Info.plist, scripts/voice-check.ts]
 related: [features/ui/settings-dialog.md, features/ui/shortcuts.md, features/agents/chat-view.md, features/ui/terminal-tab.md]
 updated: 2026-12-11
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-11
 
 ## 요약
 
-말로 받아써서 채팅 입력창이나 터미널에 넣어요(이슈 #71). 마이크는 Rust(cpal)에서 듣고, 말을 멈출 때마다 그 구절을 이 컴퓨터 안의 음성 모델(sherpa-onnx)로 글로 바꿔서 포커스된 곳에 넣어요. **절대 스스로 보내지 않아요.** 받아쓰는 중에 Enter나 보내기를 누르면 마지막 말이 들어올 때까지 기다렸다가 보내요. 설정 → 음성에서 켜고, 채팅 입력창의 마이크 버튼이나 Ctrl+Shift+Space(macOS ⌘⇧Space)로 시작해요.
+말로 받아써서 채팅 입력창이나 터미널에 넣어요(이슈 #71). 마이크는 Rust(cpal)에서 듣고, 말을 멈출 때마다 그 구절을 이 컴퓨터 안의 음성 모델(sherpa-onnx)로 글로 바꿔서 포커스된 곳에 넣어요. **절대 스스로 보내지 않아요.** 받아쓰는 중에 Enter나 보내기를 누르면 마지막 말이 들어올 때까지 기다렸다가 보내요. 설정 → 음성에서 켜고, 채팅 입력창의 마이크 버튼(보내기 바로 왼쪽)이나 Ctrl+Shift+Space(macOS ⌘⇧Space)로 시작해요.
 
 ## 동작
 
@@ -31,12 +31,13 @@ updated: 2026-12-11
 - **클라우드 전사**: OpenAI 호환 주소(`…/v1` 또는 `…/audio/transcriptions`), 모델(비우면 `whisper-1`), 키. 키는 `~/.maestro/voice/cloud-key`에만 저장해요. provider_key.rs처럼 임시 파일에 써서 이름을 바꿔 넣고, macOS·Linux에서는 만들 때부터 0600이라 다른 사용자가 잠깐이라도 읽을 수 없어요. 키는 화면으로 다시 읽어 오지 않고, 설정 값(`maestro.voice`, `maestro settings get`의 사본)에도 들어가지 않아요. (provider_key.rs 자체는 에이전트의 auth.json에 쓰는 곳이라 그대로 쓰지 않았어요.) 주소가 https가 아니면 행 설명이 경고해요.
 
 **받아쓰는 동안**
-- 화면 아래 가운데 알약: 빨간 점(듣는 중 깜박임), 지금까지 넣은 말(끝 60자), 말하는 중이거나 읽는 중인 구절은 "…", **끝내기**(마지막 말까지 넣고 끝), **취소**(X: 아직 안 읽은 말과 읽는 중인 말은 버려요. 이미 넣은 말은 남아요).
+- 채팅 입력창: 듣는 동안 입력창 아래 도구 줄(더하기·모델·권한·사용량·마이크)이 받아쓰기 줄로 바뀌어요. 점(듣는 중 깜박임), 소리 크기 파형(`voice://level`, 초당 약 16번), 경과 시간, "준비 중…"/"마무리 중…"/읽는 중이면 "…", 그리고 보내기 왼쪽에 **취소**(X, 또는 입력창에서 Esc: 아직 안 읽은 말과 읽는 중인 말은 버려요. 이미 넣은 말은 남아요)와 **끝내기**(✓: 마지막 말까지 넣고 끝). 줄 높이는 그대로라 입력창이 움직이지 않아요. 색은 테마마다 정한 받아쓰기 색(`--mae-status-recording`, 처음 값은 그 테마의 작업 중 색)이에요. 포인트 컬러는 흰색인 테마가 있어서 쓰지 않아요. 말은 입력창에 바로 들어가요.
+- 알약(터미널, 또는 대상이 없을 때): 터미널이면 터미널 안 아래쪽(12px 안) 가운데, 대상이 없으면 화면 아래 가운데에 떠요. 크기나 창이 바뀌면 따라가요. 내용은 받아쓰기 색 점, 지금까지 넣은 말(끝 60자), 읽는 중이면 "…", 끝내기, 취소.
 - 구절은 시작할 때 포커스가 있던 곳(없으면 마지막으로 포커스됐던 곳)에 들어가요.
-  - 채팅 입력창: 커서 자리에(선택은 바꿔요), 앞뒤 낱말과 붙으면 띄어 써요. 받아쓰는 동안 그 입력창의 마이크 버튼이 빨개요.
+  - 채팅 입력창: 커서 자리에(선택은 바꿔요), 앞뒤 낱말과 붙으면 띄어 써요. 받아쓰는 동안 그 입력창의 도구 줄이 받아쓰기 줄이에요.
   - 터미널: `term.paste`(괄호 붙여넣기)로 넣고 구절 뒤에 한 칸 띄워요. Enter를 누르면 마지막 말을 기다렸다가 Enter를 보내요.
 - 끝내기·Enter·보내기: 마이크를 끄고, 그때까지 들어온 소리를 모두(앞 구절을 읽는 동안 쌓인 것, 한 프레임이 안 되는 끝부분까지) 읽어 넣은 뒤 끝나요. 기다리는 동안 Enter나 보내기를 또 눌러도 한 번만 보내요.
-- 마이크가 빠지거나(cpal 오류) 3초 동안 소리가 전혀 안 오면 토스트("마이크가 끊겼어요" / "마이크에서 소리가 오지 않아요")와 함께 끝나요. 마이크가 30초 안에 안 열리면 포기하고, 늦게 열린 스트림은 바로 닫아요.
+- 소리가 잠깐 끊긴 것(cpal `Xrun`: 듣는 스레드가 잠깐 늦을 때 생겨요), 실시간 우선순위 거절, 다른 장치로 자동으로 옮겨짐은 로그(`[voice] …`)만 남기고 계속 들어요. 그 밖의 cpal 오류로 마이크가 빠지거나, 3초 동안 소리가 전혀 안 오면 토스트("마이크가 끊겼어요" / "마이크에서 소리가 오지 않아요")와 함께 끝나요. 마이크가 30초 안에 안 열리면 포기하고, 늦게 열린 스트림은 바로 닫아요.
 - 받아쓰기는 시작한 창의 것이에요. 다른 창에는 알약도 말도 가지 않아요.
 
 **설정 키**: `maestro settings get|set`이 `voice.*` 키(`VOICE_SETTING_KEYS`: enabled, device, silence, mode, lang, model, vocab, cloudUrl, cloudModel)를 다뤄요(`app_settings.rs`의 VOICE 블록, 글 값은 `Text`). `settingsBridge.ts`가 `voice.*`를 `maestro.voice`로 보내고, 바뀔 때마다 사본에 합쳐요. 띄어쓰기나 `/`가 든 값도 그대로 넣을 수 있어요(`maestro settings set voice.vocab "useEffect PR"`). 클라우드 키는 목록에 없어요.
@@ -44,11 +45,11 @@ updated: 2026-12-11
 ## 구현
 
 - 엔진(`src-tauri/src/voice/`)
-  - `mod.rs`: 명령 `voice_devices`, `voice_models`, `voice_suggested`, `voice_model_download|cancel|remove`, `voice_cloud_key_set|has`, `voice_start`(기본 마이크로 바꿨는지 돌려줌), `voice_stop`(끝내기), `voice_cancel`, `voice_test`. `voice_start`·`voice_test`는 async + `spawn_blocking`이라 모델·마이크를 여는 몇 초 동안 메인 스레드를 막지 않아요. 이벤트 `voice://state`(loading/listening/stopped + 이유 done·cancel·silence·error), `voice://pending`, `voice://phrase`, `voice://error`는 시작한 창에만(`emit_to` 창 label) 가고 화면이 정한 세션 id를 실어요. 화면은 자기 창 리스너(`getCurrentWebviewWindow().listen`)로 받고 지금 id가 아닌 것은 버려요. `voice://download`는 모든 창에 가요. cpal 스트림은 스레드를 못 옮겨서 자기 스레드에서 열어요.
+  - `mod.rs`: 명령 `voice_devices`, `voice_models`, `voice_suggested`, `voice_model_download|cancel|remove`, `voice_cloud_key_set|has`, `voice_start`(기본 마이크로 바꿨는지 돌려줌), `voice_stop`(끝내기), `voice_cancel`, `voice_test`. `voice_start`·`voice_test`는 async + `spawn_blocking`이라 모델·마이크를 여는 몇 초 동안 메인 스레드를 막지 않아요. 이벤트 `voice://state`(loading/listening/stopped + 이유 done·cancel·silence·error), `voice://pending`, `voice://phrase`, `voice://level`(0–1, 60ms마다 그 사이 가장 큰 소리), `voice://error`는 시작한 창에만(`emit_to` 창 label) 가고 화면이 정한 세션 id를 실어요. 화면은 자기 창 리스너(`getCurrentWebviewWindow().listen`)로 받고 지금 id가 아닌 것은 버려요. `voice://download`는 모든 창에 가요. cpal 스트림은 스레드를 못 옮겨서 자기 스레드에서 열어요.
   - `vad.rs`: 30ms 프레임 에너지 게이트(방 소음 바닥의 3배, 최소 0.012). 700ms 조용하면 구절 끝, 20초면 강제로 끊어요. 시작 전 240ms를 붙여 첫소리를 안 잘라요. 모노 섞기, 16kHz 선형 리샘플, WAV.
   - `models.rs`: 모델 목록과 `~/.maestro/voice/models/<id>`. `<id>.download` → `.part-<id>`에 풀기 → 필요한 파일만 `<id>`로. 실패하면 `.part-<id>`와 반쯤 찬 `<id>`를 지워요. 모든 파일이 있고 비어 있지 않아야 "받음".
   - `engine.rs`: 마지막으로 연 recognizer를 모델+언어로 캐시해요(`local_cached`, 내리면 `forget`). SenseVoice(`use_itn`), Whisper(`transcribe`), NeMo transducer(Parakeet) 설정, 클라우드 multipart POST.
-- 화면: `voiceSettings.ts`(`maestro.voice` localStorage), `dictation.ts`(이벤트 · 대상 등록 `useDictationTarget` · `finishAndWait`), `DictationPill.tsx`(알약 + 단축키 리스너, Workspace에 한 번), `VoiceSection.tsx`.
+- 화면: `voiceSettings.ts`(`maestro.voice` localStorage), `dictation.ts`(이벤트 · 대상 등록 `useDictationTarget` · `finishAndWait`), `DictationBar.tsx`(채팅 입력창의 받아쓰기 줄), `DictationPill.tsx`(터미널용 알약 + 단축키 리스너, Workspace에 한 번), `VoiceSection.tsx`.
 - 테스트: `cargo test voice::`(가짜 `.tar.bz2`로 받기·검증·내리기, VAD, 리샘플, multipart), `scripts/voice-check.ts`(넣기 띄어쓰기, 단축키, 설정 키).
 
 ## 결정 기록

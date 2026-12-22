@@ -84,7 +84,11 @@ export const useDictation = create<{
   said: string[];
   /** the element dictation started for (its mic button shows on) */
   for: HTMLElement | null;
-}>(() => ({ state: "idle", pending: false, said: [], for: null }));
+  /** how loud it is now, 0–1 (the composer's wave) */
+  level: number;
+  /** when listening began (the composer's clock); 0 before */
+  since: number;
+}>(() => ({ state: "idle", pending: false, said: [], for: null, level: 0, since: 0 }));
 
 let target: Target | null = null;
 let waiters: (() => void)[] = [];
@@ -140,8 +144,9 @@ function wire() {
         if (session === null) useDictation.setState({ state: "idle", pending: false, for: null });
         settle();
       });
-    } else if (s === "listening" && useDictation.getState().state === "loading") useDictation.setState({ state: "listening" });
+    } else if (s === "listening" && useDictation.getState().state === "loading") useDictation.setState({ state: "listening", since: Date.now() });
   });
+  void win.listen<{ id: string; level: number }>("voice://level", (e) => mine(e.payload) && useDictation.setState({ level: e.payload.level }));
   void win.listen<{ id: string; on: boolean }>("voice://pending", (e) => mine(e.payload) && useDictation.setState({ pending: e.payload.on }));
   void win.listen<{ id: string; text: string }>("voice://phrase", (e) => {
     if (!mine(e.payload)) return;
@@ -164,12 +169,12 @@ export async function startDictation(into?: HTMLElement) {
   const id = `${Date.now().toString(36)}-${++seq}`;
   session = id;
   target = (into && [...targets].find((t) => t.el.contains(into))) || current();
-  useDictation.setState({ state: "loading", pending: false, said: [], for: target?.el ?? null });
+  useDictation.setState({ state: "loading", pending: false, said: [], for: target?.el ?? null, level: 0, since: 0 });
   try {
     const fallback = await invoke<boolean>("voice_start", { id, opts: opts(p) });
     if (session !== id) return;
     if (fallback) useStore.getState().setError("고른 마이크가 없어서 기본 마이크로 들어요");
-    if (useDictation.getState().state === "loading") useDictation.setState({ state: "listening" });
+    if (useDictation.getState().state === "loading") useDictation.setState({ state: "listening", since: Date.now() });
   } catch (e) {
     // (cancelled or started again meanwhile: nothing to say)
     if (session !== id) return;

@@ -50,6 +50,8 @@
   --mae-rel-violet: color-mix(in srgb, #a08ad8 80%, var(--mae-canvas, var(--mae-bg)));
   --mae-rel-teal: color-mix(in srgb, #52aeae 80%, var(--mae-canvas, var(--mae-bg)));
   --mae-status-running: #5b8af0;
+  /* 받아쓰기 중(voice/DictationBar.tsx, DictationPill.tsx): each theme's own, its 작업 중 colour to begin with */
+  --mae-status-recording: #5b8af0;
   --mae-status-idle: #4cc38a;
   --mae-status-unread: #e3a008;
   --mae-status-terminated: #4a5164;
@@ -135,6 +137,7 @@
   --mae-on-accent: #141414;
   --mae-strong: #fff;
   --mae-status-running: #f5f5f5;
+  --mae-status-recording: #4cc38a; /* its 작업 중 colour is white, so green (user, 2026-12-14) */
   --mae-status-terminated: #666666;
   --mae-scrollbar: rgba(245, 245, 245, .16);
 }
@@ -160,6 +163,7 @@
   --mae-on-accent: #0a0a0a;
   --mae-strong: #fff;
   --mae-status-running: #f5f5f5;
+  --mae-status-recording: #4cc38a; /* its 작업 중 colour is white, so green (user, 2026-12-14) */
   --mae-status-idle: #4cc38a;
   --mae-status-terminated: #55555b;
   --mae-add: #4cc38a;
@@ -186,6 +190,7 @@
   --mae-accent: #e0955a;
   --mae-on-accent: #1a0f07;
   --mae-status-running: #e0955a;
+  --mae-status-recording: #e0955a;
   --mae-status-terminated: #57524a;
   --mae-scrollbar: rgba(239, 233, 222, .14);
 }
@@ -238,6 +243,7 @@
   --mae-muted: #6b6256;
   --mae-accent: #9a4b1b;
   --mae-status-running: #9a4b1b;
+  --mae-status-recording: #9a4b1b;
   --mae-status-terminated: #a89e8f;
 }
 
@@ -257,6 +263,7 @@
   --mae-muted: #5d6576;
   --mae-accent: #2459d6;
   --mae-status-running: #2459d6;
+  --mae-status-recording: #2459d6;
   --mae-status-terminated: #9aa1ae;
 }
 
@@ -278,6 +285,7 @@
   --mae-accent: #25252a;
   --mae-on-accent: #ffffff;
   --mae-status-running: #25252a;
+  --mae-status-recording: #25252a;
   --mae-status-idle: #3f6a39;
   --mae-status-unread: #8a7420;
   --mae-status-terminated: #a9a9b2;
@@ -1680,11 +1688,11 @@ button.icon:has(> .view-dot) { position: relative; }
 .pr-pill[data-ci="pending"], .pr-pill[data-review="review_required"] { color: var(--mae-warn); border-color: color-mix(in srgb, var(--mae-warn) 50%, transparent); }
 .pr-fields { justify-items: stretch; }
 .pr-fields .link { justify-self: start; }
-.pr-body { min-height: 140px; max-height: 280px; resize: vertical; font-family: var(--mae-mono, ui-monospace, monospace); font-size: 11px; }
+.pr-body { min-height: 140px; max-height: 280px; resize: vertical; font-family: var(--mae-mono); font-size: 11px; }
 .pr-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pr-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .modal.pr-log { width: min(760px, calc(100vw - 64px)); }
-.pr-log-text { min-height: 320px; max-height: calc(100vh - 280px); resize: vertical; font-family: var(--mae-mono, ui-monospace, monospace); font-size: 11px; white-space: pre; }
+.pr-log-text { min-height: 320px; max-height: calc(100vh - 280px); resize: vertical; font-family: var(--mae-mono); font-size: 11px; white-space: pre; }
 .merge-mode-row .seg { flex: none; }
 .modal.merge-diff-dialog { width: min(1200px, calc(100vw - 64px)); height: min(760px, calc(100vh - 96px)); padding: 0; gap: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 48px; overflow: hidden; outline: none; }
 .merge-diff-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--mae-border); min-width: 0; }
@@ -3140,17 +3148,29 @@ li[data-on] > .zone-phase-go { background: var(--mae-accent); border-color: tran
   .set-nav-start { margin: 0 6px 0 0; }
 }
 
-/* 음성 입력 (voice/DictationPill.tsx, settings/VoiceSection.tsx; docs/features/ui/voice-input.md): the pill floats above
-   the canvas's bottom composer, centred; the mic button in the composer's tool row lights while it listens */
+/* 음성 입력 (voice/DictationPill.tsx, settings/VoiceSection.tsx; docs/features/ui/voice-input.md): the pill floats
+   inside the bottom of a terminal it types into (its left/bottom set inline), bottom centre without one; a chat
+   composer shows .dict-bar in its tool row instead (the mic button, next to 보내기, gives way to it) */
 .voice-pill { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 61; display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; font-size: var(--fs-body); background: var(--mae-toast-bg); color: var(--mae-toast-text); border: 1px solid var(--mae-line-strong); border-radius: 999px; box-shadow: var(--mae-shadow); animation: pop-in var(--mae-dur) var(--mae-ease); }
-.voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mae-err); }
+.voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mae-status-recording); }
 .voice-pill[data-state="listening"] .voice-dot { animation: voice-pulse 1.2s ease-in-out infinite; }
 .voice-pill[data-state="loading"] .voice-dot, .voice-pill[data-state="finishing"] .voice-dot { background: var(--mae-muted); }
 @keyframes voice-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .voice-pill[data-state="listening"] .voice-dot { animation: none; } }
 .voice-words { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .voice-done { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; }
-.composer-btn[data-kind="mic"][data-on] { color: var(--mae-err); }
+/* the chat composer's tool row while dictating (voice/DictationBar.tsx): the theme's 받아쓰기 colour, same height as the row */
+.dict-bar { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding-left: 6px; color: var(--mae-text-2); font-size: var(--fs-meta); }
+.dict-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mae-status-recording); }
+.dict-bar[data-state="listening"] .dict-dot { animation: voice-pulse 1.2s ease-in-out infinite; }
+.dict-bar[data-state="loading"] .dict-dot, .dict-bar[data-state="finishing"] .dict-dot { background: var(--mae-muted); }
+@media (prefers-reduced-motion: reduce) { .dict-bar[data-state="listening"] .dict-dot { animation: none; } }
+.dict-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; overflow: hidden; }
+.dict-wave i { flex: none; width: 2px; border-radius: 1px; background: var(--mae-status-recording); transition: height 80ms linear; }
+.dict-time { font-family: var(--mae-mono); font-variant-numeric: tabular-nums; color: var(--mae-muted); }
+.dict-note { color: var(--mae-muted); white-space: nowrap; }
+.composer-btn.dict-done { border-color: transparent; color: var(--mae-status-recording); background: color-mix(in srgb, var(--mae-status-recording) 16%, transparent); }
+.composer-btn.dict-done:hover:not(:disabled) { color: var(--mae-status-recording); background: color-mix(in srgb, var(--mae-status-recording) 26%, transparent); }
 .voice-test { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
 .voice-test audio { width: 100%; height: 32px; }
 .voice-model-btns, .voice-key { display: inline-flex; align-items: center; gap: 6px; }

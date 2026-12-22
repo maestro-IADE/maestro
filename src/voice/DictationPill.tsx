@@ -1,17 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Mic, X } from "../icons";
 import { cancelDictation, dictating, finishDictation, startDictation, useDictation } from "./dictation";
 import { useVoice } from "./voiceSettings";
 import { HOLD_MS, isVoiceKey, tail } from "./voiceModel";
 
 /**
- * The dictation pill (docs/features/ui/voice-input.md): bottom centre while dictating, the words put in so far and a
+ * The dictation pill (docs/features/ui/voice-input.md): while dictating into a terminal, inside its bottom edge;
+ * bottom centre of the window when there's no target (a chat composer shows DictationBar in its tool row instead), the words put in so far and a
  * "…" for the phrase still being spoken or read, with 끝내기 and 취소. Also listens for the shortcut
  * (Ctrl+Shift+Space) by the 모드 set: 토글, 누르고 있기, 자동. Mounted once per window, in Workspace.
  */
 export function DictationPill() {
-  const { state, pending, said } = useDictation();
+  const { state, pending, said, for: el } = useDictation();
   const down = useRef(0);
+  const place = usePlace(state === "idle" ? null : el);
 
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
@@ -41,10 +43,11 @@ export function DictationPill() {
     };
   }, []);
 
-  if (state === "idle") return null;
+  // a chat composer shows it in its own tool row (DictationBar); the pill is for terminals and no target
+  if (state === "idle" || el?.querySelector("textarea")) return null;
   const words = tail(said);
   return (
-    <div className="voice-pill" role="status" aria-live="polite" data-state={state}>
+    <div className="voice-pill" role="status" aria-live="polite" data-state={state} style={place}>
       <span className="voice-dot" aria-hidden />
       <span className="voice-words">
         {state === "loading" ? <span className="muted">준비 중…</span> : words ? <span>{words}</span> : !pending && <span className="muted">말하세요</span>}
@@ -59,4 +62,31 @@ export function DictationPill() {
       </button>
     </div>
   );
+}
+
+/** Where the pill sits for `el`, kept in step as it grows or moves: centred on it, 12px inside its bottom edge, kept
+ * inside the window. None: the stylesheet's bottom centre. */
+function usePlace(el: HTMLElement | null): CSSProperties | undefined {
+  const [place, setPlace] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!el) return setPlace(undefined);
+    const update = () => {
+      if (!el.isConnected) return setPlace(undefined);
+      const r = el.getBoundingClientRect();
+      const bottom = window.innerHeight - r.bottom + 12;
+      const left = Math.min(Math.max(r.left + r.width / 2, 16), window.innerWidth - 16);
+      setPlace({ left, bottom: Math.min(Math.max(bottom, 8), window.innerHeight - 48) });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [el]);
+  return place;
 }
