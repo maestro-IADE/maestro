@@ -812,9 +812,22 @@ fn lock_held(p: &Paths) -> bool {
 
 /// `maestro daemon run [--app <path>]`: serves until asked to stop.
 pub fn run(p: &Paths, app: Option<String>) -> Result<(), String> {
+    ctrl_c_reaches_children();
     serve_for(p, crate::daemon_pty::LEASE, app)?.wait();
     Ok(())
 }
+
+/// Windows: a process started in a new process group (as older daemons were) ignores Ctrl+C, and so does every
+/// program it starts, so a Ctrl+C typed into a terminal never stopped anything. Clearing that flag here makes the
+/// daemon's shells and their programs handle Ctrl+C again, however the daemon was started.
+#[cfg(windows)]
+fn ctrl_c_reaches_children() {
+    // SAFETY: a null handler with FALSE only clears this process's "ignore Ctrl+C" flag
+    unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0) };
+}
+
+#[cfg(not(windows))]
+fn ctrl_c_reaches_children() {}
 
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
@@ -1170,7 +1183,7 @@ fn quote(a: &str) -> String {
 #[cfg(windows)]
 fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned, String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::System::Threading::{CreateProcessW, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
+    use windows_sys::Win32::System::Threading::{CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
     let mut line = format!("{} daemon run --dir {}", quote(&bin.to_string_lossy()), quote(&dir.to_string_lossy()));
     if let Some(app) = app {
         line.push_str(&format!(" --app {}", quote(&exe_path(app))));
@@ -1182,8 +1195,9 @@ fn spawn_detached(bin: &Path, dir: &Path, app: Option<&Path>) -> Result<Spawned,
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        // DETACHED_PROCESS: no console at all; CREATE_NEW_PROCESS_GROUP: a Ctrl+C in the starter's console stays there
-        let ok = CreateProcessW(app.as_ptr(), wline.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, std::ptr::null(), std::ptr::null(), &si, &mut pi);
+        // DETACHED_PROCESS: no console at all, so a Ctrl+C in the starter's console can't reach it. No new process group:
+        // that would make the daemon and every program in its terminals ignore Ctrl+C.
+        let ok = CreateProcessW(app.as_ptr(), wline.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, DETACHED_PROCESS, std::ptr::null(), std::ptr::null(), &si, &mut pi);
         if ok == 0 {
             return Err(std::io::Error::last_os_error().to_string());
         }
