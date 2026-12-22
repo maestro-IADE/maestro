@@ -97,6 +97,15 @@ jobs:
           workspaces: src-tauri -> target
           key: ${{ matrix.target }}
 
+      # rust-cache keeps sherpa-onnx-sys's build-script output but prunes the libraries it downloaded into
+      # target/sherpa-onnx-prebuilt, so linking fails. When they're gone, drop that output so the script downloads again.
+      - name: Voice libraries
+        shell: bash
+        run: |
+          if [ -z "$(find src-tauri/target -path '*sherpa-onnx-prebuilt*' -name '*sherpa-onnx-c-api*' 2>/dev/null | head -1)" ]; then
+            find src-tauri/target \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + 2>/dev/null || true
+          fi
+
       - run: npm ci
 
       # createUpdaterArtifacts only here: it needs the private key, which local builds don't have
