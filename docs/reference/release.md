@@ -52,7 +52,7 @@ PR과 `main` 푸시마다 Windows·macOS·Linux에서 빌드와 테스트가 돌
 
 - 코드 서명이 없어요. Windows SmartScreen과 macOS Gatekeeper가 경고를 띄워요.
 - 업데이트 서명 비밀값이 없으면 `build`가 실패해요. 키는 [자동 업데이트](../features/ui/auto-update.md) 참고.
-- 음성 인식 라이브러리(`sherpa-onnx-sys`)는 빌드할 때 `target/sherpa-onnx-prebuilt`에 내려받아요. `rust-cache`는 이 파일들을 지우면서 "이미 받았다"는 빌드 기록은 남겨서, 다음 실행의 링크가 `could not find native static library sherpa-onnx-c-api`로 실패했어요. 그래서 `ci.yml`과 `release.yml`의 "Voice libraries" 단계가, 파일이 없으면 그 빌드 기록을 지워 다시 내려받게 해요.
+- 음성 인식 라이브러리(`sherpa-onnx-sys`)는 빌드할 때 `target/sherpa-onnx-prebuilt`에 내려받아요. `rust-cache`는 이 파일들을 지우면서 "이미 받았다"는 빌드 기록은 남겨서, 다음 실행의 링크가 `could not find native static library sherpa-onnx-c-api`로 실패했어요. 그래서 `ci.yml`과 `release.yml`의 "Voice libraries" 단계가 매번 그 폴더와 빌드 기록을 지워 다시 내려받게 해요. 파일이 있는지 먼저 보는 방법으로는 막지 못했어요.
 - v0.1.0 릴리스는 이 워크플로 전에 만들어져서 파일 이름에 버전이 붙어 있어요(`Maestro_0.1.0_x64-setup.exe` 등).
 - 규칙 전의 커밋은 릴리스 노트에서 "Other"로 모여요.
 
