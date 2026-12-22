@@ -49,13 +49,14 @@ jobs:
           workspaces: src-tauri -> target
 
       # rust-cache keeps sherpa-onnx-sys's build-script output but prunes the libraries it downloaded into
-      # target/sherpa-onnx-prebuilt, so linking fails. When they're gone, drop that output so the script downloads again.
+      # target/sherpa-onnx-prebuilt, so linking fails. Drop that output and folder every run so the script downloads
+      # them again (checking for the files first wasn't enough).
       - name: Voice libraries
         shell: bash
         run: |
-          if [ -z "$(find src-tauri/target -path '*sherpa-onnx-prebuilt*' -name '*sherpa-onnx-c-api*' 2>/dev/null | head -1)" ]; then
-            find src-tauri/target \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + 2>/dev/null || true
-          fi
+          ls -la src-tauri/target/sherpa-onnx-prebuilt 2>/dev/null || true
+          rm -rf src-tauri/target/sherpa-onnx-prebuilt
+          find src-tauri/target \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -print -exec rm -rf {} + 2>/dev/null || true
 
       # tests create commits in scratch repositories
       - name: Git identity
